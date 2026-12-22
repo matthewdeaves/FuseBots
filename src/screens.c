@@ -15,7 +15,6 @@ static unsigned short gLoggedRound = 0;
 
 void Screens_Init(void)
 {
-    Sound_Init();
     gGame.currentScreen = SCREEN_LOADING;
     Loading_Init();
 }
