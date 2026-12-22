@@ -1304,20 +1304,16 @@ static void RestoreRun(short row, short start, short len)
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        /* byte exact: the field ends in the middle of a word */
+        /* byte exact: the field ends in the middle of a word; a tile is
+         * three bytes wide */
         const unsigned char *src = (const unsigned char *)gBgBits.baseAddr
                                    + (long)row * ts * gBgBits.rowBytes;
         unsigned char *dst = (unsigned char *)gWorkBits.baseAddr
                              + (long)row * ts * gWorkBits.rowBytes;
         short first = (short)((start * ts) >> 3);
         short end = (short)(((start + len) * ts) >> 3);
-        short y;
 
-        for (y = 0; y < ts; y++) {
-            Copy_Bytes(dst, src, first, end);
-            src += gBgBits.rowBytes;
-            dst += gWorkBits.rowBytes;
-        }
+        Copy_Rect(dst, src, gWorkBits.rowBytes, first, end, ts);
         return;
     }
 #endif
