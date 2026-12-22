@@ -14,6 +14,14 @@ void Screens_Init(void);
 void Screens_TransitionTo(ScreenState newScreen);
 void Screens_Update(void);
 void Screens_Draw(void);
+/* Set the current screen up again, so that it draws itself whole. */
+void Screens_Redraw(void);
+
+/* The iris transition as it stands: the step (RENDERER_IRIS_STEPS when
+ * there is none). A screen redraws when this changes, and calls
+ * Screens_DrawIris as the last thing it draws. */
+short Screens_Iris(void);
+void Screens_DrawIris(void);
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);
 void Loading_Update(void);
