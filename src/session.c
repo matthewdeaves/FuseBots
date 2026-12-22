@@ -12,7 +12,8 @@
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
  *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
  *   READY  round16                 LEAVE  round16                        2
- *   POS    round16, slot, facing, x16, y16                               8
+ *   POS    round16, then for each actor told of {slot, facing, x16, y16} 2+6n
+ *          (a machine tells of its own; the referee of anyone's)
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
  *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break),
  *          n, n x cell whose pickup it destroys (row * MAP_COLS + col) 11+n
@@ -33,6 +34,7 @@
 #include <string.h>
 
 #define LOBBY_LEN   16
+#define POS_ENTRY   6
 #define START_LEN   50
 #define END_LEN     35
 #define SYNC_ACTOR  6
@@ -129,6 +131,12 @@ int Session_SlotIsMine(int slot)
 void Session_Send(unsigned long ip, unsigned char type,
                   const unsigned char *data, int len)
 {
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && (!ip || gC->peers[i].ip == ip))
+            gC->peers[i].sentAt = gC->now;
+    }
     Net_Out(ip, type, data, len);
 }
 
@@ -206,6 +214,11 @@ static unsigned short HighRound(void)
     return (short)(gC->highRound - gC->round) > 0 ? gC->highRound : gC->round;
 }
 
+static unsigned char PhaseByte(void)
+{
+    return (unsigned char)(gC->phase | (gC->watching ? WATCH_FLAG : 0));
+}
+
 static void PutLobby(unsigned char *m, unsigned long yourIp)
 {
     m[0] = BT_PROTOCOL_VERSION;
@@ -213,7 +226,7 @@ static void PutLobby(unsigned char *m, unsigned long yourIp)
     m[2] = gC->colour;
     m[3] = gC->nlocal;
     m[4] = gC->myClass;
-    m[5] = (unsigned char)(gC->phase | (gC->watching ? WATCH_FLAG : 0));
+    m[5] = PhaseByte();
     m[6] = gC->mapId;
     m[7] = gC->bestOf;
     m[8] = gC->bots;
@@ -222,17 +235,158 @@ static void PutLobby(unsigned char *m, unsigned long yourIp)
     NetWire_PutU16(m + 14, HighRound());
 }
 
-static void SendLobby(void)
+static void SendLobbyTo(Peer *p)
 {
     unsigned char m[LOBBY_LEN];
+
+    PutLobby(m, p->ip);
+    Session_Send(p->ip, MSG_LOBBY, m, LOBBY_LEN);
+    p->lobbySentAt = gC->now;
+    p->toldPhase = m[5];
+}
+
+static void SendLobby(void)
+{
     int i;
 
     for (i = 0; i < MAX_PEERS; i++) {
-        if (!gC->peers[i].used) continue;
-        PutLobby(m, gC->peers[i].ip);
-        Session_Send(gC->peers[i].ip, MSG_LOBBY, m, LOBBY_LEN);
+        if (gC->peers[i].used) SendLobbyTo(&gC->peers[i]);
     }
-    gC->lastLobby = gC->now;
+}
+
+/* ---- Who tells whom ---- */
+
+/* Is the player in this slot moved by a slow Mac? Bots are the referee's. */
+int Session_SlotSlow(int slot)
+{
+    unsigned long ip = SlotOwner(slot);
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].ip == ip)
+            return gC->a[i].cls == 0;
+    }
+    return 0;
+}
+
+static int RefereeLive(void)
+{
+    const Peer *r = FindPeer(gC->order[gC->refIdx]);
+
+    return r && gC->now - r->lastHeard < SUSPECT_TICKS;
+}
+
+/* Where a slow Mac is at one end, the referee passes my news on to `p` and I
+ * send it none myself: one datagram there instead of one from each of us.
+ * Only while the referee is heard from. */
+static int LeftToReferee(const Peer *p)
+{
+    return InMatch() && !Session_IsReferee() &&
+           p->ip != gC->order[gC->refIdx] &&
+           (gC->myClass == 0 || p->cls == 0) && RefereeLive();
+}
+
+/* Do I tell `p` where the player in this slot is? */
+static int Reports(int slot, const Peer *p)
+{
+    unsigned long owner;
+
+    if (gC->a[slot].kind == KIND_NONE || !gC->a[slot].alive) return 0;
+    owner = SlotOwner(slot);
+    if (owner == gC->myIp) return !LeftToReferee(p);
+    return Session_IsReferee() && owner != p->ip &&
+           (p->cls == 0 || Session_SlotSlow(slot));
+}
+
+/* Notes when what I would tell of each player last changed. */
+static void NoteMoves(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Actor *a = &gC->a[i];
+        int mine = SlotOwner(i) == gC->myIp;
+        short x = mine ? a->x : a->tx, y = mine ? a->y : a->ty;
+
+        if (x == a->sentX && y == a->sentY && a->facing == a->sentFacing)
+            continue;
+        a->sentX = x;
+        a->sentY = y;
+        a->sentFacing = a->facing;
+        a->movedAt = gC->now;
+    }
+}
+
+/* One datagram to `p` with all it is to hear from me, when due. */
+static void PositionsTo(Peer *p)
+{
+    unsigned char m[2 + MAX_PLAYERS * POS_ENTRY], *e = m + 2;
+    long since = gC->now - p->posAt;
+    int i, fresh = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+
+        if (!Reports(i, p)) continue;
+        if (a->movedAt - p->posAt > 0) fresh = 1;
+        e[0] = (unsigned char)i;
+        e[1] = a->sentFacing;
+        NetWire_PutU16(e + 2, (unsigned short)a->sentX);
+        NetWire_PutU16(e + 4, (unsigned short)a->sentY);
+        e += POS_ENTRY;
+    }
+    if (e == m + 2) return;
+    if (!(fresh && since >= (gC->myClass == 0 || p->cls == 0
+                                 ? POS_SLOW_TICKS : POS_SEND_TICKS)) &&
+        since < POS_BEAT_TICKS)
+        return;
+    NetWire_PutU16(m, gC->round);
+    Session_Send(p->ip, MSG_POS, m, (int)(e - m));
+    p->posAt = gC->now;
+}
+
+/* In the match or watching it: it wants to know where everyone is. */
+static int Follows(const Peer *p)
+{
+    int idx = OrderIndex(p->ip);
+
+    return (idx >= 0 && !(gone & (1 << idx))) ||
+           (p->phase & ~WATCH_FLAG) >= PHASE_WAIT;
+}
+
+void Session_SendPositions(void)
+{
+    int i;
+
+    if (!InMatch() || gC->watching) return;
+    NoteMoves();
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && Follows(&gC->peers[i]))
+            PositionsTo(&gC->peers[i]);
+    }
+}
+
+/* LOBBY is how a silent machine stays known: often to those outside my
+ * match, and within it only where nothing else has gone for a while. */
+static int LobbyDue(const Peer *p)
+{
+    long since = gC->now - p->lobbySentAt;
+
+    if (!InMatch()) return since >= LOBBY_SEND_TICKS;
+    if (OrderIndex(p->ip) < 0 || (p->phase & ~WATCH_FLAG) < PHASE_WAIT)
+        return since >= MATCH_BEAT_TICKS;
+    if (p->toldPhase != PhaseByte() || since >= MATE_LOBBY_TICKS) return 1;
+    return gC->now - p->sentAt >= MATCH_BEAT_TICKS && !LeftToReferee(p);
+}
+
+static void Heartbeat(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && LobbyDue(&gC->peers[i]))
+            SendLobbyTo(&gC->peers[i]);
+    }
 }
 
 void Session_Changed(void)
@@ -945,20 +1099,35 @@ static void OnEnd(const unsigned char *m, int authority)
  * handler checks that the fields are in range and that the sender may say it,
  * and only then applies it.
  */
-static void OnPos(unsigned long ip, const unsigned char *m)
+/* One actor of a POS. Its own machine tells of it, or the referee. */
+static void OnActorPos(unsigned long ip, const unsigned char *m)
 {
-    int slot = m[2], x, y;
+    int slot = m[0], x, y;
+    unsigned long owner;
     Actor *a;
 
-    if (slot >= MAX_PLAYERS || gC->phase > PHASE_SCORE) return;
-    if (SlotOwner(slot) != ip || !gC->a[slot].alive) return;
-    x = NetWire_GetU16(m + 4);
-    y = NetWire_GetU16(m + 6);
+    if (slot >= MAX_PLAYERS || !gC->a[slot].alive) return;
+    owner = SlotOwner(slot);
+    if (owner != ip &&
+        (owner == gC->myIp || OrderIndex(ip) != gC->refIdx))
+        return;
+    x = NetWire_GetU16(m + 2);
+    y = NetWire_GetU16(m + 4);
     if (x > (MAP_COLS - 1) * UNIT || y > (MAP_ROWS - 1) * UNIT) return;
     a = &gC->a[slot];
     a->tx = (short)x;
     a->ty = (short)y;
-    if (m[3] >= DIR_UP && m[3] <= DIR_RIGHT) a->facing = m[3];
+    if (m[1] >= DIR_UP && m[1] <= DIR_RIGHT) a->facing = m[1];
+}
+
+static void OnPos(unsigned long ip, const unsigned char *m, long len)
+{
+    long at;
+
+    if (gC->phase > PHASE_SCORE) return;
+    for (at = 2; at + POS_ENTRY <= len && at < 2 + MAX_PLAYERS * POS_ENTRY;
+         at += POS_ENTRY)
+        OnActorPos(ip, m + at);
 }
 
 static void OnBomb(unsigned long ip, const unsigned char *m)
@@ -1033,7 +1202,7 @@ static void OnRound(unsigned long ip, unsigned char type,
     if (len < kMinLen[type - MSG_FIRST]) return;
 
     switch (type) {
-    case MSG_POS:    OnPos(ip, m);            break;
+    case MSG_POS:    OnPos(ip, m, len);       break;
     case MSG_BOMB:   OnBomb(ip, m);           break;
     case MSG_BLAST:  OnBlast(ip, m, len);     break;
     case MSG_CLAIM:  OnClaim(ip, m);          break;
@@ -1431,9 +1600,6 @@ static void RefereeUpkeep(void)
 void Session_Tick(long now, short dt)
 {
     gC->now = now;
-    if (now - gC->lastLobby >=
-        (InMatch() ? MATCH_BEAT_TICKS : LOBBY_SEND_TICKS))
-        SendLobby();
     Liveness();
     if (Stalled()) Session_LeaveMatch();
 
@@ -1460,4 +1626,5 @@ void Session_Tick(long now, short dt)
     }
 
     if (InMatch() && Session_IsReferee()) RefereeUpkeep();
+    Heartbeat();
 }

@@ -55,6 +55,13 @@
 #define CLOSE_TICKS         30
 #define POS_SEND_TICKS      4
 #define POS_BEAT_TICKS      30
+/* A slow Mac pays milliseconds for every datagram, in or out, whatever its
+ * size. To or from one, positions go this often, and only by way of the
+ * referee: see Session_SendPositions. */
+#define POS_SLOW_TICKS      12
+/* Between machines of one match LOBBY only fills silences of MATCH_BEAT_TICKS
+ * and tells of a new phase; this often it goes all the same. */
+#define MATE_LOBBY_TICKS    180
 #define SYNC_TICKS          120
 #define CLAIM_RETRY_TICKS   60
 #define GHOST_BOMB_TICKS    300
@@ -108,6 +115,8 @@ typedef struct {
     unsigned long ip;
     long          lastHeard;
     long          lobbyAt;       /* last LOBBY, 0 = none yet */
+    long          sentAt, lobbySentAt, posAt;  /* to it: anything, LOBBY, POS */
+    unsigned char toldPhase;     /* the phase my last LOBBY to it said */
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
     unsigned short joinSent;     /* round number a late join was sent for */
@@ -136,7 +145,7 @@ typedef struct {
     long          claimAt;
     short         sentX, sentY;
     unsigned char sentFacing;
-    long          sentAt;
+    long          movedAt;      /* when what is sent of it last changed */
 } Actor;
 
 typedef struct {
@@ -212,7 +221,7 @@ typedef struct {
     unsigned short bombSeq;      /* bumps when the bomb set changes */
 
     long          now;
-    long          phaseStart, playStart, lastLobby, lastSync, settleAt;
+    long          phaseStart, playStart, lastSync, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
     unsigned long startedBy;     /* whose START the round in progress is */
     long          refHeard;      /* last round message from the referee */
@@ -259,6 +268,8 @@ void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
+int  Session_SlotSlow(int slot);
+void Session_SendPositions(void);
 int  Session_Leader(void);       /* lobby settings are mine */
 /* MAX_PLAYERS seats as the leader's START will fill them. */
 void Session_LobbySeats(Seat *seats);

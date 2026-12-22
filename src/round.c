@@ -171,7 +171,7 @@ static void Move(Actor *a, int dx, int dy, short dt)
     }
 }
 
-static void Interpolate(Actor *a, short dt)
+static void Interpolate(Actor *a, short dt, short pace)
 {
     int dx = a->tx - a->x, dy = a->ty - a->y;
     int sx, sy;
@@ -183,12 +183,12 @@ static void Interpolate(Actor *a, short dt)
     a->moving = 1;
     a->animT = (short)((a->animT + dt) & 0x3FFF);
     if (dx > 2 * UNIT || dx < -2 * UNIT || dy > 2 * UNIT || dy < -2 * UNIT ||
-        dt >= INTERP) {
+        dt >= pace) {
         a->x = a->tx;
         a->y = a->ty;
     } else {
-        sx = dx * dt / INTERP;
-        sy = dy * dt / INTERP;
+        sx = dx * dt / pace;
+        sy = dy * dt / pace;
         if (!sx && dx) sx = dx > 0 ? 1 : -1;
         if (!sy && dy) sy = dy > 0 ? 1 : -1;
         a->x = (short)(a->x + sx);
@@ -780,31 +780,9 @@ void Round_Setup(void)
         a->sentX = -1;
         a->sentY = -1;
         a->sentFacing = 0;
-        a->sentAt = 0;
+        a->movedAt = 0;
     }
     Bot_Reset();
-}
-
-static void SendPosition(int slot)
-{
-    Actor *a = &gC->a[slot];
-    unsigned char m[8];
-    int changed = a->x != a->sentX || a->y != a->sentY ||
-                  a->facing != a->sentFacing;
-    long since = gC->now - a->sentAt;
-
-    if (!(changed && since >= POS_SEND_TICKS) && since < POS_BEAT_TICKS)
-        return;
-    a->sentX = a->x;
-    a->sentY = a->y;
-    a->sentFacing = a->facing;
-    a->sentAt = gC->now;
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)slot;
-    m[3] = a->facing;
-    NetWire_PutU16(m + 4, (unsigned short)a->x);
-    NetWire_PutU16(m + 6, (unsigned short)a->y);
-    Session_Send(0, MSG_POS, m, 8);
 }
 
 static void RefereeClose(void)
@@ -942,6 +920,13 @@ static void LongControl(int slot, short dt)
     }
 }
 
+/* Updates come further apart from or to a slow Mac. */
+static short PaceOf(int slot)
+{
+    return gC->myClass == 0 || Session_SlotSlow(slot) ? POS_SLOW_TICKS
+                                                      : INTERP;
+}
+
 static void ActorTick(int slot, short dt, int playing)
 {
     Actor *a = &gC->a[slot];
@@ -956,12 +941,11 @@ static void ActorTick(int slot, short dt, int playing)
         a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
     if (!a->alive) return;
     if (!mine) {
-        Interpolate(a, dt);
+        Interpolate(a, dt, PaceOf(slot));
         return;
     }
     if (sliced) LongControl(slot, dt);
     else if (playing) Control(slot, dt);
-    SendPosition(slot);
 }
 
 static void BurnFuses(short dt, int playing)
@@ -1000,6 +984,7 @@ void Round_Tick(short dt)
     if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
+    Session_SendPositions();
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();

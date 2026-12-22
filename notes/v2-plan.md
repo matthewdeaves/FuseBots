@@ -36,10 +36,10 @@ All multi-byte fields big-endian through `net_wire.c`. Every in-round message ca
 
 | Message | Path | Content |
 |---|---|---|
-| LOBBY | fast, 1/s and on change | version, ready, colour, local player count, speed class, screen |
+| LOBBY | fast, see below | version, ready, colour, local player count, speed class, screen |
 | GAME_START | reliable | version, round, mapId, map CRC, seed, bestOf, referee, 4 x {owner IPv4, local index, kind, colour, speed class} |
 | ROUND_READY | reliable | round. Play starts when all have sent it, or after 5 s |
-| POSITION | fast | round, slot, facing, x, y (256 units per tile) |
+| POSITION | fast | round, then per actor: slot, facing, x, y (256 units per tile) |
 | BOMB | reliable, owner | round, bomb id, slot, col, row, range |
 | BLAST | reliable, referee | round, bomb id, col, row, range, destroyed blocks |
 | CLAIM / GRANT | reliable, owner / referee | round, slot, col, row |
@@ -54,6 +54,13 @@ All multi-byte fields big-endian through `net_wire.c`. Every in-round message ca
   are taken only on GRANT.
 - No traffic from a peer for 5 s in a round: its players leave the round.
 - A sender is matched to its roster entry by peer address and may speak only for its slots.
+  The one exception: the referee's POSITION may tell of any slot but the receiver's own.
+- A slow (class 0) Mac pays about 15 ms for each datagram in and 10 ms out, whatever
+  its size. So each machine sends all it has to tell a peer in one POSITION, every 4
+  ticks, or every 12 to or from a slow one. While the referee is heard from, positions
+  to and from a slow Mac go only by way of it.
+- LOBBY: every second outside a match; inside one, only where nothing else has been
+  sent for half a second, on a change of phase, and every 3 s.
 
 ## Gameplay
 
