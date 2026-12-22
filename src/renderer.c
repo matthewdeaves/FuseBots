@@ -1200,6 +1200,7 @@ short Renderer_TextWidth(const char *text, short size)
     short w;
 
     if (!gReady) return 0;
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(text, s);
     EnterBuffer(&save, FALSE);
     UiFont(size);
@@ -1226,6 +1227,7 @@ static void TextInPort(short x, short y, const char *text, short size,
     Str255 s;
     short w, base;
 
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(text, s);
     UiFont(size);
     w = StringWidth((ConstStr255Param)s);
@@ -1618,6 +1620,7 @@ void Renderer_DrawFPS(short fps)
 
     NumberText(fps, line);
     strcat(line, " fps");
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(line, s);
 
     GetPort(&savePort);
