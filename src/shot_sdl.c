@@ -3,14 +3,21 @@
  *
  *   SDL_VIDEODRIVER=dummy BT_SCREENSHOT=out.bmp ./BomberTalk
  *
- *   BT_SCREEN       menu (default), loading, lobby: the real screens;
- *                   game, score, match: an unattended match against three
- *                   bots (score and match end the round at once);
+ *   BT_SCREEN       menu (default), loading, lobby: the real screens
+ *                   (lobby alone has three bots);
+ *                   starting: the lobby with everyone ready;
+ *                   ready: a match waiting for the other machine;
+ *                   game: an unattended match against bots; sudden: the same
+ *                   with sudden death well under way;
+ *                   score, draw, match: the card after a round won, a round
+ *                   drawn and the match won;
+ *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
+ *                   so that the dance, iris and card can be followed;
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
+ *   BT_PEERS        0..3 pretend machines in the lobby and the match
+ *   BT_LOCAL        2 for two players at this machine
  *   BT_THEME        0..2, for stage
- *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
- *                   so that the dance, iris and card can be followed
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
  *   BT_SHOT_SERIES  capture this many numbered frames, out-0001.bmp and on
  *   BT_SHOT_EVERY   frames between two of them (default 3)
@@ -59,7 +66,7 @@ static void DrawStage(void)
     short ts = gGame.tileSize;
     short i;
 
-    Renderer_SetTheme((short)(theme != NULL ? atoi(theme) : 0));
+    Renderer_SetTheme((short)(theme != NULL ? (int)strtol(theme, NULL, 10) : 0));
     Renderer_BeginFrame();
     Renderer_BeginSpriteDraw();
 
@@ -141,8 +148,8 @@ static int Series(const char *path, int frame)
     static int shot = 0;
     const char *count = getenv("BT_SHOT_SERIES");
     const char *every = getenv("BT_SHOT_EVERY");
-    int n = count != NULL ? atoi(count) : 0;
-    int step = every != NULL ? atoi(every) : 3;
+    int n = count != NULL ? (int)strtol(count, NULL, 10) : 0;
+    int step = every != NULL ? (int)strtol(every, NULL, 10) : 3;
     size_t len = strlen(path);
 
     if (n <= 0 || step <= 0) return -1;
@@ -154,15 +161,91 @@ static int Series(const char *path, int frame)
     return shot >= n;
 }
 
+static int Number(const char *name, int fallback)
+{
+    const char *v = getenv(name);
+
+    return v != NULL ? (int)strtol(v, NULL, 10) : fallback;
+}
+
+/* Machines that are not there, for the lobby and a match against them. */
+static void Pretend(int count, int ready)
+{
+    static const char *const kName[3] = {
+        "Bartholomew", "WWWWWWWWWWW", "BomberTalk"
+    };
+    int i;
+
+    for (i = 0; i < count && i < 3; i++) {
+        Peer *p = &gC->peers[i];
+
+        p->used = 1;
+        p->ip = 0xC0000215UL + (unsigned long)i;   /* documentation range */
+        p->lastHeard = p->lobbyAt = gC->now ? gC->now : 1;
+        p->version = BT_PROTOCOL_VERSION;
+        p->colour = (unsigned char)((gC->colour + 1 + i) & 3);
+        p->nlocal = 1;
+        p->ready = (unsigned char)ready;
+        p->phase = PHASE_LOBBY;
+        SDL_strlcpy(p->name, kName[i], sizeof(p->name));
+    }
+}
+
+static int Is(const char *screen, const char *list)
+{
+    return strstr(list, screen) != NULL;
+}
+
+/* Choose what the lobby shows, or start the match behind it. */
+static void SetUp(const char *screen)
+{
+    gC->nlocal = (unsigned char)(Number("BT_LOCAL", 1) == 2 ? 2 : 1);
+    Session_EnterLobby();
+    Screens_TransitionTo(SCREEN_LOBBY);
+    if (strcmp(screen, "lobby") == 0) {
+        if (Number("BT_PEERS", 0) == 0) gC->bots = (unsigned char)
+            (Number("BT_BOTS", 3));
+        return;
+    }
+    if (Is(screen, " starting ready ")) {
+        gC->ready = 1;
+    } else {
+        gC->bots = 3;
+        gC->bestOf = (unsigned char)(strcmp(screen, "match") == 0 ? 1 : 3);
+        gC->ready = 1;
+        gC->autopilot = 1;
+    }
+    Session_Changed();
+}
+
+/* Push the match on to the moment to be shown. */
+static void Stage(const char *screen, int frame, int frames)
+{
+    static int done = 0;
+
+    if (done || gC->phase != PHASE_PLAY) return;
+    if (strcmp(screen, "end") == 0) {
+        if (frame < frames) return;
+        Session_EndRound(0);
+    } else if (Is(screen, " score match draw ")) {
+        Session_EndRound(strcmp(screen, "draw") == 0 ? WINNER_DRAW : 0);
+        gC->phaseStart = gC->now - (strcmp(screen, "match") == 0
+                                        ? SCORE_TICKS : ROUND_SETTLE_TICKS);
+    } else if (strcmp(screen, "sudden") == 0) {
+        gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
+        Round_SetClosed(40);
+    }
+    done = 1;
+}
+
 int Shot_Frame(int *done)
 {
     static int frame = 0;
     static int entered = 0;
     const char *path = getenv("BT_SCREENSHOT");
     const char *screen = getenv("BT_SCREEN");
-    const char *count = getenv("BT_SHOT_FRAMES");
-    int frames = count != NULL ? atoi(count) : 60;
-    int last;
+    int frames = Number("BT_SHOT_FRAMES", 60);
+    int last, follows;
 
     if (path == NULL) return FALSE;
     if (screen == NULL) screen = "menu";
@@ -170,7 +253,7 @@ int Shot_Frame(int *done)
     if (strcmp(screen, "stage") == 0 || strcmp(screen, "ui") == 0) {
         last = ++frame >= frames;
         if (last) Renderer_SaveScreenshot(path);
-        if (screen[0] == 's') DrawStage();
+        if (screen[0] == 's' && screen[1] == 't') DrawStage();
         else DrawUi();
         *done = last;
         return TRUE;
@@ -183,53 +266,33 @@ int Shot_Frame(int *done)
         return TRUE;
     }
 
+    if (entered)
+        Pretend(Number("BT_PEERS", strcmp(screen, "ready") == 0 ? 1 : 0),
+                Is(screen, " starting ready "));
     Screens_Update();
     if (!entered && gGame.currentScreen == SCREEN_MENU) {
         entered = 1;
-        if (strcmp(screen, "menu") != 0) {
-            Session_EnterLobby();
-            Screens_TransitionTo(SCREEN_LOBBY);
-        }
-        if (strcmp(screen, "lobby") == 0) gC->bots = 3;
-        if (strcmp(screen, "game") == 0 || strcmp(screen, "score") == 0 ||
-            strcmp(screen, "match") == 0 || strcmp(screen, "end") == 0) {
-            gC->bots = 3;
-            gC->bestOf = (unsigned char)(screen[0] == 'm' ? 1 : 3);
-            gC->ready = 1;
-            gC->autopilot = 1;
-            Session_Changed();
-        }
+        if (strcmp(screen, "menu") != 0) SetUp(screen);
     }
     /* wait for the round to start before counting frames */
-    if (gC->ready && gC->phase < PHASE_PLAY) {
+    if (gC->ready && gC->phase < PHASE_PLAY &&
+        !Is(screen, " starting ready lobby ")) {
         Screens_Draw();
         return TRUE;
     }
-    if (strcmp(screen, "end") == 0) {
-        static int ended = 0;
-        if (!ended && gC->phase == PHASE_PLAY && frame >= frames) {
-            Session_EndRound(0);
-            ended = 1;
-        }
-    } else if (gC->phase == PHASE_PLAY && strcmp(screen, "game") != 0) {
-        Session_EndRound(0);
-        gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
-    }
+    Stage(screen, frame, frames);
     if (entered) ++frame;
-    if (getenv("BT_SHOT_SERIES") != NULL && entered) {
-        /* "end" follows the round's end, the others start at once */
-        last = 0;
-        if (strcmp(screen, "end") != 0 || frame >= frames) {
-            int r = Series(path, frame);
-            last = r > 0;
-        }
-    } else {
-        last = entered && strcmp(screen, "end") != 0 && frame >= frames;
-        if (last) {
-            /* screens redraw only on change, so ask for a fresh one */
-            Screens_Redraw();
-            Renderer_SaveScreenshot(path);
-        }
+    /* "end" follows the round's end, the others start at once */
+    follows = strcmp(screen, "end") == 0;
+    last = 0;
+    if (getenv("BT_SHOT_SERIES") != NULL) {
+        if (entered && (!follows || frame >= frames))
+            last = Series(path, frame) > 0;
+    } else if (entered && !follows && frame >= frames) {
+        /* screens redraw only on change, so ask for a fresh one */
+        Screens_Redraw();
+        Renderer_SaveScreenshot(path);
+        last = 1;
     }
     Screens_Draw();
     *done = last;

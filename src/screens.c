@@ -52,7 +52,12 @@ void Screens_TransitionTo(ScreenState newScreen)
 
 void Screens_Redraw(void)
 {
-    Enter(gGame.currentScreen);
+    switch (gGame.currentScreen) {
+    case SCREEN_LOADING: Loading_Redraw(); break;
+    case SCREEN_MENU:    Menu_Redraw();    break;
+    case SCREEN_LOBBY:   Lobby_Redraw();   break;
+    case SCREEN_GAME:    Game_Redraw();    break;
+    }
 }
 
 short Screens_Iris(void)
@@ -107,7 +112,7 @@ static int AutoValue(const char *env, const char *key, int fallback)
     const char *p = strstr(env, key);
 
     if (!p || p[strlen(key)] != '=') return fallback;
-    return atoi(p + strlen(key) + 1);
+    return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
 static void Autoplay(void)
@@ -205,6 +210,7 @@ void Screens_Update(void)
     FollowSession();
     Sounds();
     Anim_Tick(gC, gGame.deltaTicks);
+    Anim_Count(Session_Countdown());
 }
 
 void Screens_Draw(void)

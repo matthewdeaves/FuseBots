@@ -60,6 +60,11 @@ check: $(BINS)
 	else \
 	  echo "skipping check_layers.py (needs python3)"; \
 	fi; \
+	if python3 -c 'import lizard' >/dev/null 2>&1; then \
+	  python3 ../tools/code_health.py || fail=1; \
+	else \
+	  echo "skipping code_health.py (needs python3 with lizard)"; \
+	fi; \
 	if command -v python3 >/dev/null 2>&1; then \
 	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \
 	else \

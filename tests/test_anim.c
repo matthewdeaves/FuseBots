@@ -258,20 +258,46 @@ static void TestEasing(void)
     int t;
 
     for (t = -5; t <= 65; t++) {
-        int a = Anim_EaseIn(t, 60, 1000), b = Anim_EaseOut(t, 60, 1000);
+        int a = Anim_EaseIn(t, 60, 1000);
         int h = Anim_Arc(t, 60, 1000), s = Anim_Settle(t, 60, 1000);
-        CHECK(a >= 0 && a <= 1000 && b >= 0 && b <= 1000, "ease range");
+        CHECK(a >= 0 && a <= 1000, "ease range");
         CHECK(h >= 0 && h <= 1000 && s >= 0 && s <= 1000, "arc range");
     }
     CHECK_EQ(Anim_EaseIn(60, 60, 1000), 1000, "ease in ends");
-    CHECK_EQ(Anim_EaseOut(0, 60, 1000), 0, "ease out starts");
     CHECK_EQ(Anim_Settle(0, 60, 1000), 1000, "settle starts high");
     CHECK_EQ(Anim_Settle(60, 60, 1000), 0, "and rests");
+}
+
+static void TestCount(void)
+{
+    short lift;
+    int n, t;
+
+    Setup(ANIM_TIER_FULL);
+    for (n = ANIM_COUNT_MAX; n > 0; n--) {
+        CHECK_EQ(Anim_Count(n), 1, "a new number is announced");
+        CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_ONE + n - 1,
+                 "the number shows");
+        CHECK_EQ(lift, UNIT, "it starts above its place");
+        for (t = 0; t < 60; t++) {
+            Anim_Tick(&c, 1);
+            CHECK_EQ(Anim_Count(n), 0, "announced once");
+            CHECK(Anim_Banner(&lift) && lift >= 0 && lift <= UNIT,
+                  "the drop stays in range");
+        }
+        CHECK_EQ(lift, 0, "it lands");
+    }
+    CHECK_EQ(Anim_Count(0), 0, "no sound for the end of the count");
+    CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_GO, "GO follows the count");
+    CHECK_EQ(Anim_Count(99), 0, "a wild count is ignored");
+    Anim_Tick(NULL, 1);
+    CHECK_EQ(Anim_Count(2), 0, "no count outside a round");
 }
 
 int main(void)
 {
     printf("test_anim\n");
+    TestCount();
     TestWalk();
     TestIdle();
     TestEveryTick();

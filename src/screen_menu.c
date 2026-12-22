@@ -19,6 +19,11 @@ void Menu_Init(void)
     gDirty = TRUE;
 }
 
+void Menu_Redraw(void)
+{
+    gDirty = TRUE;
+}
+
 void Menu_Update(void)
 {
     if (Input_WasKeyPressed(KEY_UP_ARROW) ||
@@ -72,6 +77,8 @@ void Menu_Draw(void)
            gSelection == 0);
     Choice((short)(w * 5 / 8), y, gSelection == 1 ? "> Quit <" : "Quit",
            gSelection == 1);
+    Renderer_DrawPanelBox((short)(w * 2 / 5), (short)(h - small * 3 / 2 - 2),
+                          (short)(w / 5), (short)(small + 4));
     Renderer_DrawText((short)(w / 2), (short)(h - small * 3 / 2),
                       Sound_IsEnabled() ? "M: sound on" : "M: sound off",
                       UI_SMALL, UI_CENTRE, UI_WHITE);

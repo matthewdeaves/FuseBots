@@ -390,7 +390,7 @@ static void SetSuspended(int suspended)
  * HandleEvent -- Process Mac OS events
  *
  * Keyboard input for movement uses GetKeys() polling (input.c),
- * NOT keyDown events. keyDown only used for Cmd-Q quit.
+ * NOT keyDown events. keyDown serves Cmd-Q and catches taps GetKeys missed.
  * Source: Black Art (1996) Ch. 3, all six books agree.
  */
 static void HandleEvent(EventRecord *event)
@@ -425,6 +425,10 @@ static void HandleEvent(EventRecord *event)
 
     case keyDown:
     case autoKey:
+        if (event->what == keyDown && !(event->modifiers & cmdKey)) {
+            Input_KeyDown((unsigned char)
+                          ((event->message & keyCodeMask) >> 8));
+        }
         if (event->modifiers & cmdKey) {
             HandleMenuChoice(MenuKey(
                 (char)(event->message & charCodeMask)));

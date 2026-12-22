@@ -55,6 +55,7 @@ static struct {
     unsigned short round;
     unsigned char  inRound, phase, card;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
+    short          count, countT;       /* the start count and its age */
     short          ix, iy;              /* iris centre */
     short          closeLeft;           /* ticks until the card */
     Fx             fx[ANIM_FX_MAX];
@@ -79,12 +80,6 @@ int Anim_EaseIn(int t, int dur, int range)
     if (dur <= 0) return range;
     t = Clamp(t, dur);
     return (int)((long)range * t / dur * t / dur);
-}
-
-int Anim_EaseOut(int t, int dur, int range)
-{
-    if (dur <= 0) return range;
-    return range - Anim_EaseIn(dur - Clamp(t, dur), dur, range);
 }
 
 int Anim_Arc(int t, int dur, int height)
@@ -212,6 +207,7 @@ static void NewRound(const Core *c)
     g.shakeT = TICKS_MAX;
     g.cardT = g.trophyT = TICKS_MAX;
     g.card = 0;
+    g.count = 0;
     g.ix = (short)(MAP_COLS * UNIT / 2);
     g.iy = (short)(MAP_ROWS * UNIT / 2);
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -338,6 +334,7 @@ void Anim_Tick(const Core *c, short dt)
         Advance(&g.shakeT, dt);
         Advance(&g.cardT, dt);
         Advance(&g.trophyT, dt);
+        Advance(&g.countT, dt);
     }
     if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
     if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
@@ -471,10 +468,25 @@ int Anim_HudLift(int slot, int stat)
     return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
 }
 
+int Anim_Count(int count)
+{
+    if (!g.inRound || count < 0 || count > ANIM_COUNT_MAX) count = 0;
+    if (count == g.count) return 0;
+    /* the count ran out with the round under way */
+    if (!count && g.count && g.phase == PHASE_PLAY) g.goT = 0;
+    g.count = (short)count;
+    g.countT = 0;
+    return count != 0;
+}
+
 int Anim_Banner(short *lift)
 {
     *lift = 0;
     if (!g.inRound) return ANIM_BANNER_NONE;
+    if (g.count) {
+        *lift = (short)Anim_Settle(g.countT, 24, UNIT);
+        return ANIM_BANNER_ONE + g.count - 1;
+    }
     if (g.phase == PHASE_WAIT) {
         *lift = (short)Anim_Settle(g.roundT, 30, UNIT * 2);
         return ANIM_BANNER_READY;

@@ -50,6 +50,11 @@ void Lobby_Init(void)
     Input_SetLocalPlayers(gC->nlocal);
 }
 
+void Lobby_Redraw(void)
+{
+    gDirty = TRUE;
+}
+
 static void Change(int step)
 {
     if (gRow >= ROW_MAP && gRow <= ROW_LEVEL && !Session_Leader()) return;
@@ -110,6 +115,17 @@ static void Address(char *out, unsigned long ip)
     sprintf(out, "%lu.%lu", (ip >> 8) & 255, ip & 255);
 }
 
+/* The player's own name where they have one, or the end of their address. */
+static void PeerLabel(char *out, const Peer *p)
+{
+    if (p->name[0] && strcmp(p->name, "BomberTalk") != 0) {
+        memcpy(out, p->name, NAME_LEN - 1);
+        out[NAME_LEN - 1] = '\0';
+    } else {
+        Address(out, p->ip);
+    }
+}
+
 static void Sit(View *v, int colour, int ready, const char *name)
 {
     int i, k, taken;
@@ -144,7 +160,7 @@ static void Seats(View *v)
         if (!p->used || !p->lobbyAt || p->version != BT_PROTOCOL_VERSION ||
             (p->phase & 0x7F) != PHASE_LOBBY)
             continue;
-        Address(addr, p->ip);
+        PeerLabel(addr, p);
         Sit(v, p->colour & 3, p->ready, addr);
         if (p->nlocal == 2) Sit(v, -1, p->ready, addr);
     }
@@ -187,13 +203,23 @@ static void Gather(View *v)
         else if ((p->phase & 0x7F) == PHASE_OFF) continue;
         else if ((p->phase & 0x7F) != PHASE_LOBBY) state = "in a match";
         else state = p->ready ? "ready" : "choosing";
-        Address(addr, p->ip);
+        PeerLabel(addr, p);
         sprintf(v->lines[v->nlines], "%s: %s", addr, state);
         v->lineColour[v->nlines] = (unsigned char)
             (p->version == BT_PROTOCOL_VERSION ? UI_P0 + (p->colour & 3)
                                                : UI_WARN);
         v->nlines++;
         others++;
+    }
+    if (!others) {
+        static const char *const kJoin[5] = { "To play together,",
+            "start BomberTalk on", "another computer on",
+            "this network. It", "shows up here." };
+
+        for (i = 0; i < 5 && v->nlines < MAX_LINES; i++) {
+            strcpy(v->lines[v->nlines], kJoin[i]);
+            v->lineColour[v->nlines++] = UI_WHITE;
+        }
     }
     Seats(v);
     v->iris = Screens_Iris();
@@ -210,6 +236,15 @@ static void Gather(View *v)
         v->status = "Starts when all are ready";
 }
 
+/* Cut a name from the end until it is no wider than `width`. */
+static void Fit(char *name, short width)
+{
+    size_t n = strlen(name);
+
+    while (n > 3 && Renderer_TextWidth(name, UI_SMALL) > width)
+        name[--n] = '\0';
+}
+
 static void Value(const View *v, int row, char *out)
 {
     switch (row) {
@@ -223,6 +258,14 @@ static void Value(const View *v, int row, char *out)
     }
 }
 
+/* Text that stands on the picture gets a box, to stay readable. */
+static void Backing(short y, short textW, short h)
+{
+    short w = (short)(textW + gGame.tileSize / 2);
+
+    Renderer_DrawPanelBox((short)((gGame.winWidth - w) / 2), y, w, h);
+}
+
 /* The options on the left, who is here on the right, equally wide. */
 void Lobby_Draw(void)
 {
@@ -230,10 +273,13 @@ void Lobby_Draw(void)
     char value[24];
     short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
     short margin, line, y, i, colour, top, width, left, right, floor;
+    const char *hint;
 
     Gather(&v);
+    /* Gather() clears it first, so the padding compares equal too */
+    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
-    gShown = v;
+    memcpy(&gShown, &v, sizeof(v));
     gDirty = FALSE;
 
     margin = (short)(w / 20);
@@ -245,6 +291,8 @@ void Lobby_Draw(void)
 
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
+    Backing((short)(h / 104), Renderer_TextWidth("Lobby", UI_BIG),
+            Renderer_LineHeight(UI_BIG));
     Renderer_DrawText((short)(w / 2), (short)(h / 52), "Lobby", UI_BIG,
                       UI_CENTRE, UI_ACCENT);
     Renderer_DrawPanelBox(left, (short)(top - h / 70), width,
@@ -269,6 +317,7 @@ void Lobby_Draw(void)
     }
     Renderer_DrawText((short)(right + width / 2), top, "Players", UI_NORMAL,
                       UI_CENTRE, UI_DIM);
+    /* no line wider than the panel */
     for (i = 0; i < v.nlines; i++) {
         Renderer_DrawText((short)(right + margin / 3),
                           (short)(top + (i + 1) * line), v.lines[i], UI_SMALL,
@@ -281,22 +330,31 @@ void Lobby_Draw(void)
         short cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
 
         if (v.seatPose[i] < 0) continue;
+        Fit(v.seatName[i], (short)(w / 7 - ts / 4));
         Renderer_DrawActor(v.seatColour[i], (short)(cx - ts / 2),
                            (short)(floor - (long)v.seatLift[i] * ts / UNIT),
                            v.seatPose[i]);
-        Renderer_DrawText(cx, (short)(floor + ts + h / 100), v.seatName[i],
+        y = (short)(floor + ts + h / 100);
+        Renderer_DrawPanelBox((short)(cx - w / 14 + 2), (short)(y - 2),
+                              (short)(w / 7 - 4),
+                              (short)(Renderer_LineHeight(UI_SMALL) + 4));
+        Renderer_DrawText(cx, y, v.seatName[i],
                           UI_SMALL, UI_CENTRE,
                           (short)(UI_P0 + v.seatColour[i]));
     }
 
     y = (short)(h - Renderer_LineHeight(UI_SMALL) * 2 - h / 104);
+    hint = v.soundOn ? "Return: ready  Esc: back  M: mute"
+                     : "Return: ready  Esc: back  M: sound";
+    i = Renderer_TextWidth(hint, UI_SMALL);
+    if (Renderer_TextWidth(v.status, UI_SMALL) > i)
+        i = Renderer_TextWidth(v.status, UI_SMALL);
+    Backing((short)(y - 3), i, (short)(Renderer_LineHeight(UI_SMALL) * 2 + 6));
     Renderer_DrawText((short)(w / 2), y, v.status, UI_SMALL, UI_CENTRE,
                       UI_WHITE);
     Renderer_DrawText((short)(w / 2),
                       (short)(y + Renderer_LineHeight(UI_SMALL)),
-                      v.soundOn ? "Return: ready  Esc: back  M: mute"
-                                : "Return: ready  Esc: back  M: sound",
-                      UI_SMALL, UI_CENTRE, UI_DIM);
+                      hint, UI_SMALL, UI_CENTRE, UI_DIM);
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
