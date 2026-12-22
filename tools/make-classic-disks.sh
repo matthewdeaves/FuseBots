@@ -72,10 +72,11 @@ truncate -s 20M hd.dsk
 hformat -l FuseBots hd.dsk >/dev/null
 hmount hd.dsk >/dev/null
 hmkdir "System Folder"
-put SE.bin "FuseBots (Mac SE)"
-put 68K.bin "FuseBots (68K colour)"
-put PPC-MacTCP.bin "FuseBots (PPC MacTCP)"
-put PPC-OT.bin "FuseBots (PPC Open Transport)"
+# short names: System 6 sets the icons close together
+put SE.bin "FuseBots SE"
+put 68K.bin "FuseBots 68K"
+put PPC-MacTCP.bin "FuseBots PPC"
+put PPC-OT.bin "FuseBots PPC OT"
 hls -ld -i ":System Folder" | grep -qE '^ *16 ' || { echo "System Folder is not folder 16" >&2; exit 1; }
 hcd "System Folder"
 hcopy -m System.bin :System

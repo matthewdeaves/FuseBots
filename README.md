@@ -46,6 +46,9 @@ on, sudden death fills the edges with walls.
 | BlueSCSI | `HD1_FuseBots.hda`: copy it to the SD card |
 | Mini vMac | `FuseBots-20MB.dsk` |
 
+The last two hold all four classic versions. `FuseBots PPC` is for MacTCP and
+`FuseBots PPC OT` is for Open Transport.
+
 The Mac OS X app is one download for all three kinds of Mac, and Apple has
 notarised it, so a new Mac will open it.
 
