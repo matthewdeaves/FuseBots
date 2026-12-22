@@ -1,0 +1,38 @@
+# The Mac SE version
+
+The aim: somebody walks past a Mac SE and stops to look. One bit, 512 x 342, 8 MHz, and it should look drawn for that screen, not converted to it.
+
+## Size
+
+24 px tiles. Field 360 x 312, panel 152 x 312: the full 512 px width, and all the height under the menu bar. The window has no title bar.
+24 px is 2.25 times the pixels of the old 16 px tiles, and still starts on a byte. Characters are 24 x 36.
+The same tier serves any Mac with a 512 px wide screen or a screen set to black and white.
+
+## Drawing
+
+- **Three values only.** White floor, black shapes, and one or two patterns kept for walls and shadow. A 50% grey next to detail turns to mush.
+- **Shape first.** Each character is known by its outline alone: antenna, ears, headphones, cone. Solid black outline, then a 1 px white halo in the
+  mask, so it stands out on any tile.
+- **Tell players apart without colour:** outline plus one body fill each: white, black, stripes, and dots or checks.
+- **Light from the top left**, as in the other versions: white edges on that side, black weight on the other.
+- **Themes differ by pattern and shape:** hedges and flowers, rivets and plates, ice cracks and snow.
+- **Pixels placed by script or by hand at final size.** Renders may guide a pose; they are never scaled down into sprites.
+- **Pictures** (title, backdrops): made at 512 x 312 with Atkinson dithering, crisp drawn outlines on top and clean areas behind text.
+- **Type:** Chicago and Geneva at their own sizes, black on white or reversed.
+
+## Motion
+
+Every beat in `animation.md`, plus things one bit does very well:
+
+- Flame alternates between two hard-edged shapes, white-hot in the middle with a ragged black edge.
+- A bomb inverts for its last flashes. A broken block bursts into solid chips.
+- Death: a short invert, then the character falls apart in 8 frames.
+- Round start and end: an iris in large steps, centred on your own player at the start and on the winner at the end.
+- Title: sparks run along the fuse, eyes blink; only those small areas are redrawn.
+- No flicker: everything is composed off screen, and only changed areas are copied.
+- No full-screen or rapid large-area flashing: at most three flashes a second.
+
+## Budget, to be measured on the real machine
+
+At least 10 frames a second with four players and explosions, aiming for 15. Fits its memory partition on a 4 MB Mac with System 6 and MacTCP.
+An emulator can prove that it runs and looks right, not that it is fast enough.

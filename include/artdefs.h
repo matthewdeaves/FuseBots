@@ -2,7 +2,7 @@
  * artdefs.h -- Sprite sheet layout shared by the art pipeline and renderers.
  *
  * Every sheet is a grid of equal cells. T is the tier's tile size: 64 (SDL),
- * 32 (colour classic), 16 (Mac SE). The same column/row numbers are valid on
+ * 32 (colour classic), 24 (Mac SE). The same column/row numbers are valid on
  * every tier. tools/art/ must emit exactly this layout.
  * Pure constants: no Toolbox, usable from host tests.
  */
@@ -97,7 +97,12 @@
 #define ART_PIC_BACKDROP    1   /* quiet background for lobby and scores */
 #define ART_PICS            2
 
-/* The window is the 15 x 13 tile field plus a panel to its right. */
-#define ART_PANEL_TILES     5   /* window is 20 x 13 tiles */
+/* The window is the 15 x 13 tile field plus a panel to its right: 5 tiles
+ * wide, but 152 px on the Mac SE, where field and panel fill the 512 px
+ * screen. Drawing code takes the panel as winWidth - playWidth. */
+#define ART_PANEL_TILES     5
+#define ART_SE_PANEL_W      152
+#define ART_SE_WIN_W        512
+#define ART_SE_WIN_H        312
 
 #endif /* ARTDEFS_H */

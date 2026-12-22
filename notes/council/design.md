@@ -1,7 +1,7 @@
 # Design checks
 
 `!` = serious. Answer `<id> pass|fail|n/a <frame or file:line> <8 words>`. Judge each tier as its own machine: SDL (64 px), colour classic
-(32 px, 256 colours), Mac SE (16 px, black and white). Most effort goes to P1, P2 and P6.
+(32 px, 256 colours), Mac SE (24 px, black and white; see ../mac-se-art.md). Most effort goes to P1, P2 and P6.
 
 ## P1 Reading the field at a glance
 - P1.1 ! In a busy frame a player cannot be told from the floor, blocks or another player, at real size, including in 1-bit
@@ -30,6 +30,7 @@
 ## P4 Craft
 - P4.1 Light, outline or perspective differs between sprites that share a screen
 - P4.2 A small tier looks like a shrunken render, not pixels made for that size
+- P4.6 The SE shows a grey mush, flicker or unused screen where black, white and pattern could be bold
 - P4.3 Tile seams, repeated patterns or halos show
 - P4.4 Theme, characters, title and type do not look like one game
 - P4.5 ! A character, tune, logo or layout is recognisably another game's
