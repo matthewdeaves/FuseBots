@@ -17,7 +17,7 @@ import flame
 import se_art
 import se_pics
 import sparks
-from common import (A, BIG_POSES, GFX, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
+from common import (A, GFX, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
                     resize)
 
 MAGENTA = (255, 0, 255)
@@ -152,15 +152,12 @@ def fit_colour(c):
         _fitted[c, p] = (k, dx, oy)
 
 
-def fitted_actor(c, pose, big_render=False):
+def fitted_actor(c, pose):
     """A bomber placed in its cell: (image, flames as (x, y, r) in its pixels)."""
     if (c, pose) not in _fitted:
         fit_colour(c)
     k, dx, oy = _fitted[c, pose]
-    name = "%s_%d_%02d" % ("big" if big_render else "actor", c, pose)
-    src, w, h, flames = actor_render(name)
-    if big_render:              # the same pose rendered twice as fine
-        dx, oy = 2 * dx, 2 * oy
+    src, w, h, flames = actor_render("actor_%d_%02d" % (c, pose))
     big = resize(src, (int(round(src.width * k)), int(round(src.height * k))))
     left, top = int(round((w - big.width) / 2.0 + dx)), int(round(oy))
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -204,28 +201,39 @@ def rendered_players(t):
     return s
 
 
+BIG_FIT = 0.93      # every podium render shrunk alike: room for the flames
+
+
 def rendered_bigbots(t):
+    """The podium's robots, face on. The render is the cell, so every column
+    is at one size and stands on one floor: nothing is fitted."""
     s = blank_sheet("bigbots", t)
     bt = t * big_scale(t)
     size = (bt, bt * 3 // 2)
     for c in range(A["ART_COLOURS"]):
-        for i, p in enumerate(BIG_POSES):
-            fitted, flames = fitted_actor(c, p, True)
-            im = resize(fitted, size)
+        for col in range(A["ART_BIG_COLS"]):
+            name = "big_%d_%02d" % (c, col)
+            src = load_render(name)
+            w, h = int(src.width * BIG_FIT), int(src.height * BIG_FIT)
+            left, top = (src.width - w) // 2, src.height - h
+            flames = [(left + x * w, top + y * h, r * w) for x, y, r in sparks.load(name)]
+            fitted = Image.new("RGBA", src.size)
+            fitted.paste(src.resize((w, h), Image.LANCZOS), (left, top))
+            src = fitted
+            im = resize(src, size)
+            box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
             if t >= 64:
                 im = outline(punch(im, 1.06, 1.08, 40), 2.0)
-                box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
-                lift = 1.0
-                if p >= A["ART_POSE_WIN"]:
-                    lift = max(0.6, 1.0 - max(0, size[1] - bt * 0.12 - box[3]) / (bt * 0.5))
-                shadow = contact_shadow(size, bt * 0.5, size[1] - bt * 0.14, bt * 0.33 * lift,
-                                        bt * 0.12 * lift, 120)
+                # the contact shadow shrinks while the winner is off the floor
+                lift = max(0.55, 1.0 - max(0, size[1] - bt * 0.06 - box[3]) / (bt * 0.3))
+                shadow = contact_shadow(size, bt * 0.5, size[1] - bt * 0.05, bt * 0.36 * lift,
+                                        bt * 0.06 * lift, 130)
                 shadow.alpha_composite(im)
                 im = shadow
             else:
                 im = hard_outline(punch(im, 1.12, 1.15, 100))
-            burn(im, flames, fitted, 97 * c + p, t >= 64, 2)
-            put(s, "bigbots", t, i, c, im)
+            burn(im, flames, src, 97 * c + col, t >= 64, 2)
+            put(s, "bigbots", t, col, c, im)
     return s
 
 

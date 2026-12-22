@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import flame
-from common import A, BIG_POSES, blank_sheet, dilate, put
+from common import A, blank_sheet, dilate, put
 
 T = 24
 K, W = 0, 255
@@ -652,8 +652,8 @@ def bigbots():
     import se_actors
     s = blank_sheet("bigbots", T)
     for c in range(A["ART_COLOURS"]):
-        for i, pose in enumerate(BIG_POSES):
-            put(s, "bigbots", T, i, c, se_actors.big_image(c, pose))
+        for col in range(A["ART_BIG_COLS"]):
+            put(s, "bigbots", T, col, c, se_actors.podium_image(c, col))
     return s
 
 

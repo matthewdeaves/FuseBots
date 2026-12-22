@@ -660,6 +660,20 @@ int Anim_DancePose(void)
     return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
 }
 
+int Anim_LoserPose(int seat, int clap)
+{
+    /* slumped, a long sigh, then a sporting round of applause */
+    static const unsigned char kStep[16] = {
+        0, 0, 0, 0, 1, 1, 0, 0, 2, 3, 2, 3, 2, 3, 0, 0
+    };
+    /* a slow machine redraws less often */
+    static const unsigned char kTicks[3] = { 18, 14, 12 };
+    int k = kStep[(g.loop / kTicks[g.tier] + seat * 5) & 15];
+
+    if (k > 1 && !clap) k = 0;
+    return ART_CARD_LOSE + k;
+}
+
 /* A small machine moves fewer pieces, less often: every step redraws the
  * card. */
 int Anim_ConfettiStep(void)
@@ -703,15 +717,21 @@ short Renderer_BigColumn(short pose)
 {
     /* the dance has six poses, the big jump four */
     static const unsigned char kJump[ART_WIN_FRAMES] = { 0, 1, 2, 2, 3, 0 };
+    /* breathe, blink, and the two looks round, which are not seen face on */
+    static const unsigned char kIdle[ART_IDLE_FRAMES] = { 2, 1, 0, 0 };
 
-    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES) {
-        int f = pose - ART_POSE_IDLE;
-
-        return (short)(ART_BIG_IDLE + (f < ART_BIG_IDLE_FRAMES ? f : 0));
-    }
+    if (pose >= ART_CARD_LOSE && pose < ART_CARD_LOSE + ART_BIG_LOSE_FRAMES)
+        return (short)(ART_BIG_LOSE + pose - ART_CARD_LOSE);
+    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES)
+        return (short)(ART_BIG_IDLE + kIdle[pose - ART_POSE_IDLE]);
     if (pose >= ART_POSE_WIN && pose < ART_POSE_WIN + ART_WIN_FRAMES)
         return (short)(ART_BIG_WIN + kJump[pose - ART_POSE_WIN]);
     return (short)(pose == ART_POSE_STAND(DIR_DOWN) ? ART_BIG_IDLE : -1);
+}
+
+short Renderer_SmallPose(short pose)
+{
+    return (short)(pose >= ART_CARD_LOSE ? ART_POSE_DEATH + 1 : pose);
 }
 
 /* ---- Menu and lobby ---- */

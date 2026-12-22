@@ -1470,7 +1470,7 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
 
     if (col < 0) {
         Renderer_DrawActor(colour, (short)(cx - t / 2), (short)(bottom - t),
-                           pose);
+                           Renderer_SmallPose(pose));
         return;
     }
     DrawSprite(SHEET_BIG, (short)(col * 2), (short)(colour & 3),

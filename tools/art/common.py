@@ -35,9 +35,6 @@ SHEETS = {
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
     "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
 }
-# the player pose in each column of bigbots
-BIG_POSES = [A["ART_POSE_IDLE"] + i for i in range(A["ART_BIG_IDLE_FRAMES"])] + \
-    [A["ART_POSE_WIN"] + i for i in range(A["ART_BIG_WIN_FRAMES"])]
 # the order is the game's sheet number; fx and shield came later and take the
 # next free resource ids (resources.py)
 SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"]

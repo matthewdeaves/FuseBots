@@ -184,7 +184,11 @@ def rock(r, loc, m, jitter, seed, scale=(1, 1, 1), parent=None):
 
 # ---------------------------------------------------------------- stage
 
-def stage(w_units, h_units, look, tilt, res_w, res_h, transparent=True, exposure=0.0, ambient=0.55):
+SUNS = (((-0.60, 0.20, 0.72), 3.1, (1.0, 0.95, 0.86), 12),      # key: top left
+        ((0.55, -0.75, 0.35), 0.8, (0.72, 0.82, 1.0), 30))      # cool front fill
+
+def stage(w_units, h_units, look, tilt, res_w, res_h, transparent=True, exposure=0.0, ambient=0.55,
+          lights=None):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -221,8 +225,8 @@ def stage(w_units, h_units, look, tilt, res_w, res_h, transparent=True, exposure
         o.rotation_mode = "QUATERNION"
         o.rotation_quaternion = Vector(vec).normalized().to_track_quat("Z", "Y")
 
-    sun((-0.60, 0.20, 0.72), 3.1, (1.0, 0.95, 0.86), 12)    # key: top left
-    sun((0.55, -0.75, 0.35), 0.8, (0.72, 0.82, 1.0), 30)    # cool front fill
+    for vec, strength, colour, angle in lights or SUNS:
+        sun(vec, strength, colour, angle)
     wd = bpy.data.worlds.new("w")
     sc.world = wd
     wd.use_nodes = True
@@ -289,6 +293,9 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
         elif mood == "happy":
             rod((x - 0.055, y, fz - 0.035), (x, y, fz + 0.045), 0.02, glow, head)
             rod((x, y, fz + 0.045), (x + 0.055, y, fz - 0.035), 0.02, glow, head)
+        elif mood == "sad":     # lids drooping outwards
+            rod((x - s * 0.052, y, fz + 0.028), (x + s * 0.052, y, fz - 0.032), 0.019, glow, head)
+            sphere(1.0, (x - s * 0.008, y + 0.012, fz - 0.046), glow, (0.028, 0.022, 0.030), head, seg=16)
         elif mood == "blink":
             rod((x - 0.052, y, fz - 0.012), (x + 0.052, y, fz - 0.012), 0.015, glow, head)
         else:
@@ -296,12 +303,15 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
 
 
 SPARKS = []             # (parent, point, radius): where this picture's fuses burn
+FUSE = [1.0]            # how long the cords are, as a share of the usual
 
 
 def fuse(points, parent, size=0.16):
     """A short brown cord through `points`. The flame at its end is not
     modelled: render() notes where it lands and sparks.py draws it."""
     cord, twist = mat("b06c22", 0.8), mat("5c3210", 0.8)
+    root = Vector(points[0])
+    points = [tuple(root + (Vector(p) - root) * FUSE[0]) for p in points]
     for i, (a, b) in enumerate(zip(points, points[1:])):
         rod(a, b, 0.052, cord if i % 2 == 0 else twist, parent)
         sphere(0.054, b, cord, parent=parent, seg=10)
@@ -395,6 +405,12 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
             hand = (s * 0.35, -0.02, 0.70)
         elif arms == "out":
             hand = (s * 0.37, -0.02, 0.36)
+        elif arms == "limp":
+            hand = (s * 0.27, -0.07, 0.13)
+        elif arms == "apart":           # about to clap
+            hand = (s * 0.37, -0.22, 0.43)
+        elif arms == "clap":
+            hand = (s * 0.088, -0.34, 0.36)
         else:
             sw = 0.0
             if step:
@@ -403,7 +419,16 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
                 sw = swing * -s
             hand = (s * 0.31, -sw, 0.22 + abs(sw) * 0.4)
         rod((s * 0.17, 0, 0.36), hand, 0.045, foot, body)
-        sphere(0.082, hand, shell, parent=body)
+        if arms in ("apart", "clap"):       # in the darker shade, to show against the chest
+            sphere(0.105, hand, trim, parent=body)
+        else:
+            sphere(0.082, hand, shell, parent=body)
+    if arms == "clap":                      # the smack
+        spark = mat("ffe25a", 0.4, emit=1.4)
+        for a in (-1.75, -1.3, 1.3, 1.75):
+            d = Vector((math.sin(a), 0, math.cos(a)))
+            at = Vector((0, -0.42, 0.33))
+            rod(at + d * 0.25, at + d * 0.36, 0.022, spark, body)
     neck = empty((headoff[0], headoff[1], 0.38 + headoff[2]), body)
     neck.rotation_euler = headrot
     make_head(c, mood, neck, lag)
@@ -438,8 +463,6 @@ def puffs(seed, n, spread, z, r):
 
 # one walk cycle: (left foot y, lift), (right foot y, lift), body bob, squash, arm swing, lag up
 ART_POSE_IDLE = 28
-# reduce.py's BIG_POSES: idle 0..2, then the jump of the win dance
-BIG_POSES = (28, 29, 30, 40, 41, 42, 43)
 WALK = [
     ((-0.13, 0.00), (0.13, 0.02), 0.000, 1.00, 0.15, 0.000),     # contact
     ((-0.07, 0.00), (0.10, 0.09), -0.030, 0.92, 0.09, 0.050),    # down: squash
@@ -503,6 +526,55 @@ def actor(c, pose):
                 make_bot(c, 0.0, 0, "blink", "out", squash=0.76, lag=(0, 0, 0.10))
             else:
                 make_bot(c, 0.0, 0, "happy", "out", squash=1.05, lag=(0, 0, -0.04))
+    return build
+
+
+# ---- the podium: face on, at the robot's own height (artdefs.h ART_BIG_*)
+
+PODIUM_W = 1.18             # the cell, in tiles of the models' world
+PODIUM_H = 1.77
+PODIUM_FUSE = 0.6           # shorter cords, so the flame stays in the cell
+PODIUM_FLOOR = -0.045       # the bottom of the cell, just under the soles
+PODIUM_TILT = math.radians(86)
+PODIUM_SUNS = (((-0.55, -0.50, 0.66), 2.7, (1.0, 0.95, 0.86), 14),     # stage key
+               ((0.70, -0.65, 0.15), 0.8, (0.72, 0.82, 1.0), 30),      # cool fill
+               ((0.40, 0.70, 0.60), 2.4, (0.80, 0.88, 1.0), 8))        # rim from behind
+
+
+def podium_stage():
+    mid = PODIUM_FLOOR + PODIUM_H / 2.0
+    stage(PODIUM_W, PODIUM_H, (0, 0, mid / math.sin(PODIUM_TILT)), PODIUM_TILT,
+          int(PPT * PODIUM_W), int(PPT * PODIUM_H), ambient=0.55, lights=PODIUM_SUNS)
+
+
+HAPPY = dict(mood="happy", arms="up")
+SLUMP = dict(mood="sad", arms="limp", squash=0.93, headoff=(0.0, -0.02, -0.035),
+             headrot=(0.20, -0.08, 0.0), lag=(0.045, -0.03, -0.09))
+# one per column of the sheet
+PODIUM = (
+    dict(),                                                             # rest
+    dict(mood="blink"),
+    dict(squash=0.95, lag=(0.0, 0.0, 0.035)),                           # breathe
+    dict(HAPPY, arms="out", squash=0.83, lag=(0.0, 0.0, 0.07)),         # crouch
+    dict(HAPPY, squash=1.05, lift=0.05, lag=(0.0, 0.0, -0.05)),         # rise
+    dict(HAPPY, squash=1.0, lift=0.09, lag=(0.02, 0.0, 0.0), feet=((-0.08, 0.05), (-0.08, 0.05))),
+    dict(HAPPY, squash=0.89, lag=(0.0, 0.0, 0.08)),                     # land
+    SLUMP,
+    dict(SLUMP, mood="blink", squash=0.87, headoff=(0.0, -0.03, -0.06),  # sigh
+         headrot=(0.29, -0.10, 0.0), lag=(0.055, -0.03, -0.11)),
+    dict(arms="apart", headrot=(0.0, -0.09, 0.0), lag=(0.03, 0.0, 0.0)),        # clap: hands apart
+    dict(arms="clap", mood="happy", squash=0.95, headrot=(0.04, 0.07, 0.0), lag=(-0.03, 0.0, 0.02)),
+)
+
+
+def podium(c, col):
+    def build():
+        podium_stage()
+        FUSE[0] = PODIUM_FUSE
+        try:
+            make_bot(c, **PODIUM[col])
+        finally:
+            FUSE[0] = 1.0
     return build
 
 
@@ -1242,8 +1314,8 @@ def main():
         for p in range(50):
             job("actor_%d_%02d" % (c, p), actor(c, p))
     for c in range(4):            # the lobby and score screens: the same poses, twice as fine
-        for p in BIG_POSES:
-            job("big_%d_%02d" % (c, p), finer(actor(c, p)))
+        for col in range(len(PODIUM)):
+            job("big_%d_%02d" % (c, col), finer(podium(c, col)))
     for f in range(8):
         job("bomb_%d" % f, bomb_job(f))
     for k in range(6):

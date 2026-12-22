@@ -6,6 +6,7 @@
 #include <string.h>
 #include "anim.h"
 #include "artdefs.h"
+#include "renderer.h"
 #include "test_util.h"
 
 static Core c;
@@ -418,6 +419,39 @@ static void TestShield(void)
     CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "or carry a shield");
 }
 
+static void TestPodium(void)
+{
+    int n, seat, k, seen[ART_BIG_LOSE_FRAMES] = { 0 }, differ = 0;
+    short col;
+
+    Setup(ANIM_TIER_FULL);
+    for (n = 0; n < 600; n++) {
+        int poses[MAX_PLAYERS];
+
+        Anim_Tick(&c, 1);
+        for (seat = 0; seat < MAX_PLAYERS; seat++) {
+            poses[seat] = Anim_LoserPose(seat, 1);
+            k = poses[seat] - ART_CARD_LOSE;
+            CHECK(k >= 0 && k < ART_BIG_LOSE_FRAMES, "loser pose");
+            seen[k & 3] = 1;
+            col = Renderer_BigColumn((short)poses[seat]);
+            CHECK_EQ(col, ART_BIG_LOSE + k, "loser column");
+            CHECK(Anim_LoserPose(seat, 0) - ART_CARD_LOSE < 2,
+                  "nothing to clap in a draw");
+        }
+        if (poses[0] != poses[1]) differ = 1;
+    }
+    CHECK(seen[0] && seen[1] && seen[2] && seen[3], "slump, sigh, clap");
+    CHECK(differ, "losers move out of step");
+    for (n = 0; n < ART_POSES; n++) {
+        col = Renderer_BigColumn((short)n);
+        CHECK(col < ART_BIG_COLS, "column on the sheet");
+        CHECK_EQ(Renderer_SmallPose((short)n), n, "a real pose stays");
+    }
+    CHECK_EQ(Renderer_SmallPose(ART_CARD_LOSE), ART_POSE_DEATH + 1,
+             "without the big art");
+}
+
 int main(void)
 {
     printf("test_anim\n");
@@ -432,5 +466,6 @@ int main(void)
     TestEasing();
     TestShield();
     TestShieldMark();
+    TestPodium();
     return TEST_RESULT();
 }

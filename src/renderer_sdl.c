@@ -1192,7 +1192,8 @@ static int BigBlit(short colour, int x, int y, int w, short pose)
 {
     short col = Renderer_BigColumn(pose);
 
-    if (col < 0 || w < gGame.tileSize * ART_BIG_SCALE_SDL) return 0;
+    /* at twice the tile and up: the losers on the card too */
+    if (col < 0 || w < gGame.tileSize * ART_BIG_SCALE_CLASSIC) return 0;
     return Blit(SHEET_BIG, col, colour & 3, x, y, w, w * 3 / 2);
 }
 
@@ -1203,10 +1204,12 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
     int x = cx - w / 2;
 
     if (gSDL == NULL) return;
-    if (pose < 0 || pose >= ART_POSES) pose = 0;
-    Shadow(cx, bottom - w / 8, w * 7 / 8, w * 3 / 8);
-    if (!BigBlit(colour, x, bottom - w * 3 / 2, w, pose) &&
-        !Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+    if (pose < 0) pose = 0;
+    Shadow(cx, bottom - w / 16, w * 7 / 8, w / 4);
+    if (BigBlit(colour, x, bottom - w * 3 / 2, w, pose)) return;
+    pose = Renderer_SmallPose(pose);
+    if (pose >= ART_POSES) pose = 0;
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
               ART_PLAYER_ROW(colour & 3, pose), x, bottom - w * 3 / 2, w,
               w * 3 / 2))
         Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),

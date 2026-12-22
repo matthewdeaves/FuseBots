@@ -154,6 +154,8 @@ short Renderer_ActorScale(short times);
  * shows a player pose in Renderer_DrawActorBig, or -1 where only the player
  * sheet has it. Shared code (anim.c), so every renderer animates alike. */
 short Renderer_BigColumn(short pose);
+/* The player sheet's pose that stands in for one only the big art has. */
+short Renderer_SmallPose(short pose);
 
 /* A piece of confetti, a filled w x h slip with its top left at (x, y), in
  * window pixels; colour UI_P0 + 0..3 (black or white on a 1-bit screen). */

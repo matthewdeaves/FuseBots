@@ -21,8 +21,9 @@ typedef struct {
 
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
-    short round, over, matchOver, referee, dance, trophy, iris, confetti;
+    short round, over, matchOver, referee, trophy, iris, confetti;
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
+    short pose[MAX_PLAYERS];
 } Card;
 
 /* a cell of the floor with something to draw in it */
@@ -381,24 +382,6 @@ static void DrawField(void)
 
 /* ---- Score and match-over cards ---- */
 
-static void CardNow(Card *now)
-{
-    int over = gC->phase == PHASE_MATCH;
-    int i;
-
-    memset(now, 0, sizeof(*now));
-    now->round = (short)gC->round;
-    now->over = (short)over;
-    now->matchOver = gC->matchOver;
-    now->referee = (short)Session_IsReferee();
-    now->dance = (short)Anim_DancePose();
-    now->trophy = over ? (short)Anim_TrophyLift() : 0;
-    now->iris = Screens_Iris();
-    now->confetti = (short)Anim_ConfettiStep();
-    for (i = 0; i < MAX_PLAYERS; i++)
-        now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
-}
-
 /* How many play, and who the card calls the winner: of the round, or, once
  * the match is over, whoever alone has the most. */
 static short CardWinner(int over, short *players)
@@ -418,6 +401,30 @@ static short CardWinner(int over, short *players)
     }
     *players = n;
     return (short)(over && (leaders != 1 || !best) ? WINNER_DRAW : winner);
+}
+
+static void CardNow(Card *now)
+{
+    int over = gC->phase == PHASE_MATCH;
+    short players, winner;
+    int i;
+
+    memset(now, 0, sizeof(*now));
+    now->round = (short)gC->round;
+    now->over = (short)over;
+    now->matchOver = gC->matchOver;
+    now->referee = (short)Session_IsReferee();
+    winner = CardWinner(over, &players);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE) continue;
+        now->pose[i] = (short)(winner == i
+            ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
+    }
+    now->trophy = over ? (short)Anim_TrophyLift() : 0;
+    now->iris = Screens_Iris();
+    now->confetti = (short)Anim_ConfettiStep();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
 }
 
 static void CardTitle(int over, short winner)
@@ -484,8 +491,8 @@ static void CardTrophies(int i, short cx, short y, const Card *now)
     }
 }
 
-/* A player on their podium: the winner large, higher and dancing, the others
- * seeing stars. */
+/* A player on their podium, face on: the winner large, higher and cheering,
+ * the others slumped or applauding. */
 static void CardPlayer(int i, short cx, short top, int won, const Card *now)
 {
     short ts = gGame.tileSize, column = (short)(gGame.winWidth / MAX_PLAYERS);
@@ -507,12 +514,11 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
         height = (short)(height + ts / 2);
     }
     text = (short)(top + ts / 6 + 3);
-    bottom = (short)(top + Renderer_ActorScale(times) * ts / 10);
+    /* the soles just into the slab's top face */
+    bottom = (short)(top + Renderer_ActorScale(times) * ts / 16);
     SlotName(i, name);
     Screens_Podium(cx, top, (short)(column - gGame.winWidth / 40), height);
-    Renderer_DrawActorBig(gC->a[i].colour, cx, bottom,
-                          won ? now->dance : (short)(ART_POSE_DEATH + 1),
-                          times);
+    Renderer_DrawActorBig(gC->a[i].colour, cx, bottom, now->pose[i], times);
     Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
     if (gC->a[i].kind == KIND_BOT)
@@ -598,7 +604,7 @@ static short PieceRects(UiRect *out)
     return i;
 }
 
-/* A player's column of the card, from the dancing winner's head down. */
+/* A player's column of the card, from the jumping winner's head down. */
 static void ColumnRect(short i, short players, UiRect *out)
 {
     short column = (short)(gGame.winWidth / MAX_PLAYERS);
@@ -620,14 +626,14 @@ static short ColumnChanges(const Card *now, short players, short winner,
     short i, n = 0;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        int mine = winner == i && (now->dance != gCard.dance ||
-                                   now->trophy != gCard.trophy);
+        int mine = winner == i && now->trophy != gCard.trophy;
 
         if (gC->a[i].kind == KIND_NONE) continue;
-        if (mine || now->score[i] != gCard.score[i] ||
+        if (mine || now->pose[i] != gCard.pose[i] ||
+            now->score[i] != gCard.score[i] ||
             now->lift[i] != gCard.lift[i]) {
             ColumnRect(i, players, &out[n]);
-            if (mine && now->trophy != gCard.trophy)
+            if (mine)
                 out[n].top = 0;         /* it drops from the very top */
             n++;
         }
@@ -636,7 +642,7 @@ static short ColumnChanges(const Card *now, short players, short winner,
 }
 
 /*
- * What of the card shown has changed, as rects: confetti, the winner dancing,
+ * What of the card shown has changed, as rects: confetti, the players moving,
  * a trophy. 0 if it is something else, and the whole card is due.
  */
 static short CardChanges(const Card *now, short players, short winner,
@@ -648,7 +654,7 @@ static short CardChanges(const Card *now, short players, short winner,
     short i, n = 0, pieces;
     int confetti = !gCardShown || now->confetti != gCard.confetti;
 
-    same.dance = gCard.dance;
+    memcpy(same.pose, gCard.pose, sizeof(same.pose));
     same.trophy = gCard.trophy;
     same.confetti = gCard.confetti;
     memcpy(same.score, gCard.score, sizeof(same.score));
