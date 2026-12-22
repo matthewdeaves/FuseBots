@@ -41,8 +41,9 @@
 #define READY_TIMEOUT_TICKS 300
 #define LIVENESS_TICKS      300
 #define SUSPECT_TICKS       120
+#define STALL_TICKS         900  /* in a match, nothing from the referee */
 #define LOBBY_SEND_TICKS    60
-#define LOBBY_FORGET_TICKS  300
+#define LOBBY_FORGET_TICKS  600  /* ten lost datagrams in a row */
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
@@ -177,6 +178,7 @@ typedef struct {
     long          now;
     long          phaseStart, playStart, lastLobby, lastSync, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
+    long          refHeard;      /* last round message from the referee */
     long          closeAt;
 
     /* local input for this tick */

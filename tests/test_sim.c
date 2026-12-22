@@ -57,6 +57,7 @@ static int latency, jitter, lossPct;
 static Snap snap[ROUNDS_MAX][MAXM];
 static unsigned short firstRound;
 static unsigned long seedNow;
+static int tracing;
 
 /* a cut link between two live machines, and a crashed one coming back */
 static long partAt, healAt, backAt;
@@ -165,6 +166,7 @@ static void Connect(int i, int j)
  * way; unless it went silently, its connection then drops. */
 static void Crash(int i)
 {
+    if (tracing) printf("  t=%ld m%d crashes, silent %d\n", t_now, i, failSilent[i]);
     int d, k;
 
     alive[i] = 0;
@@ -260,6 +262,8 @@ static void Unplug(int a, int b)
 
 static void Partition(void)
 {
+    if (tracing) printf("  t=%ld cut %d-%d silent %d heal %ld\n", t_now,
+                        partA, partB, partSilent, healAt);
     if (!alive[partA] || !alive[partB] || !linked[partA][partB]) return;
     tPart++;
     partitioned = 1;
@@ -284,6 +288,7 @@ static void Restart(int i)
     int d, k;
 
     tBack++;
+    if (tracing) printf("  t=%ld m%d comes back\n", t_now, i);
     for (d = 0; d < nm; d++) {
         if (d == i) continue;
         if (linked[i][d]) {
@@ -366,6 +371,7 @@ static void Regroup(void)
     int i, j;
 
     tRegroup++;
+    if (tracing) printf("  t=%ld regroup\n", t_now);
     partitioned = 0;
     partAt = healAt = leaveAt = NEVER;
     memset(snap, 0, sizeof(snap));
@@ -378,6 +384,9 @@ static void Regroup(void)
         }
         Use(i);
         Session_EnterLobby();          /* those who had gone to the menu */
+        /* all ready up together, once each has heard the others are here */
+        gC->ready = 0;
+        Session_Changed();
         readyAt[i] = t_now + 200 + Rnd(100);
     }
 }
@@ -565,6 +574,19 @@ static void RunMatch(unsigned long seed)
             Use(i);
             /* one match only: nobody readies up again afterwards */
             Session_Tick(t_now + offset[i], (short)period[i]);
+            if (tracing) {
+                static int was[MAXM];
+                int is = gC->phase + 10 * gC->watching + 100 * gC->round +
+                         100000 * gC->nOrder + 1000000 * gC->refIdx;
+                if (was[i] != is) {
+                    was[i] = is;
+                    printf("  t=%ld m%d phase %d round %u n %d ref %d watch %d "
+                           "ready %d links %d%d%d%d\n", t_now, i, gC->phase,
+                           gC->round, gC->nOrder, gC->refIdx, gC->watching,
+                           gC->ready, linked[i][0], linked[i][1], linked[i][2],
+                           linked[i][3]);
+                }
+            }
             if (!gC->autopilot && Rnd(8) == 0) {
                 int k = Rnd(2);
                 gC->inDx[k] = (signed char)(Rnd(3) - 1);
@@ -762,6 +784,7 @@ int main(void)
     if ((e = getenv("SIM_SEEDS")) != 0) seeds = atol(e);
     if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
     if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
+    tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
     printf("test_sim\n");
     for (i = 0; i < seeds && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));

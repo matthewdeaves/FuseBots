@@ -155,8 +155,9 @@ static void DestroyedMask(unsigned char *mask)
 
 /* The referee's word on the blocks, both ways: a referee that crashed may
  * have told some of us about a blast its successor never heard of. Safe
- * because the mask arrives on the same stream as its blasts, in order. */
-static void ApplyDestroyed(const unsigned char *mask)
+ * because the mask arrives on the same stream as its blasts, in order.
+ * Anyone else's mask (sent when the referee changes) only adds. */
+static void ApplyDestroyed(const unsigned char *mask, int authority)
 {
     int c, r;
 
@@ -164,7 +165,7 @@ static void ApplyDestroyed(const unsigned char *mask)
         for (c = 0; c < MAP_COLS; c++) {
             if (MASK_GET(mask, r * MAP_COLS + c)) {
                 Round_Destroy(c, r);
-            } else if (Map_HasBlock(gC->mMap, c, r) &&
+            } else if (authority && Map_HasBlock(gC->mMap, c, r) &&
                        gC->map.tiles[r][c] == TILE_FLOOR) {
                 gC->map.tiles[r][c] = TILE_BLOCK;
                 gC->crumbleT[r][c] = 0;
@@ -411,6 +412,7 @@ static void ApplyStart(const unsigned char *m)
     gC->watching = (unsigned char)!mine;
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
+    gC->refHeard = gC->now;
     Round_Setup();
     if (mine) {
         gC->phase = PHASE_WAIT;
@@ -586,6 +588,7 @@ static void ToLobby(void)
 static void Advance(int to)
 {
     gC->refIdx = (unsigned char)to;
+    gC->refHeard = gC->now;
     gC->settleAt = 0;
     gC->closeAt = gC->now;
     if (gC->watching) return;
@@ -724,7 +727,7 @@ static void OnStart(unsigned long ip, const unsigned char *m)
     ApplyStart(m);
 }
 
-static void OnSync(const unsigned char *m, long len)
+static void OnSync(const unsigned char *m, long len, int authority)
 {
     const unsigned char *p;
     int i, n, closed;
@@ -733,7 +736,7 @@ static void OnSync(const unsigned char *m, long len)
     if (len < SYNC_HEAD) return;
     n = m[SYNC_HEAD - 1];
     if (n > MAX_BOMBS || len < SYNC_HEAD + n * 5) return;
-    ApplyDestroyed(m + 2);
+    ApplyDestroyed(m + 2, authority);
     for (i = 0; i < MASK_BYTES; i++) gC->taken[i] |= m[2 + MASK_BYTES + i];
     p = m + 2 + MASK_BYTES * 2;
     dead = *p++;
@@ -759,7 +762,7 @@ static void OnSync(const unsigned char *m, long len)
     }
 }
 
-static void OnEnd(const unsigned char *m)
+static void OnEnd(const unsigned char *m, int authority)
 {
     int fresh = !gC->haveResult;
     unsigned char ref = m[2];
@@ -774,7 +777,7 @@ static void OnEnd(const unsigned char *m)
     gC->winner = (unsigned char)(m[3] < MAX_PLAYERS ? m[3] : WINNER_DRAW);
     memcpy(gC->scores, m + 4, MAX_PLAYERS);
     gC->matchOver = (unsigned char)(m[8] != 0);
-    ApplyDestroyed(m + 9);
+    ApplyDestroyed(m + 9, authority);
     ApplyDead(m[9 + MASK_BYTES]);
     if (fresh) EnterResult();
 }
@@ -784,7 +787,10 @@ static void OnRound(unsigned long ip, unsigned char type,
                     const unsigned char *m, long len)
 {
     int slot, col, row, i;
+    int fromRef = OrderIndex(ip) == gC->refIdx;
     Actor *a;
+
+    if (fromRef) gC->refHeard = gC->now;
 
     switch (type) {
     case MSG_POS:
@@ -834,10 +840,10 @@ static void OnRound(unsigned long ip, unsigned char type,
         break;
     case MSG_END:
         if (len < END_LEN) return;
-        OnEnd(m);
+        OnEnd(m, fromRef);
         break;
     case MSG_SYNC:
-        OnSync(m, len);
+        OnSync(m, len, fromRef);
         break;
     default:
         break;
@@ -1041,6 +1047,17 @@ void Session_Continue(void)
         ToLobby();
 }
 
+/* Cut off from the referee while others still follow it, nobody would ever
+ * tell me how the round went: give it up and wait in the lobby. */
+static int Stalled(void)
+{
+    if (!InMatch() || Session_IsReferee()) return 0;
+    if (gC->phase <= PHASE_PLAY)
+        return gC->now - gC->refHeard >= STALL_TICKS;
+    return gC->phase == PHASE_SCORE && !gC->matchOver &&
+           gC->now - gC->phaseStart >= SCORE_TICKS + STALL_TICKS;
+}
+
 static void Liveness(void)
 {
     int i;
@@ -1110,6 +1127,7 @@ void Session_Tick(long now, short dt)
     gC->now = now;
     if (now - gC->lastLobby >= LOBBY_SEND_TICKS) SendLobby();
     Liveness();
+    if (Stalled()) Session_LeaveMatch();
 
     switch (gC->phase) {
     case PHASE_LOBBY:
