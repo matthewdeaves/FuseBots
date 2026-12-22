@@ -24,4 +24,6 @@ logs/
 .env*
 .rtk/
 build-static/
+build-osx-ppc/
+build-macos/
 tools/art/out/

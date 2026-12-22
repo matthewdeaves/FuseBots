@@ -49,6 +49,16 @@
 /* ---- Player / Bomb Limits ---- */
 #define MAX_PLAYERS     4
 #define PLAYER_NAME_MAX 31  /* max chars in player name (matches PT_NAME_MAX) */
-#define MAX_BOMBS       16
+#define MAX_BOMBS       32  /* bomb id = slot * 8 + n */
+
+/* ---- Tile grid ---- */
+typedef struct {
+    short cols;
+    short rows;
+    unsigned char tiles[MAX_GRID_ROWS][MAX_GRID_COLS];
+    short spawnCols[MAX_PLAYERS];
+    short spawnRows[MAX_PLAYERS];
+    short spawnCount;
+} TileMap;
 
 #endif /* COREDEFS_H */

@@ -49,12 +49,11 @@ int main(int argc, char *argv[])
     Renderer_DrawExplosion(5, 4);
     Renderer_DrawExplosion(5, 6);
     Renderer_EndSpriteDraw();
-    Renderer_EndFrame(NULL);
-
-    if (Renderer_SaveScreenshot(argv[1]) != 0) {
+    if (Renderer_SaveScreenshot(argv[1]) != 0) {    /* taken at EndFrame */
         fprintf(stderr, "save failed: %s\n", SDL_GetError());
         return 1;
     }
+    Renderer_EndFrame();
     printf("wrote %s\n", argv[1]);
 
     Renderer_Shutdown();

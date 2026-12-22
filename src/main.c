@@ -12,13 +12,25 @@
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
+#include "sound.h"
+#include "artdefs.h"
+#include "bt_profile.h"
 #include <clog.h>
+#ifndef BT_CARBON
+#include <Gestalt.h>
+#ifdef BT_PROFILE
+#include <Patches.h>
+#include <Timer.h>
+#endif
+#endif
 
 /* The single global game state */
 GameState gGame;
 
 /* ---- Local state ---- */
 static int      gQuitting = FALSE;
+static int      gSuspended = FALSE;     /* another application is in front */
+static int      gSoundBeforeSuspend = TRUE;
 
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
@@ -37,6 +49,67 @@ void Game_RequestQuit(void)
 static long     gLastFrameTick = 0;
 static short    gFPSFrameCount = 0;
 static long     gFPSLastTick = 0;
+
+#ifdef BT_PROFILE
+/* ---- Phase timing (bt_profile.h) ---- */
+#define PROF_FRAMES 128
+
+static unsigned long gProfStart[PROF_PHASES];
+static unsigned long gProfTotal[PROF_PHASES];
+static unsigned long gProfSince = 0;
+static short gProfFrames = 0;
+
+/* Microseconds where the trap exists, else ticks scaled to the same unit. */
+static unsigned long ProfNow(void)
+{
+    UnsignedWide now;
+#ifndef BT_CARBON
+    static int checked = 0;
+
+    if (checked == 0) {
+        checked = NGetTrapAddress(0xA193, OSTrap)
+                  != NGetTrapAddress(0xA89F, ToolTrap) ? 1 : -1;
+    }
+    if (checked < 0) return (unsigned long)TickCount() * 16626UL;
+#endif
+    Microseconds(&now);
+    return now.lo;
+}
+
+void Prof_Begin(short phase)
+{
+    gProfStart[phase] = ProfNow();
+}
+
+void Prof_End(short phase)
+{
+    gProfTotal[phase] += ProfNow() - gProfStart[phase];
+}
+
+/* Averages per frame, in microseconds. */
+static void Prof_Frame(void)
+{
+    unsigned long now = ProfNow();
+    unsigned long frame;
+    short i;
+
+    if (gProfSince == 0) gProfSince = now;
+    if (++gProfFrames < PROF_FRAMES) return;
+    frame = (now - gProfSince) / PROF_FRAMES;
+    CLOG_WARN("prof us/frame: frame %lu net %lu update %lu draw %lu", frame,
+              gProfTotal[PROF_NET] / PROF_FRAMES,
+              gProfTotal[PROF_UPDATE] / PROF_FRAMES,
+              gProfTotal[PROF_DRAW] / PROF_FRAMES);
+    CLOG_WARN("prof us/frame: restore %lu sprites %lu hud %lu present %lu",
+              gProfTotal[PROF_RESTORE] / PROF_FRAMES,
+              gProfTotal[PROF_SPRITES] / PROF_FRAMES,
+              gProfTotal[PROF_HUD] / PROF_FRAMES,
+              gProfTotal[PROF_PRESENT] / PROF_FRAMES);
+    for (i = 0; i < PROF_PHASES; i++) gProfTotal[i] = 0;
+    gProfFrames = 0;
+    gProfSince = ProfNow();
+}
+#endif /* BT_PROFILE */
 
 /*
  * InitToolbox -- Initialize all Mac Toolbox managers
@@ -159,22 +232,32 @@ static void SetupMenus(void)
 }
 
 /*
- * DetectScreenSize -- Determine if we're on Mac SE (512x342)
- *                     or a color Mac (640x480+).
+ * DetectMachine -- choose the drawing tier.
+ *
+ * The 32 px colour tier needs GWorlds (32-Bit QuickDraw, asked of Gestalt),
+ * a 640 x 480 screen and more than black and white on it at launch. Anything
+ * else (Mac SE, a 512-wide screen, a screen set to 1-bit) gets the 16 px
+ * 1-bit tier, which uses original QuickDraw only.
  */
-static void DetectScreenSize(void)
+static void DetectMachine(void)
 {
+#ifdef BT_CARBON
+    gGame.isMacSE = FALSE;
+#else
+    long qdVersion = 0;
     Rect screenRect;
 
     BT_GetScreenBounds(&screenRect);
-
-    if (screenRect.right - screenRect.left <= 512) {
-        gGame.isMacSE = TRUE;
-        gGame.tileSize = TILE_SIZE_SMALL;
-    } else {
+    gGame.isMacSE = TRUE;
+    if (Gestalt(gestaltQuickdrawVersion, &qdVersion) == noErr
+        && qdVersion >= gestalt32BitQD
+        && screenRect.right - screenRect.left >= 640
+        && screenRect.bottom - screenRect.top >= 480
+        && (**(**GetMainDevice()).gdPMap).pixelSize > 1) {
         gGame.isMacSE = FALSE;
-        gGame.tileSize = TILE_SIZE_LARGE;
     }
+#endif
+    gGame.tileSize = gGame.isMacSE ? TILE_SIZE_SMALL : TILE_SIZE_LARGE;
     /* playWidth/playHeight set after TileMap_Init (dynamic grid dims) */
 }
 
@@ -195,11 +278,15 @@ static void CreateGameWindow(void)
     screenW = screenRect.right - screenRect.left;
     screenH = screenRect.bottom - screenRect.top;
 
-    winLeft = (screenW - gGame.playWidth) / 2;
-    winTop = (screenH - gGame.playHeight) / 2 + 20; /* menu bar offset */
+    winLeft = (screenW - gGame.winWidth) / 2;
+    winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
+    if (winTop < 39) winTop = 39;           /* menu bar and title bar */
+    if (winTop + gGame.winHeight > screenH) {
+        winTop = screenH - gGame.winHeight;
+    }
 
     SetRect(&bounds, winLeft, winTop,
-            winLeft + gGame.playWidth, winTop + gGame.playHeight);
+            winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
@@ -239,6 +326,23 @@ static void HandleMenuChoice(long menuChoice)
     }
 
     HiliteMenu(0);
+}
+
+/*
+ * SetSuspended -- another application came to the front, or went away.
+ * The network keeps running; keys are not read and sound stops.
+ */
+static void SetSuspended(int suspended)
+{
+    if (suspended == gSuspended) return;
+    gSuspended = suspended;
+    Input_Init();       /* forget held keys: their release will not be seen */
+    if (suspended) {
+        gSoundBeforeSuspend = Sound_IsEnabled();
+        Sound_SetEnabled(FALSE);
+    } else {
+        Sound_SetEnabled(gSoundBeforeSuspend);
+    }
 }
 
 /*
@@ -285,8 +389,14 @@ static void HandleEvent(EventRecord *event)
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
         BeginUpdate(whichWindow);
-        Renderer_BlitToWindow(gGame.window);
+        Renderer_BlitToWindow();    /* the whole window */
         EndUpdate(whichWindow);
+        break;
+
+    case osEvt:
+        if (((event->message >> 24) & 0xFF) == suspendResumeMessage) {
+            SetSuspended((event->message & resumeFlag) == 0);
+        }
         break;
     }
 }
@@ -324,8 +434,13 @@ static void MainLoop(void)
             HandleEvent(&event);
         }
 
+        PROF_BEGIN(PROF_NET);
         Net_Poll();
-        Input_Poll();  /* accumulate key edges every iteration, not just per frame */
+        if (!gSuspended) {
+            Input_Poll();  /* key edges every iteration, not just per frame */
+        }
+        Sound_Idle();
+        PROF_END(PROF_NET);
 
         currentTick = TickCount();
         if (currentTick - gLastFrameTick >= FRAME_TICKS) {
@@ -339,8 +454,20 @@ static void MainLoop(void)
                 gGame.showFPS = !gGame.showFPS;
             }
 
+            /* Sound on/off with M key */
+            if (Input_WasKeyPressed(KEY_M)) {
+                Sound_SetEnabled(!Sound_IsEnabled());
+            }
+
+            PROF_BEGIN(PROF_UPDATE);
             Screens_Update();
-            Screens_Draw(gGame.window);
+            PROF_END(PROF_UPDATE);
+            PROF_BEGIN(PROF_DRAW);
+            Screens_Draw();
+            PROF_END(PROF_DRAW);
+#ifdef BT_PROFILE
+            Prof_Frame();
+#endif
 
             /* FPS counting: update every second (60 ticks) */
             gFPSFrameCount++;
@@ -383,54 +510,36 @@ static void MainLoop(void)
  */
 static void InitGameState(void)
 {
-    short i;
-
     gGame.currentScreen = SCREEN_LOADING;
-    gGame.numPlayers = 0;
-    gGame.localPlayerID = -1;
-    gGame.numActiveBombs = 0;
-    gGame.gameRunning = FALSE;
-    gGame.roundStartTick = 0;
-    gGame.gameStartReceived = FALSE;
     gGame.deltaTicks = FRAME_TICKS;
     gGame.showFPS = FALSE;
     gGame.fpsValue = 0;
-    Win_RoundEndClear(&gGame.roundEnd);
-    gGame.disconnectGraceStart = 0;
     gGame.heapCheckTimer = 0;
+}
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        gGame.players[i].active = FALSE;
-        gGame.players[i].alive = FALSE;
-        gGame.players[i].playerID = (unsigned char)i;
-        gGame.players[i].bombsAvailable = 1;
-        gGame.players[i].stats.bombsMax = 1;
-        gGame.players[i].stats.bombRange = 1;
-        gGame.players[i].stats.speedTicks = 12;
-        gGame.players[i].peer = NULL;
-        gGame.players[i].passThroughBombIdx = -1;
-    }
+long App_Ticks(void)
+{
+    return (long)TickCount();
+}
 
-    for (i = 0; i < MAX_BOMBS; i++) {
-        gGame.bombs[i].active = FALSE;
-    }
+const char *App_Autoplay(void)
+{
+    return NULL;    /* no environment on a classic Mac */
 }
 
 /* ---- Entry Point ---- */
 int main(void)
 {
     InitToolbox();
-    DetectScreenSize();
+    DetectMachine();
 
 #ifndef CLOG_STRIP
     clog_set_file("BomberTalk Log");
-    /* Flush errors/warnings to disk immediately so they survive crashes.
-     * Mac SE: also flush all (INFO) since it only logs INFO level anyway
-     * and we need crash diagnostics on the slowest machine. */
-    clog_set_flush(gGame.isMacSE ? CLOG_FLUSH_ALL : CLOG_FLUSH_ERRORS);
-    /* Mac SE: INFO only — DEBUG file writes add ~3ms each via File Manager,
-     * and smooth movement generates many DBG calls per frame */
-    clog_init("BomberTalk", gGame.isMacSE ? CLOG_LVL_INFO : CLOG_LVL_DBG);
+    /* Warnings and errors go to disk at once so they survive a crash.
+     * The Mac SE logs nothing below a warning: one File Manager write per
+     * line is far too slow there. */
+    clog_set_flush(CLOG_FLUSH_ERRORS);
+    clog_init("BomberTalk", gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
 #endif
 
     CLOG_INFO("BomberTalk starting");
@@ -447,7 +556,7 @@ int main(void)
     /* Update play dimensions from loaded tilemap (T027/T030) */
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
     gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
-    gGame.winWidth = gGame.playWidth;   /* the panel widens this in 2.0 */
+    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
@@ -456,6 +565,7 @@ int main(void)
 
     Input_Init();
     Renderer_Init(gGame.window);
+    Sound_Init();
     Net_Init("BomberTalk");
 
     Screens_Init();
@@ -492,6 +602,8 @@ int main(void)
      * which tears down immediately.  The game-over flow in screen_game.c
      * uses the graceful path because the game loop is still running. */
     Net_Shutdown();
+
+    Sound_Shutdown();
 
     /* Renderer_Shutdown redirects QuickDraw to the window before
      * disposing GWorlds — required per Sex, Lies & Video Games (1996)

@@ -9,9 +9,10 @@
 #ifndef RENDERER_H
 #define RENDERER_H
 
-#include "game.h"
+#include "coredefs.h"
 
-void Renderer_Init(WindowPtr window);
+/* window is the platform's window; the backend keeps it. */
+void Renderer_Init(void *window);
 void Renderer_Shutdown(void);
 
 /* Rebuild the static background (call when blocks destroyed) */
@@ -32,8 +33,8 @@ void Renderer_DrawExplosion(short col, short row);
 void Renderer_BeginSpriteDraw(void);
 void Renderer_EndSpriteDraw(void);
 
-void Renderer_EndFrame(WindowPtr window);
-void Renderer_BlitToWindow(WindowPtr window);
+void Renderer_EndFrame(void);
+void Renderer_BlitToWindow(void);
 
 /* Dirty rectangle tracking */
 void Renderer_MarkDirty(short col, short row);
@@ -46,7 +47,7 @@ void Renderer_MarkDirty(short col, short row);
  * and everything goes into the offscreen buffer -- no flicker.
  */
 void Renderer_BeginScreenDraw(void);
-void Renderer_EndScreenDraw(WindowPtr window);
+void Renderer_EndScreenDraw(void);
 
 /* FPS overlay -- draws directly on window */
 void Renderer_DrawFPS(short fps);
@@ -67,6 +68,8 @@ void Renderer_DrawBombFrame(short col, short row, short frame);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
+/* ART_FX_*; pixel position of the cell's top left. */
+void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 
 /* Side panel during play. The renderer copies what it needs and redraws the
  * panel only when the contents differ from the last call. */

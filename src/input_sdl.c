@@ -11,10 +11,27 @@
  * Edge accumulation mirrors input.c: Input_Poll runs every loop iteration and
  * ORs new key-down transitions into an accumulator so brief taps between frames
  * are never dropped; Input_ConsumeFrame clears it once per frame.
+ *
+ * Game controllers are read through SDL_GameController (hot plug included).
+ * A pad's stick or d-pad and A button feed a local player; for the menus they
+ * also read as arrows, A as Return/Space, Start as Return, Back as Escape.
  */
 #include "input.h"
 #include "game.h"
-#include <SDL2/SDL.h>
+#include "sdl_backend.h"
+#include <clog.h>
+#include <stdlib.h>
+
+#define MAX_PADS    4
+#define STICK_DEAD  12000
+
+typedef struct {
+    SDL_GameController *ctl;    /* NULL = free entry */
+    SDL_JoystickID      id;
+    short               dx, dy;
+    int                 aDown;
+    int                 bombEdge;
+} Pad;
 
 /* Mac scan code -> SDL scancode. */
 typedef struct { unsigned char mac; int sdl; } KeyMapEntry;
@@ -39,75 +56,273 @@ static const KeyMapEntry kKeyMap[] = {
 #define KEYMAP_COUNT ((int)(sizeof(kKeyMap) / sizeof(kKeyMap[0])))
 
 /* 128 bits, byte K/8 bit K%8 -- same layout as the classic KeyMap. */
-static unsigned char gCurrentKeys[16];
+static unsigned char gCurrentKeys[16];  /* keyboard */
 static unsigned char gAccumEdges[16];
+static unsigned char gPadKeys[16];      /* controllers, as key codes */
+static unsigned char gPadEdges[16];
+
+/* Keys held across a focus change or used in a window shortcut: ignored until
+ * they are seen up. */
+static unsigned char gBlocked[KEYMAP_COUNT];
+static int   gFocused = 1;
+static Pad   gPad[MAX_PADS];
+static short gLocalPlayers = 1;
+
+static void SetBit(unsigned char *map, unsigned char k)
+{
+    map[k >> 3] |= (unsigned char)(1 << (k & 7));
+}
+
+/* A plain joystick without a known mapping gets a usual layout. */
+static void MapUnknownPad(int index)
+{
+    SDL_Joystick *joy = SDL_JoystickOpen(index);
+    char guid[64], map[320];
+
+    if (joy == NULL) return;
+    if (SDL_JoystickNumAxes(joy) >= 2 && SDL_JoystickNumButtons(joy) >= 2) {
+        SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joy), guid,
+                                  (int)sizeof(guid));
+        SDL_snprintf(map, sizeof(map),
+                     "%s,Generic pad,a:b0,b:b1,back:b8,start:b9,leftx:a0,"
+                     "lefty:a1,%s", guid,
+                     SDL_JoystickNumHats(joy) > 0 ?
+                     "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8," : "");
+        SDL_GameControllerAddMapping(map);
+    }
+    SDL_JoystickClose(joy);
+}
+
+static void OpenPad(int index)
+{
+    SDL_GameController *ctl;
+    SDL_JoystickID id;
+    int i;
+
+    if (!SDL_IsGameController(index)) MapUnknownPad(index);
+    if (!SDL_IsGameController(index)) return;
+    ctl = SDL_GameControllerOpen(index);
+    if (ctl == NULL) return;
+    id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(ctl));
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl != NULL && gPad[i].id == id) {
+            SDL_GameControllerClose(ctl);       /* already open */
+            return;
+        }
+    }
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl == NULL) {
+            SDL_zero(gPad[i]);
+            gPad[i].ctl = ctl;
+            gPad[i].id = id;
+            CLOG_INFO("Controller %d connected: %s", i,
+                      SDL_GameControllerName(ctl));
+            return;
+        }
+    }
+    SDL_GameControllerClose(ctl);
+}
+
+static void ClosePad(SDL_JoystickID id)
+{
+    int i;
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl != NULL && gPad[i].id == id) {
+            SDL_GameControllerClose(gPad[i].ctl);
+            SDL_zero(gPad[i]);
+            CLOG_INFO("Controller %d disconnected", i);
+        }
+    }
+}
 
 void Input_Init(void)
 {
-    short i;
-    for (i = 0; i < 16; i++) {
-        gCurrentKeys[i] = 0;
-        gAccumEdges[i] = 0;
+    int i;
+
+    SDL_zero(gCurrentKeys);
+    SDL_zero(gAccumEdges);
+    SDL_zero(gPadKeys);
+    SDL_zero(gPadEdges);
+    SDL_zero(gBlocked);
+    SDL_zero(gPad);
+    gFocused = 1;
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
+        CLOG_WARN("No game controllers: %s", SDL_GetError());
+        return;
+    }
+    for (i = 0; i < SDL_NumJoysticks(); i++) OpenPad(i);
+}
+
+void Input_Shutdown(void)
+{
+    int i;
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl != NULL) SDL_GameControllerClose(gPad[i].ctl);
+    }
+    SDL_zero(gPad);
+}
+
+static void ReleaseAll(void)
+{
+    int i;
+    SDL_zero(gCurrentKeys);
+    SDL_zero(gAccumEdges);
+    SDL_zero(gPadKeys);
+    SDL_zero(gPadEdges);
+    for (i = 0; i < MAX_PADS; i++) {
+        gPad[i].dx = gPad[i].dy = 0;
+        gPad[i].aDown = gPad[i].bombEdge = 0;
+    }
+    for (i = 0; i < KEYMAP_COUNT; i++) gBlocked[i] = 1;
+}
+
+void Input_HandleEvent(const SDL_Event *e)
+{
+    int i;
+
+    switch (e->type) {
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            gFocused = 0;
+            ReleaseAll();
+        } else if (e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+            gFocused = 1;
+        }
+        break;
+    case SDL_KEYDOWN:
+        /* Alt/Cmd-Return is the fullscreen shortcut, not "Return". */
+        if (e->key.keysym.mod & (KMOD_ALT | KMOD_GUI)) {
+            for (i = 0; i < KEYMAP_COUNT; i++) {
+                if (kKeyMap[i].sdl == (int)e->key.keysym.scancode) {
+                    gBlocked[i] = 1;
+                }
+            }
+        }
+        break;
+    case SDL_CONTROLLERDEVICEADDED:
+    case SDL_JOYDEVICEADDED:
+        OpenPad(e->type == SDL_JOYDEVICEADDED ? e->jdevice.which
+                                              : e->cdevice.which);
+        break;
+    case SDL_CONTROLLERDEVICEREMOVED:
+        ClosePad(e->cdevice.which);
+        break;
+    default:
+        break;
+    }
+}
+
+static int Button(const Pad *p, SDL_GameControllerButton b)
+{
+    return SDL_GameControllerGetButton(p->ctl, b) != 0;
+}
+
+static void PollPads(unsigned char *keys)
+{
+    int i;
+
+    for (i = 0; i < MAX_PADS; i++) {
+        Pad *p = &gPad[i];
+        int x, y, a;
+        if (p->ctl == NULL) continue;
+        x = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTX);
+        y = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTY);
+        p->dx = p->dy = 0;
+        if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_UP)) p->dy = -1;
+        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) p->dy = 1;
+        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) p->dx = -1;
+        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) p->dx = 1;
+        else if (abs(x) > STICK_DEAD && abs(x) >= abs(y)) p->dx = x < 0 ? -1 : 1;
+        else if (abs(y) > STICK_DEAD) p->dy = y < 0 ? -1 : 1;
+
+        a = Button(p, SDL_CONTROLLER_BUTTON_A);
+        if (a && !p->aDown) p->bombEdge = 1;
+        p->aDown = a;
+
+        if (p->dy < 0) SetBit(keys, KEY_UP_ARROW);
+        if (p->dy > 0) SetBit(keys, KEY_DOWN_ARROW);
+        if (p->dx < 0) SetBit(keys, KEY_LEFT_ARROW);
+        if (p->dx > 0) SetBit(keys, KEY_RIGHT_ARROW);
+        if (a) {
+            SetBit(keys, KEY_SPACE);
+            SetBit(keys, KEY_RETURN);
+        }
+        if (Button(p, SDL_CONTROLLER_BUTTON_START)) SetBit(keys, KEY_RETURN);
+        if (Button(p, SDL_CONTROLLER_BUTTON_BACK)) SetBit(keys, KEY_ESCAPE);
     }
 }
 
 void Input_Poll(void)
 {
-    unsigned char newKeys[16];
+    unsigned char newKeys[16], padKeys[16];
     const Uint8 *state;
-    short i;
+    int i;
 
-    for (i = 0; i < 16; i++) newKeys[i] = 0;
+    SDL_zero(newKeys);
+    SDL_zero(padKeys);
 
     SDL_PumpEvents();
+    if (!gFocused) return;
     state = SDL_GetKeyboardState(NULL);
 
     for (i = 0; i < KEYMAP_COUNT; i++) {
-        if (state[kKeyMap[i].sdl]) {
-            unsigned char k = kKeyMap[i].mac;
-            newKeys[k >> 3] |= (unsigned char)(1 << (k & 7));
+        if (!state[kKeyMap[i].sdl]) {
+            gBlocked[i] = 0;
+        } else if (!gBlocked[i]) {
+            SetBit(newKeys, kKeyMap[i].mac);
         }
     }
+    PollPads(padKeys);
 
     for (i = 0; i < 16; i++) {
         gAccumEdges[i] |= (unsigned char)(newKeys[i] & ~gCurrentKeys[i]);
         gCurrentKeys[i] = newKeys[i];
+        gPadEdges[i] |= (unsigned char)(padKeys[i] & ~gPadKeys[i]);
+        gPadKeys[i] = padKeys[i];
     }
 }
 
 void Input_ConsumeFrame(void)
 {
-    short i;
-    for (i = 0; i < 16; i++) gAccumEdges[i] = 0;
+    int i;
+    SDL_zero(gAccumEdges);
+    SDL_zero(gPadEdges);
+    for (i = 0; i < MAX_PADS; i++) gPad[i].bombEdge = 0;
 }
 
 int Input_IsKeyDown(unsigned char keyCode)
 {
-    return (gCurrentKeys[keyCode >> 3] >> (keyCode & 7)) & 1;
+    return ((gCurrentKeys[keyCode >> 3] | gPadKeys[keyCode >> 3]) >>
+            (keyCode & 7)) & 1;
 }
 
 int Input_WasKeyPressed(unsigned char keyCode)
 {
-    return (gAccumEdges[keyCode >> 3] & (1 << (keyCode & 7))) != 0;
+    return ((gAccumEdges[keyCode >> 3] | gPadEdges[keyCode >> 3]) >>
+            (keyCode & 7)) & 1;
 }
 
 /* ==== Local player intents ==== */
-
-static short gLocalPlayers = 1;
 
 void Input_SetLocalPlayers(short count)
 {
     gLocalPlayers = count;
 }
 
+/* Keyboard only: the edge catches a tap shorter than one frame. */
 static int KeyActive(unsigned char keyCode)
 {
-    /* The edge catches a tap shorter than one frame on a slow Mac. */
-    return Input_IsKeyDown(keyCode) || Input_WasKeyPressed(keyCode);
+    return ((gCurrentKeys[keyCode >> 3] | gAccumEdges[keyCode >> 3]) >>
+            (keyCode & 7)) & 1;
 }
 
-static void ReadPad(InputIntent *out, unsigned char up, unsigned char down,
-                    unsigned char left, unsigned char right)
+static int KeyTapped(unsigned char keyCode)
+{
+    return (gAccumEdges[keyCode >> 3] >> (keyCode & 7)) & 1;
+}
+
+static void ReadKeys(InputIntent *out, unsigned char up, unsigned char down,
+                     unsigned char left, unsigned char right)
 {
     if (out->dx != 0 || out->dy != 0) return;
     if (KeyActive(up)) out->dy = -1;
@@ -116,18 +331,47 @@ static void ReadPad(InputIntent *out, unsigned char up, unsigned char down,
     else if (KeyActive(right)) out->dx = 1;
 }
 
+/*
+ * Which local player a pad drives. One human: every pad. Two humans: with a
+ * single pad it is the second player's (the first has the keyboard), with more
+ * the pads go in order.
+ */
+static short PadOwner(short padNumber, short padCount)
+{
+    if (gLocalPlayers < 2) return 0;
+    if (padCount == 1) return 1;
+    return padNumber < 2 ? padNumber : -1;
+}
+
 void Input_GetIntent(short localIdx, InputIntent *out)
 {
+    short i, n = 0, count = 0;
+
     out->dx = 0;
     out->dy = 0;
     out->bomb = 0;
     if (localIdx == 0) {
-        ReadPad(out, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
-                KEY_RIGHT_ARROW);
-        if (gLocalPlayers < 2) ReadPad(out, KEY_W, KEY_S, KEY_A, KEY_D);
-        out->bomb = Input_WasKeyPressed(KEY_SPACE);
+        ReadKeys(out, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
+                 KEY_RIGHT_ARROW);
+        if (gLocalPlayers < 2) ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D);
+        out->bomb = KeyTapped(KEY_SPACE);
     } else if (localIdx == 1) {
-        ReadPad(out, KEY_W, KEY_S, KEY_A, KEY_D);
-        out->bomb = Input_WasKeyPressed(KEY_TAB);
+        ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D);
+        out->bomb = KeyTapped(KEY_TAB);
+    } else {
+        return;
+    }
+
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl != NULL) count++;
+    }
+    for (i = 0; i < MAX_PADS; i++) {
+        if (gPad[i].ctl == NULL) continue;
+        if (PadOwner(n++, count) != localIdx) continue;
+        if (out->dx == 0 && out->dy == 0) {
+            out->dx = gPad[i].dx;
+            out->dy = gPad[i].dy;
+        }
+        if (gPad[i].bombEdge) out->bomb = 1;
     }
 }

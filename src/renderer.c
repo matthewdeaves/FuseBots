@@ -1,1662 +1,1189 @@
 /*
- * renderer.c -- Double-buffered rendering
+ * renderer.c -- Double-buffered rendering for the classic and Carbon builds
  *
- * Two offscreen buffers:
- *   background -- pre-rendered tile map (rebuilt when blocks destroyed)
- *   work       -- per-frame copy of bg + sprites
+ * Two tiers, chosen at startup (gGame.isMacSE):
+ *   colour -- 32 px tiles, 8-bit GWorlds with one fixed colour table at any
+ *             screen depth, CopyMask with 1-bit masks.
+ *   1-bit  -- 16 px tiles, plain bitmaps and the word blitter in blit1.c.
+ *             Original QuickDraw only, so it runs on the Mac SE.
  *
- * Color Macs: GWorld-based (Color QuickDraw / QDOffscreen).
- * Mac SE:     BitMap + GrafPort (classic QuickDraw, 1-bit monochrome).
+ * Buffers: background (the field's tiles) and work (the whole window: field
+ * plus side panel). A game frame restores only the tiles that were marked or
+ * drawn on, draws the sprites, and copies those tiles to the window.
  *
- * Performance optimizations (002-perf-extensibility):
- *   - Dirty rectangle tracking at tile granularity
- *   - Frame-level sprite LockPixels batching
- *   - Static const color constants (no stack allocation)
- *   - Cached PixMap pointers
- *   - 32-bit aligned CopyBits rectangles
+ * Every sheet comes from a PICT; a missing PICT is replaced by shapes drawn
+ * into the same sheet at startup, so there is one drawing path.
  *
- * Source: Black Art (1996) texture loading, Tricks of the Gurus (1995),
- *         Sex Lies and Video Games (1996) buffered animation,
- *         Mac Game Programming (2002) Ch.6 dirty rectangles,
- *         Macintosh Game Programming Techniques (1996) Ch.7 LockPixels.
+ * Source: Tricks of the Mac Game Programming Gurus (1995), Sex Lies and
+ * Video Games (1996) buffered animation, Mac Game Programming (2002) Ch.6.
  */
 
+#include "game.h"
 #include "renderer.h"
 #include "tilemap.h"
-#include "pixfmt.h"
+#include "artdefs.h"
+#include "blit1.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
 
-/* ---- Color Mac: GWorld-based offscreen ---- */
+#ifndef BT_CARBON   /* Carbon gets these from <Carbon/Carbon.h> */
+#include <QDOffscreen.h>
+#include <Palettes.h>
+#endif
+
+/* ---- Resource ids (notes/v2-plan.md, art delivery) ---- */
+#define SHEET_TILES     0
+#define SHEET_PLAYERS   1
+#define SHEET_BOMBS     2
+#define SHEET_FLAME     3
+#define SHEET_POWER     4
+#define SHEET_ICONS     5
+#define SHEET_COUNT     6
+
+#define ID_COLOUR_SHEET 300     /* + SHEET_* */
+#define ID_COLOUR_PIC   306     /* + ART_PIC_* */
+#define ID_CLUT         300
+#define ID_SE_SHEET     400     /* + SHEET_* */
+#define ID_SE_PIC       406     /* + ART_PIC_* */
+#define ID_SE_MASK      410     /* + SHEET_* */
+
+#define SCREEN_BANDS    16
+
+static const short kSheetCols[SHEET_COUNT] = {
+    ART_TILE_COLS, ART_POSES, ART_BOMB_FRAMES, ART_FLAME_PIECES,
+    ART_POWER_TYPES, ART_ICONS
+};
+static const short kSheetRows[SHEET_COUNT] = {
+    ART_THEMES, ART_COLOURS, 1, ART_FLAME_FRAMES, ART_POWER_FRAMES, 1
+};
+
+typedef struct {
+    GWorldPtr       gw;         /* colour tier */
+    BitMap          maskBM;     /* colour tier: whole-sheet mask */
+    unsigned short *bits;       /* 1-bit tier */
+    unsigned short *mask;       /* 1-bit tier */
+    short           rowWords;   /* 1-bit tier */
+    short           cellW;
+    short           cellH;
+    int             ok;
+} Sheet;
+
+static Sheet gSheet[SHEET_COUNT];
+
+/* ---- Buffers ---- */
+static GWorldPtr gBgWorld = NULL;
+static GWorldPtr gWorkWorld = NULL;
+static GWorldPtr gPicWorld = NULL;      /* holds one full-window picture */
+static short     gPicLoaded = -1;
+static CTabHandle gColours = NULL;
+static PaletteHandle gPalette = NULL;
+static int       gPaletteSet = FALSE;
+static long      gDeviceSeed = -1;
+static int       gDeviceMatches = FALSE;
+
+#ifndef BT_CARBON   /* GrafPort is opaque under Carbon; 1-bit never runs there */
+static GrafPort gBgPort;
+static GrafPort gWorkPort;
+static GrafPort gDrawPort;              /* for drawing into sheets */
+static BitMap   gBgBits;
+static BitMap   gWorkBits;
+static BitMap   gPicBits[ART_PICS];
+static int      gPicHas[ART_PICS];
+#endif
+
+static int gReady = FALSE;
+
+/* ---- Frame state ---- */
+static unsigned char gDirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* to restore/show */
+static unsigned char gDrawn[MAX_GRID_ROWS][MAX_GRID_COLS];  /* had a sprite */
+static short gCols = 0;
+static short gRows = 0;
+static unsigned char gTileArt[MAX_GRID_ROWS][MAX_GRID_COLS]; /* column + 1 */
+static int   gBgValid = FALSE;
+static int   gNeedRebuild = FALSE;
+static short gTheme = 0;
+static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
+static int   gFullPresent = TRUE;
+
+static HudState gHud;
+static int   gHudValid = FALSE;
+static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
+
+static unsigned long gBandSum[SCREEN_BANDS];
+static int   gBandsValid = FALSE;
+
+/* ==== Ports ==== */
+
+typedef struct {
+    CGrafPtr port;
+    GDHandle device;
+} PortSave;
+
+static void SaveCurrentPort(PortSave *save)
+{
 #ifndef BT_CARBON
-#include <QDOffscreen.h>  /* Carbon build gets this via <Carbon/Carbon.h> */
+    if (gGame.isMacSE) {
+        GetPort((GrafPtr *)&save->port);
+        save->device = NULL;
+        return;
+    }
 #endif
+    GetGWorld(&save->port, &save->device);
+}
 
-static GWorldPtr gBackground = NULL;
-static GWorldPtr gWorkBuffer = NULL;
-static GWorldPtr gTileSheet = NULL;
-static GWorldPtr gPlayerSprites[MAX_PLAYERS];
-static GWorldPtr gBombSprites[BOMB_ANIM_FRAMES];
-static GWorldPtr gExplosionSprite = NULL;
-static GWorldPtr gTitleSprite = NULL;
-
-/* ---- Sprite mask regions for srcCopy blitting (006-renderer-optimization) ---- */
-static RgnHandle gPlayerMaskRgn[MAX_PLAYERS];
-static RgnHandle gBombMaskRgn[BOMB_ANIM_FRAMES];
-static RgnHandle gExplosionMaskRgn = NULL;
-static RgnHandle gTitleMaskRgn = NULL;
-
-/* ---- Mac SE: 1-bit bomb sprite + flood-fill mask (per frame). ----
- *
- * 16x16 each. Sprite carries the source PICT pixels as a 1-bit BitMap
- * (white = transparent, black = bomb body). Mask is the silhouette —
- * 1 wherever the bomb is drawn, including internal white highlights
- * — built by flood-filling "outside" white from the corners. Renderer
- * composites with srcBic(mask) + srcOr(sprite), preserving highlights
- * and letting the tile background show through around the bomb.
- *
- * Storage allocated in LoadSEBombSprites, freed in Renderer_Shutdown.
- * A NULL baseAddr on gBombSpriteSE[i] means the PICT wasn't loaded
- * for that frame (missing from resource fork) — the draw code falls
- * back to the animated oval path. */
-static BitMap gBombSpriteSE[BOMB_ANIM_FRAMES];
-static BitMap gBombMaskSE[BOMB_ANIM_FRAMES];
-#ifndef BT_CARBON  /* storage owned by guarded SE alloc/free code */
-static Ptr    gBombSpriteSEStorage[BOMB_ANIM_FRAMES];
-static Ptr    gBombMaskSEStorage[BOMB_ANIM_FRAMES];
-#endif
-
-/* ---- Mac SE: BitMap-based offscreen ----
- * GrafPort is opaque under Carbon and the Mac SE 1-bit path never runs on
- * OS X (isMacSE is always false on a colour Mac), so the port-backed SE
- * state and code is compiled out of the Carbon build (011-macosx-sdl2). */
+static void RestorePort(const PortSave *save)
+{
 #ifndef BT_CARBON
-static GrafPort gBgPortSE;
-static GrafPort gWorkPortSE;
+    if (gGame.isMacSE) {
+        SetPort((GrafPtr)save->port);
+        return;
+    }
 #endif
-static BitMap   gBgBitsSE;
-static BitMap   gWorkBitsSE;
-#ifndef BT_CARBON  /* only touched by guarded SE alloc/free code */
-static Ptr      gBgStorageSE   = NULL;
+    SetGWorld(save->port, save->device);
+}
+
+/* CopyBits needs black foreground and white background on the port. */
+static void NormalColours(void)
+{
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+}
+
+static void EnterBuffer(PortSave *save, int background)
+{
+    SaveCurrentPort(save);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(background ? &gBgPort : &gWorkPort);
+    } else
 #endif
-static Ptr      gWorkStorageSE = NULL;
-
-/* ---- Saved port for screen draw helpers ---- */
-static CGrafPtr gSavedScreenCPort = NULL;
-static GDHandle gSavedScreenDevice = NULL;
-
-static int gPICTsLoaded = FALSE;
-
-/* ---- Sprite draw bracket state (006-renderer-optimization) ---- */
-static int gSpriteDrawActive = FALSE;
-
-/* ---- Static color constants (T012) ---- */
-static const RGBColor kPlayerWhite  = {0xFFFF, 0xFFFF, 0xFFFF};
-static const RGBColor kPlayerRed    = {0xFFFF, 0x0000, 0x0000};
-static const RGBColor kPlayerBlue   = {0x0000, 0x0000, 0xFFFF};
-static const RGBColor kPlayerYellow = {0xFFFF, 0xFFFF, 0x0000};
-static const RGBColor kExplosionOrange = {0xFFFF, 0x6600, 0x0000};
-
-static const RGBColor *kPlayerColors[MAX_PLAYERS] = {
-    &kPlayerWhite, &kPlayerRed, &kPlayerBlue, &kPlayerYellow
-};
-
-/* ---- Tile drawing colors ---- */
-static const RGBColor kTileGreen     = {0x5500, 0xAA00, 0x5500};
-static const RGBColor kTileGray      = {0x7700, 0x7700, 0x7700};
-static const RGBColor kTileDarkGray  = {0x5500, 0x5500, 0x5500};
-static const RGBColor kTileBrown     = {0x9900, 0x6600, 0x3300};
-static const RGBColor kTileDarkBrown = {0x7700, 0x4400, 0x2200};
-
-/* ---- Cached PixMap pointers (T013) ---- */
-static BitMap *gCachedPlayerPM[MAX_PLAYERS];
-static BitMap *gCachedBombPM[BOMB_ANIM_FRAMES];
-static BitMap *gCachedExplosionPM = NULL;
-
-/* ---- Bomb PICT resource ID tables ---- */
-static const short kBombColorIds[BOMB_ANIM_FRAMES] = {
-    rPictBombFrame0, rPictBombFrame1, rPictBombFrame2
-};
-static const short kBombSEIds[BOMB_ANIM_FRAMES] = {
-    rPictBombSEFrame0, rPictBombSEFrame1, rPictBombSEFrame2
-};
-
-/* ---- Splash PICT state ---- */
-static PicHandle gSplashPic = NULL;
-static int gSplashLoadAttempted = FALSE;
-
-/* ---- Deferred background rebuild flag ---- */
-static int gNeedRebuildBg = FALSE;
-
-/* ---- Dirty rectangle grid + list (T015) ---- */
-static unsigned char gDirtyGrid[MAX_GRID_ROWS][MAX_GRID_COLS];
-static short gDirtyCount = 0;
-static short gDirtyTotal = 0;
-static int   gAllDirty = FALSE;
-
-/* Dirty list: parallel arrays for O(dirty) iteration.
- * Grid retained for O(1) duplicate detection in MarkDirty. */
-static short gDirtyListCol[MAX_GRID_ROWS * MAX_GRID_COLS];
-static short gDirtyListRow[MAX_GRID_ROWS * MAX_GRID_COLS];
-
-/* ==== Dirty Rectangle API ==== */
-
-void Renderer_MarkDirty(short col, short row)
-{
-    if (col < 0 || col >= TileMap_GetCols() ||
-        row < 0 || row >= TileMap_GetRows()) return;
-    if (gDirtyGrid[row][col]) return;
-    gDirtyGrid[row][col] = 1;
-    gDirtyListCol[gDirtyCount] = col;
-    gDirtyListRow[gDirtyCount] = row;
-    gDirtyCount++;
+    {
+        SetGWorld(background ? gBgWorld : gWorkWorld, NULL);
+    }
+    NormalColours();
 }
 
-static void Renderer_MarkAllDirty(void)
+static BitMap *WorldBits(GWorldPtr gw)
 {
-    memset(gDirtyGrid, 1, sizeof(gDirtyGrid));
-    gDirtyCount = gDirtyTotal;
-    gAllDirty = TRUE;
-    /* List not populated -- full-screen CopyBits path doesn't use it */
+#ifdef BT_CARBON
+    return (BitMap *)GetPortBitMapForCopyBits(gw);
+#else
+    return (BitMap *)*GetGWorldPixMap(gw);
+#endif
 }
 
-static void Renderer_ClearDirty(void)
+/* ==== Small drawing helpers (current port) ==== */
+
+static void SetColour(unsigned long rgb)
 {
-    if (gAllDirty) {
-        memset(gDirtyGrid, 0, sizeof(gDirtyGrid));
-        gAllDirty = FALSE;
-    } else {
-        short i;
-        for (i = 0; i < gDirtyCount; i++) {
-            gDirtyGrid[gDirtyListRow[i]][gDirtyListCol[i]] = 0;
-        }
-    }
-    gDirtyCount = 0;
+    RGBColor c;
+    c.red = (unsigned short)(((rgb >> 16) & 0xFF) * 0x0101);
+    c.green = (unsigned short)(((rgb >> 8) & 0xFF) * 0x0101);
+    c.blue = (unsigned short)((rgb & 0xFF) * 0x0101);
+    RGBForeColor(&c);
 }
 
-/* ==== Sprite lock batching (T013-T014) ==== */
-
-static void LockAllSprites(void)
-{
-    short i;
-    if (gGame.isMacSE) return;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gPlayerSprites[i] != NULL) {
-            LockPixels(GetGWorldPixMap(gPlayerSprites[i]));
-            gCachedPlayerPM[i] = (BitMap *)*GetGWorldPixMap(gPlayerSprites[i]);
-        } else {
-            gCachedPlayerPM[i] = NULL;
-        }
-    }
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        if (gBombSprites[i] != NULL) {
-            LockPixels(GetGWorldPixMap(gBombSprites[i]));
-            gCachedBombPM[i] = (BitMap *)*GetGWorldPixMap(gBombSprites[i]);
-        } else {
-            gCachedBombPM[i] = NULL;
-        }
-    }
-    if (gExplosionSprite != NULL) {
-        LockPixels(GetGWorldPixMap(gExplosionSprite));
-        gCachedExplosionPM = (BitMap *)*GetGWorldPixMap(gExplosionSprite);
-    }
-}
-
-static void UnlockAllSprites(void)
-{
-    short i;
-    if (gGame.isMacSE) return;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gPlayerSprites[i] != NULL) {
-            UnlockPixels(GetGWorldPixMap(gPlayerSprites[i]));
-        }
-        gCachedPlayerPM[i] = NULL;
-    }
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        if (gBombSprites[i] != NULL) {
-            UnlockPixels(GetGWorldPixMap(gBombSprites[i]));
-        }
-        gCachedBombPM[i] = NULL;
-    }
-    if (gExplosionSprite != NULL) {
-        UnlockPixels(GetGWorldPixMap(gExplosionSprite));
-    }
-    gCachedExplosionPM = NULL;
-}
-
-/* ==== 32-bit alignment helper (T016) ==== */
-
-static void AlignRect32(Rect *r)
+/* Ink for both tiers: the colour, or on 1-bit black or white. */
+static void Ink(unsigned long rgb, int seBlack)
 {
     if (gGame.isMacSE) {
-        /* 1-bit: align to 32-pixel boundaries */
-        r->left &= ~31;
-        r->right = (r->right + 31) & ~31;
+        ForeColor(seBlack ? blackColor : whiteColor);
     } else {
-        /* 8-bit: align to 4-pixel boundaries */
-        r->left &= ~3;
-        r->right = (r->right + 3) & ~3;
+        SetColour(rgb);
     }
-    if (r->right > gGame.playWidth)
-        r->right = gGame.playWidth;
 }
 
-/* ==== Offscreen buffer abstraction ==== */
-
-static BitMap *GetBgBits(void)
+static void FillBox(short l, short t, short r, short b)
 {
-    if (gGame.isMacSE)
-        return &gBgBitsSE;
-    return (BitMap *)*GetGWorldPixMap(gBackground);
+    Rect rc;
+    SetRect(&rc, l, t, r, b);
+    PaintRect(&rc);
 }
 
-static BitMap *GetWorkBits(void)
+static void FrameBox(short l, short t, short r, short b)
 {
-    if (gGame.isMacSE)
-        return &gWorkBitsSE;
-    return (BitMap *)*GetGWorldPixMap(gWorkBuffer);
+    Rect rc;
+    SetRect(&rc, l, t, r, b);
+    FrameRect(&rc);
 }
 
-static void LockBg(void)
+static void FillDot(short l, short t, short r, short b)
 {
-    if (!gGame.isMacSE)
-        LockPixels(GetGWorldPixMap(gBackground));
+    Rect rc;
+    SetRect(&rc, l, t, r, b);
+    PaintOval(&rc);
 }
 
-static void UnlockBg(void)
-{
-    if (!gGame.isMacSE)
-        UnlockPixels(GetGWorldPixMap(gBackground));
-}
-
-static void LockWork(void)
-{
-    if (!gGame.isMacSE)
-        LockPixels(GetGWorldPixMap(gWorkBuffer));
-}
-
-static void UnlockWork(void)
-{
-    if (!gGame.isMacSE)
-        UnlockPixels(GetGWorldPixMap(gWorkBuffer));
-}
-
-static void SetPortBg(void)
-{
 #ifndef BT_CARBON
-    if (gGame.isMacSE)
-        SetPort(&gBgPortSE);
-    else
-#endif
-        SetGWorld(gBackground, NULL);
-}
-
-static void SetPortWork(void)
+static void PatternBox(short l, short t, short r, short b, const Pattern *pat)
 {
-#ifndef BT_CARBON
-    if (gGame.isMacSE)
-        SetPort(&gWorkPortSE);
-    else
-#endif
-        SetGWorld(gWorkBuffer, NULL);
+    Rect rc;
+    SetRect(&rc, l, t, r, b);
+    FillRect(&rc, pat);
 }
-
-static CGrafPtr gSavedBuildPort = NULL;
-static GDHandle gSavedBuildDevice = NULL;
-
-static void SavePort(void)
-{
-#ifndef BT_CARBON
-    if (gGame.isMacSE)
-        GetPort((GrafPtr *)&gSavedBuildPort);
-    else
 #endif
-        GetGWorld(&gSavedBuildPort, &gSavedBuildDevice);
-}
 
-static void RestorePort(void)
+/* ==== Fallback shapes ====
+ * Coordinates are in sixteenths of a tile so one routine serves both tiers.
+ * maskPass draws the silhouette only (all black), for the 1-bit masks. */
+
+#define U(v) ((short)(((v) * u) / 16))
+
+static const unsigned long kPlayerRGB[ART_COLOURS] = {
+    0xFFFFFFUL, 0xEE2222UL, 0x3366FFUL, 0xFFDD00UL
+};
+static const unsigned long kThemeFloor[ART_THEMES] = {
+    0x339933UL, 0x666666UL, 0x99CCFFUL
+};
+static const unsigned long kThemeFloorB[ART_THEMES] = {
+    0x339966UL, 0x777777UL, 0xCCCCFFUL
+};
+static const unsigned long kThemeWall[ART_THEMES] = {
+    0x999999UL, 0x996633UL, 0x336699UL
+};
+
+static void ShapeTile(short col, short theme, short x, short y, short u,
+                      int maskPass)
 {
-#ifndef BT_CARBON
-    if (gGame.isMacSE)
-        SetPort((GrafPtr)gSavedBuildPort);
-    else
-#endif
-        SetGWorld(gSavedBuildPort, gSavedBuildDevice);
-}
+    short l = x, t = y, r = (short)(x + u), b = (short)(y + u);
+    int se = gGame.isMacSE;
 
-/* ==== PICT Loading (color Macs only) ==== */
-
-static GWorldPtr LoadPICTToGWorld(short pictID, short width, short height)
-{
-    GWorldPtr gw;
-    PicHandle pic;
-    CGrafPtr oldPort;
-    GDHandle oldDevice;
-    QDErr err;
-    Rect bounds;
-
-    pic = GetPicture(pictID);
-    if (pic == NULL) return NULL;
-
-    SetRect(&bounds, 0, 0, width, height);
-    err = NewGWorld(&gw, 0, &bounds, NULL, NULL, 0);
-    if (err != noErr) {
-        ReleaseResource((Handle)pic);
-        return NULL;
+    if (col >= ART_TILE_CRUMBLE) {
+        short f = (short)(col - ART_TILE_CRUMBLE);
+        short i;
+        Ink(0x996633UL, 1);
+        for (i = 0; i < 4; i++) {
+            short cx = (short)(x + U((i & 1) ? 9 + f : 4 - f));
+            short cy = (short)(y + U((i & 2) ? 9 + f : 4 - f));
+            short s = U(4 - f);
+            if (s < 1) s = 1;
+            FillBox(cx, cy, (short)(cx + s), (short)(cy + s));
+        }
+        return;
+    }
+    if (maskPass) {
+        ForeColor(blackColor);
+        FillBox(l, t, r, b);
+        return;
     }
 
-    GetGWorld(&oldPort, &oldDevice);
-    SetGWorld(gw, NULL);
-    LockPixels(GetGWorldPixMap(gw));
-    EraseRect(&bounds);
-    DrawPicture(pic, &bounds);
-    UnlockPixels(GetGWorldPixMap(gw));
-    SetGWorld(oldPort, oldDevice);
-
-    ReleaseResource((Handle)pic);
-    return gw;
-}
-
-/*
- * CreateMaskFromGWorld -- Build a mask Region from a sprite GWorld.
- *
- * Scans the GWorld for non-background pixels and creates a 1-bit mask,
- * then converts to a Region via BitMapToRegion(). Returns NULL on failure.
- * Source: Sex, Lies and Video Games (1996) p.6615-6700.
- */
-/* ReadPixelRGB moved to pixfmt.c (PixFmt_ReadRGB) so the depth handling
- * that caused KI-008 has one home and is host unit-testable. See pixfmt.h
- * and tests/test_pixfmt.c. */
-
-static RgnHandle CreateMaskFromGWorld(GWorldPtr gw, short width, short height)
-{
-    PixMapHandle pmh;
-    Ptr pixBase;
-    long pixRowBytes;
-    short pixelSize;
-    short maskRowBytes;
-    Ptr maskStorage;
-    BitMap maskBM;
-    RgnHandle rgn;
-    CTabHandle ctab;
-    RGBColor bgRgb;
-    short row, col;
-    long thresh;
-
-    if (gw == NULL) return NULL;
-
-    pmh = GetGWorldPixMap(gw);
-    if (pmh == NULL) return NULL;
-    LockPixels(pmh);
-
-    pixBase = GetPixBaseAddr(pmh);
-    pixRowBytes = (*pmh)->rowBytes & 0x3FFF;
-    pixelSize = (*pmh)->pixelSize;
-    ctab = (*pmh)->pmTable;
-
-    /* Background reference = top-left pixel's actual RGB. Comparing RGB
-     * (not palette index) is depth-independent and avoids two distinct
-     * source colours that colour-matched onto the same device index from
-     * collapsing together. See PixFmt_ReadRGB for the per-depth read. */
-    PixFmt_ReadRGB((const unsigned char *)pixBase, 0, pixelSize, ctab, &bgRgb);
-
-    /* Allocate 1-bit mask bitmap */
-    maskRowBytes = ((width + 15) / 16) * 2;
-    maskStorage = NewPtrClear((long)maskRowBytes * height);
-    if (maskStorage == NULL) {
-        UnlockPixels(pmh);
-        return NULL;
-    }
-
-    /* Tolerance for "matches background": squared Euclidean distance on
-     * RGB scaled down 4 bits (12-bit channels). Generous enough to absorb
-     * colour-matching rounding, tight enough that a bomb's near-black
-     * shading stays opaque. (3 * 0x0800^2) >> 8. */
-    thresh = (3L * 0x0800L * 0x0800L) >> 8;
-
-    for (row = 0; row < height; row++) {
-        const unsigned char *srcRow =
-            (const unsigned char *)pixBase + (long)row * pixRowBytes;
-        unsigned char *dstRow =
-            (unsigned char *)maskStorage + (long)row * maskRowBytes;
-        for (col = 0; col < width; col++) {
-            RGBColor p;
-            long dr, dg, db;
-            PixFmt_ReadRGB(srcRow, col, pixelSize, ctab, &p);
-            dr = ((long)p.red   - (long)bgRgb.red)   >> 4;
-            dg = ((long)p.green - (long)bgRgb.green) >> 4;
-            db = ((long)p.blue  - (long)bgRgb.blue)  >> 4;
-            if ((dr*dr + dg*dg + db*db) > thresh) {
-                dstRow[col >> 3] |= (0x80 >> (col & 7));
+    switch (col) {
+    case ART_TILE_BORDER:
+    case ART_TILE_PILLAR:
+        Ink(kThemeWall[theme], 1);
+        FillBox(l, t, r, b);
+        Ink(0x333333UL, 0);
+        if (col == ART_TILE_PILLAR) {
+            FrameBox((short)(x + U(3)), (short)(y + U(3)),
+                     (short)(r - U(3)), (short)(b - U(3)));
+        } else {
+            FrameBox(l, t, r, b);
+        }
+        break;
+    case ART_TILE_BLOCK:
+#ifndef BT_CARBON
+        if (se) {
+            ForeColor(blackColor);
+            PatternBox(l, t, r, b, &qd.gray);
+            FrameBox(l, t, r, b);
+            break;
+        }
+#endif
+        SetColour(0x996633UL);
+        FillBox(l, t, r, b);
+        SetColour(0x663300UL);
+        FrameBox(l, t, r, b);
+        FillBox(l, (short)(y + U(8)), r, (short)(y + U(8) + 1));
+        break;
+    default:    /* the three floors */
+        Ink(col == ART_TILE_FLOOR_B ? kThemeFloorB[theme] : kThemeFloor[theme],
+            0);
+        FillBox(l, t, r, b);
+        if (col == ART_TILE_FLOOR_SHADE) {
+            if (se) {
+#ifndef BT_CARBON
+                ForeColor(blackColor);
+                PatternBox(l, t, r, (short)(y + U(3)), &qd.gray);
+#endif
+            } else {
+                SetColour(0x333333UL);
+                FillBox(l, t, r, (short)(y + U(3)));
             }
         }
+        break;
     }
-
-    UnlockPixels(pmh);
-
-    /* Convert 1-bit mask to Region */
-    rgn = NewRgn();
-    if (rgn == NULL) {
-        DisposePtr(maskStorage);
-        return NULL;
-    }
-
-    maskBM.baseAddr = maskStorage;
-    maskBM.rowBytes = maskRowBytes;
-    SetRect(&maskBM.bounds, 0, 0, width, height);
-
-    if (BitMapToRegion(rgn, &maskBM) != noErr) {
-        DisposeRgn(rgn);
-        DisposePtr(maskStorage);
-        return NULL;
-    }
-
-    DisposePtr(maskStorage);
-    return rgn;
 }
 
-/* ==== Mac SE: 1-bit PICT sprite loading ====
- * GrafPort-backed and monochrome-only; never runs on OS X. Compiled out of
- * the Carbon build (opaque GrafPort). (011-macosx-sdl2) */
-#ifndef BT_CARBON
-
-/*
- * LoadPICTToBitMap -- Load a PICT resource into a 1-bit BitMap.
- *
- * Mac SE has no Color QuickDraw, so NewGWorld isn't available. Instead
- * we set up a monochrome GrafPort backed by a caller-supplied BitMap
- * and DrawPicture into it. White pixels (bit=0) in the resulting
- * bitmap correspond to the PICT's transparent background (exported
- * from pixelcraft with the "white" bg-picker setting).
- *
- * Returns non-zero on success. outBM fields and outStorage are
- * populated with ownership transferred to caller (must DisposePtr
- * the storage when done).
- */
-/* File-scope temp port used only by LoadPICTToBitMap. Static (not stack)
- * so that if anything downstream inadvertently captures thePort during
- * this function, the pointer stays valid memory after the function
- * returns -- a closed port is safer than a dangling stack reference. */
-static GrafPort gLoadPICTTempPort;
-
-static int LoadPICTToBitMap(short pictID, short width, short height,
-                            BitMap *outBM, Ptr *outStorage)
+/* 1-bit players are told apart by body fill: white, black, stripes, checks. */
+static void ShapeBody(short colour, short l, short t, short r, short b,
+                      int maskPass)
 {
-    PicHandle pic;
-    GrafPtr savePort;
-    short rowBytes;
-    Ptr storage;
+    Rect rc;
+    short i;
 
-    pic = GetPicture(pictID);
-    if (pic == NULL) return 0;
+    SetRect(&rc, l, t, r, b);
+    if (maskPass) {
+        ForeColor(blackColor);
+        PaintRoundRect(&rc, (short)((r - l) / 2), (short)((r - l) / 2));
+        return;
+    }
+    if (!gGame.isMacSE) {
+        SetColour(kPlayerRGB[colour]);
+        PaintRoundRect(&rc, (short)((r - l) / 2), (short)((r - l) / 2));
+        ForeColor(blackColor);
+        FrameRoundRect(&rc, (short)((r - l) / 2), (short)((r - l) / 2));
+        return;
+    }
+    ForeColor(colour == 1 ? blackColor : whiteColor);
+    PaintRect(&rc);
+    ForeColor(blackColor);
+    if (colour == 2) {
+        for (i = (short)(t + 2); i < b; i = (short)(i + 3)) {
+            FillBox(l, i, r, (short)(i + 1));
+        }
+    } else if (colour == 3) {
+#ifndef BT_CARBON
+        PatternBox(l, t, r, b, &qd.gray);
+#endif
+    }
+    FrameRect(&rc);
+}
 
-    rowBytes = ((width + 15) / 16) * 2;  /* 2-byte aligned */
-    storage = NewPtrClear((long)rowBytes * height);
-    if (storage == NULL) {
-        ReleaseResource((Handle)pic);
-        return 0;
+/* Actor cell: u wide, u * 3 / 2 tall, feet at the bottom. */
+static void ShapePlayer(short pose, short colour, short x, short y, short u,
+                        int maskPass)
+{
+    short dir = DIR_DOWN, frame = 0, dead = -1, win = -1;
+    short headTop, feet;
+    int white;
+
+    if (pose < ART_POSE_DEATH) {
+        dir = (short)(pose / ART_WALK_FRAMES + 1);
+        frame = (short)(pose % ART_WALK_FRAMES);
+    } else if (pose < ART_POSE_WIN) {
+        dead = (short)(pose - ART_POSE_DEATH);
+    } else {
+        win = (short)(pose - ART_POSE_WIN);
+    }
+    feet = (short)(y + u + u / 2);
+
+    if (dead >= 0) {    /* sinks and shrinks */
+        short in = U(2 + dead);
+        ShapeBody(colour, (short)(x + in), (short)(feet - U(14 - 2 * dead)),
+                  (short)(x + u - in), feet, maskPass);
+        return;
     }
 
-    outBM->baseAddr = storage;
-    outBM->rowBytes = rowBytes;
-    SetRect(&outBM->bounds, 0, 0, width, height);
+    headTop = (short)(y + U(win == 1 ? 1 : 3));
+    /* legs */
+    ForeColor(blackColor);
+    FillBox((short)(x + U(4)), (short)(feet - U(frame == 1 ? 6 : 4)),
+            (short)(x + U(7)), (short)(feet - U(frame == 1 ? 2 : 0)));
+    FillBox((short)(x + U(9)), (short)(feet - U(frame == 2 ? 6 : 4)),
+            (short)(x + U(12)), (short)(feet - U(frame == 2 ? 2 : 0)));
+    /* body and head */
+    ShapeBody(colour, (short)(x + U(2)), (short)(y + U(11)),
+              (short)(x + u - U(2)), (short)(feet - U(3)), maskPass);
+    ShapeBody(colour, (short)(x + U(3)), headTop,
+              (short)(x + u - U(3)), (short)(headTop + U(10)), maskPass);
+    if (win >= 0) {     /* arms up */
+        ShapeBody(colour, x, headTop, (short)(x + U(3)),
+                  (short)(headTop + U(10)), maskPass);
+        ShapeBody(colour, (short)(x + u - U(3)), headTop, (short)(x + u),
+                  (short)(headTop + U(10)), maskPass);
+    }
+    if (maskPass || dir == DIR_UP) return;
 
-    /* Save the CURRENT port first, then open/configure our temp port.
-     * Previous bug: GetPort was called AFTER SetPort, so savePort ended
-     * up pointing at the temp port itself and SetPort(savePort) at the
-     * end was a no-op -- thePort was left pointing at a closed stack-
-     * local GrafPort, corrupting QuickDraw state for subsequent draws. */
-    GetPort(&savePort);
-
-    OpenPort(&gLoadPICTTempPort);
-    SetPort(&gLoadPICTTempPort);
-    gLoadPICTTempPort.portBits = *outBM;
-    gLoadPICTTempPort.portRect = outBM->bounds;
-    ClipRect(&outBM->bounds);
-
-    EraseRect(&outBM->bounds);   /* fill with port bg (white) first */
-    DrawPicture(pic, &outBM->bounds);
-
-    /* Restore the caller's port BEFORE closing the temp. */
-    SetPort(savePort);
-    ClosePort(&gLoadPICTTempPort);
-
-    ReleaseResource((Handle)pic);
-
-    /* Auto-detect polarity: srcOr compositing wants bit=1 for the bomb
-     * body and bit=0 for transparent. Pixelcraft can export either
-     * polarity depending on the chosen bg-picker setting. If the corner
-     * pixel (conventionally "transparent") is black (bit=1), the bitmap
-     * was rendered inverted -- XOR every byte to flip it. Corner white
-     * (bit=0) is the target polarity; leave untouched. */
+    /* eyes, moved toward the way the player faces */
+    white = (gGame.isMacSE && colour == 1);
+    ForeColor(white ? whiteColor : blackColor);
     {
-        unsigned char *bits = (unsigned char *)storage;
-        if (bits[0] & 0x80) {
-            long total = (long)rowBytes * height;
-            long k;
-            for (k = 0; k < total; k++) bits[k] = (unsigned char)(bits[k] ^ 0xFF);
-        }
+        short shift = 0;
+        short ey = (short)(headTop + U(4));
+        if (dir == DIR_LEFT) shift = (short)-U(2);
+        else if (dir == DIR_RIGHT) shift = U(2);
+        FillBox((short)(x + U(5) + shift), ey,
+                (short)(x + U(7) + shift), (short)(ey + U(3)));
+        FillBox((short)(x + U(9) + shift), ey,
+                (short)(x + U(11) + shift), (short)(ey + U(3)));
     }
-
-    *outStorage = storage;
-    return 1;
 }
 
-/*
- * BuildBombMaskByFloodFill -- Derive a silhouette mask from a 1-bit
- * sprite bitmap by flood-filling "outside" white from the four corners.
- *
- * Sprite convention: bit=1 is black (bomb body), bit=0 is white
- * (transparent OR internal highlight). The flood fill starts at each
- * corner and walks 4-connected white pixels — these are the "outside"
- * transparent pixels. Anything NOT reached (internal white highlights,
- * plus the black bomb body itself) becomes mask bit=1 = "inside the
- * sprite silhouette, draw this tile".
- *
- * maskBM / maskStorage get allocated here; caller DisposePtrs.
- * Returns non-zero on success.
- */
-static int BuildBombMaskByFloodFill(const BitMap *sprite,
-                                    BitMap *maskBM, Ptr *maskStorage)
+static void ShapeBomb(short frame, short x, short y, short u, int maskPass)
 {
-    short w = sprite->bounds.right - sprite->bounds.left;
-    short h = sprite->bounds.bottom - sprite->bounds.top;
-    short rowBytes = ((w + 15) / 16) * 2;
-    Ptr storage;
-    short sp = 0;
-    short c;
-    short cx, cy;
-    short x, y;
-    short spriteRowBytes;
-    const unsigned char *spriteBits;
-    unsigned char *maskBits;
-    /* Stack arrays sized for TILE_SIZE_LARGE (32x32 = 1024 pixels max).
-     * Eliminates 6 Memory Manager traps per frame and avoids heap
-     * fragmentation on Mac SE. See Black Art (1996) Ch.3. */
-    unsigned char visited[TILE_SIZE_LARGE * TILE_SIZE_LARGE];
-    short stackX[TILE_SIZE_LARGE * TILE_SIZE_LARGE];
-    short stackY[TILE_SIZE_LARGE * TILE_SIZE_LARGE];
-    short stackCap = TILE_SIZE_LARGE * TILE_SIZE_LARGE;
+    short in = (short)((frame == 1 || frame == 3) ? 2 : (frame == 2 ? 1 : 3));
 
-    if (w > TILE_SIZE_LARGE || h > TILE_SIZE_LARGE) return 0;
+    ForeColor(blackColor);
+    FillDot((short)(x + U(in)), (short)(y + U(in + 1)),
+            (short)(x + u - U(in)), (short)(y + u - U(in - 1)));
+    FillBox((short)(x + U(8)), (short)(y + U(1)),
+            (short)(x + U(10)), (short)(y + U(in + 2)));
+    Ink(0xFF9900UL, 1);
+    FillBox((short)(x + U(10)), y, (short)(x + U(13)), (short)(y + U(3)));
+    if (!maskPass) {    /* highlight */
+        Ink(0xCCCCCCUL, 0);
+        FillBox((short)(x + U(5)), (short)(y + U(6)),
+                (short)(x + U(7)), (short)(y + U(8)));
+    }
+}
 
-    storage = NewPtrClear((long)rowBytes * h);
-    if (storage == NULL) return 0;
-    memset(visited, 0, (size_t)(w * h));
+static void ShapeArm(short piece, short x, short y, short u, short half)
+{
+    short mid = U(8);
+    short lo = (short)(mid - half), hi = (short)(mid + half);
+    short l = lo, t = lo, r = hi, b = hi;
 
-    spriteRowBytes = sprite->rowBytes & 0x3FFF;
-    spriteBits = (const unsigned char *)sprite->baseAddr;
+    switch (piece) {
+    case ART_FLAME_CENTRE: l = 0; t = lo; r = u; b = hi; break;
+    case ART_FLAME_H:      l = 0; r = u; break;
+    case ART_FLAME_V:      t = 0; b = u; break;
+    case ART_FLAME_END_U:  b = u; break;
+    case ART_FLAME_END_D:  t = 0; break;
+    case ART_FLAME_END_L:  r = u; break;
+    case ART_FLAME_END_R:  l = 0; break;
+    }
+    FillBox((short)(x + l), (short)(y + t), (short)(x + r), (short)(y + b));
+    if (piece == ART_FLAME_CENTRE) {
+        FillBox((short)(x + lo), y, (short)(x + hi), (short)(y + u));
+    }
+}
 
-    for (c = 0; c < 4; c++) {
-        switch (c) {
-            case 0: cx = 0;     cy = 0;     break;
-            case 1: cx = w - 1; cy = 0;     break;
-            case 2: cx = 0;     cy = h - 1; break;
-            default: cx = w - 1; cy = h - 1; break;
+/* A dark rim and a light core, so crossing flames never cancel out. */
+static void ShapeFlame(short piece, short frame, short x, short y, short u,
+                       int maskPass)
+{
+    short half = U((frame == 1 || frame == 2) ? 6 : 5);
+
+    Ink(0xFF6600UL, 1);
+    ShapeArm(piece, x, y, u, half);
+    if (maskPass) return;
+    Ink(0xFFEE33UL, 0);
+    ShapeArm(piece, x, y, u, (short)(half - U(3)));
+}
+
+static void ShapePower(short type, short frame, short x, short y, short u,
+                       int maskPass)
+{
+    short in = U(frame ? 1 : 2);
+
+    Ink(0x3333CCUL, 1);
+    FillBox((short)(x + in), (short)(y + in),
+            (short)(x + u - in), (short)(y + u - in));
+    if (maskPass) return;
+    Ink(0xFFFFFFUL, 0);
+    FrameBox((short)(x + in), (short)(y + in),
+             (short)(x + u - in), (short)(y + u - in));
+    if (type == ART_POWER_FLAME) {          /* a plus of fire */
+        FillBox((short)(x + U(7)), (short)(y + U(4)),
+                (short)(x + U(9)), (short)(y + U(12)));
+        FillBox((short)(x + U(4)), (short)(y + U(7)),
+                (short)(x + U(12)), (short)(y + U(9)));
+    } else if (type == ART_POWER_BOMB) {    /* a bomb */
+        FillDot((short)(x + U(4)), (short)(y + U(6)),
+                (short)(x + U(11)), (short)(y + U(13)));
+        FillBox((short)(x + U(9)), (short)(y + U(4)),
+                (short)(x + U(11)), (short)(y + U(7)));
+    } else {                                /* two bars pointing right */
+        FillBox((short)(x + U(4)), (short)(y + U(5)),
+                (short)(x + U(12)), (short)(y + U(7)));
+        FillBox((short)(x + U(4)), (short)(y + U(9)),
+                (short)(x + U(12)), (short)(y + U(11)));
+        FillBox((short)(x + U(10)), (short)(y + U(7)),
+                (short)(x + U(12)), (short)(y + U(9)));
+    }
+}
+
+static void ShapeIcon(short icon, short x, short y, short u, int maskPass)
+{
+    if (icon < ART_COLOURS) {               /* portrait */
+        ShapeBody(icon, (short)(x + U(2)), (short)(y + U(2)),
+                  (short)(x + u - U(2)), (short)(y + u - U(2)), maskPass);
+        if (!maskPass) {
+            ForeColor(gGame.isMacSE && icon == 1 ? whiteColor : blackColor);
+            FillBox((short)(x + U(5)), (short)(y + U(6)),
+                    (short)(x + U(7)), (short)(y + U(9)));
+            FillBox((short)(x + U(9)), (short)(y + U(6)),
+                    (short)(x + U(11)), (short)(y + U(9)));
         }
-        if (spriteBits[cy * spriteRowBytes + (cx >> 3)] & (0x80 >> (cx & 7))) {
-            continue;
-        }
-        if (visited[cy * w + cx]) continue;
-        stackX[sp] = cx; stackY[sp] = cy; sp++; visited[cy * w + cx] = 1;
+        return;
+    }
+    /* the rest: a black card with a white mark */
+    ForeColor(blackColor);
+    FillBox((short)(x + U(1)), (short)(y + U(1)),
+            (short)(x + u - U(1)), (short)(y + u - U(1)));
+    if (maskPass) return;
+    Ink(icon == ART_ICON_TROPHY ? 0xFFCC00UL : 0xFFFFFFUL, 0);
+    switch (icon) {
+    case ART_ICON_TROPHY:
+        FillBox((short)(x + U(4)), (short)(y + U(3)),
+                (short)(x + U(12)), (short)(y + U(8)));
+        FillBox((short)(x + U(7)), (short)(y + U(8)),
+                (short)(x + U(9)), (short)(y + U(12)));
+        FillBox((short)(x + U(5)), (short)(y + U(12)),
+                (short)(x + U(11)), (short)(y + U(13)));
+        break;
+    case ART_ICON_BOT:
+        FrameBox((short)(x + U(3)), (short)(y + U(4)),
+                 (short)(x + U(13)), (short)(y + U(13)));
+        FillBox((short)(x + U(5)), (short)(y + U(6)),
+                (short)(x + U(7)), (short)(y + U(8)));
+        FillBox((short)(x + U(9)), (short)(y + U(6)),
+                (short)(x + U(11)), (short)(y + U(8)));
+        FillBox((short)(x + U(7)), (short)(y + U(2)),
+                (short)(x + U(9)), (short)(y + U(4)));
+        break;
+    case ART_ICON_READY:    /* tick */
+        PenSize(U(2) > 0 ? U(2) : 1, U(2) > 0 ? U(2) : 1);
+        MoveTo((short)(x + U(3)), (short)(y + U(8)));
+        LineTo((short)(x + U(6)), (short)(y + U(11)));
+        LineTo((short)(x + U(12)), (short)(y + U(4)));
+        PenSize(1, 1);
+        break;
+    default:                /* network: two boxes and a wire */
+        FillBox((short)(x + U(3)), (short)(y + U(3)),
+                (short)(x + U(7)), (short)(y + U(7)));
+        FillBox((short)(x + U(9)), (short)(y + U(9)),
+                (short)(x + U(13)), (short)(y + U(13)));
+        MoveTo((short)(x + U(5)), (short)(y + U(5)));
+        LineTo((short)(x + U(11)), (short)(y + U(11)));
+        break;
+    }
+}
 
-        while (sp > 0) {
-            short dx;
-            sp--;
-            x = stackX[sp]; y = stackY[sp];
-            for (dx = 0; dx < 4; dx++) {
-                short nx = x, ny = y;
-                switch (dx) {
-                    case 0: nx++; break;
-                    case 1: nx--; break;
-                    case 2: ny++; break;
-                    default: ny--; break;
-                }
-                if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
-                if (visited[ny * w + nx]) continue;
-                if (spriteBits[ny * spriteRowBytes + (nx >> 3)] & (0x80 >> (nx & 7))) continue;
-                visited[ny * w + nx] = 1;
-                if (sp < stackCap) {
-                    stackX[sp] = nx; stackY[sp] = ny; sp++;
-                }
+static void DrawShapes(short which, int maskPass)
+{
+    Sheet *s = &gSheet[which];
+    short u = gGame.tileSize;
+    short c, r;
+
+    for (r = 0; r < kSheetRows[which]; r++) {
+        for (c = 0; c < kSheetCols[which]; c++) {
+            short x = (short)(c * s->cellW);
+            short y = (short)(r * s->cellH);
+            /* 1-bit tiles other than crumbles are opaque */
+            switch (which) {
+            case SHEET_TILES:   ShapeTile(c, r, x, y, u, maskPass); break;
+            case SHEET_PLAYERS: ShapePlayer(c, r, x, y, u, maskPass); break;
+            case SHEET_BOMBS:   ShapeBomb(c, x, y, u, maskPass); break;
+            case SHEET_FLAME:   ShapeFlame(c, r, x, y, u, maskPass); break;
+            case SHEET_POWER:   ShapePower(c, r, x, y, u, maskPass); break;
+            default:            ShapeIcon(c, x, y, u, maskPass); break;
             }
         }
     }
-
-    maskBits = (unsigned char *)storage;
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < w; x++) {
-            if (!visited[y * w + x]) {
-                maskBits[y * rowBytes + (x >> 3)] |= (0x80 >> (x & 7));
-            }
-        }
-    }
-
-    maskBM->baseAddr = storage;
-    maskBM->rowBytes = rowBytes;
-    SetRect(&maskBM->bounds, 0, 0, w, h);
-
-    *maskStorage = storage;
-    return 1;
+    NormalColours();
 }
 
-static void LoadSEBombSprites(void)
-{
-    short ts = gGame.tileSize;  /* 16 on Mac SE */
-    short i;
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        int ok;
-        gBombSpriteSE[i].baseAddr = NULL;
-        gBombMaskSE[i].baseAddr = NULL;
-        gBombSpriteSEStorage[i] = NULL;
-        gBombMaskSEStorage[i] = NULL;
-        ok = LoadPICTToBitMap(kBombSEIds[i], ts, ts,
-                              &gBombSpriteSE[i], &gBombSpriteSEStorage[i]);
-        if (!ok) {
-            CLOG_WARN("SE bomb PICT %d not found -- using oval fallback for frame %d",
-                      kBombSEIds[i], (int)i);
-            continue;
-        }
-        if (!BuildBombMaskByFloodFill(&gBombSpriteSE[i],
-                                      &gBombMaskSE[i], &gBombMaskSEStorage[i])) {
-            CLOG_WARN("SE bomb mask build failed for frame %d", (int)i);
-            DisposePtr(gBombSpriteSEStorage[i]);
-            gBombSpriteSEStorage[i] = NULL;
-            gBombSpriteSE[i].baseAddr = NULL;
-        }
-    }
-    CLOG_INFO("SE bomb sprites: f0=%s f1=%s f2=%s",
-              gBombSpriteSE[0].baseAddr ? "ok" : "fallback",
-              gBombSpriteSE[1].baseAddr ? "ok" : "fallback",
-              gBombSpriteSE[2].baseAddr ? "ok" : "fallback");
-}
+/* ==== Sheet loading ==== */
 
-#endif /* !BT_CARBON (Mac SE 1-bit PICT loading) */
-
-static void LoadPICTResources(void)
-{
-    short ts = gGame.tileSize;
-    short tileSheetW = ts * 4;
-    short i;
-
-    /* Color Macs only. Mac SE runs the rectangle fallback path and never
-     * reaches here (call-site in Renderer_Init guards on !gGame.isMacSE).
-     * The rPict*SE resource IDs (see include/game.h) remain reserved for
-     * future Mac SE PICT support — re-add an isMacSE branch to use them.
-     * 008 FR-006: previous dead SE branches and ternaries removed. */
-    gTileSheet = LoadPICTToGWorld(rPictTiles, tileSheetW, ts);
-    gPlayerSprites[0] = LoadPICTToGWorld(rPictPlayerP0, ts, ts);
-    gPlayerSprites[1] = LoadPICTToGWorld(rPictPlayerP1, ts, ts);
-    gPlayerSprites[2] = LoadPICTToGWorld(rPictPlayerP2, ts, ts);
-    gPlayerSprites[3] = LoadPICTToGWorld(rPictPlayerP3, ts, ts);
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        gBombSprites[i] = LoadPICTToGWorld(kBombColorIds[i], ts, ts);
-    }
-    gExplosionSprite = LoadPICTToGWorld(rPictExplosion, ts, ts);
-    gTitleSprite = LoadPICTToGWorld(rPictTitle, 320, 128);
-
-    if (gTileSheet != NULL) {
-        gPICTsLoaded = TRUE;
-        CLOG_INFO("Tile sheet PICT loaded");
-    } else {
-        gPICTsLoaded = FALSE;
-        /* gPICTsLoaded tracks ONLY the tile sheet (rPictTiles). It is
-         * absent by design on every current target -- tiles render as
-         * colour rects. Bombs and the splash load independently (see the
-         * per-sprite mask report below), so this is not a total failure.
-         * The old "PICT resources not found" text wrongly implied all
-         * sprites failed and cost a hardware-debug session (011). */
-        CLOG_WARN("Tile sheet PICT %d absent -- tiles use colour-rect "
-                  "fallback (bombs/splash load separately)", rPictTiles);
-    }
-
-    /* Create mask regions for srcCopy sprite blitting (006-renderer-optimization). */
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        gPlayerMaskRgn[i] = CreateMaskFromGWorld(gPlayerSprites[i], ts, ts);
-    }
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        gBombMaskRgn[i] = CreateMaskFromGWorld(gBombSprites[i], ts, ts);
-    }
-    gExplosionMaskRgn = CreateMaskFromGWorld(gExplosionSprite, ts, ts);
-    gTitleMaskRgn = CreateMaskFromGWorld(gTitleSprite, 320, 128);
-    CLOG_INFO("Mask regions: P0=%s P1=%s P2=%s P3=%s bombF0=%s bombF1=%s bombF2=%s expl=%s title=%s",
-              gPlayerMaskRgn[0] ? "ok" : "FAIL",
-              gPlayerMaskRgn[1] ? "ok" : "FAIL",
-              gPlayerMaskRgn[2] ? "ok" : "FAIL",
-              gPlayerMaskRgn[3] ? "ok" : "FAIL",
-              gBombMaskRgn[0] ? "ok" : "FAIL",
-              gBombMaskRgn[1] ? "ok" : "FAIL",
-              gBombMaskRgn[2] ? "ok" : "FAIL",
-              gExplosionMaskRgn ? "ok" : "FAIL",
-              gTitleMaskRgn ? "ok" : "FAIL");
-}
-
-/* ==== Mac SE: Offscreen BitMap allocation ==== */
-/* GrafPort-backed; never runs on OS X, compiled out of Carbon build. */
 #ifndef BT_CARBON
-static int AllocOffscreenBitMap(GrafPort *port, BitMap *bits, Ptr *storage,
-                                 short width, short height)
+static void OpenBitsPort(GrafPort *port, BitMap *bits)
 {
-    short rowBytes;
-    long bufSize;
-
-    rowBytes = ((width + 15) / 16) * 2;
-    bufSize = (long)rowBytes * height;
-
-    *storage = NewPtrClear(bufSize);
-    if (*storage == NULL) return FALSE;
-
-    bits->baseAddr = *storage;
-    bits->rowBytes = rowBytes;
-    SetRect(&bits->bounds, 0, 0, width, height);
-
     OpenPort(port);
     SetPortBits(bits);
     port->portRect = bits->bounds;
-
+    RectRgn(port->visRgn, &bits->bounds);
     ClipRect(&bits->bounds);
+}
 
-    return TRUE;
+static int AllocBits(BitMap *bm, short width, short height)
+{
+    short rowBytes = (short)(((width + 31) / 32) * 4);
+
+    bm->baseAddr = NewPtrClear((long)rowBytes * height);
+    bm->rowBytes = rowBytes;
+    SetRect(&bm->bounds, 0, 0, width, height);
+    return bm->baseAddr != NULL;
+}
+
+/* Draw a PICT, or the fallback shapes, into a bitmap. */
+static void DrawIntoBits(BitMap *bm, PicHandle pic, short which, int maskPass)
+{
+    GrafPtr save;
+
+    GetPort(&save);
+    OpenBitsPort(&gDrawPort, bm);
+    EraseRect(&bm->bounds);
+    if (pic != NULL) {
+        DrawPicture(pic, &bm->bounds);
+    } else {
+        DrawShapes(which, maskPass);
+    }
+    SetPort(save);
+    ClosePort(&gDrawPort);
+}
+
+static void LoadSheetMono(short which)
+{
+    Sheet *s = &gSheet[which];
+    short w = (short)(kSheetCols[which] * s->cellW);
+    short h = (short)(kSheetRows[which] * s->cellH);
+    BitMap bits, mask;
+    PicHandle pic, maskPic;
+
+    if (!AllocBits(&bits, w, h)) return;
+    if (!AllocBits(&mask, w, h)) {
+        DisposePtr(bits.baseAddr);
+        return;
+    }
+    pic = GetPicture((short)(ID_SE_SHEET + which));
+    maskPic = pic != NULL ? GetPicture((short)(ID_SE_MASK + which)) : NULL;
+    DrawIntoBits(&bits, pic, which, FALSE);
+    if (pic != NULL && maskPic == NULL) {
+        /* no mask: the black pixels are the sprite */
+        BlockMove(bits.baseAddr, mask.baseAddr, (long)bits.rowBytes * h);
+    } else {
+        DrawIntoBits(&mask, maskPic, which, TRUE);
+    }
+    if (pic != NULL) ReleaseResource((Handle)pic);
+    if (maskPic != NULL) ReleaseResource((Handle)maskPic);
+
+    s->bits = (unsigned short *)bits.baseAddr;
+    s->mask = (unsigned short *)mask.baseAddr;
+    s->rowWords = (short)(bits.rowBytes / 2);
+    s->ok = TRUE;
+    CLOG_INFO("Sheet %d: %s", (int)which, pic != NULL ? "PICT" : "shapes");
 }
 #endif /* !BT_CARBON */
 
-/* ==== Init / Shutdown ==== */
-
-void Renderer_Init(WindowPtr window)
+static GWorldPtr NewColourWorld(short w, short h)
 {
-    Rect bounds;
+    GWorldPtr gw = NULL;
+    Rect r;
 
-    (void)window;
-
-    SetRect(&bounds, 0, 0, gGame.playWidth, gGame.playHeight);
-
-#ifndef BT_CARBON
-    if (gGame.isMacSE) {
-        if (!AllocOffscreenBitMap(&gBgPortSE, &gBgBitsSE, &gBgStorageSE,
-                                   gGame.playWidth, gGame.playHeight)) {
-            CLOG_ERR("Failed to create SE background bitmap");
-            SysBeep(30);
-            ExitToShell();
-        }
-        if (!AllocOffscreenBitMap(&gWorkPortSE, &gWorkBitsSE, &gWorkStorageSE,
-                                   gGame.playWidth, gGame.playHeight)) {
-            CLOG_ERR("Failed to create SE work bitmap");
-            SysBeep(30);
-            ExitToShell();
-        }
-        CLOG_INFO("Mac SE offscreen bitmaps allocated: %ldB each",
-                   (long)gBgBitsSE.rowBytes * gGame.playHeight);
-    } else
-#endif
-    {
-        QDErr err;
-
-        err = NewGWorld(&gBackground, 0, &bounds, NULL, NULL, 0);
-        if (err != noErr || gBackground == NULL) {
-            CLOG_ERR("Failed to create background GWorld");
-            SysBeep(30);
-            ExitToShell();
-        }
-
-        err = NewGWorld(&gWorkBuffer, 0, &bounds, NULL, NULL, 0);
-        if (err != noErr || gWorkBuffer == NULL) {
-            CLOG_ERR("Failed to create work buffer GWorld");
-            SysBeep(30);
-            ExitToShell();
-        }
+    SetRect(&r, 0, 0, w, h);
+    if (NewGWorld(&gw, 8, &r, gColours, NULL, 0) != noErr || gw == NULL) {
+        return NULL;
     }
-
-    /* Set clean color state on work buffer once (006-renderer-optimization).
-     * CopyBits requires ForeColor(black)/BackColor(white) on the dest port
-     * for correct srcCopy behavior. Persists across frames. */
-    SavePort();
-    SetPortWork();
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    RestorePort();
-
-    /* Load PICT resources (fall back to rectangles if missing) */
-    if (!gGame.isMacSE) {
-        LoadPICTResources();
-    }
-#ifndef BT_CARBON
-    else {
-        LoadSEBombSprites();
-    }
-#endif
-
-    /* Initialize dirty rect tracking */
-    gDirtyTotal = TileMap_GetCols() * TileMap_GetRows();
-    Renderer_ClearDirty();
-
-    /* Build the initial background */
-    Renderer_RebuildBackground();
-
-    CLOG_INFO("Renderer initialized: %dx%d, tile=%d, SE=%s, PICTs=%s",
-              gGame.playWidth, gGame.playHeight, gGame.tileSize,
-              gGame.isMacSE ? "yes" : "no",
-              gPICTsLoaded ? "yes" : "no");
+    LockPixels(GetGWorldPixMap(gw));
+    return gw;
 }
 
-void Renderer_Shutdown(void)
+static void LoadSheetColour(short which)
 {
-    short i;
+    Sheet *s = &gSheet[which];
+    short w = (short)(kSheetCols[which] * s->cellW);
+    short h = (short)(kSheetRows[which] * s->cellH);
+    short maskRow = (short)(((w + 31) / 32) * 4);
+    PicHandle pic;
+    PortSave save;
+    Rect r;
+    PixMapHandle pm;
+    const unsigned char *src;
+    unsigned char *dst;
+    long srcRow;
+    unsigned char key;
+    short x, y;
 
-    /* Redirect QuickDraw away from our offscreens before disposing them.
-     * Per Sex, Lies and Video Games (1996) p.104: disposing the current
-     * port is "a quick trip to MacsBug" — the Font Manager retains
-     * System heap references to the freed port's font data, crashing
-     * the next app (Finder) that calls StdText. */
-    if (gGame.window) {
-#ifndef BT_CARBON
-        if (gGame.isMacSE) {
-            SetPort(gGame.window);
-        } else
-#endif
-        {
-            SetGWorld(BT_WindowCGrafPort(gGame.window), GetMainDevice());
-        }
+    s->gw = NewColourWorld(w, h);
+    s->maskBM.baseAddr = NewPtrClear((long)maskRow * h);
+    if (s->gw == NULL || s->maskBM.baseAddr == NULL) {
+        CLOG_ERR("No memory for sheet %d", (int)which);
+        return;
     }
+    s->maskBM.rowBytes = maskRow;
+    SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
-#ifndef BT_CARBON
-    if (gGame.isMacSE) {
-        ClosePort(&gBgPortSE);
-        ClosePort(&gWorkPortSE);
-        if (gBgStorageSE) { DisposePtr(gBgStorageSE); gBgStorageSE = NULL; }
-        if (gWorkStorageSE) { DisposePtr(gWorkStorageSE); gWorkStorageSE = NULL; }
-        for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-            if (gBombSpriteSEStorage[i]) {
-                DisposePtr(gBombSpriteSEStorage[i]);
-                gBombSpriteSEStorage[i] = NULL;
-                gBombSpriteSE[i].baseAddr = NULL;
-            }
-            if (gBombMaskSEStorage[i]) {
-                DisposePtr(gBombMaskSEStorage[i]);
-                gBombMaskSEStorage[i] = NULL;
-                gBombMaskSE[i].baseAddr = NULL;
-            }
-        }
-    } else
-#endif
-    {
-        /* UnlockPixels before DisposeGWorld per Black Art (1996) Ch. 5:
-         * "The GWorld's PixMapHandle should be unlocked before calling
-         * DisposeGWorld."  Inside Mac VI confirms unlocking already-unlocked
-         * pixels is harmless, so unconditional unlock is safe here. */
-        if (gBackground) {
-            UnlockPixels(GetGWorldPixMap(gBackground));
-            DisposeGWorld(gBackground);
-            gBackground = NULL;
-        }
-        if (gWorkBuffer) {
-            UnlockPixels(GetGWorldPixMap(gWorkBuffer));
-            DisposeGWorld(gWorkBuffer);
-            gWorkBuffer = NULL;
-        }
-    }
+    pm = GetGWorldPixMap(s->gw);
+    src = (const unsigned char *)GetPixBaseAddr(pm);
+    srcRow = (**pm).rowBytes & 0x3FFF;
+    SetRect(&r, 0, 0, w, h);
 
-    if (gTileSheet) {
-        UnlockPixels(GetGWorldPixMap(gTileSheet));
-        DisposeGWorld(gTileSheet);
-        gTileSheet = NULL;
+    SaveCurrentPort(&save);
+    SetGWorld(s->gw, NULL);
+    SetColour(0xFF00FFUL);      /* magenta is transparent */
+    PaintRect(&r);
+    key = src[0];
+    NormalColours();
+    pic = GetPicture((short)(ID_COLOUR_SHEET + which));
+    if (pic != NULL) {
+        DrawPicture(pic, &r);
+        ReleaseResource((Handle)pic);
+    } else {
+        DrawShapes(which, FALSE);
     }
+    RestorePort(&save);
 
-    /* Dispose mask regions before sprite GWorlds (006-renderer-optimization) */
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gPlayerMaskRgn[i] != NULL) {
-            short j;
-            int dup = FALSE;
-            for (j = 0; j < i; j++) {
-                if (gPlayerMaskRgn[j] == gPlayerMaskRgn[i]) {
-                    dup = TRUE;
-                    break;
-                }
-            }
-            if (!dup) {
-                DisposeRgn(gPlayerMaskRgn[i]);
-            }
-            gPlayerMaskRgn[i] = NULL;
+    dst = (unsigned char *)s->maskBM.baseAddr;
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            if (src[x] != key) dst[x >> 3] |= (unsigned char)(0x80 >> (x & 7));
         }
+        src += srcRow;
+        dst += maskRow;
     }
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        if (gBombMaskRgn[i]) { DisposeRgn(gBombMaskRgn[i]); gBombMaskRgn[i] = NULL; }
-    }
-    if (gExplosionMaskRgn) { DisposeRgn(gExplosionMaskRgn); gExplosionMaskRgn = NULL; }
-    if (gTitleMaskRgn) { DisposeRgn(gTitleMaskRgn); gTitleMaskRgn = NULL; }
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gPlayerSprites[i] != NULL) {
-            short j;
-            int dup = FALSE;
-            for (j = 0; j < i; j++) {
-                if (gPlayerSprites[j] == gPlayerSprites[i]) {
-                    dup = TRUE;
-                    break;
-                }
-            }
-            if (!dup) {
-                UnlockPixels(GetGWorldPixMap(gPlayerSprites[i]));
-                DisposeGWorld(gPlayerSprites[i]);
-            }
-            gPlayerSprites[i] = NULL;
-        }
-    }
-
-    for (i = 0; i < BOMB_ANIM_FRAMES; i++) {
-        if (gBombSprites[i]) {
-            UnlockPixels(GetGWorldPixMap(gBombSprites[i]));
-            DisposeGWorld(gBombSprites[i]);
-            gBombSprites[i] = NULL;
-        }
-    }
-    if (gExplosionSprite) {
-        UnlockPixels(GetGWorldPixMap(gExplosionSprite));
-        DisposeGWorld(gExplosionSprite);
-        gExplosionSprite = NULL;
-    }
-    if (gTitleSprite) {
-        UnlockPixels(GetGWorldPixMap(gTitleSprite));
-        DisposeGWorld(gTitleSprite);
-        gTitleSprite = NULL;
-    }
+    s->ok = TRUE;
+    CLOG_INFO("Sheet %d: %s", (int)which, pic != NULL ? "PICT" : "shapes");
 }
 
-/* ==== Tile Drawing ==== */
-
-static void DrawTileFromSheet(short tileIndex, short col, short row,
-                              BitMap *sheetBits)
-{
-    Rect srcRect, dstRect;
-    short ts = gGame.tileSize;
-
-    SetRect(&srcRect, tileIndex * ts, 0, (tileIndex + 1) * ts, ts);
-    SetRect(&dstRect, col * ts, row * ts, (col + 1) * ts, (row + 1) * ts);
-
-    CopyBits(sheetBits, GetBgBits(),
-             &srcRect, &dstRect, srcCopy, NULL);
-}
+/* ==== Cells ==== */
 
 /*
- * Renderer_RebuildBackground -- Redraw all tiles to the background buffer.
- *
- * Port save/lock hoisted here (once) instead of per-tile.
- * Source: Tricks of the Mac Game Programming Gurus (1995).
+ * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
+ * boundW x boundH. The buffer's port must be current on the colour tier.
  */
+static void DrawCell(short which, short col, short row, short x, short y,
+                     short boundW, short boundH, int masked, int background)
+{
+    Sheet *s = &gSheet[which];
+
+    if (!s->ok) return;
+    if (col < 0 || col >= kSheetCols[which]) col = 0;
+    if (row < 0 || row >= kSheetRows[which]) row = 0;
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        Blit1Surf surf;
+        BitMap *bm = background ? &gBgBits : &gWorkBits;
+        long offset = (long)row * s->cellH * s->rowWords + col;
+
+        surf.base = (unsigned short *)bm->baseAddr;
+        surf.rowWords = (short)(bm->rowBytes / 2);
+        surf.clipWords = (short)(boundW / 16);
+        surf.height = boundH;
+        Blit1_Cell(&surf, x, y, s->bits + offset,
+                   masked ? s->mask + offset : NULL, s->rowWords, s->cellH);
+        return;
+    }
+#endif
+    {
+        short sx = (short)(col * s->cellW);
+        short sy = (short)(row * s->cellH);
+        short w = s->cellW;
+        short h = s->cellH;
+        Rect from, to;
+        BitMap *dstBits = WorldBits(background ? gBgWorld : gWorkWorld);
+
+        if (!Clip_Cell(&x, &y, &sx, &sy, &w, &h, boundW, boundH)) return;
+        SetRect(&from, sx, sy, (short)(sx + w), (short)(sy + h));
+        SetRect(&to, x, y, (short)(x + w), (short)(y + h));
+        if (masked) {
+            CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
+        } else {
+            CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
+        }
+    }
+}
+
+/* A sprite over the field: draw it and remember which tiles it covered. */
+static void DrawSprite(short which, short col, short row, short x, short y)
+{
+    PortSave save;
+    short ts = gGame.tileSize;
+    short c, r, c1, r1;
+
+    if (!gReady) return;
+    PROF_BEGIN(PROF_SPRITES);
+    if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
+    DrawCell(which, col, row, x, y, gGame.playWidth, gGame.playHeight,
+             TRUE, FALSE);
+    if (!gGame.isMacSE) RestorePort(&save);
+
+    c1 = (short)((x + gSheet[which].cellW - 1) / ts);
+    r1 = (short)((y + gSheet[which].cellH - 1) / ts);
+    if (c1 >= gCols) c1 = (short)(gCols - 1);
+    if (r1 >= gRows) r1 = (short)(gRows - 1);
+    for (r = (short)(y < 0 ? 0 : y / ts); r <= r1; r++) {
+        for (c = (short)(x < 0 ? 0 : x / ts); c <= c1; c++) {
+            gDrawn[r][c] = 1;
+            gDirty[r][c] = 1;
+        }
+    }
+    PROF_END(PROF_SPRITES);
+}
+
+/* ==== Dirty tiles and background ==== */
+
+void Renderer_MarkDirty(short col, short row)
+{
+    if (col < 0 || col >= gCols || row < 0 || row >= gRows) return;
+    gDirty[row][col] = 1;
+}
+
+static void MarkAllDirty(void)
+{
+    memset(gDirty, 1, sizeof(gDirty));
+}
+
+static short TileColumn(const TileMap *map, short c, short r)
+{
+    unsigned char tile = map->tiles[r][c];
+
+    if (tile == TILE_WALL) {
+        return (short)((r == 0 || c == 0 || r == gRows - 1 || c == gCols - 1)
+                       ? ART_TILE_BORDER : ART_TILE_PILLAR);
+    }
+    if (tile == TILE_BLOCK) return ART_TILE_BLOCK;
+    if (r > 0 && (map->tiles[r - 1][c] == TILE_WALL
+                  || map->tiles[r - 1][c] == TILE_BLOCK)) {
+        return ART_TILE_FLOOR_SHADE;
+    }
+    return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
+}
+
+/* Redraws only the tiles whose picture changed. */
 void Renderer_RebuildBackground(void)
 {
-    TileMap *map;
-    short r, c;
-    short mapCols, mapRows;
-    unsigned char tile;
-    int useSheet;
-    BitMap *sheetBits = NULL;
+    const TileMap *map = TileMap_Get();
+    PortSave save;
+    short c, r, col;
+    short ts = gGame.tileSize;
 
-    CLOG_INFO("RebuildBackground");
+    gNeedRebuild = FALSE;
+    if (!gReady) return;
+    gCols = TileMap_GetCols();
+    gRows = TileMap_GetRows();
 
-    map = TileMap_Get();
-    mapCols = TileMap_GetCols();
-    mapRows = TileMap_GetRows();
-    useSheet = (gPICTsLoaded && !gGame.isMacSE);
-
-    SavePort();
-    SetPortBg();
-    LockBg();
-
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-
-    if (useSheet) {
-        LockPixels(GetGWorldPixMap(gTileSheet));
-        sheetBits = (BitMap *)*GetGWorldPixMap(gTileSheet);
-
-        for (r = 0; r < mapRows; r++) {
-            for (c = 0; c < mapCols; c++) {
-                short idx;
-                tile = map->tiles[r][c];
-                idx = (tile == TILE_SPAWN) ? 0 : tile;
-                if (idx > 3) idx = 0;
-                DrawTileFromSheet(idx, c, r, sheetBits);
-            }
+    if (!gGame.isMacSE) EnterBuffer(&save, TRUE);
+    for (r = 0; r < gRows; r++) {
+        for (c = 0; c < gCols; c++) {
+            col = TileColumn(map, c, r);
+            if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
+            gTileArt[r][c] = (unsigned char)(col + 1);
+            DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
+                     (short)(r * ts), gGame.playWidth, gGame.playHeight,
+                     FALSE, TRUE);
+            gDirty[r][c] = 1;
         }
-    } else {
-        /* Batched tile drawing: one ForeColor per tile type instead of
-         * per tile. Reduces ForeColor trap calls from O(tiles) to
-         * O(tile_types). Source: Sex Lies (1996) p.5645-5653. */
-        short ts = gGame.tileSize;
-
-        if (gGame.isMacSE) {
-            /* Pass 1: Floor/spawn (white) */
-            ForeColor(whiteColor);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    tile = map->tiles[r][c];
-                    if (tile == TILE_FLOOR || tile == TILE_SPAWN ||
-                        (tile != TILE_WALL && tile != TILE_BLOCK)) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        PaintRect(&tr);
-                    }
-                }
-            }
-            /* Pass 2: Walls (black) */
-            ForeColor(blackColor);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_WALL) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        PaintRect(&tr);
-                    }
-                }
-            }
-            /* Pass 3: Blocks (gray pattern, no ForeColor needed) */
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_BLOCK) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-#ifdef BT_CARBON
-                        {
-                            Pattern grayPat;
-                            GetQDGlobalsGray(&grayPat);
-                            FillRect(&tr, &grayPat);
-                        }
-#else
-                        FillRect(&tr, &qd.gray);
-#endif
-                    }
-                }
-            }
-        } else {
-            /* Pass 1: Floor/spawn (green) */
-            RGBForeColor(&kTileGreen);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    tile = map->tiles[r][c];
-                    if (tile == TILE_FLOOR || tile == TILE_SPAWN ||
-                        (tile != TILE_WALL && tile != TILE_BLOCK)) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        PaintRect(&tr);
-                    }
-                }
-            }
-            /* Pass 2: Walls (gray fill + dark gray frame) */
-            RGBForeColor(&kTileGray);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_WALL) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        PaintRect(&tr);
-                    }
-                }
-            }
-            RGBForeColor(&kTileDarkGray);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_WALL) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        FrameRect(&tr);
-                    }
-                }
-            }
-            /* Pass 3: Blocks (brown fill + dark brown frame) */
-            RGBForeColor(&kTileBrown);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_BLOCK) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        PaintRect(&tr);
-                    }
-                }
-            }
-            RGBForeColor(&kTileDarkBrown);
-            for (r = 0; r < mapRows; r++) {
-                for (c = 0; c < mapCols; c++) {
-                    if (map->tiles[r][c] == TILE_BLOCK) {
-                        Rect tr;
-                        SetRect(&tr, c * ts, r * ts, (c+1) * ts, (r+1) * ts);
-                        FrameRect(&tr);
-                    }
-                }
-            }
-        }
-        /* Restore ForeColor for CopyBits after rebuild */
-        ForeColor(blackColor);
     }
-
-    if (useSheet) {
-        UnlockPixels(GetGWorldPixMap(gTileSheet));
-    }
-
-    UnlockBg();
-    RestorePort();
-
-    /* Restore work buffer color state after rebuild (006-renderer-optimization).
-     * RebuildBackground operates on the bg port; restore work port colors
-     * so BeginFrame's CopyBits gets correct srcCopy behavior. */
-    SavePort();
-    SetPortWork();
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    RestorePort();
-
-    /* Mark all tiles dirty after background rebuild */
-    Renderer_MarkAllDirty();
+    if (!gGame.isMacSE) RestorePort(&save);
+    gBgValid = TRUE;
 }
 
 void Renderer_RequestRebuildBackground(void)
 {
-    gNeedRebuildBg = TRUE;
+    gNeedRebuild = TRUE;
 }
 
-/* ==== Sprite Draw Bracket (006-renderer-optimization) ==== */
+void Renderer_SetTheme(short theme)
+{
+    if (theme < 0 || theme >= ART_THEMES) theme = 0;
+    if (theme == gTheme) return;
+    gTheme = theme;
+    gBgValid = FALSE;
+    gNeedRebuild = TRUE;
+}
 
+/* Copy a run of background tiles into the work buffer. */
+static void RestoreRun(short row, short start, short len)
+{
+    short ts = gGame.tileSize;
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        short bgRow = (short)(gBgBits.rowBytes / 2);
+        short workRow = (short)(gWorkBits.rowBytes / 2);
+        const unsigned short *src = (const unsigned short *)gBgBits.baseAddr
+                                    + (long)row * ts * bgRow + start;
+        unsigned short *dst = (unsigned short *)gWorkBits.baseAddr
+                              + (long)row * ts * workRow + start;
+        short y, x;
+
+        for (y = 0; y < ts; y++) {
+            for (x = 0; x < len; x++) dst[x] = src[x];
+            src += bgRow;
+            dst += workRow;
+        }
+        return;
+    }
+#endif
+    {
+        Rect rc;
+        SetRect(&rc, (short)(start * ts), (short)(row * ts),
+                (short)((start + len) * ts), (short)((row + 1) * ts));
+        CopyBits(WorldBits(gBgWorld), WorldBits(gWorkWorld), &rc, &rc,
+                 srcCopy, NULL);
+    }
+}
+
+/* The work buffer holds a menu or nothing: make it a game frame again. */
+static void EnterGameFrame(void)
+{
+    PortSave save;
+
+    if (!gScreenInWork) return;
+    gScreenInWork = FALSE;
+    gHudValid = FALSE;
+    gFullPresent = TRUE;
+    gBandsValid = FALSE;
+    MarkAllDirty();
+    memset(gDrawn, 0, sizeof(gDrawn));
+    EnterBuffer(&save, FALSE);
+    FillBox(gGame.playWidth, 0, gGame.winWidth, gGame.winHeight);
+    RestorePort(&save);
+}
+
+void Renderer_BeginFrame(void)
+{
+    PortSave save;
+    short r, c, pos, start, len;
+
+    if (!gReady) return;
+    PROF_BEGIN(PROF_RESTORE);
+    if (gNeedRebuild || !gBgValid) Renderer_RebuildBackground();
+    EnterGameFrame();
+
+    /* whatever had a sprite last frame must be restored too */
+    for (r = 0; r < gRows; r++) {
+        for (c = 0; c < gCols; c++) {
+            gDirty[r][c] |= gDrawn[r][c];
+        }
+    }
+    memset(gDrawn, 0, sizeof(gDrawn));
+
+    if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
+    for (r = 0; r < gRows; r++) {
+        pos = 0;
+        while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
+            RestoreRun(r, start, len);
+        }
+    }
+    if (!gGame.isMacSE) RestorePort(&save);
+    PROF_END(PROF_RESTORE);
+}
+
+/* Drawing enters and leaves the work port itself, so these have no work. */
 void Renderer_BeginSpriteDraw(void)
 {
-    SavePort();
-    SetPortWork();
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    gSpriteDrawActive = TRUE;
 }
 
 void Renderer_EndSpriteDraw(void)
 {
-    gSpriteDrawActive = FALSE;
-    RestorePort();
 }
 
-/* ==== Per-Frame Rendering ==== */
+/* ==== Sprites ==== */
 
-void Renderer_BeginFrame(void)
+void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 {
-    /* Check deferred rebuild flag before dirty rect processing */
-    if (gNeedRebuildBg) {
-        gNeedRebuildBg = FALSE;
-        Renderer_RebuildBackground();
-    }
-
-    LockBg();
-    LockWork();
-
-    /* Color state set once at init + after rebuild (006-renderer-optimization).
-     * No code path between EndFrame and BeginFrame modifies the work port. */
-
-    /* Dirty rect optimization (T017):
-     * If all dirty or >50% dirty, do full-screen CopyBits.
-     * Otherwise copy only dirty tile rects with 32-bit alignment. */
-    if (gDirtyCount >= gDirtyTotal || gDirtyCount > gDirtyTotal / 2) {
-        Rect bounds;
-        SetRect(&bounds, 0, 0, gGame.playWidth, gGame.playHeight);
-        CopyBits(GetBgBits(), GetWorkBits(),
-                 &bounds, &bounds, srcCopy, NULL);
-    } else {
-        short di;
-        short ts = gGame.tileSize;
-
-        for (di = 0; di < gDirtyCount; di++) {
-            Rect tileRect;
-            short c = gDirtyListCol[di];
-            short r = gDirtyListRow[di];
-            SetRect(&tileRect, c * ts, r * ts,
-                    (c + 1) * ts, (r + 1) * ts);
-            AlignRect32(&tileRect);
-            CopyBits(GetBgBits(), GetWorkBits(),
-                     &tileRect, &tileRect, srcCopy, NULL);
-        }
-    }
-
-    UnlockBg();
-    /* Keep work buffer locked for sprite drawing */
-
-    /* Lock all sprite GWorlds and cache PixMap pointers (T014) */
-    LockAllSprites();
+    if (pose < 0 || pose >= ART_POSES) pose = ART_POSE_WALK(DIR_DOWN, 0);
+    DrawSprite(SHEET_PLAYERS, pose, (short)(colour & 3), pixelX,
+               (short)(pixelY - gGame.tileSize / 2));
 }
 
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY, short facing)
+void Renderer_DrawBombFrame(short col, short row, short frame)
 {
-    Rect dstRect;
-    short ts = gGame.tileSize;
+    DrawSprite(SHEET_BOMBS, (short)(frame & (ART_BOMB_FRAMES - 1)), 0,
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
 
-    (void)facing;
+void Renderer_DrawFlame(short col, short row, short piece, short frame)
+{
+    DrawSprite(SHEET_FLAME, piece, (short)(frame & (ART_FLAME_FRAMES - 1)),
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
 
-    SetRect(&dstRect, pixelX, pixelY, pixelX + ts, pixelY + ts);
+void Renderer_DrawPowerup(short col, short row, short type, short frame)
+{
+    DrawSprite(SHEET_POWER, type, (short)(frame & (ART_POWER_FRAMES - 1)),
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
 
-    if (!gGame.isMacSE && gPICTsLoaded &&
-        gCachedPlayerPM[playerID] != NULL) {
-        Rect srcRect;
-        SetRect(&srcRect, 0, 0, ts, ts);
+void Renderer_DrawCrumble(short col, short row, short frame)
+{
+    if (frame < 0) frame = 0;
+    if (frame >= ART_CRUMBLE_FRAMES) frame = ART_CRUMBLE_FRAMES - 1;
+    DrawSprite(SHEET_TILES, (short)(ART_TILE_CRUMBLE + frame), gTheme,
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
 
-        if (gPlayerMaskRgn[playerID] != NULL) {
-            OffsetRgn(gPlayerMaskRgn[playerID], dstRect.left, dstRect.top);
-            CopyBits(
-                gCachedPlayerPM[playerID],
-                GetWorkBits(),
-                &srcRect, &dstRect, srcCopy, gPlayerMaskRgn[playerID]);
-            OffsetRgn(gPlayerMaskRgn[playerID], -dstRect.left, -dstRect.top);
-        } else {
-            CopyBits(
-                gCachedPlayerPM[playerID],
-                GetWorkBits(),
-                &srcRect, &dstRect, transparent, NULL);
-        }
-    } else {
-        if (!gSpriteDrawActive) {
-            SavePort();
-            SetPortWork();
-        }
-
-        InsetRect(&dstRect, 2, 2);
-
-        if (gGame.isMacSE) {
-            short w = dstRect.right - dstRect.left;
-            short cx = dstRect.left + w / 2;
-            short cy = dstRect.top + (dstRect.bottom - dstRect.top) / 2;
-            Rect mark;
-
-            /* ForeColor=black, BackColor=white already set by
-             * Renderer_BeginSpriteDraw bracket (006) and restored by the
-             * trailing ForeColor(blackColor) below — no per-player re-assert
-             * needed (008 FR-003 minimal; saves ~8 traps/frame on SE). */
-            PaintRect(&dstRect);
-
-            ForeColor(whiteColor);
-            if (playerID == gGame.localPlayerID) {
-                SetRect(&mark, dstRect.left + 1, cy - 1,
-                        dstRect.right - 1, cy + 1);
-                PaintRect(&mark);
-                SetRect(&mark, cx - 1, dstRect.top + 1,
-                        cx + 1, dstRect.bottom - 1);
-                PaintRect(&mark);
-            } else {
-                SetRect(&mark, cx - 2, cy - 2, cx + 2, cy + 2);
-                PaintRect(&mark);
-            }
-            ForeColor(blackColor); /* reset for next player's body PaintRect */
-        } else {
-            RGBForeColor(kPlayerColors[playerID & 3]);
-            PaintRect(&dstRect);
-            ForeColor(blackColor);
-            FrameRect(&dstRect);
-        }
-
-        if (!gSpriteDrawActive) {
-            RestorePort();
-        }
-    }
+/* Older entry points, until every caller uses the 2.0 names above. */
+void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
+                         short facing)
+{
+    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
+    Renderer_DrawActor(playerID, pixelX, pixelY,
+                       ART_POSE_WALK(facing, 0));
 }
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
 {
-    Rect dstRect;
-    short ts = gGame.tileSize;
-    short f;
-
-    if (frameIndex < 0) f = 0;
-    else if (frameIndex >= BOMB_ANIM_FRAMES) f = BOMB_ANIM_FRAMES - 1;
-    else f = frameIndex;
-
-    SetRect(&dstRect, col * ts, row * ts, (col + 1) * ts, (row + 1) * ts);
-
-    /* Mark tile dirty so next frame's BeginFrame re-copies bg here before
-     * we draw the possibly-different frame. Without this, an animating
-     * bomb sitting on the same tile would only redraw on the first frame. */
-    Renderer_MarkDirty(col, row);
-
-    /* Bomb PICTs ship in the resource fork independently of other sprite
-     * categories -- don't gate on gPICTsLoaded (which is FALSE whenever
-     * rPictTiles is missing, even if bomb PICTs loaded fine). Per-frame
-     * NULL check on the cached PixMap is the right guard. */
-    if (!gGame.isMacSE && gCachedBombPM[f] != NULL) {
-        Rect srcRect;
-        SetRect(&srcRect, 0, 0, ts, ts);
-
-        if (gBombMaskRgn[f] != NULL) {
-            OffsetRgn(gBombMaskRgn[f], dstRect.left, dstRect.top);
-            CopyBits(
-                gCachedBombPM[f],
-                GetWorkBits(),
-                &srcRect, &dstRect, srcCopy, gBombMaskRgn[f]);
-            OffsetRgn(gBombMaskRgn[f], -dstRect.left, -dstRect.top);
-        } else {
-            CopyBits(
-                gCachedBombPM[f],
-                GetWorkBits(),
-                &srcRect, &dstRect, transparent, NULL);
-        }
-    } else if (gGame.isMacSE && gBombSpriteSE[f].baseAddr != NULL) {
-        /* Mac SE PICT path: two-pass 1-bit composite.
-         *  1) srcBic with mask -- punches a white hole in the tile where
-         *     the bomb silhouette goes (including internal highlights).
-         *  2) srcOr with sprite -- fills the hole with the sprite's
-         *     black pixels; white pixels stay as the just-cleared hole,
-         *     so internal highlights remain white, not tile-coloured.
-         * Source: Mac Game Programming (2002) Ch. 7, and the mask-blit
-         * pattern in Sex, Lies and Video Games (1996) p.6620.          */
-        Rect srcRect;
-        SetRect(&srcRect, 0, 0, ts, ts);
-        if (!gSpriteDrawActive) {
-            SavePort();
-            SetPortWork();
-        }
-        CopyBits(&gBombMaskSE[f], GetWorkBits(),
-                 &srcRect, &dstRect, srcBic, NULL);
-        CopyBits(&gBombSpriteSE[f], GetWorkBits(),
-                 &srcRect, &dstRect, srcOr, NULL);
-        if (!gSpriteDrawActive) {
-            RestorePort();
-        }
-    } else {
-        /* Fallback: animated black oval. Inset shrinks with frame index
-         * so the bomb appears to pulse (frame 0 = smallest/4px inset,
-         * frame 2 = largest). Used on Mac SE when the SE bomb PICTs are
-         * missing from the resource fork, and on colour Macs when the
-         * PICTs fail to load. */
-        short inset = 4 - f;
-        if (!gSpriteDrawActive) {
-            SavePort();
-            SetPortWork();
-        }
-
-        InsetRect(&dstRect, inset, inset);
-        ForeColor(blackColor);
-        PaintOval(&dstRect);
-
-        if (!gSpriteDrawActive) {
-            RestorePort();
-        }
-    }
+    Renderer_DrawBombFrame(col, row, frameIndex);
 }
 
 void Renderer_DrawExplosion(short col, short row)
 {
-    Rect dstRect;
+    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
+}
+
+/* ==== Presenting ==== */
+
+static short ScreenDepth(void)
+{
+    GDHandle gd = GetMainDevice();
+    return (**(**gd).gdPMap).pixelSize;
+}
+
+/* On an 8-bit screen, claim our colours so no translation is needed. */
+static void UsePalette(WindowPtr window)
+{
+    if (gGame.isMacSE || gPalette == NULL || ScreenDepth() != 8) return;
+    if (!gPaletteSet) {
+        SetPalette(window, gPalette, TRUE);
+        ActivatePalette(window);
+        gPaletteSet = TRUE;
+    }
+}
+
+/* TRUE when the 8-bit screen holds exactly our colour table. */
+static int DeviceHasOurColours(void)
+{
+    CTabHandle dev;
+    short i;
+
+    if (gGame.isMacSE || ScreenDepth() != 8) return FALSE;
+    dev = (**(**GetMainDevice()).gdPMap).pmTable;
+    if ((**dev).ctSeed != gDeviceSeed) {
+        gDeviceSeed = (**dev).ctSeed;
+        gDeviceMatches = (**dev).ctSize == (**gColours).ctSize;
+        for (i = 0; gDeviceMatches && i <= (**gColours).ctSize; i++) {
+            const RGBColor *a = &(**dev).ctTable[i].rgb;
+            const RGBColor *b = &(**gColours).ctTable[i].rgb;
+            if (a->red != b->red || a->green != b->green
+                || a->blue != b->blue) {
+                gDeviceMatches = FALSE;
+            }
+        }
+    }
+    return gDeviceMatches;
+}
+
+typedef struct {
+    GrafPtr    savePort;
+    WindowPtr  window;
+    CTabHandle table;
+    long       seed;
+} Present;
+
+static int PresentBegin(Present *p, WindowPtr window)
+{
+    if (window == NULL || !gReady) return FALSE;
+    GetPort(&p->savePort);
+    UsePalette(window);
+    BT_SetWindowPort(window);
+    NormalColours();
+    p->window = window;
+    p->table = NULL;
+    if (DeviceHasOurColours()) {
+        /* same seed, so CopyBits moves the indices untranslated */
+        p->table = (**GetGWorldPixMap(gWorkWorld)).pmTable;
+        p->seed = (**p->table).ctSeed;
+        (**p->table).ctSeed = gDeviceSeed;
+    }
+    return TRUE;
+}
+
+static void PresentRect(const Present *p, short l, short t, short r, short b)
+{
+    Rect rc;
+
+    SetRect(&rc, l, t, r, b);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        CopyBits(&gWorkBits, BT_WindowCopyBitsBits(p->window), &rc, &rc,
+                 srcCopy, NULL);
+        return;
+    }
+#endif
+    CopyBits(WorldBits(gWorkWorld), BT_WindowCopyBitsBits(p->window),
+             &rc, &rc, srcCopy, NULL);
+}
+
+static void PresentEnd(const Present *p)
+{
+    if (p->table != NULL) (**p->table).ctSeed = p->seed;
+    SetPort(p->savePort);
+}
+
+/* The whole window: update events and screen changes. */
+void Renderer_BlitToWindow(void)
+{
+    WindowPtr window = (WindowPtr)gGame.window;
+    Present p;
+
+    if (!PresentBegin(&p, window)) return;
+    PresentRect(&p, 0, 0, gGame.winWidth, gGame.winHeight);
+    PresentEnd(&p);
+}
+
+void Renderer_EndFrame(void)
+{
+    WindowPtr window = (WindowPtr)gGame.window;
+    Present p;
+    short r, pos, start, len, i, headerH, slotH;
     short ts = gGame.tileSize;
 
-    SetRect(&dstRect, col * ts, row * ts, (col + 1) * ts, (row + 1) * ts);
-
-    if (!gGame.isMacSE && gPICTsLoaded && gCachedExplosionPM != NULL) {
-        Rect srcRect;
-        SetRect(&srcRect, 0, 0, ts, ts);
-
-        if (gExplosionMaskRgn != NULL) {
-            OffsetRgn(gExplosionMaskRgn, dstRect.left, dstRect.top);
-            CopyBits(
-                gCachedExplosionPM,
-                GetWorkBits(),
-                &srcRect, &dstRect, srcCopy, gExplosionMaskRgn);
-            OffsetRgn(gExplosionMaskRgn, -dstRect.left, -dstRect.top);
-        } else {
-            CopyBits(
-                gCachedExplosionPM,
-                GetWorkBits(),
-                &srcRect, &dstRect, transparent, NULL);
+    if (!gReady) return;
+    PROF_BEGIN(PROF_PRESENT);
+    if (gFullPresent) {
+        Renderer_BlitToWindow();
+        gFullPresent = FALSE;
+    } else if (PresentBegin(&p, window)) {
+        for (r = 0; r < gRows; r++) {
+            pos = 0;
+            while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
+                PresentRect(&p, (short)(start * ts), (short)(r * ts),
+                            (short)((start + len) * ts),
+                            (short)((r + 1) * ts));
+            }
         }
-    } else {
-        if (!gSpriteDrawActive) {
-            SavePort();
-            SetPortWork();
+        Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
+        for (i = 0; i <= MAX_PLAYERS; i++) {
+            short top = (short)(i == 0 ? 0 : headerH + (i - 1) * slotH);
+            if (!gPanelDirty[i]) continue;
+            PresentRect(&p, gGame.playWidth, top, gGame.winWidth,
+                        (short)(top + (i == 0 ? headerH : slotH)));
         }
-
-        if (gGame.isMacSE) {
-            InvertRect(&dstRect);
-        } else {
-            RGBForeColor(&kExplosionOrange);
-            PaintRect(&dstRect);
-        }
-
-        if (!gSpriteDrawActive) {
-            RestorePort();
-        }
+        PresentEnd(&p);
     }
+    memset(gDirty, 0, sizeof(gDirty));
+    memset(gPanelDirty, 0, sizeof(gPanelDirty));
+    PROF_END(PROF_PRESENT);
 }
 
+/* ==== Text ==== */
 
-static void Renderer_ClearWork(void)
+static void UiFont(short size)
 {
-    Rect bounds;
+    short font, points, face = 0;
 
-    SetRect(&bounds, 0, 0, gGame.playWidth, gGame.playHeight);
-
-    SavePort();
-    SetPortWork();
-    LockWork();
-
-    ForeColor(blackColor);
-    PaintRect(&bounds);
-
-    UnlockWork();
-    RestorePort();
-}
-
-void Renderer_EndFrame(WindowPtr window)
-{
-    /* Unlock all sprite GWorlds (T014) */
-    UnlockAllSprites();
-
-    UnlockWork();
-    Renderer_BlitToWindow(window);
-}
-
-void Renderer_BlitToWindow(WindowPtr window)
-{
-    GrafPtr savePort;
-
-    if (window == NULL) return;
-    if (!gGame.isMacSE && gWorkBuffer == NULL) return;
-    if (gGame.isMacSE && gWorkStorageSE == NULL) return;
-
-    GetPort(&savePort);
-    BT_SetWindowPort(window);
-
-    /* Ensure clean color state before srcCopy CopyBits (all platforms) */
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-
-    LockWork();
-
-    /* Dirty rect optimization for work->window blit (T018) */
-    if (gDirtyCount >= gDirtyTotal || gDirtyCount > gDirtyTotal / 2) {
-        Rect bounds;
-        SetRect(&bounds, 0, 0, gGame.playWidth, gGame.playHeight);
-        CopyBits(GetWorkBits(), BT_WindowCopyBitsBits(window),
-                 &bounds, &bounds, srcCopy, NULL);
-    } else {
-        short di;
-        short ts = gGame.tileSize;
-
-        for (di = 0; di < gDirtyCount; di++) {
-            Rect tileRect;
-            short c = gDirtyListCol[di];
-            short r = gDirtyListRow[di];
-            SetRect(&tileRect, c * ts, r * ts,
-                    (c + 1) * ts, (r + 1) * ts);
-            AlignRect32(&tileRect);
-            CopyBits(GetWorkBits(), BT_WindowCopyBitsBits(window),
-                     &tileRect, &tileRect, srcCopy, NULL);
-        }
-    }
-
-    /* Clear dirty grid after blit */
-    Renderer_ClearDirty();
-
-    UnlockWork();
-
-    SetPort(savePort);
-}
-
-/* ==== Screen Draw Helpers ==== */
-
-/*
- * Renderer_DrawSplashBackground -- Draw the loading-splash PICT into the
- * currently-active port. Meant to be called between BeginScreenDraw and
- * EndScreenDraw so the splash lands on the work buffer and gets blitted
- * to the window by EndScreenDraw.
- *
- * Uses DrawPicture() directly (no GWorld) so the same code path works
- * on Mac SE (GrafPort work buffer) and colour Macs (GWorld work buffer).
- * The PicHandle is lazy-loaded on first call, cached for subsequent.
- * Resource selection depends on gGame.isMacSE.
- */
-void Renderer_DrawSplashBackground(void)
-{
-    Rect dstRect;
-
-    if (!gSplashLoadAttempted) {
-        short resId = gGame.isMacSE ? rPictSplashSE : rPictSplashColor;
-        gSplashPic = GetPicture(resId);
-        gSplashLoadAttempted = TRUE;
-        if (gSplashPic == NULL) {
-            CLOG_WARN("Splash PICT %d not found in resource fork", resId);
-        } else {
-            CLOG_INFO("Splash PICT %d loaded", resId);
-        }
-    }
-
-    if (gSplashPic == NULL) return;
-
-    SetRect(&dstRect, 0, 0, gGame.playWidth, gGame.playHeight);
-    DrawPicture(gSplashPic, &dstRect);
-}
-
-void Renderer_ReleaseSplash(void)
-{
-    if (gSplashPic != NULL) {
-        ReleaseResource((Handle)gSplashPic);
-        gSplashPic = NULL;
-        CLOG_INFO("Splash PICT released");
-    }
-}
-
-void Renderer_BeginScreenDraw(void)
-{
-    Renderer_ClearWork();
-
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
-        GetPort((GrafPtr *)&gSavedScreenCPort);
-        SetPort(&gWorkPortSE);
-    } else
-#endif
-    {
-        GetGWorld(&gSavedScreenCPort, &gSavedScreenDevice);
-        SetGWorld(gWorkBuffer, NULL);
-        LockPixels(GetGWorldPixMap(gWorkBuffer));
-    }
-}
-
-void Renderer_EndScreenDraw(WindowPtr window)
-{
-#ifndef BT_CARBON
-    if (gGame.isMacSE) {
-        SetPort((GrafPtr)gSavedScreenCPort);
-    } else
-#endif
-    {
-        UnlockPixels(GetGWorldPixMap(gWorkBuffer));
-        SetGWorld(gSavedScreenCPort, gSavedScreenDevice);
-    }
-    gSavedScreenCPort = NULL;
-    gSavedScreenDevice = NULL;
-
-    /* For screen draws, mark all dirty so full blit happens */
-    Renderer_MarkAllDirty();
-    Renderer_BlitToWindow(window);
-}
-
-void Renderer_DrawFPS(short fps)
-{
-    GrafPtr savePort;
-    Rect bgRect;
-    Str255 fpsStr;
-    short strW;
-    short x, y;
-    short tens, ones;
-
-    if (gGame.window == NULL) return;
-
-    GetPort(&savePort);
-    BT_SetWindowPort(gGame.window);
-
-    tens = fps / 10;
-    ones = fps % 10;
-    if (tens > 0) {
-        fpsStr[0] = 6;
-        fpsStr[1] = (unsigned char)('0' + tens);
-        fpsStr[2] = (unsigned char)('0' + ones);
-        fpsStr[3] = ' ';
-        fpsStr[4] = 'f';
-        fpsStr[5] = 'p';
-        fpsStr[6] = 's';
+        if (size == UI_SMALL) {
+            font = kFontIDGeneva;
+            points = 9;
+        } else {
+            font = systemFont;
+            points = (short)(size == UI_BIG ? 24 : 12);
+        }
     } else {
-        fpsStr[0] = 5;
-        fpsStr[1] = (unsigned char)('0' + ones);
-        fpsStr[2] = ' ';
-        fpsStr[3] = 'f';
-        fpsStr[4] = 'p';
-        fpsStr[5] = 's';
+        font = kFontIDGeneva;
+        if (size == UI_SMALL) {
+            points = 12;
+        } else {
+            points = (short)(size == UI_BIG ? 24 : 14);
+            face = bold;
+        }
     }
-
-    TextSize(10);
-    strW = StringWidth(fpsStr);
-    x = gGame.playWidth - strW - 4;
-    y = gGame.playHeight - 4;
-
-    SetRect(&bgRect, x - 2, y - 10, gGame.playWidth, gGame.playHeight);
-    ForeColor(blackColor);
-    PaintRect(&bgRect);
-
-    ForeColor(whiteColor);
-    MoveTo(x, y);
-    DrawString(fpsStr);
-
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    SetPort(savePort);
+    TextFont(font);
+    TextSize(points);
+    TextFace(face);
+    TextMode(srcOr);
 }
 
-/* ==== 2.0 drawing interface: stubs until the art lands (notes/v2-plan.md) ==== */
-
-void Renderer_SetTheme(short theme) { (void)theme; }
-void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
+short Renderer_LineHeight(short size)
 {
-    Renderer_DrawPlayer(colour, pixelX, pixelY, DIR_DOWN);
-    (void)pose;
-}
-void Renderer_DrawBombFrame(short col, short row, short frame)
-{
-    Renderer_DrawBomb(col, row, (short)(frame % BOMB_ANIM_FRAMES));
-}
-void Renderer_DrawFlame(short col, short row, short piece, short frame)
-{
-    Renderer_DrawExplosion(col, row);
-    (void)piece; (void)frame;
-}
-void Renderer_DrawPowerup(short col, short row, short type, short frame)
-{
-    (void)col; (void)row; (void)type; (void)frame;
-}
-void Renderer_DrawCrumble(short col, short row, short frame)
-{
-    (void)col; (void)row; (void)frame;
-}
-void Renderer_DrawHud(const HudState *hud) { (void)hud; }
-void Renderer_DrawPicture(short pic) { (void)pic; }
-void Renderer_DrawIcon(short x, short y, short icon)
-{
-    (void)x; (void)y; (void)icon;
+    if (gGame.isMacSE) {
+        return (short)(size == UI_BIG ? 28 : (size == UI_NORMAL ? 15 : 11));
+    }
+    return (short)(size == UI_BIG ? 30 : (size == UI_NORMAL ? 18 : 15));
 }
 
-static short UiPoints(short size)
+static short Baseline(short size)
 {
-    if (size == UI_BIG) return 24;
-    return (short)(size == UI_NORMAL ? 14 : 10);
+    if (gGame.isMacSE) {
+        return (short)(size == UI_BIG ? 22 : (size == UI_NORMAL ? 11 : 9));
+    }
+    return (short)(size == UI_BIG ? 23 : (size == UI_NORMAL ? 14 : 12));
 }
 
 static void UiPascal(const char *text, Str255 out)
@@ -1672,31 +1199,617 @@ static void UiPascal(const char *text, Str255 out)
 short Renderer_TextWidth(const char *text, short size)
 {
     Str255 s;
+    PortSave save;
+    short w;
+
+    if (!gReady) return 0;
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(text, s);
-    TextSize(UiPoints(size));
-    return StringWidth((ConstStr255Param)s);
+    EnterBuffer(&save, FALSE);
+    UiFont(size);
+    w = StringWidth((ConstStr255Param)s);
+    RestorePort(&save);
+    return w;
 }
 
-short Renderer_LineHeight(short size)
+static const unsigned long kTextRGB[] = {
+    0xFFFFFFUL, 0x999999UL, 0xFFCC00UL, 0xFF3333UL,
+    0xFFFFFFUL, 0xFF4444UL, 0x6699FFUL, 0xFFDD00UL
+};
+
+static void TextAt(short x, short y, ConstStr255Param s)
 {
-    return (short)(UiPoints(size) + 4);
+    MoveTo(x, y);
+    DrawString(s);
+}
+
+/* The work port is current. */
+static void TextInPort(short x, short y, const char *text, short size,
+                       short align, short colour)
+{
+    Str255 s;
+    short w, base;
+
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
+    UiPascal(text, s);
+    UiFont(size);
+    w = StringWidth((ConstStr255Param)s);
+    if (align == UI_CENTRE) x = (short)(x - w / 2);
+    else if (align == UI_RIGHT) x = (short)(x - w);
+    base = (short)(y + Baseline(size));
+    if (colour < 0 || colour > UI_P0 + 3) colour = UI_WHITE;
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        Rect box;
+        SetRect(&box, (short)(x - 2), y, (short)(x + w + 2),
+                (short)(y + Renderer_LineHeight(size)));
+        ForeColor(blackColor);
+        if (colour == UI_ACCENT) {          /* selected: black on white */
+            EraseRect(&box);
+            TextAt(x, base, (ConstStr255Param)s);
+            return;
+        }
+        /* white with a black outline, readable over any picture */
+        TextAt((short)(x - 1), base, (ConstStr255Param)s);
+        TextAt((short)(x + 1), base, (ConstStr255Param)s);
+        TextAt(x, (short)(base - 1), (ConstStr255Param)s);
+        TextAt(x, (short)(base + 1), (ConstStr255Param)s);
+        TextMode(srcBic);
+        TextAt(x, base, (ConstStr255Param)s);
+        TextMode(srcOr);
+        if (colour == UI_DIM) {
+            PenPat(&qd.gray);
+            PenMode(patBic);
+            SetRect(&box, x, y, (short)(x + w), box.bottom);
+            PaintRect(&box);
+            PenNormal();
+        }
+        return;
+    }
+#endif
+    ForeColor(blackColor);                  /* drop shadow */
+    TextAt((short)(x + 1), (short)(base + 1), (ConstStr255Param)s);
+    SetColour(kTextRGB[colour]);
+    TextAt(x, base, (ConstStr255Param)s);
+    NormalColours();
 }
 
 void Renderer_DrawText(short x, short y, const char *text, short size,
                        short align, short colour)
 {
-    Str255 s;
-    short w = Renderer_TextWidth(text, size);
-    (void)colour;
-    if (align == UI_CENTRE) x = (short)(x - w / 2);
-    else if (align == UI_RIGHT) x = (short)(x - w);
-    UiPascal(text, s);
-    ForeColor(whiteColor);
-    MoveTo(x, (short)(y + UiPoints(size)));
-    DrawString((ConstStr255Param)s);
+    PortSave save;
+
+    if (!gReady) return;
+    EnterBuffer(&save, FALSE);
+    TextInPort(x, y, text, size, align, colour);
+    RestorePort(&save);
 }
+
+/* ==== Boxes, icons, pictures ==== */
 
 void Renderer_DrawPanelBox(short x, short y, short w, short h)
 {
-    (void)x; (void)y; (void)w; (void)h;
+    PortSave save;
+
+    if (!gReady) return;
+    EnterBuffer(&save, FALSE);
+    Ink(0x111144UL, 1);
+    FillBox(x, y, (short)(x + w), (short)(y + h));
+    Ink(0x6666CCUL, 0);
+    FrameBox(x, y, (short)(x + w), (short)(y + h));
+    NormalColours();
+    RestorePort(&save);
+}
+
+void Renderer_DrawIcon(short x, short y, short icon)
+{
+    PortSave save;
+
+    if (!gReady || icon < 0 || icon >= ART_ICONS) return;
+    EnterBuffer(&save, FALSE);
+    DrawCell(SHEET_ICONS, icon, 0, x, y, gGame.winWidth, gGame.winHeight,
+             TRUE, FALSE);
+    RestorePort(&save);
+}
+
+/* The port of an empty picture buffer is current. */
+static void ShapePicture(short pic)
+{
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short step = (short)(gGame.tileSize * 2);
+    short x, y;
+
+    Ink(0x000033UL, 1);
+    FillBox(0, 0, w, h);
+    Ink(0x222266UL, 0);
+    FrameBox(2, 2, (short)(w - 2), (short)(h - 2));
+    if (pic == ART_PIC_TITLE) {
+        for (x = step; x < w - step; x = (short)(x + step)) {
+            for (y = 0; y < 2; y++) {
+                short top = (short)(y ? h - step : step / 4);
+                FillDot(x, top, (short)(x + step / 2),
+                        (short)(top + step / 2));
+            }
+        }
+    }
+    NormalColours();
+}
+
+void Renderer_DrawPicture(short pic)
+{
+    PortSave save;
+    Rect r;
+    PicHandle p;
+
+    if (!gReady || pic < 0 || pic >= ART_PICS) return;
+    SetRect(&r, 0, 0, gGame.winWidth, gGame.winHeight);
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        if (!gPicHas[pic]) {
+            EnterBuffer(&save, FALSE);
+            ShapePicture(pic);
+            RestorePort(&save);
+            return;
+        }
+        BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
+                  (long)gWorkBits.rowBytes * gGame.winHeight);
+        return;
+    }
+#endif
+    if (gPicWorld != NULL && gPicLoaded != pic) {
+        SaveCurrentPort(&save);
+        SetGWorld(gPicWorld, NULL);
+        NormalColours();
+        p = GetPicture((short)(ID_COLOUR_PIC + pic));
+        if (p != NULL) {
+            DrawPicture(p, &r);
+            ReleaseResource((Handle)p);
+        } else {
+            ShapePicture(pic);
+        }
+        RestorePort(&save);
+        gPicLoaded = pic;
+    }
+    EnterBuffer(&save, FALSE);
+    if (gPicWorld != NULL) {
+        CopyBits(WorldBits(gPicWorld), WorldBits(gWorkWorld), &r, &r,
+                 srcCopy, NULL);
+    } else {                /* no memory for a copy: draw it every time */
+        p = GetPicture((short)(ID_COLOUR_PIC + pic));
+        if (p != NULL) DrawPicture(p, &r);
+        else ShapePicture(pic);
+    }
+    RestorePort(&save);
+}
+
+void Renderer_DrawSplashBackground(void)
+{
+    Renderer_DrawPicture(ART_PIC_TITLE);
+}
+
+/* Pictures live in fixed buffers; there is nothing to give back. */
+void Renderer_ReleaseSplash(void)
+{
+}
+
+/* ==== Side panel ==== */
+
+static void NumberText(short value, char *out)
+{
+    char tmp[8];
+    short n = 0, i = 0;
+
+    if (value < 0) value = 0;
+    do {
+        tmp[n++] = (char)('0' + value % 10);
+        value = (short)(value / 10);
+    } while (value != 0 && n < 7);
+    while (n > 0) out[i++] = tmp[--n];
+    out[i] = 0;
+}
+
+static void DrawHudHeader(const HudState *hud, short headerH)
+{
+    char line[24];
+    short x = gGame.playWidth;
+    short mid = (short)(x + (gGame.winWidth - x) / 2);
+    short n;
+
+    ForeColor(blackColor);
+    FillBox(x, 0, gGame.winWidth, headerH);
+
+    strcpy(line, "Round ");
+    NumberText(hud->round, line + 6);
+    n = (short)strlen(line);
+    line[n++] = '/';
+    NumberText(hud->bestOf, line + n);
+    TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_DIM);
+
+    if (hud->secondsLeft >= 0) {
+        NumberText((short)(hud->secondsLeft / 60), line);
+        n = (short)strlen(line);
+        line[n++] = ':';
+        line[n++] = (char)('0' + (hud->secondsLeft % 60) / 10);
+        line[n++] = (char)('0' + hud->secondsLeft % 10);
+        line[n] = 0;
+        TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
+                   UI_NORMAL, UI_CENTRE,
+                   (short)(hud->secondsLeft <= 30 ? UI_WARN : UI_WHITE));
+    }
+}
+
+static void DrawHudSlot(const HudSlot *slot, short top, short height)
+{
+    short x = gGame.playWidth;
+    short right = gGame.winWidth;
+    short t = gGame.tileSize;
+    short small = Renderer_LineHeight(UI_SMALL);
+    short statY = (short)(top + height - t - 1);
+    short stat[ART_POWER_TYPES];
+    char num[8];
+    short i;
+
+    ForeColor(blackColor);
+    FillBox(x, top, right, (short)(top + height));
+    if (!slot->active) return;
+
+    Ink(0x444477UL, 0);
+    FillBox((short)(x + 2), top, (short)(right - 2), (short)(top + 1));
+    NormalColours();
+
+    DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, (short)(x + 2),
+             (short)(top + 2), right, gGame.winHeight, TRUE, FALSE);
+    TextInPort((short)(x + t + 4), (short)(top + 2), slot->name, UI_SMALL,
+               UI_LEFT, (short)(slot->alive ? UI_P0 + (slot->colour & 3)
+                                            : UI_DIM));
+    if (!slot->alive) {     /* cross out the portrait */
+        Ink(0xFF3333UL, 0);
+        PenSize(2, 2);
+        MoveTo((short)(x + 2), (short)(top + 2));
+        LineTo((short)(x + t), (short)(top + t));
+        MoveTo((short)(x + t), (short)(top + 2));
+        LineTo((short)(x + 2), (short)(top + t));
+        PenSize(1, 1);
+        NormalColours();
+    }
+    NumberText(slot->score, num);
+    TextInPort((short)(right - 3), (short)(top + 2 + small), num, UI_SMALL,
+               UI_RIGHT, UI_ACCENT);
+    TextInPort((short)(x + t + 4), (short)(top + 2 + small),
+               slot->isBot ? "bot  wins" : "wins", UI_SMALL, UI_LEFT, UI_DIM);
+
+    stat[ART_POWER_BOMB] = slot->bombs;
+    stat[ART_POWER_FLAME] = slot->range;
+    stat[ART_POWER_SPEED] = slot->speed;
+    for (i = 0; i < ART_POWER_TYPES; i++) {
+        short sx = (short)(x + 1 + i * ((right - x) / ART_POWER_TYPES));
+        DrawCell(SHEET_POWER, i, 0, sx, statY, right, gGame.winHeight,
+                 TRUE, FALSE);
+        NumberText(stat[i], num);
+        TextInPort((short)(sx + t + 1), (short)(statY + (t - small) / 2), num,
+                   UI_SMALL, UI_LEFT, UI_WHITE);
+    }
+}
+
+static int SlotSame(const HudSlot *a, const HudSlot *b)
+{
+    return a->active == b->active && a->alive == b->alive
+        && a->colour == b->colour && a->isBot == b->isBot
+        && a->score == b->score && a->bombs == b->bombs
+        && a->range == b->range && a->speed == b->speed
+        && strncmp(a->name, b->name, sizeof(a->name)) == 0;
+}
+
+void Renderer_DrawHud(const HudState *hud)
+{
+    PortSave save;
+    short headerH, slotH, i;
+    int header;
+    int slot[MAX_PLAYERS];
+    int any;
+
+    if (!gReady || hud == NULL) return;
+    EnterGameFrame();
+
+    header = !gHudValid || hud->round != gHud.round
+             || hud->bestOf != gHud.bestOf
+             || hud->secondsLeft != gHud.secondsLeft;
+    any = header;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        slot[i] = !gHudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
+        any = any || slot[i];
+    }
+    if (!any) return;
+
+    PROF_BEGIN(PROF_HUD);
+    gHud = *hud;
+    gHudValid = TRUE;
+    Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
+
+    EnterBuffer(&save, FALSE);
+    if (header) {
+        DrawHudHeader(&gHud, headerH);
+        gPanelDirty[0] = 1;
+    }
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        HudSlot shown;
+        if (!slot[i]) continue;
+        shown = gHud.slot[i];
+        shown.name[sizeof(shown.name) - 1] = 0;
+        DrawHudSlot(&shown, (short)(headerH + i * slotH), slotH);
+        gPanelDirty[1 + i] = 1;
+    }
+    RestorePort(&save);
+    PROF_END(PROF_HUD);
+}
+
+/* ==== Screens ==== */
+
+void Renderer_BeginScreenDraw(void)
+{
+    if (!gReady) return;
+    gScreenInWork = TRUE;
+    /* leave the work port current: screens draw with plain QuickDraw */
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(&gWorkPort);
+    } else
+#endif
+    {
+        SetGWorld(gWorkWorld, NULL);
+    }
+    NormalColours();
+    FillBox(0, 0, gGame.winWidth, gGame.winHeight);
+}
+
+/* Show only the horizontal bands that changed since the last screen. */
+void Renderer_EndScreenDraw(void)
+{
+    WindowPtr window = (WindowPtr)gGame.window;
+    Present p;
+    const char *base;
+    long rowBytes;
+    short h = gGame.winHeight;
+    short band = (short)((h + SCREEN_BANDS - 1) / SCREEN_BANDS);
+    short i, top, first = -1, bottom = 0;
+
+    if (!gReady || window == NULL) return;
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        base = gWorkBits.baseAddr;
+        rowBytes = gWorkBits.rowBytes;
+        SetPort(window);
+    } else
+#endif
+    {
+        PixMapHandle pm = GetGWorldPixMap(gWorkWorld);
+        base = (const char *)GetPixBaseAddr(pm);
+        rowBytes = (**pm).rowBytes & 0x3FFF;
+        SetGWorld(BT_WindowCGrafPort(window), GetMainDevice());
+    }
+
+    if (!PresentBegin(&p, window)) return;
+    for (i = 0, top = 0; top < h; i++, top = (short)(top + band)) {
+        short rows = (short)(top + band > h ? h - top : band);
+        unsigned long sum = Band_Sum(base + (long)top * rowBytes,
+                                     rowBytes * rows);
+        int changed = !gBandsValid || sum != gBandSum[i];
+
+        gBandSum[i] = sum;
+        if (changed) {
+            if (first < 0) first = top;
+            bottom = (short)(top + rows);
+        } else if (first >= 0) {
+            PresentRect(&p, 0, first, gGame.winWidth, bottom);
+            first = -1;
+        }
+    }
+    if (first >= 0) PresentRect(&p, 0, first, gGame.winWidth, bottom);
+    PresentEnd(&p);
+    gBandsValid = TRUE;
+}
+
+/* ==== FPS overlay, straight onto the window ==== */
+
+void Renderer_DrawFPS(short fps)
+{
+    GrafPtr savePort;
+    char line[16];
+    Str255 s;
+    short w, x, y;
+
+    if (gGame.window == NULL || !gReady) return;
+
+    NumberText(fps, line);
+    strcat(line, " fps");
+    s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
+    UiPascal(line, s);
+
+    GetPort(&savePort);
+    BT_SetWindowPort(gGame.window);
+    UiFont(UI_SMALL);
+    w = StringWidth((ConstStr255Param)s);
+    x = (short)(gGame.playWidth - w - 3);
+    y = (short)(gGame.playHeight - 3);
+    ForeColor(blackColor);
+    FillBox((short)(x - 2), (short)(y - 10), gGame.playWidth, gGame.playHeight);
+    ForeColor(whiteColor);
+    TextAt(x, y, (ConstStr255Param)s);
+    NormalColours();
+    SetPort(savePort);
+
+    /* show these tiles again next frame, so turning it off clears it */
+    Renderer_MarkDirty((short)(gCols - 1), (short)(gRows - 1));
+    Renderer_MarkDirty((short)(gCols - 2), (short)(gRows - 1));
+    Renderer_MarkDirty((short)(gCols - 3), (short)(gRows - 1));
+    gBandsValid = FALSE;
+}
+
+/* ==== Init / Shutdown ==== */
+
+static void Fatal(const char *what)
+{
+    CLOG_ERR("Renderer: %s", what);
+    (void)what;
+    SysBeep(30);
+    ExitToShell();
+}
+
+static void InitColour(void)
+{
+    short i;
+
+    gColours = GetCTable(ID_CLUT);
+    if (gColours == NULL) {
+        CLOG_WARN("clut %d missing, using the system colours", ID_CLUT);
+        gColours = GetCTable(8);
+    }
+    if (gColours == NULL) Fatal("no colour table");
+
+    gWorkWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
+    gBgWorld = NewColourWorld(gGame.playWidth, gGame.playHeight);
+    if (gWorkWorld == NULL || gBgWorld == NULL) Fatal("no memory for buffers");
+
+    for (i = 0; i < SHEET_COUNT; i++) LoadSheetColour(i);
+    /* last, so a small partition loses this and not a sheet */
+    gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
+    gPalette = NewPalette((short)((**gColours).ctSize + 1), gColours,
+                          pmTolerant, 0);
+}
+
+#ifndef BT_CARBON
+static void InitMono(void)
+{
+    short i;
+
+    if (!AllocBits(&gBgBits, gGame.playWidth, gGame.playHeight)
+        || !AllocBits(&gWorkBits, gGame.winWidth, gGame.winHeight)) {
+        Fatal("no memory for buffers");
+    }
+    OpenBitsPort(&gBgPort, &gBgBits);
+    OpenBitsPort(&gWorkPort, &gWorkBits);
+
+    for (i = 0; i < SHEET_COUNT; i++) LoadSheetMono(i);
+
+    for (i = 0; i < ART_PICS; i++) {
+        PicHandle pic = GetPicture((short)(ID_SE_PIC + i));
+        gPicHas[i] = FALSE;
+        if (pic == NULL) continue;
+        if (AllocBits(&gPicBits[i], gGame.winWidth, gGame.winHeight)) {
+            DrawIntoBits(&gPicBits[i], pic, 0, FALSE);
+            gPicHas[i] = TRUE;
+        }
+        ReleaseResource((Handle)pic);
+    }
+}
+#endif
+
+void Renderer_Init(void *window)
+{
+    PortSave save;
+    GrafPtr savePort;
+    short i;
+
+    /* port setup below changes the current port */
+    GetPort(&savePort);
+
+    for (i = 0; i < SHEET_COUNT; i++) {
+        gSheet[i].cellW = gGame.tileSize;
+        gSheet[i].cellH = gGame.tileSize;
+    }
+    gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
+
+    gCols = TileMap_GetCols();
+    gRows = TileMap_GetRows();
+    memset(gDirty, 0, sizeof(gDirty));
+    memset(gDrawn, 0, sizeof(gDrawn));
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        InitMono();
+    } else
+#endif
+    {
+        InitColour();
+    }
+    SetPort(savePort);
+
+    gReady = TRUE;
+    Renderer_RebuildBackground();
+
+    /* a clean black work buffer for the first update event */
+    EnterBuffer(&save, FALSE);
+    FillBox(0, 0, gGame.winWidth, gGame.winHeight);
+    RestorePort(&save);
+    UsePalette(window);
+
+    CLOG_INFO("Renderer: %dx%d window, tile %d, %s", gGame.winWidth,
+              gGame.winHeight, gGame.tileSize,
+              gGame.isMacSE ? "1-bit" : "8-bit");
+}
+
+void Renderer_Shutdown(void)
+{
+    short i;
+
+    if (!gReady) return;
+    gReady = FALSE;
+
+    /* Never dispose the current port: the Font Manager would keep pointers
+     * into it and the next application crashes drawing text (Sex, Lies and
+     * Video Games p.104). */
+    if (gGame.window) {
+#ifndef BT_CARBON
+        if (gGame.isMacSE) {
+            SetPort(gGame.window);
+        } else
+#endif
+        {
+            SetGWorld(BT_WindowCGrafPort(gGame.window), GetMainDevice());
+        }
+    }
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        ClosePort(&gBgPort);
+        ClosePort(&gWorkPort);
+        DisposePtr(gBgBits.baseAddr);
+        DisposePtr(gWorkBits.baseAddr);
+        for (i = 0; i < ART_PICS; i++) {
+            if (gPicHas[i]) DisposePtr(gPicBits[i].baseAddr);
+            gPicHas[i] = FALSE;
+        }
+        for (i = 0; i < SHEET_COUNT; i++) {
+            if (!gSheet[i].ok) continue;
+            DisposePtr((Ptr)gSheet[i].bits);
+            DisposePtr((Ptr)gSheet[i].mask);
+            gSheet[i].ok = FALSE;
+        }
+        return;
+    }
+#endif
+    for (i = 0; i < SHEET_COUNT; i++) {
+        if (gSheet[i].gw != NULL) DisposeGWorld(gSheet[i].gw);
+        if (gSheet[i].maskBM.baseAddr != NULL) {
+            DisposePtr(gSheet[i].maskBM.baseAddr);
+        }
+        gSheet[i].gw = NULL;
+        gSheet[i].maskBM.baseAddr = NULL;
+        gSheet[i].ok = FALSE;
+    }
+    if (gPicWorld != NULL) DisposeGWorld(gPicWorld);
+    if (gBgWorld != NULL) DisposeGWorld(gBgWorld);
+    if (gWorkWorld != NULL) DisposeGWorld(gWorkWorld);
+    gPicWorld = gBgWorld = gWorkWorld = NULL;
+    gPicLoaded = -1;
+    if (gPalette != NULL) {
+        DisposePalette(gPalette);
+        gPalette = NULL;
+    }
+    if (gColours != NULL) {
+        DisposeCTable(gColours);
+        gColours = NULL;
+    }
 }

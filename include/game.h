@@ -43,7 +43,6 @@
 #include <Sound.h>
 #endif
 
-#include "wincond.h"
 
 /* Carbon compatibility shims (011-macosx-sdl2).
  *
@@ -68,24 +67,11 @@
 #define BT_WindowCGrafPort(w)     ((CGrafPtr)(w))
 #endif
 
-/* ---- Protocol Version ---- */
-#define BT_PROTOCOL_VERSION 6  /* v6: MSG_MAP_STATE (join-in-progress map sync) */
-
-/* Portable gameplay constants (grid, tile types, directions, timing, limits)
- * live in coredefs.h so the gameplay core is host-testable without the
- * Toolbox. See notes/deepening-and-testability.md. */
+/* Portable gameplay constants and the application state (no Toolbox). */
 #include "coredefs.h"
-#define BOMB_FUSE_TICKS             180 /* 3 seconds at 60 ticks/sec */
-#define EXPLOSION_DURATION_TICKS     20 /* ~0.33 sec at 60 ticks/sec */
-#define DEATH_FLASH_TICKS            60 /* ~1 second of flashing at 60 ticks/sec */
-#define DEATH_FLASH_RATE              8 /* toggle visibility every 8 ticks */
-#define GAME_OVER_TIMEOUT_TICKS     180 /* 3 second safety timeout for pending game over */
-#define HEARTBEAT_TICKS             120 /* ~2 seconds: resend position even when idle */
+#include "app.h"
 
-/* ---- Network Authority & Robustness (005) ---- */
-#define DISCONNECT_GRACE_TICKS       90 /* ~1.5s grace before TCP teardown after game over */
-#define MESH_FORM_TIMEOUT_TICKS     900 /* ~15s to wait for PeerTalk auto-mesh before starting anyway */
-#define GAME_OVER_FAILSAFE_TICKS    120 /* ~2s timeout before non-authority sends game over */
+/* ---- Low memory (main.c) ---- */
 #define LOW_HEAP_WARNING_BYTES   262144L /* 256KB threshold for heap warning */
 #define HEAP_CHECK_INTERVAL_TICKS  1800 /* ~30s between periodic heap checks */
 
@@ -123,186 +109,5 @@
 #define rPictBombSE         202
 #define rPictExplosionSE    203
 #define rPictTitleSE        204
-
-/* ---- Key Codes (hardware scan codes for GetKeys) ---- */
-/* Source: Black Art of Macintosh Game Programming, p.87 */
-#define KEY_UP_ARROW    0x7E
-#define KEY_DOWN_ARROW  0x7D
-#define KEY_LEFT_ARROW  0x7B
-#define KEY_RIGHT_ARROW 0x7C
-#define KEY_SPACE       0x31
-#define KEY_RETURN      0x24
-#define KEY_ESCAPE      0x35
-#define KEY_Q           0x0C
-#define KEY_F           0x03
-#define KEY_W           0x0D
-#define KEY_A           0x00
-#define KEY_S           0x01
-#define KEY_D           0x02
-#define KEY_TAB         0x30
-#define KEY_M           0x2E    /* sound on/off */
-
-/* ---- Network Message Types ---- */
-#define MSG_POSITION        0x01
-#define MSG_BOMB_PLACED     0x02
-#define MSG_BOMB_EXPLODE    0x03
-#define MSG_BLOCK_DESTROYED 0x04
-#define MSG_PLAYER_KILLED   0x05
-#define MSG_GAME_START      0x06
-#define MSG_GAME_OVER       0x07
-#define MSG_MAP_STATE       0x08  /* full tilemap snapshot -> a late joiner */
-
-/* ---- Boolean (C89 has no bool) ---- */
-#ifndef TRUE
-#define TRUE    1
-#define FALSE   0
-#endif
-
-/* ---- Screen States ---- */
-typedef enum {
-    SCREEN_LOADING,
-    SCREEN_MENU,
-    SCREEN_LOBBY,
-    SCREEN_GAME
-} ScreenState;
-
-/* ---- Smooth Movement Constants ---- */
-#define HITBOX_INSET_LARGE  4   /* pixels inset on 32px tiles (color Macs) */
-#define HITBOX_INSET_SMALL  2   /* pixels inset on 16px tiles (Mac SE) */
-#define NUDGE_THRESHOLD_LARGE 10 /* corner sliding threshold on 32px tiles */
-#define NUDGE_THRESHOLD_SMALL  5 /* corner sliding threshold on 16px tiles */
-#define INTERP_TICKS        4   /* interpolation half-life in ticks (~67ms) */
-
-/* ---- Network Message Structs ---- */
-typedef struct {
-    unsigned char playerID;
-    unsigned char facing;
-    short         pixelX;
-    short         pixelY;
-    unsigned char pad[2];
-} MsgPosition;
-
-typedef struct {
-    unsigned char playerID;
-    unsigned char gridCol;
-    unsigned char gridRow;
-    unsigned char range;
-    unsigned char fuseTicks;
-} MsgBombPlaced;
-
-typedef struct {
-    unsigned char gridCol;
-    unsigned char gridRow;
-    unsigned char range;
-} MsgBombExplode;
-
-typedef struct {
-    unsigned char gridCol;
-    unsigned char gridRow;
-} MsgBlockDestroyed;
-
-typedef struct {
-    unsigned char playerID;
-    unsigned char killerID;
-} MsgPlayerKilled;
-
-typedef struct {
-    unsigned char numPlayers;
-    unsigned char version;
-} MsgGameStart;
-
-typedef struct {
-    unsigned char winnerID;
-    unsigned char pad;
-} MsgGameOver;
-
-/* Full tilemap snapshot sent directly to a late joiner so it inherits the
- * in-progress map (destroyed blocks), not a fresh one. All-byte layout: no
- * alignment concerns, no byte-swapping. Only 2 + cols*rows bytes are sent. */
-typedef struct {
-    unsigned char cols;
-    unsigned char rows;
-    unsigned char tiles[MAX_GRID_ROWS * MAX_GRID_COLS];  /* row-major */
-} MsgMapState;
-
-/* ---- Player Stats (for future power-ups / character editor) ---- */
-typedef struct {
-    short bombsMax;     /* Maximum bombs placeable at once (default 1) */
-    short bombRange;    /* Explosion range in tiles (default 1) */
-    short speedTicks;   /* Movement cooldown in ticks (default 12 = ~0.2s) */
-} PlayerStats;
-
-/* ---- Game Entity Structs ---- */
-typedef struct {
-    short       gridCol;           /* derived: (pixelX + tileSize/2) / tileSize */
-    short       gridRow;           /* derived: (pixelY + tileSize/2) / tileSize */
-    short       pixelX;            /* authoritative X position (pixels) */
-    short       pixelY;            /* authoritative Y position (pixels) */
-    short       targetPixelX;      /* network interpolation target X */
-    short       targetPixelY;      /* network interpolation target Y */
-    short       accumX;            /* fractional pixel accumulator X */
-    short       accumY;            /* fractional pixel accumulator Y */
-    short       passThroughBombIdx; /* bomb index player can walk through (-1=none) */
-    short       facing;
-    short       animFrame;
-    int         alive;
-    int         active;
-    short       deathTimer;  /* ticks remaining for death flash (0=alive or fully dead) */
-    short       bombsAvailable;
-    PlayerStats stats;
-    unsigned char playerID;
-    char        name[PLAYER_NAME_MAX + 1];
-    void        *peer; /* PT_Peer* -- opaque to avoid header dep */
-} Player;
-
-typedef struct {
-    short       gridCol;
-    short       gridRow;
-    short       fuseTimer;
-    short       range;
-    unsigned char ownerID;
-    int         active;
-} Bomb;
-
-typedef struct {
-    short cols;
-    short rows;
-    unsigned char tiles[MAX_GRID_ROWS][MAX_GRID_COLS];
-    short spawnCols[MAX_PLAYERS];
-    short spawnRows[MAX_PLAYERS];
-    short spawnCount;
-} TileMap;
-
-/* ---- Global Game State ---- */
-typedef struct {
-    ScreenState     currentScreen;
-    Player          players[MAX_PLAYERS];
-    short           numPlayers;
-    short           localPlayerID;
-    Bomb            bombs[MAX_BOMBS];
-    short           numActiveBombs;
-    int             gameRunning;
-    long            roundStartTick;
-    int             gameStartReceived;
-    short           tileSize;
-    short           playWidth;
-    short           playHeight;
-    short           winWidth;       /* field plus side panel, game pixels */
-    short           winHeight;
-    int             isMacSE;
-    short           deltaTicks;     /* actual elapsed ticks since last frame */
-    int             showFPS;
-    short           fpsValue;
-    RoundEnd        roundEnd;       /* round-end flow state (wincond.h) */
-    unsigned long   disconnectGraceStart;  /* TickCount() when started, 0 = inactive */
-    long            heapCheckTimer;        /* ticks since last periodic heap check */
-    WindowPtr       window;
-} GameState;
-
-/* The single global game state */
-extern GameState gGame;
-
-/* Request clean quit (sets main loop flag; do NOT call ExitToShell directly) */
-void Game_RequestQuit(void);
 
 #endif /* GAME_H */

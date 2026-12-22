@@ -66,9 +66,10 @@ FRAMEWORKS="-framework Carbon"
 
 GAME_SOURCES="
   src/main.c src/screens.c src/screen_loading.c src/screen_menu.c
-  src/screen_lobby.c src/screen_game.c src/tilemap.c src/tilemap_parse.c src/player.c
-  src/collision.c src/bomb.c src/raycast.c src/renderer.c src/pixfmt.c src/movement.c
-  src/input.c src/net.c src/netcoord.c src/net_wire.c src/net_auth.c src/net_handlers.c src/net_send.c src/wincond.c src/sound_mac.c
+  src/screen_lobby.c src/screen_game.c src/tilemap.c src/session.c
+  src/round.c src/bot.c
+  src/raycast.c src/renderer.c src/pixfmt.c src/movement.c
+  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/sndres.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c
@@ -123,12 +124,20 @@ lipo -info "$APP/Contents/MacOS/BomberTalk"
 # opens it via FSOpenResourceFile(data fork) at startup.
 if command -v Rez >/dev/null 2>&1; then
   echo "[osx] Rez resources -> BomberTalk.rsrc"
-  Rez -useDF -o "$APP/Contents/Resources/BomberTalk.rsrc" resources/bombertalk_gfx.r
+  # art and sound files are generated; missing ones mean shapes and silence
+  RSRC=""
+  for r in bombertalk_art_colour bombertalk_snd; do
+    if [ -f "resources/$r.r" ]; then RSRC="$RSRC resources/$r.r"; fi
+  done
+  if [ -n "$RSRC" ]; then
+    # shellcheck disable=SC2086
+    Rez -useDF -o "$APP/Contents/Resources/BomberTalk.rsrc" $RSRC
+  fi
 else
   echo "[osx] WARNING: Rez not found; app will use fallback graphics"
 fi
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -142,7 +151,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleSignature</key>         <string>BTLK</string>
     <key>CFBundleVersion</key>           <string>1.0</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>LSMinimumSystemVersion</key>    <string>10.3.9</string>
+    <key>LSMinimumSystemVersion</key>    <string>$MIN</string>
     <key>NSHighResolutionCapable</key>   <true/>
 </dict>
 </plist>

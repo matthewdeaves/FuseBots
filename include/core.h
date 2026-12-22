@@ -1,0 +1,249 @@
+/*
+ * core.h -- BomberTalk 2.0 game core: lobby, roster, referee, rounds.
+ *
+ * No Toolbox, no drawing, no sockets: all state is in one Core struct so the
+ * host simulator (tests/test_sim.c) can run several complete machines in one
+ * process. The platform supplies Net_Out(); the screens read the state.
+ *
+ * Positions are in units of 256 per tile on every machine, whatever its tile
+ * size. Gameplay timers count deltaTicks; network timers compare `now`
+ * (TickCount) values.
+ */
+#ifndef CORE_H
+#define CORE_H
+
+#include "coredefs.h"
+
+#define BT_PROTOCOL_VERSION 7
+
+#define MAP_COLS        15
+#define MAP_ROWS        13
+#define MAP_CELLS       (MAP_COLS * MAP_ROWS)
+#define MASK_BYTES      ((MAP_CELLS + 7) / 8)
+#define MAP_COUNT       3
+#define UNIT            256
+#define BOMBS_PER_SLOT  8
+#define MAX_PEERS       8
+#define NAME_LEN        12
+
+#define RANGE_MAX       8
+#define BOMBS_MAX       6
+#define SPEED_MAX       3
+
+/* ticks */
+#define FUSE_TICKS          180
+#define FLAME_TICKS         30
+#define CRUMBLE_TICKS       24
+#define DEATH_TICKS         60
+#define ROUND_SETTLE_TICKS  90
+#define SCORE_TICKS         300
+#define MATCH_TICKS         900
+#define READY_TIMEOUT_TICKS 300
+#define LIVENESS_TICKS      300
+#define SUSPECT_TICKS       120
+#define LOBBY_SEND_TICKS    60
+#define LOBBY_FORGET_TICKS  300
+#define START_SETTLE_TICKS  60
+#define SUDDEN_DEATH_TICKS  7200
+#define CLOSE_TICKS         30
+#define POS_SEND_TICKS      4
+#define POS_BEAT_TICKS      30
+#define SYNC_TICKS          120
+#define CLAIM_RETRY_TICKS   60
+#define GHOST_BOMB_TICKS    300
+
+enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
+enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
+       PHASE_MATCH };
+enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED };
+
+#define WINNER_DRAW 0xFF
+
+/* What happened, for the screens to turn into sound and animation. */
+enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
+       EV_ROUND_WIN, EV_DRAW, EV_HURRY, EV_COUNT };
+
+/* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
+ * reliable (TCP). Layouts are in session.c. */
+#define MSG_LOBBY   0x10
+#define MSG_START   0x11
+#define MSG_READY   0x12
+#define MSG_POS     0x13
+#define MSG_BOMB    0x14
+#define MSG_BLAST   0x15
+#define MSG_CLAIM   0x16
+#define MSG_GRANT   0x17
+#define MSG_KILLED  0x18
+#define MSG_END     0x19
+#define MSG_SYNC    0x1A   /* map state: late joiner, takeover, sudden death */
+#define MSG_LEAVE   0x1B
+#define MSG_FIRST   MSG_LOBBY
+#define MSG_LAST    MSG_LEAVE
+#define MSG_MAXLEN  256
+
+typedef struct {
+    unsigned long ip;
+    long          lastHeard;
+    long          lobbyAt;       /* last LOBBY, 0 = none yet */
+    unsigned char used, version, ready, colour, nlocal, cls, phase;
+    unsigned char mapId, bestOf, bots, botLevel;
+    unsigned short joinSent;     /* round number a late join was sent for */
+    unsigned short readyRound;   /* last MSG_READY */
+    char          name[NAME_LEN];
+} Peer;
+
+typedef struct {
+    /* roster (from GAME_START) */
+    unsigned long ip;            /* owner machine; bots: the referee */
+    unsigned char kind, colour, cls, localIdx;
+    /* round state */
+    unsigned char alive, left, facing, moving;
+    unsigned char range, bombsMax, speed, nextBomb;
+    short         x, y;          /* units */
+    short         tx, ty;        /* remote target */
+    short         accum;
+    short         deathT;        /* death animation ticks left */
+    short         animT;
+    unsigned long passMask;      /* bit per bomb id this actor may leave */
+    short         claimCell;
+    long          claimAt;
+    short         sentX, sentY;
+    unsigned char sentFacing;
+    long          sentAt;
+} Actor;
+
+typedef struct {
+    unsigned char on, col, row, range;
+    short         fuse;
+    short         late;          /* ticks since the fuse ran out */
+} CBomb;
+
+#define BOT_PATH 24
+
+typedef struct {
+    unsigned char path[BOT_PATH];
+    unsigned char len, pos, wantBomb, fleeing;
+    short         think;         /* ticks until it may plan again */
+    short         wait;          /* stuck timer */
+    unsigned short seenBombs;    /* bombSeq the path was planned with */
+} Bot;
+
+typedef struct {
+    short         slot;          /* bot being planned, -1 = idle */
+    short         head, tail;
+    short         best, bestScore;
+    unsigned char bestBomb, escaping;
+    unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
+    unsigned char prev[MAP_CELLS];
+    unsigned char dist[MAP_CELLS];
+    unsigned char queue[MAP_CELLS];
+} Planner;
+
+typedef struct {
+    /* identity */
+    unsigned long myIp;
+    unsigned char myClass;
+    char          myName[NAME_LEN];
+    Peer          peers[MAX_PEERS];
+
+    /* my lobby choices */
+    unsigned char ready, colour, nlocal, mapId, bestOf, bots, botLevel;
+    unsigned char autopilot;     /* local humans are played by the bot brain */
+
+    /* match */
+    unsigned char phase, watching, matchRound, mBestOf, mMap, mBotLevel;
+    unsigned short round;        /* unique per round, on every message */
+    unsigned long seed;
+    unsigned long order[MAX_PLAYERS];  /* member machines, referee order */
+    unsigned char nOrder, refIdx;
+    unsigned char scores[MAX_PLAYERS];
+    unsigned char winner, matchOver, haveResult, resultRef;
+    unsigned char goneMask;    /* members (order index) lost this round */
+    unsigned short leftRound;  /* round I walked out of */
+
+    /* round */
+    Actor         a[MAX_PLAYERS];
+    CBomb         bombs[MAX_BOMBS];
+    TileMap       map;
+    unsigned char bombGrid[MAP_ROWS][MAP_COLS];
+    unsigned char flameT[MAP_ROWS][MAP_COLS];
+    unsigned char flamePiece[MAP_ROWS][MAP_COLS];
+    unsigned char crumbleT[MAP_ROWS][MAP_COLS];
+    unsigned char taken[MASK_BYTES];
+    short         closed;        /* sudden death tiles closed */
+    unsigned short bombSeq;      /* bumps when the bomb set changes */
+
+    long          now;
+    long          phaseStart, playStart, lastLobby, lastSync, settleAt;
+    long          startAt;       /* lobby: everyone ready since, 0 = not */
+    long          closeAt;
+
+    /* local input for this tick */
+    signed char   inDx[2], inDy[2];
+    unsigned char inBomb[2];
+
+    unsigned short events;       /* bit per EV_*, drained by the screens */
+    unsigned long rng;
+
+    Bot           bot[MAX_PLAYERS];
+    Planner       plan;
+} Core;
+
+extern Core *gC;
+
+/* Supplied by the platform (net.c) or the test harness. ip 0 = everyone. */
+void Net_Out(unsigned long ip, unsigned char type, const void *data, int len);
+
+/* ---- session.c ---- */
+void Session_Init(unsigned long myIp, const char *name, int speedClass,
+                  unsigned long seed);
+void Session_Tick(long now, short dt);
+void Session_Message(unsigned long ip, unsigned char type, const void *data,
+                     long len, long now);
+void Session_PeerUp(unsigned long ip, const char *name, long now);
+void Session_PeerDown(unsigned long ip);
+void Session_EnterLobby(void);
+void Session_LeaveMatch(void);   /* in a match: leave it, back to lobby */
+void Session_Quit(void);         /* to the menu */
+void Session_Continue(void);     /* Enter on the score / match screens */
+void Session_Changed(void);      /* my lobby choices changed: resend soon */
+int  Session_IsReferee(void);
+int  Session_SlotIsMine(int slot);
+int  Session_Leader(void);       /* lobby settings are mine */
+const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
+int  Session_MatchElsewhere(void);
+int  Session_OtherVersion(void);
+const Peer *Session_Peer(unsigned long ip);
+void Session_Send(unsigned long ip, unsigned char type,
+                  const unsigned char *data, int len);
+void Session_SendSync(unsigned long ip);
+void Session_EndRound(int winner);
+
+/* ---- round.c ---- */
+void Round_Setup(void);
+void Round_Tick(short dt);
+void Round_AddBomb(int id, int col, int row, int range);
+void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
+                 int nblocks, const unsigned char *blocks);
+void Round_Grant(int slot, int col, int row);
+int  Round_RefGrant(int slot, int col, int row);
+void Round_SetClosed(int n);
+void Round_Destroy(int col, int row);
+void Round_Kill(int slot);
+void Round_SlotGone(int slot);
+int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */
+int  Round_AliveCount(int *lastAlive);
+short Round_SpeedTicks(int speed);
+int  Round_Solid(int col, int row);     /* wall or block */
+
+/* ---- bot.c ---- */
+void Bot_Reset(void);
+void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
+               unsigned char *bomb);
+void Bot_Plan(void);             /* one slice of the current search */
+
+#define MASK_GET(m, i) (((m)[(i) >> 3] >> ((i) & 7)) & 1)
+#define MASK_SET(m, i) ((m)[(i) >> 3] |= (unsigned char)(1 << ((i) & 7)))
+#define EVENT(e)       (gC->events |= (unsigned short)(1 << (e)))
+
+#endif /* CORE_H */
