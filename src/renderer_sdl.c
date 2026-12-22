@@ -22,7 +22,8 @@
 #include <string.h>
 
 #define SRC_T        64     /* tile size of the shipped art */
-#define MAX_CELL     96     /* largest resampled tile; above this the GPU scales */
+#define MAX_CELL     144    /* largest resampled tile; above this the GPU scales */
+#define MIN_CELL     16     /* the window cannot be dragged smaller than this */
 #define MAX_QUEUE    16
 
 enum {
@@ -72,6 +73,8 @@ static int           gAccel;
 
 /* Layout: gS screen pixels per tile, field origin gOX/gOY. */
 static int gOutW, gOutH, gS, gOX, gOY, gCell;
+/* The GPU's largest texture, 0 for none, and the floor's own tile size. */
+static int gMaxW, gMaxH, gBgCell;
 static int gShakeX, gShakeY;
 
 static SDL_Surface *gBgSurface;     /* the field, composed on the CPU */
@@ -374,6 +377,16 @@ static void LoadArt(void)
     if (gFontSrc == NULL) CLOG_WARN("No font/ui.bmp; using the 8x8 font");
 }
 
+/* gCell, or less where the whole sheet would not fit in one texture. */
+static int SheetCell(const Sheet *sh)
+{
+    int cell = gCell;
+
+    if (gMaxW > 0) cell = SDL_min(cell, gMaxW / sh->cols);
+    if (gMaxH > 0) cell = SDL_min(cell, gMaxH / sh->rows * sh->cw / sh->ch);
+    return cell;
+}
+
 static void BuildSheet(Sheet *sh)
 {
     int c, r;
@@ -381,8 +394,8 @@ static void BuildSheet(Sheet *sh)
     if (sh->tex != NULL) { SDL_DestroyTexture(sh->tex); sh->tex = NULL; }
     if (sh->scaled != NULL) { SDL_FreeSurface(sh->scaled); sh->scaled = NULL; }
     if (sh->src == NULL) return;
-    sh->tw = (short)gCell;
-    sh->th = (short)((gCell * sh->ch + sh->cw / 2) / sh->cw);
+    sh->tw = (short)SheetCell(sh);
+    sh->th = (short)((sh->tw * sh->ch + sh->cw / 2) / sh->cw);
     sh->scaled = NewSurface(sh->cols * sh->tw, sh->rows * sh->th);
     if (sh->scaled == NULL) return;
     for (r = 0; r < sh->rows; r++) {
@@ -558,7 +571,13 @@ void Renderer_Init(void *window)
     }
     if (SDL_GetRendererInfo(gSDL, &info) == 0) {
         gAccel = (info.flags & SDL_RENDERER_SOFTWARE) == 0;
-        CLOG_INFO("SDL renderer: %s", info.name);
+        gMaxW = info.max_texture_width;
+        gMaxH = info.max_texture_height;
+        /* captures can stand in for an old GPU */
+        if (SDL_getenv("BT_SCREENSHOT") != NULL && SDL_getenv("BT_MAXTEX"))
+            gMaxW = gMaxH = SDL_atoi(SDL_getenv("BT_MAXTEX"));
+        CLOG_INFO("SDL renderer: %s, textures to %dx%d", info.name,
+                  gMaxW, gMaxH);
     }
     LoadArt();
     gShadowTex = MakeBlob(0, 0, 0, 170);
@@ -567,6 +586,7 @@ void Renderer_Init(void *window)
         if (gGlowTex) SDL_SetTextureBlendMode(gGlowTex, SDL_BLENDMODE_ADD);
     }
     UpdateLayout();
+    SDL_SetWindowMinimumSize(gWindow, cols * MIN_CELL, rows * MIN_CELL);
     CLOG_INFO("Window %dx%d game pixels, %d screen pixels per tile",
               gGame.winWidth, gGame.winHeight, gS);
 }
@@ -625,6 +645,13 @@ void Renderer_ToggleFullscreen(void)
     }
 }
 
+void Renderer_SetWindowSize(int w, int h)
+{
+    if (gWindow == NULL) return;
+    if (w > 0 && h > 0) SDL_SetWindowSize(gWindow, w, h);
+    else Renderer_ToggleFullscreen();
+}
+
 /* ==== Sheets ==== */
 
 /* Draw one cell with its top left at (x, y), w x h game pixels. */
@@ -658,9 +685,9 @@ static void Shadow(int cx, int cy, int w, int h)
 static void BgFill(int col, int row, int r, int g, int b, int inset)
 {
     SDL_Rect rc;
-    rc.x = col * gS + inset;
-    rc.y = row * gS + inset;
-    rc.w = rc.h = gS - 2 * inset;
+    rc.x = col * gBgCell + inset;
+    rc.y = row * gBgCell + inset;
+    rc.w = rc.h = gBgCell - 2 * inset;
     SDL_FillRect(gBgSurface, &rc, SDL_MapRGB(gBgSurface->format, (Uint8)r,
                                              (Uint8)g, (Uint8)b));
 }
@@ -674,10 +701,10 @@ static void BgTile(int tile, int col, int row)
     src.y = (gTheme >= 0 && gTheme < ART_THEMES ? gTheme : 0) * sh->th;
     src.w = sh->tw;
     src.h = sh->th;
-    dst.x = col * gS;
-    dst.y = row * gS;
-    dst.w = dst.h = gS;
-    if (sh->tw == gS) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
+    dst.x = col * gBgCell;
+    dst.y = row * gBgCell;
+    dst.w = dst.h = gBgCell;
+    if (sh->tw == gBgCell) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
     else SDL_BlitScaled(sh->scaled, &src, gBgSurface, &dst);
 }
 
@@ -688,7 +715,7 @@ static void ShapeTile(int tile, int col, int row)
     };
     const unsigned char *f = kFloor[gTheme >= 0 && gTheme < ART_THEMES ?
                                     gTheme : 0];
-    int edge = SDL_max(1, gS / 12);
+    int edge = SDL_max(1, gBgCell / 12);
 
     switch (tile) {
     case ART_TILE_FLOOR_A:
@@ -752,7 +779,10 @@ static void ComposeBackground(void)
     short r, c;
 
     gBgDirty = FALSE;
-    if (!BackgroundSurface(cols * gS, rows * gS)) return;
+    gBgCell = gS;
+    if (gMaxW > 0) gBgCell = SDL_min(gBgCell, gMaxW / cols);
+    if (gMaxH > 0) gBgCell = SDL_min(gBgCell, gMaxH / rows);
+    if (!BackgroundSurface(cols * gBgCell, rows * gBgCell)) return;
 
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
