@@ -132,26 +132,28 @@ static void Powers(const Actor *a, unsigned char *v)
     v[2] = a->speed;
     v[3] = a->shields;
     v[4] = a->pierce;
-    v[5] = a->broken;
+    v[5] = a->kick;
+    v[6] = a->broken;
 }
 
 /* One line per pickup and per shield break, so that a match between real
  * machines shows they happened.  A new round starts from nothing. */
 static void LogPowers(void)
 {
-    static const char *const kPower[6] = { "PICKUP flame", "PICKUP bomb",
+    static const char *const kPower[7] = { "PICKUP flame", "PICKUP bomb",
         "PICKUP speed", "PICKUP shield", "PICKUP pierce",
+        "PICKUP kick",
         "SHIELD_BREAK" };
-    static unsigned char had[MAX_PLAYERS][6];
+    static unsigned char had[MAX_PLAYERS][7];
     static unsigned short round;
-    unsigned char v[6];
+    unsigned char v[7];
     int slot, i;
     int fresh = gC->round != round;
 
     round = gC->round;
     for (slot = 0; slot < MAX_PLAYERS; slot++) {
         Powers(&gC->a[slot], v);
-        for (i = 0; i < 6; i++) {
+        for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
                 CLOG_INFO("%s round=%u slot=%d", kPower[i],
                           (unsigned)gC->round, slot);
@@ -249,7 +251,8 @@ static void FollowSession(void)
 static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
     SND_COUNTDOWN, SND_SHIELD,
-    SND_EXPLODE /* a burnt pickup goes with the bang */ };
+    SND_EXPLODE /* a burnt pickup goes with the bang */,
+    SND_PLACE /* a kick */ };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];

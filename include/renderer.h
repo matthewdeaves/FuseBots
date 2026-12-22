@@ -69,9 +69,9 @@ void Renderer_DrawFPS(short fps);
  */
 void Renderer_SetTheme(short theme);
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose);
-void Renderer_DrawBombFrame(short col, short row, short frame);
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame);
 /* The lower part of a bomb, drawn over the player standing on it. */
-void Renderer_DrawBombOver(short col, short row, short frame);
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
@@ -87,6 +87,8 @@ void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
 
 #define HUD_MARK_SHIELD 1
 #define HUD_MARK_PIERCE 2
+#define HUD_MARK_KICK   4
+#define HUD_MARKS       3      /* how many kinds */
 
 /* Side panel during play. The renderer copies what it needs and redraws the
  * panel only when the contents differ from the last call. */

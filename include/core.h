@@ -64,13 +64,16 @@
 #define MATE_LOBBY_TICKS    180
 #define SYNC_TICKS          120
 #define CLAIM_RETRY_TICKS   60
+#define KICK_RETRY_TICKS    20
+#define SLIDE_TICKS         4      /* a kicked bomb takes for each tile */
 #define GHOST_BOMB_TICKS    300
 
 enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
 enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };
 /* notes/powerups.md */
-enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE };
+enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
+       PW_KICK };
 
 #define WINNER_DRAW 0xFF
 
@@ -80,6 +83,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_COUNTDOWN,    /* each number of the 3-2-1 */
        EV_SHIELD_HIT,   /* a shield broke */
        EV_BURN,         /* a blast destroyed pickups: see burnCell */
+       EV_KICK,         /* a bomb was sent sliding */
        EV_COUNT };      /* how many there are */
 
 /* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
@@ -98,7 +102,9 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_LEAVE   0x1B
 #define MSG_HIT     0x1C   /* my actor's shield took a hit */
 #define MSG_FIRST   MSG_LOBBY
-#define MSG_LAST    MSG_HIT
+#define MSG_KICK    0x1D   /* to the referee: my actor kicks this bomb */
+#define MSG_SLIDE   0x1E   /* from the referee: where a bomb slid to */
+#define MSG_LAST    MSG_SLIDE
 #define MSG_MAXLEN  256
 /* BLAST: 11 bytes, then a byte for each tile whose pickup it destroys */
 #define BLAST_HEAD  11
@@ -131,7 +137,7 @@ typedef struct {
     /* round state */
     unsigned char alive, left, facing, moving;
     unsigned char range, bombsMax, speed, nextBomb;
-    unsigned char pierce;
+    unsigned char pierce, kick;
     /* a shield is held while more were taken than have broken: both only
      * ever go up, so news of them can arrive in any order */
     unsigned char shields, broken;
@@ -143,6 +149,7 @@ typedef struct {
     short         animT;
     short         claimCell;
     long          claimAt;
+    long          kickAt;       /* last kick asked for */
     short         sentX, sentY;
     unsigned char sentFacing;
     long          movedAt;      /* when what is sent of it last changed */
@@ -152,6 +159,11 @@ typedef struct {
     unsigned char on, col, row, range, pierce;
     short         fuse;
     short         late;          /* ticks since the fuse ran out */
+    /* a kicked bomb is on its last tile at once, for every rule; only the
+     * picture slides there, for slideT more ticks */
+    signed char   slideC, slideR;
+    short         slideT;
+    short         ahead;         /* slid before its BOMB came: cell + 1 */
 } CBomb;
 
 #define BOT_PATH 24
@@ -306,6 +318,9 @@ void Round_ShieldBroke(int slot, int broken, int tell);
 int  Round_HasShield(int slot);
 int  Round_SafeTicks(int slot);        /* blink while above 0 */
 int  Round_HasPierce(int slot);
+int  Round_HasKick(int slot);
+void Round_SlideBomb(int id, int col, int row);
+void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
 void Round_Destroy(int col, int row);

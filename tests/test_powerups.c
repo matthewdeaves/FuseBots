@@ -195,8 +195,8 @@ static int Holds(int slot, int i)
 
 static void test_drop_rates(void)
 {
-    static const int kWant[6] = { 63, 13, 13, 8, 0, 3 };
-    long got[6], n = 0, seed;
+    static const int kWant[7] = { 61, 12, 12, 8, 0, 3, 4 };
+    long got[7], n = 0, seed;
     int r, c, k, shields = 0, players = 0;
 
     printf("test_drop_rates\n");
@@ -225,7 +225,7 @@ static void test_drop_rates(void)
         }
         CHECK(shields == (players > 2 ? 2 : 1), "shields in a round");
     }
-    for (k = 0; k < 6; k++) {
+    for (k = 0; k < 7; k++) {
         long pc = (got[k] * 200 / n + 1) / 2;
         CHECK(pc >= kWant[k] - 1 && pc <= kWant[k] + 1, "drop rate");
     }
@@ -415,6 +415,106 @@ static void test_pierce(void)
     Use(0);
     CHECK_EQ(Round_Reach(1, 2, 3, 4, 1), 0, "wall beside");
     CHECK_EQ(Round_Reach(1, 1, 2, 4, 1), 0, "edge wall");
+}
+
+/* ---- Kicking bombs ---- */
+
+/* Slot 1, on machine 1, stands left of a bomb at (3,1) and pushes right for
+ * `ticks`.  Returns the bomb's column on machine 0. */
+static int PushBomb(int kick, int fuse, int ticks)
+{
+    int i;
+
+    Start();
+    if (kick) Give(1, PW_KICK);
+    Place(0, 1, MAP_ROWS - 2);
+    Place(1, 2, 1);
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Round_AddBomb(0, 3, 1, 1, 0);
+        gC->bombs[0].fuse = (short)fuse;
+    }
+    Use(1);
+    gC->inDx[0] = 1;
+    Run(ticks);
+    Use(1);
+    gC->inDx[0] = 0;
+    return cores[0].bombs[0].col;
+}
+
+static void SameBomb(int col)
+{
+    int i, c, n;
+
+    for (i = 0; i < 2; i++) {
+        CHECK_EQ(cores[i].bombs[0].col, col, "bomb's column");
+        CHECK_EQ(cores[i].bombs[0].row, 1, "bomb's row");
+        for (c = n = 0; c < MAP_COLS; c++) n += cores[i].bombGrid[1][c];
+        CHECK_EQ(n, 1, "one bomb in the row");
+        CHECK_EQ(cores[i].bombGrid[1][col], 1, "and it is there");
+    }
+}
+
+static void test_kick(void)
+{
+    printf("test_kick\n");
+    CHECK_EQ(PushBomb(0, 150, 4), 3, "no boot, no kick");
+    SameBomb(3);
+    CHECK_EQ(PushBomb(1, 150, 4), MAP_COLS - 2, "to the far wall");
+    SameBomb(MAP_COLS - 2);
+    CHECK(cores[0].bombs[0].slideT > 0, "still sliding to look at");
+    CHECK_EQ(cores[1].bombs[0].slideC, 1, "rightwards");
+    Run((MAP_COLS - 5) * SLIDE_TICKS);
+    CHECK_EQ(cores[1].bombs[0].slideT, 0, "and then it rests");
+    /* it never gets further than its fuse lets it */
+    CHECK_EQ(PushBomb(1, 5 * SLIDE_TICKS + 3, 1), 3 + 5, "a short fuse");
+}
+
+static void test_kick_stops(void)
+{
+    static const char *const what[3] = { "crate", "bomb", "player" };
+    int k, i;
+
+    printf("test_kick_stops\n");
+    for (k = 0; k < 3; k++) {
+        Start();
+        Give(1, PW_KICK);
+        Place(0, k == 2 ? 7 : 1, k == 2 ? 1 : MAP_ROWS - 2);
+        Place(1, 2, 1);
+        for (i = 0; i < 2; i++) {
+            Use(i);
+            Round_AddBomb(0, 3, 1, 1, 0);
+            if (k == 0) gC->map.tiles[1][7] = TILE_BLOCK;
+            if (k == 1) Round_AddBomb(1, 7, 1, 1, 0);
+        }
+        Use(0);
+        Round_RefKick(1, 3, 1, DIR_RIGHT);
+        Deliver();
+        for (i = 0; i < 2; i++)
+            CHECK_EQ(cores[i].bombs[0].col, 6, what[k]);
+    }
+    /* nonsense from the network does nothing */
+    Use(0);
+    Round_RefKick(1, 200, 1, DIR_RIGHT);
+    Round_RefKick(1, 6, 1, 9);
+    Round_RefKick(0, 6, 1, DIR_LEFT);
+    Round_RefKick(1, 2, 2, DIR_LEFT);
+    CHECK_EQ(cores[0].bombs[0].col, 6, "not moved");
+}
+
+/* SLIDE may overtake the owner's BOMB. */
+static void test_kick_orders(void)
+{
+    printf("test_kick_orders\n");
+    Start();
+    Use(1);
+    Round_SlideBomb(0, 8, 1);
+    CHECK(!gC->bombs[0].on && !gC->bombGrid[1][8], "no bomb yet");
+    Round_AddBomb(0, 3, 1, 1, 0);
+    CHECK_EQ(gC->bombs[0].col, 8, "straight to where it slid");
+    CHECK_EQ(gC->bombGrid[1][3], 0, "nothing left behind");
+    Round_AddBomb(0, 3, 1, 1, 0);
+    CHECK_EQ(gC->bombs[0].col, 3, "the next one stays");
 }
 
 /* ---- Bombs are in the way ---- */
@@ -851,6 +951,9 @@ int main(void)
     test_hit_crosses_pickup();
     test_sync_carries_powers();
     test_pierce();
+    test_kick();
+    test_kick_stops();
+    test_kick_orders();
     test_bombs_block();
     test_new_round_clears();
     test_full_sync_fits();

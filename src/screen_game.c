@@ -137,7 +137,8 @@ static void DrawEffects(int under)
 static short Marks(int slot)
 {
     return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
-                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0));
+                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
+                   (Round_HasKick(slot) ? HUD_MARK_KICK : 0));
 }
 
 /* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */
@@ -294,7 +295,6 @@ static void DrawFloor(void)
  * held against them. */
 typedef struct {
     short px, py, frame;
-    unsigned char col, row;
 } BombSeen;
 
 static BombSeen gBomb[MAX_BOMBS];
@@ -304,16 +304,19 @@ static void DrawBombs(void)
 {
     const CBomb *b = gC->bombs;
     BombSeen *s = gBomb;
-    short i, ts = gGame.tileSize;
+    short i, back, ts = gGame.tileSize;
 
     for (i = MAX_BOMBS; i > 0; i--, b++) {
         if (!b->on) continue;
-        s->col = b->col;
-        s->row = b->row;
         s->px = (short)(b->col * ts);
         s->py = (short)(b->row * ts);
+        if (b->slideT) {
+            back = (short)((short)(b->slideT * ts) / (short)SLIDE_TICKS);
+            s->px = (short)(s->px - b->slideC * back);
+            s->py = (short)(s->py - b->slideR * back);
+        }
         s->frame = (short)Anim_BombFrame(b);
-        Renderer_DrawBombFrame(s->col, s->row, s->frame);
+        Renderer_DrawBombFrame(s->px, s->py, s->frame);
         s++;
     }
     gBombCount = (short)(s - gBomb);
@@ -347,7 +350,7 @@ static void DrawBombUnder(const Sprite *s)
         if (d >= half || d <= -half) continue;
         d = (short)(s->py - b->py);
         if (d >= half || d <= -half) continue;
-        Renderer_DrawBombOver(b->col, b->row, b->frame);
+        Renderer_DrawBombOver(b->px, b->py, b->frame);
     }
 }
 

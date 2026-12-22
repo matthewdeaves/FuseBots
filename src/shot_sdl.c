@@ -84,7 +84,8 @@ static void DrawStage(void)
         Renderer_DrawPowerup((short)(1 + 2 * i + (i < 3 ? 0 : 2)), 7, i, 0);
     }
     for (i = 0; i < ART_BOMB_FRAMES; i++) {
-        Renderer_DrawBombFrame((short)(1 + i), 3, i);
+        Renderer_DrawBombFrame((short)((1 + i) * gGame.tileSize),
+                               (short)(3 * gGame.tileSize), i);
     }
     Renderer_DrawCrumble(10, 3, 1);
     Renderer_DrawCrumble(12, 3, 4);

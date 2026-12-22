@@ -213,6 +213,12 @@ void Anim_OpenScreen(void)
     g.openT = 0;
 }
 
+/* A bomb's tile + 1, or 0 for no bomb. */
+static unsigned char BombCell(const CBomb *b)
+{
+    return (unsigned char)(b->on ? b->row * MAP_COLS + b->col + 1 : 0);
+}
+
 /* Take the state as it is, with nothing to animate from before. */
 static void Snapshot(const Core *c)
 {
@@ -222,7 +228,7 @@ static void Snapshot(const Core *c)
     memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
     memcpy(g.taken, c->taken, sizeof(g.taken));
     g.lit = c->lit;
-    for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = c->bombs[i].on;
+    for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = BombCell(&c->bombs[i]);
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &c->a[i];
         Track *p = &g.p[i];
@@ -376,9 +382,15 @@ static void TrackField(const Core *c)
 
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &c->bombs[i];
-        if (b->on && !g.bomb[i])
-            Spawn(ART_FX_DUST, b->col * UNIT, b->row * UNIT + UNIT / 8);
-        g.bomb[i] = b->on;
+        unsigned char at = BombCell(b);
+
+        if (at == g.bomb[i]) continue;
+        if (at) {               /* put down here, or kicked away from there */
+            int from = (g.bomb[i] ? g.bomb[i] : at) - 1;
+            Spawn(ART_FX_DUST, from % MAP_COLS * UNIT,
+                  from / MAP_COLS * UNIT + UNIT / 8);
+        }
+        g.bomb[i] = at;
     }
     if (blast && g.tier != ANIM_TIER_SE) g.shakeT = 0;
 }

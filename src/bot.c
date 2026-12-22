@@ -338,6 +338,7 @@ static int Wants(int slot, int item)
     case PW_SPEED:  return a->speed < SPEED_MAX ? 120 : 0;
     case PW_SHIELD: return Round_HasShield(slot) ? 0 : 160;
     case PW_PIERCE: return Round_HasPierce(slot) ? 0 : 120;
+    case PW_KICK:   return Round_HasKick(slot) ? 0 : 100;
     default:        return 0;
     }
 }

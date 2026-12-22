@@ -148,6 +148,36 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     Shift(a, amount * (dx == 0), amount * (dx != 0));
 }
 
+/* Pushing straight at a bomb: kick it.  Only the referee moves bombs, so
+ * that every machine has it on the same tile. */
+static void Kick(Actor *a, int dx, int dy)
+{
+    int cross = dx ? a->y : a->x;
+    int pos = dx ? a->x : a->y;
+    int line = (cross + UNIT / 2) / UNIT;
+    int next, col, row, slot = (int)(a - gC->a);
+    unsigned char m[6];
+
+    if (Apart(cross, line * UNIT) > NUDGE ||
+        gC->now - a->kickAt < KICK_RETRY_TICKS)
+        return;
+    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    col = dx ? next : line;
+    row = dx ? line : next;
+    if (!InMap(col, row) || !gC->bombGrid[row][col]) return;
+    a->kickAt = gC->now;
+    if (Session_IsReferee()) {
+        Round_RefKick(slot, col, row, a->facing);
+        return;
+    }
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)slot;
+    m[3] = (unsigned char)col;
+    m[4] = (unsigned char)row;
+    m[5] = a->facing;
+    Session_Send(gC->order[gC->refIdx], MSG_KICK, m, 6);
+}
+
 static void Move(Actor *a, int dx, int dy, short dt)
 {
     int step, s;
@@ -166,7 +196,10 @@ static void Move(Actor *a, int dx, int dy, short dt)
     a->animT = (short)((a->animT + dt) & 0x3FFF);
     while (step > 0) {
         s = step > STEP_MAX ? STEP_MAX : step;
-        if (StepAxis(a, dx, dy, s) == 0) CornerSlide(a, dx, dy, s);
+        if (StepAxis(a, dx, dy, s) == 0) {
+            if (a->kick) Kick(a, dx, dy);
+            CornerSlide(a, dx, dy, s);
+        }
         step -= s;
     }
 }
@@ -214,6 +247,11 @@ int Round_SafeTicks(int slot)
 int Round_HasPierce(int slot)
 {
     return gC->a[slot].pierce;
+}
+
+int Round_HasKick(int slot)
+{
+    return gC->a[slot].kick;
 }
 
 void Round_ShieldBroke(int slot, int broken, int tell)
@@ -329,6 +367,7 @@ static void RemoveBomb(int id)
 {
     CBomb *b = &gC->bombs[id];
 
+    b->ahead = 0;
     if (!b->on) return;
     b->on = 0;
     if (gC->bombGrid[b->row][b->col]) gC->bombGrid[b->row][b->col]--;
@@ -343,11 +382,13 @@ void Round_RemoveBomb(int id)
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;
+    int ahead;
 
     if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
     if (range < 1) range = 1;
     if (range > RANGE_MAX) range = RANGE_MAX;
     b = &gC->bombs[id];
+    ahead = b->ahead;
     RemoveBomb(id);
     b->on = 1;
     b->col = (unsigned char)col;
@@ -356,9 +397,102 @@ void Round_AddBomb(int id, int col, int row, int range, int pierce)
     b->pierce = (unsigned char)(pierce != 0);
     b->fuse = FUSE_TICKS;
     b->late = 0;
+    b->slideT = 0;
     gC->bombGrid[row][col]++;
     gC->bombSeq++;
     EVENT(EV_PLACE);
+    if (ahead) Round_SlideBomb(id, (ahead - 1) % MAP_COLS,
+                               (ahead - 1) / MAP_COLS);
+}
+
+/* The referee has a bomb on another tile now.  Its owner's BOMB comes by
+ * another road and may still be on its way: remember the news until then. */
+void Round_SlideBomb(int id, int col, int row)
+{
+    CBomb *b;
+    int dc, dr;
+
+    if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
+    b = &gC->bombs[id];
+    if (!b->on) {
+        b->ahead = (short)(row * MAP_COLS + col + 1);
+        return;
+    }
+    dc = col - b->col;
+    dr = row - b->row;
+    if (!dc && !dr) return;
+    if (gC->bombGrid[b->row][b->col]) gC->bombGrid[b->row][b->col]--;
+    gC->bombGrid[row][col]++;
+    b->col = (unsigned char)col;
+    b->row = (unsigned char)row;
+    b->slideC = (signed char)((dc > 0) - (dc < 0));
+    b->slideR = (signed char)((dr > 0) - (dr < 0));
+    /* never slantwise: that is a correction, not a kick */
+    b->slideT = (short)(dc && dr ? 0 : (Apart(dc, 0) + Apart(dr, 0)) *
+                                       SLIDE_TICKS);
+    gC->bombSeq++;
+    EVENT(EV_KICK);
+}
+
+/* Is there an actor, other than the kicker, in the way? */
+static int Occupied(int col, int row, int but)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (i != but && gC->a[i].alive &&
+            Overlaps(&gC->a[i], col, row, UNIT / 8))
+            return 1;
+    }
+    return 0;
+}
+
+/* The bomb on this tile, or -1. */
+static int BombAt(int col, int row)
+{
+    int id;
+
+    if (!InMap(col, row) || !gC->bombGrid[row][col]) return -1;
+    for (id = 0; id < MAX_BOMBS; id++) {
+        if (gC->bombs[id].on && gC->bombs[id].col == col &&
+            gC->bombs[id].row == row)
+            return id;
+    }
+    return -1;
+}
+
+static int MayKick(int slot, int dir)
+{
+    return slot >= 0 && slot < MAX_PLAYERS && gC->a[slot].alive &&
+           gC->a[slot].kick && dir >= DIR_UP && dir <= DIR_RIGHT;
+}
+
+/* Referee: the bomb on this tile slides until something stops it, or as far
+ * as it gets before it blows up. */
+void Round_RefKick(int slot, int col, int row, int dir)
+{
+    static const signed char kC[4] = { 0, 0, -1, 1 };
+    static const signed char kR[4] = { -1, 1, 0, 0 };
+    unsigned char m[5];
+    int id = BombAt(col, row), dc, dr, c = col, r = row, far;
+
+    if (id < 0 || !MayKick(slot, dir)) return;
+    dc = kC[dir - DIR_UP];
+    dr = kR[dir - DIR_UP];
+    for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
+        if (!InMap(c + dc, r + dr) || Blocked(c + dc, r + dr) ||
+            Occupied(c + dc, r + dr, slot))
+            break;
+        c += dc;
+        r += dr;
+    }
+    if (c == col && r == row) return;
+    Round_SlideBomb(id, c, r);
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)id;
+    m[3] = (unsigned char)c;
+    m[4] = (unsigned char)r;
+    Session_Send(0, MSG_SLIDE, m, 5);
 }
 
 static void TryPlaceBomb(int slot)
@@ -563,9 +697,9 @@ static void RefereeBlasts(void)
 
 /* ---- Power-ups ---- */
 
-/* Of 100 crates: flame, bomb, speed, shield, pierce.  Shields are
+/* Of 100 crates: flame, bomb, speed, shield, pierce, kick.  Shields are
  * not rolled: every round hides the same small number (below). */
-static const unsigned char kDrop[PW_PIERCE] = { 13, 13, 8, 0, 3 };
+static const unsigned char kDrop[PW_KICK] = { 12, 12, 8, 0, 3, 4 };
 
 /* Which crates hold this round's shields: one for a duel, two for more.
  * From the seed, the map and the roster, so every machine agrees. */
@@ -669,6 +803,7 @@ void Round_Grant(int slot, int col, int row, int shields)
     else if (type == PW_BOMB) Raise(&a->bombsMax, BOMBS_MAX);
     else if (type == PW_SPEED) Raise(&a->speed, SPEED_MAX);
     else if (type == PW_PIERCE) a->pierce = 1;
+    else if (type == PW_KICK) a->kick = 1;
     if (shields > a->shields) a->shields = (unsigned char)shields;
     if (type != PW_NONE) EVENT(EV_PICKUP);
 }
@@ -768,7 +903,7 @@ void Round_Setup(void)
         a->bombsMax = 1;
         a->speed = 0;
         a->nextBomb = 0;
-        a->pierce = 0;
+        a->pierce = a->kick = 0;
         a->shields = a->broken = 0;
         a->safeT = 0;
         a->x = a->tx = (short)(TileMap_GetSpawnCol((short)i) * UNIT);
@@ -778,6 +913,7 @@ void Round_Setup(void)
         a->animT = 0;
         a->claimCell = -1;
         a->claimAt = 0;
+        a->kickAt = gC->now - KICK_RETRY_TICKS;
         a->sentX = -1;
         a->sentY = -1;
         a->sentFacing = 0;
@@ -956,6 +1092,7 @@ static void BurnFuses(short dt, int playing)
     for (i = 0; i < MAX_BOMBS; i++) {
         CBomb *b = &gC->bombs[i];
         if (!b->on) continue;
+        b->slideT = (short)(b->slideT > dt ? b->slideT - dt : 0);
         if (b->fuse > 0) b->fuse = (short)(b->fuse - dt);
         else if (playing) {
             b->late = (short)(b->late + dt);

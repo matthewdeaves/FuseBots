@@ -40,7 +40,7 @@ typedef struct {
     unsigned char kind[MAX_PLAYERS], colour[MAX_PLAYERS];
     unsigned long ip[MAX_PLAYERS];
     unsigned char destroyed[MASK_BYTES], taken[MASK_BYTES];
-    unsigned char powers[MAX_PLAYERS][3];  /* shields, broken, pierce */
+    unsigned char powers[MAX_PLAYERS][4];  /* shields, broken, pierce, kick */
     unsigned char left[MAX_PLAYERS];       /* owner dropped, as seen here */
 } Snap;
 
@@ -322,6 +322,7 @@ static void Record(int i)
         s->powers[k][0] = gC->a[k].shields;
         s->powers[k][1] = gC->a[k].broken;
         s->powers[k][2] = gC->a[k].pierce;
+        s->powers[k][3] = gC->a[k].kick;
         s->left[k] = gC->a[k].left;
     }
     memset(s->destroyed, 0, MASK_BYTES);
@@ -365,7 +366,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][6];
+    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -391,6 +392,7 @@ static void Look(const Core *c, View *v)
         v->held[k][3] = a->shields;
         v->held[k][4] = a->broken;
         v->held[k][5] = a->pierce;
+        v->held[k][6] = a->kick;
     }
     for (k = 0; k < MAX_BOMBS; k++) {
         const CBomb *b = &c->bombs[k];
@@ -924,7 +926,7 @@ static void Invariants(void)
               a->y >= 0 && a->y <= (MAP_ROWS - 1) * UNIT, "actor on map");
         CHECK(a->kind <= KIND_BOT && a->range <= RANGE_MAX &&
               a->bombsMax <= BOMBS_MAX && a->speed <= SPEED_MAX &&
-              a->pierce <= 1 && a->safeT >= 0 &&
+              a->pierce <= 1 && a->kick <= 1 && a->safeT >= 0 &&
               a->safeT <= SHIELD_SAFE_TICKS, "actor");
     }
     for (i = 0; i < MAX_BOMBS; i++) {
@@ -932,6 +934,7 @@ static void Invariants(void)
         if (!b->on) continue;
         live++;
         CHECK(b->col < MAP_COLS && b->row < MAP_ROWS, "bomb on map");
+        CHECK(gC->bombGrid[b->row][b->col], "bomb where the grid says");
     }
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) grid += gC->bombGrid[r][c];

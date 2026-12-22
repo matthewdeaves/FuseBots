@@ -47,13 +47,24 @@ back away or stand, never go further in.
 - Every round hides exactly 2 shields under crates (1 with two players), placed
   from the round seed, so they are never missing and every machine, late
   joiners too, agrees where they are.
-- Drop rates for the rest, of 100 crates: flame 13, bomb 13, speed 8, pierce 3.
-  With 72 to 84 crates a map that is about 10 flame, 10 bomb, 6 speed and
-  2 pierce hidden per round; not all are uncovered.
+- Drop rates for the rest, of 100 crates: flame 12, bomb 12, speed 8, pierce 3,
+  kick 4.  With 72 to 84 crates a map that is about 9 flame, 9 bomb, 6 speed,
+  2 pierce and 3 kick hidden per round; not all are uncovered.
 - Tuned by simulation (`make -C tests balance`): at shield 5 per 100 crates the
   median 4-player round ran into sudden death.
 
+## Kick
+- Walk into a bomb and it slides that way until a wall, crate, bomb or another
+  living player stops it, or its fuse runs out. Kept until the end of the round.
+- The kicker's machine asks (`KICK`), the referee works out where the bomb ends
+  and says so (`SLIDE`); every machine moves it there at once and only the
+  drawing slides, `SLIDE_TICKS` a tile. `SYNC` puts right a bomb that is
+  somewhere else. A `SLIDE` that overtakes its `BOMB` is kept for it.
+- A sliding bomb passes over pickups.
+
 ## Events
+`EV_KICK`: a bomb was kicked (the sound of a bomb put down, dust where it was).
+
 `EV_BURN`: pickups destroyed. `gC->nBurnt` of them, each with `burnCell[k]`
 (row * MAP_COLS + col) and `burnItem[k]` (PW_*).
 
@@ -61,7 +72,8 @@ back away or stand, never go further in.
 other new pickups use the pickup sound.
 
 ## Art contract (artdefs.h)
-    ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_TYPES 5
+    ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_KICK 5,
+    ART_POWER_TYPES 6
 
 A new sheet `shield`: one row, cells T wide x 3T/2 tall like a player, masked,
 drawn over the player who has one.
@@ -75,7 +87,7 @@ drawn over the player who has one.
 - Mac SE: 1-bit, 24 px. The pickups must differ by outline alone.
 - While safe after a break, the player blinks (renderer, no new art).
 - Player panel: the three counts as now, then small lit or unlit marks for
-  shield and pierce.
+  shield, pierce and kick.
 
 ## Look of FuseBots
 Each robot carries a fuse on its head: a short cord with a spark that burns and

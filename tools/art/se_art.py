@@ -483,6 +483,16 @@ def emblem(kind, f, y):
     elif kind == A["ART_POWER_SHIELD"]:    # a crest, quartered
         body = _poly_mask(CREST, 0, y)
         black = body & (_bits(["#" * 9] * 7, 3, y + 3) | _bits(["#" * 9] * 9, 12, y + 10))
+    elif kind == A["ART_POWER_KICK"]:      # a boot, sole apart, swinging
+        dx = (0, 0, 1, 2, 1, 0)[f]
+        body = _poly_mask([(6, 1), (13, 1), (13, 9), (18, 10), (21, 13), (21, 19), (6, 19)], dx - 1, y)
+        black = _poly_mask([(8, 6), (11, 6), (11, 11), (17, 12), (19, 14), (8, 14)], dx - 1, y)
+        for j, row in enumerate((5, 10, 15)):
+            line = np.zeros((T, T), bool)
+            line[y + row, 0:2 + (f + j) % 3] = True
+            line &= ~body
+            body |= line
+            black |= line
     else:                                  # pierce: a fat arrow through a broken bar
         dx = (-1, 0, 1, 2, 1, 0)[f]
         arrow = [(1, 4), (5, 7), (12, 7), (12, 2), (22, 10), (12, 18), (12, 13), (5, 13), (1, 16),

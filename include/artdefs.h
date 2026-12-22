@@ -75,7 +75,8 @@
 #define ART_POWER_SPEED     2
 #define ART_POWER_SHIELD    3
 #define ART_POWER_PIERCE    4
-#define ART_POWER_TYPES     5
+#define ART_POWER_KICK      5
+#define ART_POWER_TYPES     6
 #define ART_POWER_FRAMES    6
 
 /* shield: one row of cells T wide x 3T/2 tall, like a player's, masked and

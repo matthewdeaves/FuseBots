@@ -578,10 +578,11 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
     ShapeArm(piece, x, y, u, (short)(half - U(3)));
 }
 
-/* 7 x 7, a bit per pixel: shield, pierce. */
-static const unsigned char kGlyph[2][7] = {
+/* 7 x 7, a bit per pixel: shield, pierce, kick. */
+static const unsigned char kGlyph[HUD_MARKS][7] = {
     { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
-    { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 }
+    { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
+    { 0x38, 0x38, 0x38, 0x3C, 0x3F, 0x3F, 0x36 }     /* a boot */
 };
 
 static void DrawGlyph(short which, short x, short y, short unit)
@@ -1570,18 +1571,16 @@ void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
     (void)h;
 }
 
-void Renderer_DrawBombFrame(short col, short row, short frame)
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
-    DrawSprite(SHEET_BOMBS, frame, 0, (short)(col * gGame.tileSize),
-               (short)(row * gGame.tileSize));
+    DrawSprite(SHEET_BOMBS, frame, 0, pixelX, pixelY);
 }
 
-void Renderer_DrawBombOver(short col, short row, short frame)
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
-    DrawSprite(SHEET_BOMBS | SPRITE_LOW, frame, 0,
-               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+    DrawSprite(SHEET_BOMBS | SPRITE_LOW, frame, 0, pixelX, pixelY);
 }
 
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
@@ -1640,7 +1639,8 @@ void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
 {
-    Renderer_DrawBombFrame(col, row, frameIndex);
+    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
+                           (short)(row * gGame.tileSize), frameIndex);
 }
 
 void Renderer_DrawExplosion(short col, short row)
@@ -2400,11 +2400,12 @@ static void DrawWins(short score, short top)
  * pop: the shield was just won or lost, so its mark is shown inverted. */
 static void DrawMarks(short marks, int pop, short x, short y)
 {
-    static const unsigned long kInk[2] = { 0x66CCFFUL, 0xFF9933UL };
+    static const unsigned long kInk[HUD_MARKS] = { 0x66CCFFUL, 0xFF9933UL,
+                                                   0xFF66AAUL };
     short unit = (short)(gGame.tileSize >= 32 ? 3 : 2);
     short i;
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < HUD_MARKS; i++) {
         short gx = (short)(x + i * 10 * unit);
         int inverted = pop && i == 0;
 

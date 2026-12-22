@@ -21,11 +21,13 @@
  *   GRANT  round16, slot, col, row, shields taken                        6
  *   HIT    round16, slot, shields broken                                 4
  *   KILLED round16, slot, killer                                         4
+ *   KICK   round16, slot, col, row, facing (to the referee)              6
+ *   SLIDE  round16, bomb id, col, row it ends on                         5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
  *   SYNC   round16, destroyed[25], taken[25], dead, closed16,
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
- *          4 x {range, bombs, speed, pierce, shields, broken}, n,
+ *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
  *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
  */
 #include "core.h"
@@ -447,7 +449,7 @@ static unsigned char *PutPowers(unsigned char *p, const Actor *a)
     *p++ = a->range;
     *p++ = a->bombsMax;
     *p++ = a->speed;
-    *p++ = a->pierce;
+    *p++ = (unsigned char)(a->pierce | (a->kick << 1));
     *p++ = a->shields;
     *p++ = a->broken;
     return p;
@@ -1014,12 +1016,13 @@ static void SyncPowers(const unsigned char *p, int mirror)
         Actor *a = &gC->a[i];
         if (mirror) {
             a->range = a->bombsMax = 1;
-            a->speed = a->pierce = a->shields = 0;
+            a->speed = a->pierce = a->kick = a->shields = 0;
         }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
         if (p[2] > a->speed && p[2] <= SPEED_MAX) a->speed = p[2];
         a->pierce |= (unsigned char)(p[3] & 1);
+        a->kick |= (unsigned char)((p[3] >> 1) & 1);
         if (p[4] > a->shields) a->shields = p[4];
         /* a watcher is only catching up: no noise */
         Round_ShieldBroke(i, p[5], !gC->watching);
@@ -1038,7 +1041,12 @@ static void SyncBombs(const unsigned char *p, int n, int authority)
     for (i = 0; i < n; i++, p += 5) {
         if (p[0] >= MAX_BOMBS) continue;
         listed[p[0]] = 1;
-        if (gC->bombs[p[0]].on) continue;
+        if (gC->bombs[p[0]].on) {
+            /* a kick decided by a referee since lost may be news to me */
+            if (authority && !Round_Solid(p[1], p[2]))
+                Round_SlideBomb(p[0], p[1], p[2]);
+            continue;
+        }
         Round_AddBomb(p[0], p[1], p[2], p[3] & 0x7F, p[3] >> 7);
         if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
             gC->bombs[p[0]].fuse = p[4];
@@ -1167,6 +1175,20 @@ static void OnClaim(unsigned long ip, const unsigned char *m)
     Round_RefGrant(m[2], m[3], m[4]);
 }
 
+static void OnKick(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_PLAYERS || !Session_IsReferee() ||
+        gC->phase != PHASE_PLAY || SlotOwner(m[2]) != ip)
+        return;
+    Round_RefKick(m[2], m[3], m[4], m[5]);
+}
+
+static void OnSlide(unsigned long ip, const unsigned char *m)
+{
+    if (!FromReferee(ip) || gC->phase > PHASE_PLAY) return;
+    Round_SlideBomb(m[2], m[3], m[4]);
+}
+
 static void OnGrant(unsigned long ip, const unsigned char *m)
 {
     if (m[2] >= MAX_PLAYERS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
@@ -1191,7 +1213,8 @@ static void OnKilled(unsigned long ip, const unsigned char *m)
 
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
 static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
-    LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 4, END_LEN, 2, 2, 4
+    LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 4, END_LEN, 2, 2, 4,
+    6, 5
 };
 
 /* A message of the round in progress, from a machine in the match. */
@@ -1211,6 +1234,8 @@ static void OnRound(unsigned long ip, unsigned char type,
     case MSG_GRANT:  OnGrant(ip, m);          break;
     case MSG_KILLED: OnKilled(ip, m);         break;
     case MSG_HIT:    OnHit(ip, m);            break;
+    case MSG_KICK:   OnKick(ip, m);           break;
+    case MSG_SLIDE:  OnSlide(ip, m);          break;
     case MSG_END:    OnEnd(m, fromRef);       break;
     case MSG_SYNC:   OnSync(m, len, fromRef); break;
     default:         break;

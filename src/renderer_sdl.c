@@ -1230,15 +1230,15 @@ void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
 }
 
 /* not done on this tier: the bomb stays under the player */
-void Renderer_DrawBombOver(short col, short row, short frame)
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
 {
-    (void)col; (void)row; (void)frame;
+    (void)pixelX; (void)pixelY; (void)frame;
 }
 
-void Renderer_DrawBombFrame(short col, short row, short frame)
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
 {
     int ts = gGame.tileSize;
-    int x = col * ts, y = row * ts;
+    int x = pixelX, y = pixelY;
     SDL_Color black = { 16, 16, 24, 255 };
     SDL_Color shine = { 120, 130, 160, 255 };
     SDL_Color spark = { 255, 200, 60, 255 };
@@ -1267,7 +1267,9 @@ void Renderer_DrawBombFrame(short col, short row, short frame)
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
 {
-    Renderer_DrawBombFrame(col, row, frameIndex < 0 ? 0 : frameIndex);
+    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
+                           (short)(row * gGame.tileSize),
+                           (short)(frameIndex < 0 ? 0 : frameIndex));
 }
 
 /* One arm of a drawn flame: across or down, `in` pixels in from the sides,
@@ -1369,6 +1371,12 @@ static void PowerupMark(int x, int y, int size, short type)
         Disc(mid, row, size / 4, &white);
         Disc(mid, row, size / 7, &dark);
         break;
+    case ART_POWER_KICK:
+        Fill(x + size * 7 / 20, y + size / 4, size / 5, size / 2,
+             255, 255, 255, 255);
+        Fill(x + size * 7 / 20, y + size * 11 / 20, size * 2 / 5, size / 5,
+             255, 255, 255, 255);
+        break;
     default:        /* pierce */
         Fill(x + size / 5, y + size * 9 / 20, size * 3 / 5, size / 10,
              255, 255, 255, 255);
@@ -1382,7 +1390,8 @@ static void PowerupAt(int x, int y, int size, short type, short frame)
 {
     static const SDL_Color kType[ART_POWER_TYPES] = {
         { 240, 96, 40, 255 }, { 48, 48, 64, 255 }, { 60, 180, 240, 255 },
-        { 40, 160, 150, 255 }, { 190, 70, 190, 255 }
+        { 40, 160, 150, 255 }, { 190, 70, 190, 255 },
+        { 210, 70, 130, 255 }
     };
 
     if (Blit(SHEET_POWERUPS, type, frame, x, y, size, size)) return;
@@ -1683,17 +1692,18 @@ static void Num(char *out, const char *prefix, int v)
     SDL_snprintf(out, 24, "%s%d", prefix, v);
 }
 
-#define MARK_SIZE   52
-#define MARK_STEP   60
+#define MARK_SIZE   40
+#define MARK_STEP   44
 
-/* Shield and pierce beside the score: lit when held. The shield one
+/* Shield, pierce and kick beside the score: lit when held. The shield one
  * swells by `pop` as it comes and goes. */
 static void PanelMarks(int x, int y, short marks, short pop)
 {
-    static const short kBit[2] = { HUD_MARK_SHIELD, HUD_MARK_PIERCE };
+    static const short kBit[HUD_MARKS] = { HUD_MARK_SHIELD,
+        HUD_MARK_PIERCE, HUD_MARK_KICK };
     int i;
 
-    for (i = 1; i >= 0; i--) {      /* the shield last: it swells over */
+    for (i = HUD_MARKS - 1; i >= 0; i--) {  /* the shield last: it swells over */
         int grow = i == 0 ? pop : 0;
         int mx = x + i * MARK_STEP - grow, size = MARK_SIZE + 2 * grow;
 
@@ -1766,7 +1776,7 @@ static void PaintPanel(void)
                           UI_LEFT, UI_WHITE);
         if (s->isBot) IconAt(x + w - 48, y + 10, 32, ART_ICON_BOT);
         if (s->alive) {
-            PanelMarks(cx + 170, y + 44, s->marks, s->pop);
+            PanelMarks(cx + 152, y + 50, s->marks, s->pop);
         } else {
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);
