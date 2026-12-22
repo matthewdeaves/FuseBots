@@ -36,10 +36,10 @@ typedef struct {
 
 static const char *const kNames[SND_COUNT] = {
     "place", "explode", "death", "pickup", "menu_move", "menu_ok",
-    "round_start", "round_win", "draw", "hurry", "count"
+    "round_start", "round_win", "draw", "hurry", "count", "shield"
 };
 /* Indexed by SND_*: which effect may take another's voice. */
-static const short kPriority[SND_COUNT] = { 3, 6, 8, 4, 1, 2, 7, 9, 9, 7, 7 };
+static const short kPriority[SND_COUNT] = { 3, 6, 8, 4, 1, 2, 7, 9, 9, 7, 7, 8 };
 
 static SDL_AudioDeviceID gDevice;
 static Clip  gClip[SND_COUNT];

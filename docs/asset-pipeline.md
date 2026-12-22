@@ -29,7 +29,7 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
 | Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308 and shield 309, magenta is transparent |
 | Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408 and shield 409, masks 410-415, fx 416 and shield 417 (black = draw) |
-| Classic sound | `resources/fusebots_snd.r` (1000-1010, title loop 1020), `resources/fusebots_snd_se.r` (1100-1110) |
+| Classic sound | `resources/fusebots_snd.r` (1000-1011, title loop 1020), `resources/fusebots_snd_se.r` (1100-1111) |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
 Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are

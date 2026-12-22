@@ -64,7 +64,8 @@ static const unsigned char kPriority[SND_COUNT] = {
     9,  /* round win */
     9,  /* draw */
     6,  /* hurry */
-    6   /* countdown */
+    6,  /* countdown */
+    7   /* shield breaking */
 };
 
 static Sample gSample[SND_COUNT];
