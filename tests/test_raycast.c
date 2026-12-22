@@ -103,7 +103,7 @@ static void test_map_edge_stops(void)
              "bottom edge stops at last row");
 }
 
-/* ---- Blast_Plan / Blast_CellHitsBox ---- */
+/* ---- Blast_Plan ---- */
 
 static short plan(short oc, short or_, short range, BlastCell *cells,
                   BlastCell *blocks, short *nb)
@@ -165,19 +165,6 @@ static void test_plan_buffer_bound(void)
     n = Blast_Plan(0, 0, 255, MAX_GRID_COLS, MAX_GRID_ROWS, gTiles,
                    cells, blocks, &nb);
     CHECK_EQ(n, 1 + 24 + 30, "corner: down the column and along the row");
-}
-
-static void test_cell_hits_box(void)
-{
-    printf("test_cell_hits_box\n");
-    /* Tile (2,3) at 16px = [32,48) x [48,64). */
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 40, 50, 56, 66), 1, "inside overlaps");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 47, 63, 60, 80), 1, "corner overlap");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 48, 50, 60, 66), 0, "touching right edge");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 16, 50, 32, 66), 0, "touching left edge");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 40, 64, 56, 80), 0, "touching bottom edge");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 16, 40, 32, 56, 48), 0, "touching top edge");
-    CHECK_EQ(Blast_CellHitsBox(2, 3, 32, 70, 100, 90, 120), 1, "32px tiles scale");
 }
 
 /* ---- Equivalence with the original interleaved ExplodeBomb loop ---- */
@@ -266,7 +253,6 @@ int main(void)
     test_plan_open_cross();
     test_plan_walls_blocks();
     test_plan_buffer_bound();
-    test_cell_hits_box();
     test_plan_matches_old_loop();
     return TEST_RESULT();
 }

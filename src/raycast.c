@@ -77,9 +77,3 @@ short Blast_Plan(short originCol, short originRow, short range,
     *numBlocksOut = nb;
     return n;
 }
-
-int Blast_CellHitsBox(short col, short row, short tileSize,
-                      short left, short top, short right, short bottom)
-{
-    return BLAST_CELL_HITS_BOX(col, row, tileSize, left, top, right, bottom);
-}
