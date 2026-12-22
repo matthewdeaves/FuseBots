@@ -240,6 +240,7 @@ static void TrackPlayer(const Core *c, int i, short dt)
     int dx = a->x - p->x, dy = a->y - p->y, d, k;
     unsigned char now[3], *seen[3];
 
+    TrackShield(a, p, dt);
     d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
     p->x = a->x;
     p->y = a->y;
@@ -364,10 +365,7 @@ void Anim_Tick(const Core *c, short dt)
     g.phase = c->phase;
     g.closeLeft = TICKS_MAX;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        TrackPlayer(c, i, dt);
-        TrackShield(&c->a[i], &g.p[i], dt);
-    }
+    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
     TrackField(c);
 
     card = c->phase == PHASE_MATCH ||
