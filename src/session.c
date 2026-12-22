@@ -824,8 +824,9 @@ static int ValidSync(const unsigned char *m, long len)
     return n <= MAX_BOMBS && len >= SYNC_HEAD + n * 5;
 }
 
-/* Power-ups held: take whatever is better than what I know.  A watcher
- * mirrors the referee. */
+/* Power-ups held.  Only the referee grants them, so its SYNC is the truth: a
+ * grant from a referee since lost, which the new one never heard of, is taken
+ * back.  Breaks are the owner's to report: only a watcher lowers those. */
 static void SyncPowers(const unsigned char *p, int mirror)
 {
     int i;
@@ -835,7 +836,7 @@ static void SyncPowers(const unsigned char *p, int mirror)
         if (mirror) {
             a->range = a->bombsMax = 1;
             a->speed = a->pierce = a->ghost = a->shields = 0;
-            if (p[5] < a->broken) a->broken = p[5];
+            if (gC->watching && p[5] < a->broken) a->broken = p[5];
         }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
@@ -888,7 +889,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
     dead = *p++;
     closed = NetWire_GetU16(p);
     p += 2;
-    SyncPowers(p, authority && gC->watching);
+    SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);
     ApplyDead(dead);
