@@ -201,7 +201,8 @@ class Pose(object):
         self.turn = 0               # face sideways (looking round)
         self.lag = (0, 0)           # loose part
         self.feet = ((0, 0), (0, 0))  # (dx, lift) for left and right
-        self.hands = "down"         # down, up, out
+        self.hands = "down"         # down, up, out; limp, apart, clap
+        self.hdy = 0                # the head alone, down
         self.swing = 0              # hand swing
         self.mood = "open"
         self.invert = False
@@ -270,7 +271,13 @@ def visor(cv, c, cx, cy, p, head):
         cv.paint(glint & glass & inside, False)
     ey = cy - 2
     for ex, ew in eyes:
-        if p.mood == "open" and S > 1:
+        if p.mood == "sad":             # lids drooping outwards
+            left = ex < cx
+            hi, lo = ey + 1.0, ey + 3.4
+            lid = polygon([(ex, lo if left else hi), (ex + ew, hi if left else lo),
+                           (ex + ew, ey + 5.0), (ex, ey + 5.0)])
+            cv.paint(lid & inside, False)
+        elif p.mood == "open" and S > 1:
             cv.paint(superellipse(ex + ew / 2.0, ey + 2.5, ew / 2.0 + 0.2, 2.7, 3.0) & inside, False)
             cv.paint(superellipse(ex + ew / 2.0 + 0.5, ey + 3.2, 0.8, 1.1, 2.0) & inside, True)
             cv.paint(rect(ex + ew / 2.0 + 0.5, ey + 2.5, ex + ew / 2.0 + 1.0, ey + 3.0) & inside, False)
@@ -415,6 +422,12 @@ def figure(c, p):
         hands = [(4.2, cy - 4), (19.8, cy - 4)]
     elif p.hands == "out":
         hands = [(4.0, hy - 2), (20.0, hy - 2)]
+    elif p.hands == "limp":
+        hands = [(5.2, hy + 3.5), (18.8, hy + 3.5)]
+    elif p.hands == "apart":
+        hands = [(5.6, hy + 0.5), (18.4, hy + 0.5)]
+    elif p.hands == "clap":
+        hands = [(9.5, hy + 0.5), (14.5, hy + 0.5)]
     elif side:
         hands = [(12 + p.swing * 1.5, hy + 0.5)]
     else:
@@ -422,9 +435,20 @@ def figure(c, p):
     if p.hands == "up":                   # arms first, the head covers their roots
         for (x, y), s in zip(hands, (-1, 1)):
             cv.paint(line(12 + s * 5, bottom - 7, x, y, 3.0), True)
-    head(cv, c, cx + p.hx, cy, p)
-    for x, y in hands:
+    head(cv, c, cx + p.hx, cy + p.hdy, p)
+    front = p.hands in ("apart", "clap")
+    for (x, y), s in zip(hands, (-1, 1)):
+        if front:                         # arms and a white rim, to part them from the body
+            cv.paint(line(12 + s * 6, bottom - 8, x, y, 3.4), False)
+            cv.paint(line(12 + s * 6, bottom - 8, x, y, 2.0), True)
+            cv.paint(superellipse(x, y, 3.8, 3.8, 2.0), False)
         hand(cv, x, y, c)
+    if p.hands == "clap":                 # the smack
+        for x0, y0, x1, y1 in ((12, hy - 5.0, 12, hy - 3.4), (8.2, hy - 4.6, 9.4, hy - 3.2),
+                               (15.8, hy - 4.6, 14.6, hy - 3.2)):
+            mark = line(x0, y0, x1, y1, 1.1)
+            cv.paint(dilate(dilate(mark)), False)
+            cv.paint(mark, True)
     if p.flip:
         # mirror the shape, then keep the lamp on the left by shifting nothing
         cv.p = cv.p[:, ::-1]
@@ -563,11 +587,25 @@ def flicked(p, pose):
     return p
 
 
-def big_image(c, pose):
-    """A pose twice as fine, for the lobby and score screens."""
+# the podium's columns (artdefs.h ART_BIG_*), all seen face on
+SLUMP = dict(mood="sad", hands="limp", sq=2, hdy=2, hx=-1, lag=(3, 3))
+PODIUM = [
+    Pose(),                                                     # rest
+    IDLE[1],                                                    # blink
+    IDLE[0],                                                    # breathe
+] + WIN[:4] + [
+    Pose(**SLUMP),
+    Pose(**dict(SLUMP, mood="blink", sq=3, hdy=3, lag=(3, 4))),     # sigh
+    Pose(hands="apart", hx=-1, lag=(1, 0)),
+    Pose(hands="clap", mood="happy", sq=1, hx=1, lag=(-1, -1)),
+]
+
+
+def podium_image(c, col):
+    """A column of the big sheet: twice as fine as the game's own poses."""
     set_scale(2)
     try:
-        return pose_image(c, pose)
+        return figure(c, flicked(PODIUM[col], col)).image()
     finally:
         set_scale(1)
 

@@ -103,20 +103,27 @@
 #define ART_ICON_NET        7
 #define ART_ICONS           8
 
-/* big bombers for the lobby and score screens: one row a colour, facing
- * down, masked. Columns ART_BIG_IDLE + 0..2 (player poses ART_POSE_IDLE + 0..2:
- * breathe, blink, look) then ART_BIG_WIN + 0..3 (ART_POSE_WIN + 0..3: crouch,
- * leap, hang, land, a jump that loops). A cell is (s x T) wide and
- * (s x 3T / 2) high: s = 3 on SDL (192 x 288), 2 on colour classic (64 x 96)
- * and on the Mac SE (48 x 72). The feet are at the bottom, as on the player
- * sheet. Colour PICT 310, Mac SE PICT 419 and mask 418, sdl/bigbots.bmp. */
+/* big bombers for the lobby and score screens: one row a colour, seen face
+ * on at their own height (the podium), masked. Columns ART_BIG_IDLE + 0..2
+ * (rest, blink, breathe), ART_BIG_WIN + 0..3 (the winner's jump: crouch,
+ * rise, hang, land) and ART_BIG_LOSE + 0..3 (slump, sigh, hands apart,
+ * clap). A cell is (s x T) wide and (s x 3T / 2) high: s = 3 on SDL
+ * (192 x 288), 2 on colour classic (64 x 96) and on the Mac SE (48 x 72).
+ * The feet are at the very bottom. Colour PICT 310, Mac SE PICT 419 and mask
+ * 418, sdl/bigbots.bmp. */
 #define ART_BIG_IDLE        0
 #define ART_BIG_IDLE_FRAMES 3
 #define ART_BIG_WIN         3
 #define ART_BIG_WIN_FRAMES  4
-#define ART_BIG_COLS        7
+#define ART_BIG_LOSE        7
+#define ART_BIG_LOSE_FRAMES 4
+#define ART_BIG_COLS        11
 #define ART_BIG_SCALE_SDL   3
 #define ART_BIG_SCALE_CLASSIC 2
+
+/* The loser's poses on the card, which only the big art has: slump, sigh,
+ * hands apart, clap. Renderer_DrawActorBig takes them beside ART_POSE_*. */
+#define ART_CARD_LOSE       ART_POSES
 
 /* full-window pictures */
 #define ART_PIC_TITLE       0

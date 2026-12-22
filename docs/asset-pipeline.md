@@ -39,11 +39,16 @@ T x 3T/2, drawn over the player (six bubble frames, then five of it breaking). T
 `ART_TITLE_FREE_*` in `artdefs.h` is the part left calm for the menu.
 
 The bigbots sheet (`sdl/bigbots.bmp` on SDL) is for the lobby and score
-screens: one row a colour, seven columns (idle breathe, blink, look; then a
-four frame jump), cells 192 x 288 on SDL and twice the player cell on the
-classic Macs (64 x 96 and 48 x 72). The SDL and colour ones come from a second,
-finer Blender render of those poses; the Mac SE ones are drawn by
-`se_actors.py` at twice the scale with dithered shading.
+screens: the robots face on, seen from eye level. One row a colour, eleven
+columns (rest, blink, breathe in; then the four frames of the winner's jump;
+then slump, sigh, hands apart and hands together for the losers), cells
+192 x 288 on SDL and twice the player cell on the classic Macs (64 x 96 and
+48 x 72). The SDL and colour ones are a second, finer Blender render (`podium`
+in `scene.py`): the render is the cell, so all columns share one scale and
+floor. The Mac SE ones are drawn by `se_actors.py` at twice the scale with
+dithered shading. In memory the colour sheet and its mask take about 300 KB and
+the SE ones about 50 KB, only while the lobby or card is up; without them those
+screens show the player sprites.
 
 The Mac SE art is drawn by script at its final size, not reduced from the
 renders: flat black, white and two patterns, a black outline and a white halo. Mask 410 (tiles) is black

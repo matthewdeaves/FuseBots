@@ -105,6 +105,11 @@ int Anim_Score(const Core *c, int slot, short *lift);
 int Anim_Confetti(int i, short *x, short *y, short *width);
 int Anim_ConfettiStep(void);
 
+/* A player who did not win, on the card: slumped, sighing and, if there is a
+ * winner to applaud (clap), clapping, each seat in its own time. Returns
+ * ART_CARD_LOSE + 0..3. */
+int Anim_LoserPose(int seat, int clap);
+
 /* ---- Menu and lobby ---- */
 
 /* A character standing in seat 0 .. ANIM_SEATS - 1: idles and blinks out of
