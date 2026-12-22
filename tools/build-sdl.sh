@@ -14,6 +14,8 @@
 #   CLOG_DIR      clog checkout     (default: ../clog)
 #   CC            compiler          (default: cc)
 #   OUT           output dir        (default: build-sdl)
+#   SDL203_INCLUDE  SDL 2.0.3 headers for the API check
+#                   (default: ../panther-sdl2/include; skipped if absent)
 
 set -euo pipefail
 
@@ -53,6 +55,7 @@ GAME_SOURCES="
   src/net.c src/net_wire.c
   src/renderer_sdl.c src/input_sdl.c src/main_posix.c
   src/mac_shim.c src/platform_posix.c src/sound_sdl.c
+  src/assets_sdl.c src/shot_sdl.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c
@@ -85,6 +88,23 @@ for src in $GAME_SOURCES $SDK_SOURCES; do
 done
 
 [ "$FAILED" = 0 ] || { echo "[sdl] one or more sources failed to compile"; exit 1; }
+
+# The OS X PowerPC build links SDL 2.0.3: any newer call must fail here.
+SDL203_INCLUDE="${SDL203_INCLUDE:-$REPO_ROOT/../panther-sdl2/include}"
+if [ -f "$SDL203_INCLUDE/SDL.h" ]; then
+  mkdir -p "$OUT/sdl203"
+  ln -sfn "$(cd "$SDL203_INCLUDE" && pwd)" "$OUT/sdl203/SDL2"
+  echo "[sdl] API check against SDL 2.0.3 headers"
+  for src in src/*_sdl.c src/main_posix.c src/mac_shim.c src/platform_posix.c; do
+    # shellcheck disable=SC2086
+    "$CC" -std=gnu89 -fsyntax-only -Werror=implicit-function-declaration \
+      -I"$OUT/sdl203" -I"$REPO_ROOT/include" -I"$PEERTALK_DIR/include" \
+      -isystem "$CLOG_DIR/include" $DEFS "$src" \
+      || { echo "[sdl] not SDL 2.0.3 clean: $src"; exit 1; }
+  done
+else
+  echo "[sdl] no SDL 2.0.3 headers at $SDL203_INCLUDE; API check skipped"
+fi
 
 echo "[sdl] link BomberTalk"
 # shellcheck disable=SC2086

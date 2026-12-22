@@ -24,3 +24,5 @@ logs/
 .env*
 .rtk/
 build-static/
+build-osx-ppc/
+build-macos/
