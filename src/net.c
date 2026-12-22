@@ -6,6 +6,7 @@
  * each time something is sent to it.
  */
 #include "net.h"
+#include "bt_profile.h"
 #include "app.h"
 #include "core.h"
 #include "net_wire.h"
@@ -55,6 +56,7 @@ static void StartDiscovery(void)
 /* One handler for every type: the type travels as the user data. */
 static void OnMessage(PT_Peer *peer, const void *data, size_t len, void *user)
 {
+    PROF_MESSAGE(0, (unsigned char)(long)user, (long)len);
     Session_Message(PeerIp(peer), (unsigned char)(long)user, data, (long)len,
                     App_Ticks());
 }
@@ -70,11 +72,19 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
         peer = PT_GetPeer(gPTCtx, i);
         if (!peer || PT_GetPeerState(peer) != PT_PEER_CONNECTED) continue;
         if (ip && PeerIp(peer) != ip) continue;
+        PROF_MESSAGE(1, type, len);
         PT_Send(gPTCtx, peer, type, data, (size_t)len);
     }
 }
 
-#ifndef CLOG_STRIP
+/* Every log line sent to the whole network, for watching a machine live. Off
+ * unless built for it: each line costs every slow Mac on the network time to
+ * receive and throw away. */
+#if defined(BT_NETLOG) && !defined(CLOG_STRIP)
+#define NETLOG
+#endif
+
+#ifdef NETLOG
 /* Bridge clog output into PeerTalk's debug broadcast channel. */
 static void log_to_debug(const char *msg, int len, void *user_data)
 {
@@ -107,7 +117,7 @@ void Net_Init(const char *playerName)
         return;
     }
 
-#ifndef CLOG_STRIP
+#ifdef NETLOG
     PT_EnableDebugBroadcast(gPTCtx, 0);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif
@@ -137,7 +147,7 @@ void Net_Shutdown(void)
 {
     if (!gPTCtx) return;
     Session_Quit();
-#ifndef CLOG_STRIP
+#ifdef NETLOG
     /* Clear the UDP log sink BEFORE shutdown: PT_Shutdown logs during MacTCP
      * teardown, and sending through the streams being released corrupts the
      * driver (Finder crash after ExitToShell). */
