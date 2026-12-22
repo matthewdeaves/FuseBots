@@ -134,7 +134,8 @@ static void UpdateHud(void)
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
-        if (a->kind == KIND_BOT) strcpy(s->name, "CPU");
+        if (a->kind == KIND_BOT)
+            strcpy(s->name, Screens_BotName(a->colour));
         else if (a->ip == gC->myIp)
             strcpy(s->name, a->localIdx ? "You 2" : "You");
         else sprintf(s->name, "Player %d", i + 1);
@@ -282,13 +283,15 @@ static void DrawField(void)
 
 static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
 
+/* A bot goes by its own name, a person by their colour. */
 static void SlotName(int i, char *out)
 {
     const Actor *a = &gC->a[i];
 
-    sprintf(out, "%s%s", kColour[a->colour & 3],
-            a->kind == KIND_BOT ? " (CPU)" :
-            a->ip != gC->myIp ? "" : a->localIdx ? " (you 2)" : " (you)");
+    if (a->kind == KIND_BOT) strcpy(out, Screens_BotName(a->colour));
+    else sprintf(out, "%s%s", kColour[a->colour & 3],
+                 a->ip != gC->myIp ? ""
+                 : a->localIdx ? " (you 2)" : " (you)");
 }
 
 static void CardNow(Card *now)
@@ -338,7 +341,10 @@ static void CardTitle(int over, short winner)
 
     if (winner < MAX_PLAYERS) {
         SlotName(winner, name);
-        sprintf(text, "%s wins%s", name, over ? " the match!" : "");
+        /* no second line here to say what it is */
+        sprintf(text, "%s%s wins%s", name,
+                gC->a[winner].kind == KIND_BOT ? " (CPU)" : "",
+                over ? " the match!" : "");
     } else {
         strcpy(text, over ? "The match is drawn" : "Draw");
     }
@@ -394,7 +400,7 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
     short ts = gGame.tileSize, column = (short)(gGame.winWidth / MAX_PLAYERS);
     short small = Renderer_LineHeight(UI_SMALL);
     short times = (short)(won ? 4 : 2);
-    short height = (short)(small + ts + ts / 6 + 8);
+    short height = (short)(small * 2 + ts + ts / 6 + 8);
     short text, bottom;
     char name[24];
 
@@ -418,7 +424,10 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
                           times);
     Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
-    CardTrophies(i, cx, (short)(text + small), now);
+    if (gC->a[i].kind == KIND_BOT)
+        Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
+                          UI_CENTRE, UI_DIM);
+    CardTrophies(i, cx, (short)(text + small * 2), now);
     if (won && now->over)       /* the match: a trophy drops in above */
         Renderer_DrawIcon((short)(cx - ts / 2),
                           (short)(bottom - ts * 3 / 2 *
@@ -434,7 +443,7 @@ static void CardTable(short players, short winner, const Card *now)
     short small = Renderer_LineHeight(UI_SMALL);
     short column = (short)(w / MAX_PLAYERS);
     short cx = (short)(w / 2 - (players - 1) * column / 2);
-    short top = (short)(h - small * 7 / 2 - small - gGame.tileSize * 7 / 6 -
+    short top = (short)(h - small * 7 / 2 - small * 2 - gGame.tileSize * 7 / 6 -
                         h / 40);
     short i;
 

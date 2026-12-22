@@ -159,8 +159,11 @@ static void Seats(View *v)
         int k;
 
         for (k = 0; k < SEATS && v->seatUsed[k]; k++) { }
-        if (k < SEATS) v->seatBot[k] = 1;
-        Sit(v, -1, 0, "CPU");
+        Sit(v, -1, 0, "");
+        if (k < SEATS) {
+            v->seatBot[k] = 1;
+            strcpy(v->seatName[k], Screens_BotName(v->seatColour[k]));
+        }
     }
     for (i = 0; i < SEATS; i++) {
         v->seatPose[i] = (short)Anim_SeatPose(i, v->seatUsed[i],

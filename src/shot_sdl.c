@@ -14,8 +14,9 @@
  *                   drawn and the match won;
  *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
  *                   so that the dance, iris and card can be followed;
- *                   shield: as game, with shields, pierce and ghost held;
- *                   break: the same, and player 1's shield breaks at frame 20;
+ *                   shields: as game, all four shielded, pierce and ghost
+ *                   held; player 4's shield breaks at frame 4 (it is blinking
+ *                   after) and player 1's at frame 20 (breaking);
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
  *   BT_PEERS        0..3 pretend machines in the lobby and the match
@@ -39,9 +40,7 @@
 
 static void StageHud(void)
 {
-    static const char *const kName[MAX_PLAYERS] = {
-        "Player", "Guest", "Bot 1", "Bot 2"
-    };
+    static const char *const kName[2] = { "Player", "Guest" };
     HudState h;
     short i;
 
@@ -59,7 +58,9 @@ static void StageHud(void)
         h.slot[i].range = (short)(2 + i);
         h.slot[i].speed = (short)(i & 3);
         h.slot[i].marks = (short)(i == 3 ? 7 : (1 << i) & 7);
-        SDL_strlcpy(h.slot[i].name, kName[i], sizeof(h.slot[i].name));
+        SDL_strlcpy(h.slot[i].name,
+                    i < 2 ? kName[i] : Screens_BotName((short)i),
+                    sizeof(h.slot[i].name));
     }
     Renderer_DrawHud(&h);
 }
@@ -268,7 +269,7 @@ static void StageShield(const char *screen, int frame)
     static int given = 0;
     int i;
 
-    if (!Is(screen, " shield break ") || gC->phase != PHASE_PLAY) return;
+    if (strcmp(screen, "shields") != 0 || gC->phase != PHASE_PLAY) return;
     if (!given) {
         given = 1;
         for (i = 0; i < MAX_PLAYERS; i++)
@@ -276,8 +277,8 @@ static void StageShield(const char *screen, int frame)
         gC->a[0].pierce = 1;
         gC->a[1].ghost = 1;
     }
-    if (strcmp(screen, "break") == 0 && frame == 20)
-        Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
+    if (frame == 4) Round_ShieldBroke(3, gC->a[3].broken + 1, 1);
+    if (frame == 20) Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
 }
 
 /* The set pieces, drawn straight: no session behind them. */

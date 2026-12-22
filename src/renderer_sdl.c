@@ -1081,7 +1081,9 @@ void Renderer_DrawShield(short pixelX, short pixelY, short frame)
  * of its layout. */
 short Renderer_ActorScale(short times)
 {
-    return (short)(times > 0 && gGame.tileSize == SRC_T ? times : 1);
+    /* smaller tiles are previews of the classic layout, which has 2x art */
+    if (gGame.tileSize != SRC_T) return (short)(times > 1 ? 2 : 1);
+    return (short)(times > 0 ? times : 1);
 }
 
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
