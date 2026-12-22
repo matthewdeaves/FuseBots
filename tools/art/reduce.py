@@ -310,30 +310,29 @@ def se_title():
     d.rounded_rectangle([104, 58, 232, 104], 12, fill=255)
     d.polygon([(124, 100), (148, 100), (112, 118)], fill=255)
     d.text((168, 81), "TALK", font=mid, fill=0, anchor="mm")
-    # cast, from the 64 px-style renders, each with a white edge
-    for c, x, pose in ((1, 30, 4), (0, 92, 18), (2, 228, 4), (3, 290, 19)):
-        im = resize(fitted_actor(c, pose), (60, 90))
-        a = np.asarray(im).astype(np.float32)
-        lum = a[..., 0] * 0.3 + a[..., 1] * 0.55 + a[..., 2] * 0.15
-        solid = a[..., 3] > 120
-        gain = [1.0, 1.55, 1.7, 1.12][c]
-        lum = np.clip((lum - 110) * 1.35 + 110, 0, 255) * 1.0
-        lum = np.clip(lum * gain, 0, 255)
-        dithered = np.asarray(atkinson(lum)).copy()
-        inner = solid & ~dilate(~solid)
-        dithered[solid & ~inner] = 0
-        ring1 = dilate(solid) & ~solid
-        out = np.asarray(img).copy()
-        y0, x0 = 116, x - 30
-        region = out[y0:y0 + 90, x0:x0 + 60]
-        rh, rw = region.shape
-        region[ring1[:rh, :rw]] = 255
-        region[solid[:rh, :rw]] = dithered[:rh, :rw][solid[:rh, :rw]]
-        img = Image.fromarray(out, "L")
-        d = ImageDraw.Draw(img)
-    bomb = pixel16.bombs().crop((32, 0, 48, 16)).resize((48, 48), Image.NEAREST)
-    halo = bomb.getchannel("A")
-    img.paste(bomb.convert("L"), (136, 146), halo)
+    # the cast is the game's own pixel art, enlarged: at this size a dithered
+    # render loses every face
+    def epx(im):
+        """Double a sprite, smoothing the diagonals (the EPX rule)."""
+        p = np.asarray(im)
+        key = np.pad((p[..., 0] > 127).astype(np.int8) + 2 * (p[..., 3] > 127), 1, mode="edge")
+        px = np.pad(p, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        out = np.repeat(np.repeat(p, 2, 0), 2, 1).copy()
+        up, down = key[:-2, 1:-1], key[2:, 1:-1]
+        left, right = key[1:-1, :-2], key[1:-1, 2:]
+        for dy, dx, v, h, ov, oh, src in (
+                (0, 0, up, left, down, right, px[:-2, 1:-1]), (0, 1, up, right, down, left, px[:-2, 1:-1]),
+                (1, 0, down, left, up, right, px[2:, 1:-1]), (1, 1, down, right, up, left, px[2:, 1:-1])):
+            take = (v == h) & (v != ov) & (h != oh)
+            out[dy::2, dx::2][take] = src[take]
+        return Image.fromarray(out, "RGBA")
+
+    players = pixel16.players()
+    for c, x, pose in ((1, 34, 3), (0, 97, 18), (2, 223, 3), (3, 286, 18)):
+        im = epx(epx(players.crop((pose * 16, c * 24, pose * 16 + 16, c * 24 + 24))))
+        img.paste(im.convert("L"), (x - 32, 108), im.getchannel("A"))
+    bomb = epx(pixel16.bombs().crop((32, 0, 48, 16)))
+    img.paste(bomb.convert("L"), (144, 172), bomb.getchannel("A"))
     return img.point(lambda v: 255 if v >= 128 else 0)
 
 
