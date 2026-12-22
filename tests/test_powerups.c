@@ -544,6 +544,37 @@ static void test_full_sync_fits(void)
               cores[1].bombs[k].range == 2, "bomb arrives whole");
 }
 
+/* A watcher's clock is the referee's, and off until SYNC brings it. */
+static void test_watcher_clock(void)
+{
+    printf("test_watcher_clock\n");
+    Start();
+    cores[1].watching = 1;
+    cores[1].playStart = now - SUDDEN_DEATH_TICKS;
+    Use(0);
+    cores[0].playStart = cores[0].now - 3000;
+    nq = 0;
+    Session_SendSync(0);
+    DeliverFrom(0);
+    CHECK_EQ(cores[1].now - cores[1].playStart, 3000, "the referee's time");
+    /* a referee not yet playing says nothing of the clock */
+    Use(0);
+    cores[0].phase = PHASE_WAIT;
+    cores[0].playStart = cores[0].now - 10;
+    Session_SendSync(0);
+    DeliverFrom(0);
+    CHECK_EQ(cores[1].now - cores[1].playStart, 3000, "unchanged");
+    /* a player keeps its own */
+    Start();
+    Use(0);
+    cores[0].playStart = cores[0].now - 3000;
+    cores[1].playStart = now - 2990;
+    nq = 0;
+    Session_SendSync(0);
+    DeliverFrom(0);
+    CHECK_EQ(now - cores[1].playStart, 2990, "a player's own clock");
+}
+
 /* Frames as long as a Mac SE's: machine 0's player holds a direction for
  * `ticks`, `dt` at a time.  Returns how far it went. */
 static int Hold(int dx, int ticks, short dt)
@@ -792,6 +823,7 @@ int main(void)
     test_bombs_block();
     test_new_round_clears();
     test_full_sync_fits();
+    test_watcher_clock();
     test_long_steps();
     test_blast_burns();
     test_claim_against_blast();

@@ -23,6 +23,7 @@
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
  *   SYNC   round16, destroyed[25], taken[25], dead, closed16,
+ *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce, shields, broken}, n,
  *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
  */
@@ -35,7 +36,8 @@
 #define START_LEN   50
 #define END_LEN     35
 #define SYNC_ACTOR  6
-#define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 2 + MAX_PLAYERS * SYNC_ACTOR + 1)
+#define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
+#define NO_ELAPSED  0xFFFF
 #define WATCH_FLAG  0x80
 
 static Core sCore;
@@ -296,6 +298,23 @@ static unsigned char *PutPowers(unsigned char *p, const Actor *a)
     return p;
 }
 
+/* How long the round has been played, as SYNC carries it. */
+static unsigned short Elapsed(void)
+{
+    long e = gC->now - gC->playStart;
+
+    if (gC->phase != PHASE_PLAY || gC->watching) return NO_ELAPSED;
+    return (unsigned short)(e < NO_ELAPSED ? e : NO_ELAPSED - 1);
+}
+
+/* A watcher cannot know when the round began: until the referee says, its
+ * clock is off (it reads as run out, and a watcher never closes the map). */
+static void SetClock(unsigned short elapsed)
+{
+    gC->playStart = gC->now -
+        (elapsed == NO_ELAPSED ? SUDDEN_DEATH_TICKS : (long)elapsed);
+}
+
 void Session_SendSync(unsigned long ip)
 {
     unsigned char m[SYNC_HEAD + MAX_BOMBS * 5];
@@ -309,7 +328,8 @@ void Session_SendSync(unsigned long ip)
     p = m + 2 + MASK_BYTES * 2;
     *p++ = DeadMask();
     NetWire_PutU16(p, (unsigned short)gC->closed);
-    p += 2;
+    NetWire_PutU16(p + 2, Elapsed());
+    p += 4;
     for (i = 0; i < MAX_PLAYERS; i++) p = PutPowers(p, &gC->a[i]);
     p++;
     for (i = 0; i < MAX_BOMBS; i++) {
@@ -446,7 +466,8 @@ static void ApplyStart(const unsigned char *m)
         SendRound(MSG_READY, gC->round);
     } else {
         gC->phase = PHASE_PLAY;
-        gC->playStart = gC->closeAt = gC->now;
+        gC->closeAt = gC->now;
+        SetClock(NO_ELAPSED);
     }
     SendLobby();
 }
@@ -888,7 +909,9 @@ static void OnSync(const unsigned char *m, long len, int authority)
     p = m + 2 + MASK_BYTES * 2;
     dead = *p++;
     closed = NetWire_GetU16(p);
-    p += 2;
+    if (authority && gC->watching && NetWire_GetU16(p + 2) != NO_ELAPSED)
+        SetClock(NetWire_GetU16(p + 2));
+    p += 4;
     SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);
