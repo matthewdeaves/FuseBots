@@ -1,4 +1,4 @@
-# Host unit tests for the BomberTalk portable core.
+# Host unit tests for the FuseBots portable core.
 #
 # Native gcc, no cross toolchain, no dependencies. Compiles the pure core
 # units with -DBT_HOST_TEST (which swaps the Toolbox types for host shims in

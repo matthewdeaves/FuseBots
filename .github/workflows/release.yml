@@ -34,9 +34,9 @@ jobs:
       - name: Package binaries
         run: |
           mkdir -p release
-          cp build-68k/BomberTalk.bin release/BomberTalk-68k.bin
-          cp build-ppc-ot/BomberTalk.bin release/BomberTalk-ppc-ot.bin
-          cp build-ppc-mactcp/BomberTalk.bin release/BomberTalk-ppc-mactcp.bin
+          cp build-68k/FuseBots.bin release/FuseBots-68k.bin
+          cp build-ppc-ot/FuseBots.bin release/FuseBots-ppc-ot.bin
+          cp build-ppc-mactcp/FuseBots.bin release/FuseBots-ppc-mactcp.bin
 
       - name: Generate release notes
         id: notes
@@ -54,9 +54,9 @@ jobs:
             echo ""
             echo "| File | Target | Hardware |"
             echo "|------|--------|----------|"
-            echo "| \`BomberTalk-68k.bin\` | 68k MacTCP | Mac SE |"
-            echo "| \`BomberTalk-ppc-ot.bin\` | PPC Open Transport | Performa 6400 |"
-            echo "| \`BomberTalk-ppc-mactcp.bin\` | PPC MacTCP | Performa 6200 |"
+            echo "| \`FuseBots-68k.bin\` | 68k MacTCP | Mac SE |"
+            echo "| \`FuseBots-ppc-ot.bin\` | PPC Open Transport | Performa 6400 |"
+            echo "| \`FuseBots-ppc-mactcp.bin\` | PPC MacTCP | Performa 6200 |"
             echo ""
             echo "Transfer any \`.bin\` file to your Classic Mac via FTP or disk image."
             echo ""
@@ -71,6 +71,6 @@ jobs:
         with:
           body: ${{ steps.notes.outputs.notes }}
           files: |
-            release/BomberTalk-68k.bin
-            release/BomberTalk-ppc-ot.bin
-            release/BomberTalk-ppc-mactcp.bin
+            release/FuseBots-68k.bin
+            release/FuseBots-ppc-ot.bin
+            release/FuseBots-ppc-mactcp.bin

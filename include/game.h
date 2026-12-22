@@ -1,5 +1,5 @@
 /*
- * game.h -- Master header for BomberTalk
+ * game.h -- Master header for FuseBots
  *
  * Constants, types, resource IDs, timing, key codes.
  * Source: Black Art of Macintosh Game Programming (1996),

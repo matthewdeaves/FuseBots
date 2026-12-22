@@ -1,7 +1,7 @@
-# BomberTalk 2.0 plan
+# FuseBots 2.0 plan
 
 Supersedes `finishing-plan.md`. Written 2026-12-22 after a full read-only review of
-BomberTalk, PeerTalk and clog. Findings marked (S) are suspected from reading and are
+FuseBots, PeerTalk and clog. Findings marked (S) are suspected from reading and are
 confirmed by a test before being fixed.
 
 **Goal:** a finished Bomberman-style game that 68k, PowerPC and modern Macs play together

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(BomberTalk C)
+project(FuseBots C)
 
 include(FetchContent)
 
@@ -17,10 +17,10 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "RetroPPC")
         set(PT_PLATFORM "OT")
     endif()
 else()
-    message(FATAL_ERROR "BomberTalk targets Classic Mac only (Retro68 or RetroPPC)")
+    message(FATAL_ERROR "FuseBots targets Classic Mac only (Retro68 or RetroPPC)")
 endif()
 
-message(STATUS "BomberTalk platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
+message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
 # --- clog dependency ---
 # Use local dir if provided, otherwise fetch from GitHub
@@ -64,13 +64,13 @@ else()
     FetchContent_MakeAvailable(peertalk)
 endif()
 
-# Debug logging toggle (default ON; set -DBOMBERTALK_DEBUG=OFF for release)
-option(BOMBERTALK_DEBUG "Enable clog debug logging" ON)
+# Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
+option(FUSEBOTS_DEBUG "Enable clog debug logging" ON)
 
 # Per-phase frame timing written to the log, for measuring on hardware
-option(BOMBERTALK_PROFILE "Log per-phase frame times" OFF)
-if(BOMBERTALK_PROFILE AND NOT BOMBERTALK_DEBUG)
-    message(FATAL_ERROR "BOMBERTALK_PROFILE needs BOMBERTALK_DEBUG=ON")
+option(FUSEBOTS_PROFILE "Log per-phase frame times" OFF)
+if(FUSEBOTS_PROFILE AND NOT FUSEBOTS_DEBUG)
+    message(FATAL_ERROR "FUSEBOTS_PROFILE needs FUSEBOTS_DEBUG=ON")
 endif()
 
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
@@ -104,15 +104,15 @@ set(GAME_SOURCES
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
 # serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.
-# BOMBERTALK_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
-option(BOMBERTALK_SE_ONLY "Build without the colour-tier resources" OFF)
+# FUSEBOTS_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
+option(FUSEBOTS_SE_ONLY "Build without the colour-tier resources" OFF)
 set(GAME_RESOURCES
-    resources/bombertalk.r
-    resources/bombertalk_size.r
+    resources/fusebots.r
+    resources/fusebots_size.r
 )
-set(BT_ART bombertalk_art_se bombertalk_snd_se)
-if(NOT BOMBERTALK_SE_ONLY)
-    list(APPEND BT_ART bombertalk_art_colour bombertalk_snd)
+set(BT_ART fusebots_art_se fusebots_snd_se)
+if(NOT FUSEBOTS_SE_ONLY)
+    list(APPEND BT_ART fusebots_art_colour fusebots_snd)
 endif()
 foreach(BT_RSRC ${BT_ART})
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${BT_RSRC}.r)
@@ -122,40 +122,40 @@ foreach(BT_RSRC ${BT_ART})
     endif()
 endforeach()
 
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/bombertalk_icons.r)
-    list(APPEND GAME_RESOURCES resources/bombertalk_icons.r)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/fusebots_icons.r)
+    list(APPEND GAME_RESOURCES resources/fusebots_icons.r)
 else()
-    list(APPEND GAME_RESOURCES resources/bombertalk_icon_placeholder.r)
+    list(APPEND GAME_RESOURCES resources/fusebots_icon_placeholder.r)
 endif()
 
 # Build the application
-add_application(BomberTalk ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR BTLK)
+add_application(FuseBots ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR FUSB)
 
 # The Finder shows the icon only with the bundle bit set
-add_custom_target(BomberTalk_bundle ALL
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/set-bundle-bit.sh BomberTalk.bin
+add_custom_target(FuseBots_bundle ALL
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/set-bundle-bit.sh FuseBots.bin
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-add_dependencies(BomberTalk_bundle BomberTalk_APPL)
+add_dependencies(FuseBots_bundle FuseBots_APPL)
 
-target_include_directories(BomberTalk PRIVATE
+target_include_directories(FuseBots PRIVATE
     include
 )
 
 # When debug logging is OFF, strip all CLOG_* macros to ((void)0)
-if(NOT BOMBERTALK_DEBUG)
-    target_compile_definitions(BomberTalk PRIVATE CLOG_STRIP)
+if(NOT FUSEBOTS_DEBUG)
+    target_compile_definitions(FuseBots PRIVATE CLOG_STRIP)
 endif()
 
-if(BOMBERTALK_PROFILE)
-    target_compile_definitions(BomberTalk PRIVATE BT_PROFILE)
+if(FUSEBOTS_PROFILE)
+    target_compile_definitions(FuseBots PRIVATE BT_PROFILE)
 endif()
 
 # Link PeerTalk and clog targets (built from source as subdirectories)
 # clog always linked — PeerTalk depends on it. CLOG_STRIP only strips
-# BomberTalk's own CLOG_* macro calls, not PeerTalk's internal logging.
+# FuseBots's own CLOG_* macro calls, not PeerTalk's internal logging.
 # peertalk PUBLIC include dir propagates automatically; clog PUBLIC include
 # dir propagates automatically.
-target_link_libraries(BomberTalk peertalk clog)
+target_link_libraries(FuseBots peertalk clog)
 
 # OT needs Open Transport libraries (peertalk links them PRIVATE,
 # which doesn't propagate through static libs to consumers).
@@ -172,7 +172,7 @@ if(PT_PLATFORM STREQUAL "OT")
     endif()
     foreach(LIB OT_APP_LIB OT_LIB OT_INET_LIB)
         if(${LIB})
-            target_link_libraries(BomberTalk ${${LIB}})
+            target_link_libraries(FuseBots ${${LIB}})
         endif()
     endforeach()
 endif()

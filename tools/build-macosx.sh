@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-macosx.sh -- Build BomberTalk as a native Mac OS X Carbon app.
+# build-macosx.sh -- Build FuseBots as a native Mac OS X Carbon app.
 #
 # Produces a fat (universal) Mach-O with a PPC slice and an i386 slice so one
 # binary runs on OS X 10.4-10.7, PowerPC or Intel. Graphics use Carbon +
@@ -58,7 +58,7 @@ COMMON="$ARCHFLAGS -isysroot $SDK -mmacosx-version-min=$MIN -O2 -std=gnu89 -fpas
 WARN="-Wall -Wextra -Wno-deprecated-declarations -Wno-unused-parameter"
 # clog header uses #pragma GCC diagnostic (unknown to gcc-4.0); -isystem silences it.
 INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core -isystem $CLOG_DIR/include"
-# BT_CARBON: BomberTalk OS X Carbon build (guards Carbon init + compiles out
+# BT_CARBON: FuseBots OS X Carbon build (guards Carbon init + compiles out
 #            the Mac SE monochrome fallback path, which never runs on OS X).
 # PT_PLATFORM_POSIX: PeerTalk BSD-sockets backend.
 DEFS="-DBT_CARBON -DPT_PLATFORM_POSIX"
@@ -105,33 +105,33 @@ done
 
 # Assemble a proper .app bundle so the app owns a menu bar, a Dock icon, and
 # a resource file. Layout:
-#   BomberTalk.app/Contents/MacOS/BomberTalk        (the fat Mach-O)
-#   BomberTalk.app/Contents/Resources/BomberTalk.rsrc  (PICTs, via Rez)
-#   BomberTalk.app/Contents/Info.plist
-#   BomberTalk.app/Contents/PkgInfo
-APP="$OUT/BomberTalk.app"
+#   FuseBots.app/Contents/MacOS/FuseBots        (the fat Mach-O)
+#   FuseBots.app/Contents/Resources/FuseBots.rsrc  (PICTs, via Rez)
+#   FuseBots.app/Contents/Info.plist
+#   FuseBots.app/Contents/PkgInfo
+APP="$OUT/FuseBots.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-echo "[osx] link BomberTalk"
+echo "[osx] link FuseBots"
 # shellcheck disable=SC2086
-"$CC" $COMMON $WARN $INCS $DEFS $OBJS $FRAMEWORKS -o "$APP/Contents/MacOS/BomberTalk"
-lipo -info "$APP/Contents/MacOS/BomberTalk"
+"$CC" $COMMON $WARN $INCS $DEFS $OBJS $FRAMEWORKS -o "$APP/Contents/MacOS/FuseBots"
+lipo -info "$APP/Contents/MacOS/FuseBots"
 
 # Compile the classic PICT resources into a data-fork resource file. The .r
 # is self-contained inline hex (no type includes needed). -useDF writes the
 # data fork so the file survives copying across non-HFS filesystems; the app
 # opens it via FSOpenResourceFile(data fork) at startup.
 if command -v Rez >/dev/null 2>&1; then
-  echo "[osx] Rez resources -> BomberTalk.rsrc"
+  echo "[osx] Rez resources -> FuseBots.rsrc"
   # art and sound files are generated; missing ones mean shapes and silence
   RSRC=""
-  for r in bombertalk_art_colour bombertalk_snd; do
+  for r in fusebots_art_colour fusebots_snd; do
     if [ -f "resources/$r.r" ]; then RSRC="$RSRC resources/$r.r"; fi
   done
   if [ -n "$RSRC" ]; then
     # shellcheck disable=SC2086
-    Rez -useDF -o "$APP/Contents/Resources/BomberTalk.rsrc" $RSRC
+    Rez -useDF -o "$APP/Contents/Resources/FuseBots.rsrc" $RSRC
   fi
 else
   echo "[osx] WARNING: Rez not found; app will use fallback graphics"
@@ -143,12 +143,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>              <string>BomberTalk</string>
-    <key>CFBundleDisplayName</key>       <string>BomberTalk</string>
-    <key>CFBundleExecutable</key>        <string>BomberTalk</string>
-    <key>CFBundleIdentifier</key>        <string>com.matthewdeaves.bombertalk</string>
+    <key>CFBundleName</key>              <string>FuseBots</string>
+    <key>CFBundleDisplayName</key>       <string>FuseBots</string>
+    <key>CFBundleExecutable</key>        <string>FuseBots</string>
+    <key>CFBundleIdentifier</key>        <string>com.matthewdeaves.fusebots</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
-    <key>CFBundleSignature</key>         <string>BTLK</string>
+    <key>CFBundleSignature</key>         <string>FUSB</string>
     <key>CFBundleVersion</key>           <string>1.0</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>LSMinimumSystemVersion</key>    <string>$MIN</string>
@@ -157,6 +157,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-printf 'APPLBTLK' > "$APP/Contents/PkgInfo"
+printf 'APPLFUSB' > "$APP/Contents/PkgInfo"
 
 echo "[osx] done -- app bundle at $APP"

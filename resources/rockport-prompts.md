@@ -113,7 +113,7 @@ Top-down pixel art of a bomb explosion burst for a Bomberman game. Bright orange
 ## 8. Title Logo
 
 ```
-Retro pixel art game logo reading "BomberTalk" in bold stylized lettering. 1990s arcade game title style. Bright colors — white or yellow text with red/orange outlines and slight 3D drop shadow effect. Centered on dark background. Clean readable text that works at various scales.
+Retro pixel art game logo reading "FuseBots" in bold stylized lettering. 1990s arcade game title style. Bright colors — white or yellow text with red/orange outlines and slight 3D drop shadow effect. Centered on dark background. Clean readable text that works at various scales.
 ```
 
 **Size**: 1280x512 (Nova Canvas, divisible by 16)

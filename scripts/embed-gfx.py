@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Regenerate resources/bombertalk_gfx.r (and the low-memory variant) from the
+Regenerate resources/fusebots_gfx.r (and the low-memory variant) from the
 .pict files in resources/gfx/.
 
 Retro68's Rez does not implement the Apple Rez `read 'TYPE' (id) "file";`
@@ -24,8 +24,8 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GFX_DIR = os.path.join(REPO_ROOT, 'resources', 'gfx')
 MANIFEST = os.path.join(GFX_DIR, 'assets.json')
-OUT_FILE_FULL = os.path.join(REPO_ROOT, 'resources', 'bombertalk_gfx.r')
-OUT_FILE_LOWMEM = os.path.join(REPO_ROOT, 'resources', 'bombertalk_gfx_lowmem.r')
+OUT_FILE_FULL = os.path.join(REPO_ROOT, 'resources', 'fusebots_gfx.r')
+OUT_FILE_LOWMEM = os.path.join(REPO_ROOT, 'resources', 'fusebots_gfx_lowmem.r')
 
 # Tiers that produce resource-fork PICTs, in embedding order. 'sdl' is a BMP
 # atlas for the modern client and never enters a resource fork.

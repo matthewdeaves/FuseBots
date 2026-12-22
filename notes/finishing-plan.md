@@ -1,8 +1,8 @@
-# BomberTalk Finishing Plan
+# FuseBots Finishing Plan
 
 **Superseded by `v2-plan.md` (2026-12-22). Kept for history only.**
 
-Goal: take BomberTalk from "networking showcase with placeholder art" to a game that
+Goal: take FuseBots from "networking showcase with placeholder art" to a game that
 looks and feels finished on every target — nice animated sprites on the modern SDL
 client, proper colour PICTs on the classic colour Macs, and hand-tuned 1-bit versions
 on the Mac SE. Written 2026-08-19 after a full review of the tree at v1.11.x.
@@ -29,7 +29,7 @@ pixel-art services/tools):
 
 - **Generation + animation — PixelLab** (pixellab.ai, has an API): characters,
   tilesets, walk/skeleton animation, sprite-sheet export. Primary tool — at
-  BomberTalk's sizes (32×32/16×16, tiny roster) one tool should cover it.
+  FuseBots's sizes (32×32/16×16, tiny roster) one tool should cover it.
 - **(Optional fallback) Retro Diffusion** (retrodiffusion.ai, API
   $0.015–0.18/image, no subscription): purpose-trained pixel-art model producing
   the cleanest static base sprites. Add only if PixelLab's base sprites
@@ -41,7 +41,7 @@ pixel-art services/tools):
   each block to one true pixel, hard-quantize to the palette (System 7 / 1-bit),
   Atkinson dither for the SE tier, and report grid/colour-count/correction score
   (high score = sloppy generation, regenerate). Replaces both the old pixelcraft
-  quantizer and didder. DEPENDENCY: bombertalk stage 1 needs pixeltrue stages 1–3
+  quantizer and didder. DEPENDENCY: fusebots stage 1 needs pixeltrue stages 1–3
   (CPU core, truing, CLI) — see pixeltrue/DESIGN.md.
 - **Touch-up — Aseprite** (~$20, scriptable CLI): human pass, essential at
   16×16 1-bit where every pixel is a decision; also sheet/atlas export.
