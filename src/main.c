@@ -459,6 +459,37 @@ static void HandleEvent(EventRecord *event)
     }
 }
 
+#define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
+
+/*
+ * On the SE under MultiFinder every WaitNextEvent hands time to other programs: some
+ * 20 ms a pass on a real SE. In a round the keys come from GetKeys(), so the
+ * queue is only looked at twice a second, and then emptied, which is soon
+ * enough for Cmd-Q, update and suspend events. Auto-key events are left out:
+ * a held key would never let the queue run dry.
+ */
+static void PumpEvents(long sleep)
+{
+    EventRecord event;
+#ifndef BT_CARBON
+    static long lastLook;
+    short n;
+
+    if (gGame.isMacSE && gGame.currentScreen == SCREEN_GAME && !gSuspended) {
+        if (TickCount() - lastLook < ROUND_EVENT_TICKS) return;
+        lastLook = TickCount();
+        for (n = 0; n < 8; n++) {
+            if (!WaitNextEvent(everyEvent & ~autoKeyMask, &event, 0L, NULL)) {
+                break;
+            }
+            HandleEvent(&event);
+        }
+        return;
+    }
+#endif
+    if (WaitNextEvent(everyEvent, &event, sleep, NULL)) HandleEvent(&event);
+}
+
 /*
  * MainLoop -- WaitNextEvent + fixed-rate game update
  *
@@ -468,7 +499,6 @@ static void HandleEvent(EventRecord *event)
  */
 static void MainLoop(void)
 {
-    EventRecord event;
     long currentTick;
     long elapsed;
     /* WaitNextEvent sleep. KI-007: on OS X the loop runs on a preemptive
@@ -489,9 +519,7 @@ static void MainLoop(void)
 
     while (!gQuitting) {
         PROF_BEGIN(PROF_EVENTS);
-        if (WaitNextEvent(everyEvent, &event, kEventSleep, NULL)) {
-            HandleEvent(&event);
-        }
+        PumpEvents(kEventSleep);
         PROF_END(PROF_EVENTS);
 
         PROF_BEGIN(PROF_NET);
