@@ -57,3 +57,7 @@ Questions of taste for the owner are collected in the ledger and do not stop the
 Design rounds start once the parts are merged and all three tiers produce real frames. Engineering rounds on PeerTalk and clog can start as soon as
 their branches are finished; on the game after the merge. A design change that adds or removes a surface is listed for the next engineering round.
 The two modes do not change the same files in the same round.
+
+## Owner's rule: fix all of it (2026-12-22)
+
+Every fault a judge finds that the chair confirms gets fixed, not only the 2-4 picked for a round. The pick decides the order. A finding leaves the list only when it is fixed, or when the ledger says why it is not a fault.
