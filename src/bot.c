@@ -122,8 +122,9 @@ static int CanEscape(const Actor *a, int cell)
     int speed = Round_SpeedTicks(a->speed);
 
     BuildDanger(d);
+    /* dropped in the path of another blast, it goes off with that one */
     MarkBlast(d, cell % MAP_COLS, cell / MAP_COLS, a->range,
-              FUSE_TICKS / 4 + 1);
+              d[cell] ? d[cell] : FUSE_TICKS / 4 + 1);
     memset(dist, NO_CELL, MAP_CELLS);
     dist[cell] = 0;
     queue[0] = (unsigned char)cell;
@@ -223,6 +224,8 @@ static void StartPlan(int slot)
     p->bestScore = -30000;
     p->bestBomb = 0;
     p->escaping = (unsigned char)(p->danger[cell] != 0);
+    /* bots standing on one spot must not all walk off the same way */
+    p->turn = (unsigned char)Rand(4);
     gC->bot[slot].seenBombs = gC->bombSeq;
     gC->bot[slot].fleeing = 0;
 }
@@ -267,7 +270,7 @@ void Bot_Plan(void)
 {
     Planner *p = &gC->plan;
     const Actor *a;
-    int done, c, col, row, dir, n, score, bomb, speed, ticks;
+    int done, c, col, row, i, dir, n, score, bomb, speed, ticks;
 
     if (p->slot < 0) return;
     a = &gC->a[p->slot];
@@ -293,7 +296,8 @@ void Bot_Plan(void)
                 p->bestBomb = (unsigned char)bomb;
             }
         }
-        for (dir = 0; dir < 4; dir++) {
+        for (i = 0; i < 4; i++) {
+            dir = (i + p->turn) & 3;
             if (!Walkable(col + kDC[dir], row + kDR[dir])) continue;
             n = c + kDR[dir] * MAP_COLS + kDC[dir];
             if (p->dist[n] != NO_CELL) continue;
