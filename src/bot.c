@@ -672,19 +672,6 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
     Bot_Steer(slot, dt, dx, dy, bomb);
 }
 
-/* Is anything due soon enough for Rash() to mind?  Cheap, where the
- * danger map is not: a chain only brings a bomb forward to another's time. */
-static int AnyDue(void)
-{
-    int i;
-
-    if (gC->lit) return 1;
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (gC->bombs[i].on && gC->bombs[i].fuse < (RASH - 1) * 4) return 1;
-    }
-    return 0;
-}
-
 /* A slow Mac's path is old by the time it is walked.  Should the step from
  * `at` to `cell` be refused: into a blast that is nearly due, or one due
  * sooner than the one stood in?  Not in sudden death, where standing still
@@ -693,7 +680,7 @@ static int Rash(int at, int cell)
 {
     const unsigned char *d;
 
-    if (!Slow() || at == cell || gC->closed || !AnyDue()) return 0;
+    if (!Slow() || at == cell || gC->closed) return 0;
     d = Danger();
     if (!d[cell] || d[cell] >= RASH) return 0;
     return !d[at] || d[cell] < d[at];
