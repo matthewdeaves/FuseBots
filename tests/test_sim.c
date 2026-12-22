@@ -41,6 +41,7 @@ typedef struct {
     unsigned long ip[MAX_PLAYERS];
     unsigned char destroyed[MASK_BYTES], taken[MASK_BYTES];
     unsigned char powers[MAX_PLAYERS][3];  /* shields, broken, pierce */
+    unsigned char left[MAX_PLAYERS];       /* owner dropped, as seen here */
 } Snap;
 
 static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
@@ -313,6 +314,7 @@ static void Record(int i)
         s->powers[k][0] = gC->a[k].shields;
         s->powers[k][1] = gC->a[k].broken;
         s->powers[k][2] = gC->a[k].pierce;
+        s->left[k] = gC->a[k].left;
     }
     memset(s->destroyed, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
@@ -323,6 +325,20 @@ static void Record(int i)
         }
     }
     memcpy(s->taken, gC->taken, MASK_BYTES);
+}
+
+/* A dropped player's shields are of no consequence: a watcher still in play
+ * spends them, where a machine that already had the result does not. */
+static int SamePowers(const Snap *a, const Snap *b)
+{
+    int k;
+
+    for (k = 0; k < MAX_PLAYERS; k++) {
+        if (!a->left[k] && !b->left[k] &&
+            memcmp(a->powers[k], b->powers[k], sizeof(a->powers[k])))
+            return 0;
+    }
+    return 1;
 }
 
 static void Differs(const char *what, int round, int i, int j)
@@ -556,8 +572,7 @@ static void Compare(void)
                 Differs("roster", r, first, j);
             if (memcmp(a->destroyed, snap[r][j].destroyed, MASK_BYTES))
                 Differs("blocks", r, first, j);
-            if (memcmp(a->powers, snap[r][j].powers, sizeof(a->powers)))
-                Differs("powers", r, first, j);
+            if (!SamePowers(a, &snap[r][j])) Differs("powers", r, first, j);
         }
     }
 }

@@ -340,25 +340,26 @@ static int TrackTiles(const Core *c)
 {
     const unsigned char *flame = &c->flameT[0][0];
     const unsigned char *crumble = &c->crumbleT[0][0];
-    const unsigned char *bomb = &c->bombGrid[0][0];
     unsigned char *wasFlame = &g.flame[0][0];
     unsigned char *wasCrumble = &g.crumble[0][0];
     int col, row, x, y, cell = 0, blast = 0;
-    int took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
+    unsigned char took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
 
     /* nothing lit now or last frame, and nothing picked up */
     if (!took && !c->lit && !g.lit) return 0;
     g.lit = c->lit;
     for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT) {
         for (col = 0, x = 0; col < MAP_COLS;
-             col++, x += UNIT, cell++, flame++, crumble++, bomb++,
+             col++, x += UNIT, cell++, flame++, crumble++,
              wasFlame++, wasCrumble++) {
             unsigned char f = *flame;
             unsigned char k = *crumble;
 
+            /* nearly every tile: nothing there, now or before */
+            if (!(f | k | *wasFlame | *wasCrumble | took)) continue;
             if (f > *wasFlame) blast = 1;
             /* smoke where flame was, never over a bomb */
-            if (!f && *wasFlame && !*bomb) Spawn(ART_FX_SMOKE, x, y);
+            if (!f && *wasFlame && !c->bombGrid[row][col]) Spawn(ART_FX_SMOKE, x, y);
             if (k > *wasCrumble) Spawn(ART_FX_CHIPS, x, y);
             if (took && MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
                 PickupGone(c, cell, x, y);

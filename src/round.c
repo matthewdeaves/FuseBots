@@ -843,6 +843,7 @@ static void FadeTimers(short dt)
 
     if (!gC->lit) return; /* most frames: nothing is burning */
     for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
+        if (!(*flame | *crumble)) continue; /* nearly every tile */
         /* one lit since the last frame is seen at least once */
         if (*flame)
             *flame = (unsigned char)(*flame > dt ? *flame - dt :
