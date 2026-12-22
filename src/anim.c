@@ -82,12 +82,6 @@ int Anim_EaseIn(int t, int dur, int range)
     return (int)((long)range * t / dur * t / dur);
 }
 
-int Anim_EaseOut(int t, int dur, int range)
-{
-    if (dur <= 0) return range;
-    return range - Anim_EaseIn(dur - Clamp(t, dur), dur, range);
-}
-
 int Anim_Arc(int t, int dur, int height)
 {
     if (dur <= 0) return 0;

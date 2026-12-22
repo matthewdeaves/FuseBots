@@ -112,7 +112,7 @@ static int AutoValue(const char *env, const char *key, int fallback)
     const char *p = strstr(env, key);
 
     if (!p || p[strlen(key)] != '=') return fallback;
-    return atoi(p + strlen(key) + 1);
+    return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
 static void Autoplay(void)

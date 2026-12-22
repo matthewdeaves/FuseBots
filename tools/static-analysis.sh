@@ -50,6 +50,10 @@ tidy)
     checks+=',-bugprone-easily-swappable-parameters,-bugprone-signed-bitwise'
     checks+=',-bugprone-narrowing-conversions,-bugprone-branch-clone,-concurrency-mt-unsafe'
     checks+=',-bugprone-too-small-loop-variable'
+    # C89 has no snprintf or strlcpy, sprintf's result is of no use here, and
+    # the products widened are tile and pixel offsets far below 32 bits.
+    checks+=',-cert-err33-c,-clang-analyzer-security.insecureAPI.strcpy'
+    checks+=',-bugprone-implicit-widening-of-multiplication-result'
     "$ct" -checks="$checks" -warnings-as-errors='*' -header-filter="^$repo/include/.*" \
         "${SRC[@]}" -- -std=gnu89 "${DEF[@]}" "${INC[@]}" "${sysroot[@]}" \
         > "$out/clang-tidy.txt" 2>&1 && echo ok || { grep -E 'warning:|error:' "$out/clang-tidy.txt" | head -40; fail clang-tidy; } ;;
@@ -63,15 +67,23 @@ cd "$repo"
 for f in ${SRC[*]}; do \$CC -std=gnu89 ${DEF[*]} ${INC[*]} -c \$f -o "$out/sb_\$(basename \$f).o"; done
 INNER
     rm -rf "$out/scan-build"
+    # An analyzer that lacks one of these checks analyses nothing and still
+    # reports no bugs: ask only for those it knows, and fail on its own errors.
+    cl="$(tool clang)" || { fail "clang missing"; continue; }
+    known="$("$cl" -cc1 -analyzer-checker-help -analyzer-checker-help-alpha 2>/dev/null)
+$("$cl" -cc1 -analyzer-checker-help-developer 2>/dev/null)"
     en=(); for c in alpha.unix.cstring.OutOfBounds alpha.unix.cstring.BufferOverlap \
         alpha.core.TestAfterDivZero optin.taint.GenericTaint optin.taint.TaintedAlloc \
-        optin.taint.TaintedDiv security.insecureAPI.strcpy \
-        security.insecureAPI.DeprecatedOrUnsafeBufferHandling; do en+=(-enable-checker "$c"); done
+        optin.taint.TaintedDiv \
+        alpha.security.taint.GenericTaint alpha.security.taint.TaintPropagation; do
+        case "$known" in *" $c "*|*" $c"$'\n'*) en+=(-enable-checker "$c");; *) echo "   (no $c here)";; esac
+    done
     # alpha.deadcode.UnreachableCode is deliberately NOT enabled: its one hit
     # (bomb.c Bomb_PlaceAt loop increment) is a false positive.
     "$sb" ${llvm:+--use-analyzer="$llvm/clang"} "${en[@]}" --status-bugs -o "$out/scan-build" \
         bash "$out/sb_inner.sh" > "$out/scan-build.log" 2>&1 \
-        && echo ok || { grep -E 'warning:' "$out/scan-build.log" | head; fail scan-build; } ;;
+        && ! grep -qE '^error:|encountered problems' "$out/scan-build.log" \
+        && echo ok || { grep -E 'warning:|^error:' "$out/scan-build.log" | sort | uniq -c | head -30; fail scan-build; } ;;
 tests)
     echo "== host tests under ASan+UBSan =="
     make -C tests clean >/dev/null
