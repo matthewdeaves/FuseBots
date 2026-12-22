@@ -1841,8 +1841,8 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
     stat[ART_POWER_BOMB] = slot->bombs;
     stat[ART_POWER_FLAME] = slot->range;
     stat[ART_POWER_SPEED] = slot->speed;
-    for (i = 0; i < ART_POWER_TYPES; i++) {
-        short sx = (short)(x + 1 + i * ((right - x) / ART_POWER_TYPES));
+    for (i = 0; i <= ART_POWER_SPEED; i++) {   /* the three counts */
+        short sx = (short)(x + 1 + i * ((right - x) / (ART_POWER_SPEED + 1)));
         DrawCell(SHEET_POWER, i, 0, sx, statY, INTO_WINDOW);
         NumberText(stat[i], num);
         TextInPort((short)(sx + t + 1),

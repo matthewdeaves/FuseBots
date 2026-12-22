@@ -22,9 +22,10 @@ RES = os.path.join(ROOT, 'resources')
 # (name, colour PICT, Mac SE PICT, Mac SE mask)
 PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 402, 412),
          ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
-         ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416)]
+         ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416),
+         ('shield', 309, 409, 417)]
 SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
-          'round_start', 'round_win', 'draw', 'hurry', 'count']
+          'round_start', 'round_win', 'draw', 'hurry', 'count', 'shield']
 
 
 def read_r(filename):
@@ -140,7 +141,8 @@ def shapes(t):
             'flame': (a['ART_FLAME_PIECES'] * t, a['ART_FLAME_FRAMES'] * t),
             'powerups': (a['ART_POWER_TYPES'] * t, a['ART_POWER_FRAMES'] * t),
             'icons': (a['ART_ICONS'] * t, t),
-            'fx': (a['ART_FX_FRAMES'] * t, a['ART_FX_KINDS'] * t)}
+            'fx': (a['ART_FX_FRAMES'] * t, a['ART_FX_KINDS'] * t),
+            'shield': (a['ART_SHIELD_FRAMES'] * t, t * 3 // 2)}
 
 
 def artdefs():

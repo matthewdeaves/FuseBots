@@ -32,9 +32,11 @@ SHEETS = {
     "powerups": (1, 1.0, A["ART_POWER_TYPES"], A["ART_POWER_FRAMES"]),
     "icons": (1, 1.0, A["ART_ICONS"], 1),
     "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_KINDS"]),
+    "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
 }
-# the order is the game's sheet number, except fx, which took the next free id
-SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx"]
+# the order is the game's sheet number; fx and shield came later and take the
+# next free resource ids (resources.py)
+SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"]
 
 
 def player_put(sheet, t, colour, pose, cell):
