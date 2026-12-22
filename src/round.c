@@ -328,6 +328,11 @@ static void RemoveBomb(int id)
     gC->bombSeq++;
 }
 
+void Round_RemoveBomb(int id)
+{
+    if (id >= 0 && id < MAX_BOMBS) RemoveBomb(id);
+}
+
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;
@@ -558,6 +563,7 @@ void Round_PlaceShields(void)
         }
     }
     gC->shieldAt[0] = gC->shieldAt[1] = -1;
+    memset(gC->drop, 0, sizeof(gC->drop));
     if (!crates) return;
     first = (int)((h >> 16) % (unsigned long)crates);
     gC->shieldAt[0] = crate[first];
@@ -567,7 +573,7 @@ void Round_PlaceShields(void)
     gC->shieldAt[1] = crate[second];
 }
 
-static int PowerupAt(int col, int row)
+static int RollPowerup(int col, int row)
 {
     unsigned long h;
     int r, i;
@@ -584,6 +590,16 @@ static int PowerupAt(int col, int row)
         if (r < 0) return PW_FLAME + i;
     }
     return PW_NONE;
+}
+
+/* What lies under a tile.  Every robot asks about every tile it searches. */
+static int PowerupAt(int col, int row)
+{
+    int cell = row * MAP_COLS + col;
+
+    if (!gC->drop[cell])
+        gC->drop[cell] = (unsigned char)(RollPowerup(col, row) + 1);
+    return gC->drop[cell] - 1;
 }
 
 int Round_Powerup(int col, int row)
@@ -782,17 +798,15 @@ static void RefereeResult(void)
 /* Flames and crumbling blocks: only shown, and only counted down. */
 static void FadeTimers(short dt)
 {
-    int c, r;
+    unsigned char *flame = &gC->flameT[0][0];
+    unsigned char *crumble = &gC->crumbleT[0][0];
+    int i;
 
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gC->flameT[r][c])
-                gC->flameT[r][c] = (unsigned char)
-                    (gC->flameT[r][c] > dt ? gC->flameT[r][c] - dt : 0);
-            if (gC->crumbleT[r][c])
-                gC->crumbleT[r][c] = (unsigned char)
-                    (gC->crumbleT[r][c] > dt ? gC->crumbleT[r][c] - dt : 0);
-        }
+    for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
+        if (*flame)
+            *flame = (unsigned char)(*flame > dt ? *flame - dt : 0);
+        if (*crumble)
+            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt : 0);
     }
 }
 
@@ -820,7 +834,7 @@ static void BotControl(int slot, short dt)
 
     if (n > BOT_STEPS_MAX) n = BOT_STEPS_MAX;
     for (; n > 0; n--) {
-        s = (short)((dt + n - 1) / n);
+        s = (short)((unsigned short)(dt + n - 1) / (unsigned short)n);
         dt = (short)(dt - s);
         PROF_BEGIN(PROF_BOTS);
         Bot_Think(slot, s, &dx, &dy, &bomb);

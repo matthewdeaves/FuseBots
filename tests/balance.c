@@ -22,6 +22,7 @@ typedef struct {
     long reached;                   /* rounds that got to sudden death */
     long band;                      /* decided by bombs in 45 to 100 s */
     long crates;                    /* left standing at the end */
+    long shields;                   /* shields spent saving a life */
     long n;
     short secs[LENGTHS];
 } Stats;
@@ -98,6 +99,7 @@ static void EndOfRound(long playStart)
     if (lastByWall) st->walls++;
     else if (secs >= 45 && secs <= 100) st->band++;
     if (gC->closed) st->reached++;
+    for (c = 0; c < MAX_PLAYERS; c++) st->shields += gC->a[c].broken;
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
             if (gC->map.tiles[r][c] == TILE_BLOCK) st->crates++;
@@ -148,15 +150,17 @@ static void Row(const char *label, Stats *s)
     long deaths = s->kills + s->selfKills + s->crushed;
 
     qsort(s->secs, (size_t)s->n, sizeof(s->secs[0]), ByValue);
-    printf("%-16s %4d %4d %4d  %4ld%% %4ld%% %4ld%% %4ld%%  %4ld%% %4ld%% "
-           "%4ld%%  %5.1f\n", label,
+    printf("%-16s %4d %4d %4d %4d  %4ld%% %4ld%% %4ld%% %4ld%%  %4ld%% %4ld%% "
+           "%4ld%%  %5.1f  %6.2f\n", label,
            s->secs[s->n / 10], s->secs[s->n / 2], s->secs[s->n * 9 / 10],
+           s->secs[s->n - 1],
            100 * s->band / s->rounds, 100 * s->walls / s->rounds,
            100 * s->reached / s->rounds, 100 * s->draws / s->rounds,
            100 * s->kills / (deaths ? deaths : 1),
            100 * s->selfKills / (deaths ? deaths : 1),
            100 * s->crushed / (deaths ? deaths : 1),
-           (double)s->crates / (double)s->rounds);
+           (double)s->crates / (double)s->rounds,
+           (double)s->shields / (double)s->rounds);
 }
 
 static void Add(Stats *sum, const Stats *s)
@@ -172,6 +176,7 @@ static void Add(Stats *sum, const Stats *s)
     sum->reached += s->reached;
     sum->band += s->band;
     sum->crates += s->crates;
+    sum->shields += s->shields;
     for (i = 0; i < s->n && sum->n < LENGTHS; i++)
         sum->secs[sum->n++] = s->secs[i];
 }
@@ -191,8 +196,8 @@ int main(void)
     idle = (e = getenv("BALANCE_IDLE")) != 0 && atoi(e);
     printf("%ld rounds a row, %d ticks a frame, %s\n", rounds, dt,
            idle ? "one idle human" : "bots only");
-    printf("                 seconds (p10/50/90)  bombs  wall  s.d. draw   "
-           "deaths by            crates\n");
+    printf("                 seconds (p10/50/90/max)  bombs  wall  s.d. draw   "
+           "deaths by            crates shields\n");
     printf("level map players                    45-100  ends  seen        "
            "rival  self  wall    left\n");
     for (level = 0; level < 3; level++) {
