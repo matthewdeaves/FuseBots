@@ -304,7 +304,7 @@ static void StageBurn(const char *screen, int frame)
             } else {
                 if (Round_Powerup(col, row) == PW_NONE) continue;
                 gC->flameT[row][col] = FLAME_TICKS;
-                gC->lit = 1;
+                gC->lit |= (unsigned short)(1 << row);
                 Round_Burn(col, row);
             }
             n++;

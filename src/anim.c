@@ -76,7 +76,7 @@ static struct {
     unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
-    unsigned char  lit;             /* flame or crumble may be nonzero */
+    unsigned short lit;             /* as in Core */
 } g;
 
 /* ---- Easing ---- */
@@ -348,12 +348,22 @@ static int TrackTiles(const Core *c)
     unsigned char *wasFlame = &g.flame[0][0];
     unsigned char *wasCrumble = &g.crumble[0][0];
     int col, row, x, y, cell = 0, blast = 0;
+    unsigned short rows = (unsigned short)(c->lit | g.lit);
     unsigned char took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
 
     /* nothing lit now or last frame, and nothing picked up */
-    if (!took && !c->lit && !g.lit) return 0;
+    if (took) rows = 0xFFFF;
+    if (!rows) return 0;
     g.lit = c->lit;
-    for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT) {
+    for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT, rows >>= 1) {
+        if (!(rows & 1)) {
+            cell += MAP_COLS;
+            flame += MAP_COLS;
+            crumble += MAP_COLS;
+            wasFlame += MAP_COLS;
+            wasCrumble += MAP_COLS;
+            continue;
+        }
         for (col = 0, x = 0; col < MAP_COLS;
              col++, x += UNIT, cell++, flame++, crumble++,
              wasFlame++, wasCrumble++) {
