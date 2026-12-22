@@ -1,425 +1,1285 @@
 /*
- * renderer_sdl.c -- SDL2 renderer backend (011-macosx-sdl2).
+ * renderer_sdl.c -- SDL2 renderer for BomberTalk 2.0.
  *
- * Implements the backend-agnostic renderer.h surface for the modern SDL2
- * target (developed on Linux, ships on Apple Silicon). It mirrors the
- * QuickDraw renderer's double-buffer model with software SDL surfaces:
+ * Everything is drawn with SDL_Renderer from textures, in "game pixels"
+ * (gGame.tileSize per tile, a 20 x 13 tile window) mapped to the output with a
+ * whole number of screen pixels per tile, centred, so the picture keeps its
+ * shape at any window size. When that number changes the art is resampled once
+ * to the new size, so every blit during play is 1:1. That keeps the software
+ * renderer and 2003-era GPUs fast: no per-frame texture uploads.
  *
- *   background surface -- static tilemap, rebuilt on demand
- *   work surface       -- per-frame composite (bg copy + sprites/text)
- *
- * Each presented frame the work surface is uploaded to a streaming texture and
- * scaled to the window by SDL_Renderer. The dirty-rectangle machinery that the
- * Mac SE needed is pointless on a GPU compositor, so Renderer_MarkDirty is a
- * no-op and every frame is a full blit (R4, specs/011-macosx-sdl2/research.md).
- *
- * Sprites are the colored-rectangle fallback shared with the classic renderer
- * (Constitution VI) -- no PICTs on SDL yet; asset loading is a later polish
- * (R5). Screen text (menu/lobby/loading) is drawn by mac_shim.c into the work
- * surface, which this file targets via MacShim_SetTarget.
+ * Only SDL 2.0.3 calls (the OS X PowerPC build links that version).
  */
 #include "renderer.h"
 #include "tilemap.h"
+#include "artdefs.h"
 #include "sdl_backend.h"
+#include "sdl_font.h"
+#include "font8x8.h"
 #include <clog.h>
+#include <string.h>
 
-/* Integer upscale of the native play area to a comfortable desktop window. */
-#define SDL_WINDOW_SCALE 2
+#define SRC_T        64     /* tile size of the shipped art */
+#define MAX_CELL     96     /* largest resampled tile; above this the GPU scales */
+#define MAX_QUEUE    16
+#define SHAKE_MS     220
 
-static SDL_Window   *gWindow     = NULL;
-static SDL_Renderer *gSDL        = NULL;
-static SDL_Texture  *gTexture    = NULL;
-static SDL_Surface  *gBackground = NULL;
-static SDL_Surface  *gWork       = NULL;
-
-static int gNeedRebuildBg = FALSE;
-
-/* ---- Tile / sprite colours (match renderer.c so the look is identical) ---- */
-static const RGBColor kTileGreen     = {0x5500, 0xAA00, 0x5500};
-static const RGBColor kTileGray      = {0x7700, 0x7700, 0x7700};
-static const RGBColor kTileDarkGray  = {0x5500, 0x5500, 0x5500};
-static const RGBColor kTileBrown     = {0x9900, 0x6600, 0x3300};
-static const RGBColor kTileDarkBrown = {0x7700, 0x4400, 0x2200};
-
-static const RGBColor kPlayerWhite   = {0xFFFF, 0xFFFF, 0xFFFF};
-static const RGBColor kPlayerRed     = {0xFFFF, 0x0000, 0x0000};
-static const RGBColor kPlayerBlue    = {0x0000, 0x0000, 0xFFFF};
-static const RGBColor kPlayerYellow  = {0xFFFF, 0xFFFF, 0x0000};
-static const RGBColor *kPlayerColors[MAX_PLAYERS] = {
-    &kPlayerWhite, &kPlayerRed, &kPlayerBlue, &kPlayerYellow
+enum {
+    SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
+    SHEET_ICONS, SHEET_COUNT
 };
-static const RGBColor kExplosionOrange = {0xFFFF, 0x6600, 0x0000};
 
-/* ---- Small drawing helpers over an SDL_Surface ---- */
+typedef struct {
+    const char  *file;
+    short        cols, rows;
+    short        cw, ch;        /* cell size in the source art */
+    SDL_Surface *src;           /* as loaded */
+    SDL_Surface *scaled;        /* resampled to the current tile size */
+    SDL_Texture *tex;
+    short        tw, th;        /* cell size in scaled/tex */
+} Sheet;
 
-static Uint32 MapC(SDL_Surface *s, const RGBColor *c)
+static Sheet gSheet[SHEET_COUNT] = {
+    { "gfx/sdl/tiles.bmp",    ART_TILE_COLS,    ART_THEMES,  64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/players.bmp",  ART_POSES,        ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/bombs.bmp",    ART_BOMB_FRAMES,  1,           64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 }
+};
+
+typedef struct {
+    const char  *file;
+    SDL_Surface *src;
+    SDL_Texture *tex;
+} Picture;
+
+static Picture gPic[ART_PICS] = {
+    { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL }
+};
+
+typedef struct { short colour, x, y, pose; } QueuedActor;
+
+static SDL_Window   *gWindow;
+static SDL_Renderer *gSDL;
+static int           gAccel;
+
+/* Layout: gS screen pixels per tile, field origin gOX/gOY. */
+static int gOutW, gOutH, gS, gOX, gOY, gCell;
+static int gShakeX, gShakeY;
+
+static SDL_Surface *gBgSurface;     /* the field, composed on the CPU */
+static SDL_Texture *gBgTexture;     /* uploaded only when blocks change */
+static int          gBgDirty = TRUE;
+
+static SDL_Surface *gFontSrc;
+static SDL_Texture *gFontTex;
+static SDL_Rect     gGlyph[SDL_FONT_SIZES][SDL_FONT_GLYPHS];
+
+static SDL_Texture *gShadowTex, *gGlowTex;
+
+static SDL_Surface *gOverlay;       /* QuickDraw shim drawing on screens */
+static SDL_Texture *gOverlayTex;
+
+static short       gTheme;
+static HudState    gHud;
+static int         gHudValid;
+static short       gFps = -1;
+static const char *gShotPath;
+
+static QueuedActor gQueue[MAX_QUEUE];
+static short       gQueued;
+static int         gSpriteBracket;
+
+static short  gFlames, gPrevFlames;
+static Uint32 gShakeStart;
+static int    gShaking;
+
+static const SDL_Color kUiColour[] = {
+    { 255, 255, 255, 255 }, { 150, 162, 184, 255 },
+    { 255, 204, 64, 255 },  { 255, 100, 76, 255 },
+    { 242, 242, 242, 255 }, { 236, 72, 60, 255 },
+    { 84, 142, 255, 255 },  { 250, 212, 48, 255 }
+};
+
+/* ==== Coordinates ==== */
+
+static int Scale(int v)
 {
-    return SDL_MapRGB(s->format,
-                      (Uint8)(c->red   >> 8),
-                      (Uint8)(c->green >> 8),
-                      (Uint8)(c->blue  >> 8));
+    int n = v * gS;
+    int ts = gGame.tileSize;
+    return n >= 0 ? n / ts : -((-n + ts - 1) / ts);
 }
 
-static void FillR(SDL_Surface *s, short l, short t, short r, short b, Uint32 px)
+static SDL_Rect MapRect(int x, int y, int w, int h)
 {
-    SDL_Rect rc;
-    if (r <= l || b <= t) return;
-    rc.x = l; rc.y = t; rc.w = r - l; rc.h = b - t;
-    SDL_FillRect(s, &rc, px);
+    SDL_Rect r;
+    r.x = gOX + gShakeX + Scale(x);
+    r.y = gOY + gShakeY + Scale(y);
+    r.w = gOX + gShakeX + Scale(x + w) - r.x;
+    r.h = gOY + gShakeY + Scale(y + h) - r.y;
+    return r;
 }
 
-static void FrameR(SDL_Surface *s, short l, short t, short r, short b, Uint32 px)
+/* ==== Primitive shapes (fallback art and panels) ==== */
+
+static void Fill(int x, int y, int w, int h, int cr, int cg, int cb, int ca)
 {
-    FillR(s, l, t, r, t + 1, px);
-    FillR(s, l, b - 1, r, b, px);
-    FillR(s, l, t, l + 1, b, px);
-    FillR(s, r - 1, t, r, b, px);
+    SDL_Rect r = MapRect(x, y, w, h);
+    SDL_SetRenderDrawBlendMode(gSDL, ca < 255 ? SDL_BLENDMODE_BLEND
+                                              : SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(gSDL, (Uint8)cr, (Uint8)cg, (Uint8)cb, (Uint8)ca);
+    SDL_RenderFillRect(gSDL, &r);
 }
 
-/* Filled circle by horizontal spans (used for the bomb fallback). */
-static void FillCircle(SDL_Surface *s, short cx, short cy, short rad, Uint32 px)
+static void Disc(int cx, int cy, int rad, const SDL_Color *c)
 {
-    short dy;
-    if (rad < 1) rad = 1;
-    for (dy = -rad; dy <= rad; dy++) {
-        short dx = 0;
-        short span;
-        /* integer sqrt(rad^2 - dy^2) */
-        while ((dx + 1) * (dx + 1) + dy * dy <= rad * rad) dx++;
-        span = dx;
-        FillR(s, (short)(cx - span), (short)(cy + dy),
-                 (short)(cx + span + 1), (short)(cy + dy + 1), px);
+    SDL_Rect r = MapRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    int i, half = r.h / 2, dx = 0;
+
+    if (half < 1) return;
+    SDL_SetRenderDrawBlendMode(gSDL, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(gSDL, c->r, c->g, c->b, 255);
+    for (i = 0; i < r.h; i++) {
+        int dy = i - half;
+        while (dx < half && (dx + 1) * (dx + 1) + dy * dy <= half * half) dx++;
+        while (dx > 0 && dx * dx + dy * dy > half * half) dx--;
+        SDL_RenderDrawLine(gSDL, r.x + half - dx, r.y + i,
+                           r.x + half + dx, r.y + i);
     }
 }
 
-static void PresentWork(void)
+/* ==== Images ==== */
+
+static SDL_Surface *NewSurface(int w, int h)
 {
-    if (gWork == NULL || gTexture == NULL || gSDL == NULL) return;
-    SDL_UpdateTexture(gTexture, NULL, gWork->pixels, gWork->pitch);
-    SDL_RenderClear(gSDL);
-    SDL_RenderCopy(gSDL, gTexture, NULL, NULL);
-    SDL_RenderPresent(gSDL);
+    return SDL_CreateRGBSurface(0, w, h, 32, 0x00FF0000u, 0x0000FF00u,
+                                0x000000FFu, 0xFF000000u);
+}
+
+static Uint32 Get16(const Uint8 *p) { return p[0] | ((Uint32)p[1] << 8); }
+static Uint32 Get32(const Uint8 *p) { return Get16(p) | (Get16(p + 2) << 16); }
+
+static Uint8 Channel(Uint32 v, Uint32 mask)
+{
+    if (mask == 0) return 255;
+    while (!(mask & 1)) { mask >>= 1; v >>= 1; }
+    return (Uint8)((v & mask) * 255 / mask);
+}
+
+/*
+ * Own BMP reader for uncompressed 24 and 32 bit files. SDL 2.0.3's loader
+ * misreads the BITFIELDS headers current image tools write.
+ */
+static SDL_Surface *LoadBmp(const char *name)
+{
+    char path[1200];
+    SDL_RWops *rw;
+    Uint8 head[70];
+    Uint8 *row = NULL;
+    SDL_Surface *s = NULL;
+    Uint32 offset, comp, mr, mg, mb, ma, rowBytes;
+    int w, h, bpp, x, y, topDown = 0;
+
+    if (Assets_Find(name, path, sizeof(path)) != 0) return NULL;
+    rw = SDL_RWFromFile(path, "rb");
+    if (rw == NULL) return NULL;
+    memset(head, 0, sizeof(head));
+    if (SDL_RWread(rw, head, 1, sizeof(head)) < 54 ||
+        head[0] != 'B' || head[1] != 'M') goto done;
+    offset = Get32(head + 10);
+    w = (int)Get32(head + 18);
+    h = (int)Get32(head + 22);
+    bpp = (int)Get16(head + 28);
+    comp = Get32(head + 30);
+    if (h < 0) { h = -h; topDown = 1; }
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) goto done;
+    if (!((bpp == 24 && comp == 0) || (bpp == 32 && (comp == 0 || comp == 3))))
+        goto done;
+    mr = 0x00FF0000u; mg = 0x0000FF00u; mb = 0x000000FFu;
+    ma = bpp == 32 ? 0xFF000000u : 0;
+    if (comp == 3) {
+        mr = Get32(head + 54);
+        mg = Get32(head + 58);
+        mb = Get32(head + 62);
+        ma = Get32(head + 14) >= 56 ? Get32(head + 66) : 0;
+    }
+    rowBytes = (Uint32)((w * (bpp / 8) + 3) & ~3);
+    row = (Uint8 *)SDL_malloc(rowBytes);
+    s = NewSurface(w, h);
+    if (row == NULL || s == NULL ||
+        SDL_RWseek(rw, (Sint64)offset, RW_SEEK_SET) < 0) goto fail;
+    for (y = 0; y < h; y++) {
+        Uint32 *out = (Uint32 *)((Uint8 *)s->pixels +
+                                 (topDown ? y : h - 1 - y) * s->pitch);
+        if (SDL_RWread(rw, row, 1, rowBytes) != rowBytes) goto fail;
+        for (x = 0; x < w; x++) {
+            Uint32 v;
+            if (bpp == 24) {
+                v = row[x * 3] | ((Uint32)row[x * 3 + 1] << 8) |
+                    ((Uint32)row[x * 3 + 2] << 16);
+            } else {
+                v = Get32(row + x * 4);
+            }
+            out[x] = ((Uint32)Channel(v, ma) << 24) |
+                     ((Uint32)Channel(v, mr) << 16) |
+                     ((Uint32)Channel(v, mg) << 8) | Channel(v, mb);
+        }
+    }
+    goto done;
+fail:
+    SDL_FreeSurface(s);
+    s = NULL;
+done:
+    SDL_free(row);
+    SDL_RWclose(rw);
+    return s;
+}
+
+/* Area resample of one rectangle, weighting colour by alpha. */
+static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
+                     SDL_Surface *dst, int dx, int dy, int dw, int dh)
+{
+    int x, y, i, j;
+
+    for (y = 0; y < dh; y++) {
+        Uint32 *out = (Uint32 *)((Uint8 *)dst->pixels +
+                                 (dy + y) * dst->pitch) + dx;
+        int y0 = y * sh, y1 = (y + 1) * sh;
+        for (x = 0; x < dw; x++) {
+            int x0 = x * sw, x1 = (x + 1) * sw;
+            Uint32 a = 0, r = 0, g = 0, b = 0, total = 0;
+            if (sw == dw && sh == dh) {
+                out[x] = *((const Uint32 *)((const Uint8 *)src->pixels +
+                                            (sy + y) * src->pitch) + sx + x);
+                continue;
+            }
+            /* Coordinates in 1/dw (1/dh) source pixels; the weights of one
+             * output pixel sum to sw * sh. */
+            for (j = y0 / dh; j * dh < y1; j++) {
+                const Uint32 *in = (const Uint32 *)
+                    ((const Uint8 *)src->pixels + (sy + j) * src->pitch) + sx;
+                int wy = SDL_min(y1, (j + 1) * dh) - SDL_max(y0, j * dh);
+                for (i = x0 / dw; i * dw < x1; i++) {
+                    Uint32 wgt = (Uint32)((SDL_min(x1, (i + 1) * dw) -
+                                           SDL_max(x0, i * dw)) * wy);
+                    Uint32 p = in[i];
+                    Uint32 wa = wgt * (p >> 24);
+                    total += wgt;
+                    a += wa;
+                    /* >> 4 keeps the sums inside 32 bits for big ratios */
+                    r += (wa >> 4) * ((p >> 16) & 255);
+                    g += (wa >> 4) * ((p >> 8) & 255);
+                    b += (wa >> 4) * (p & 255);
+                }
+            }
+            if (a == 0 || total == 0) {
+                out[x] = 0;
+            } else {
+                Uint32 d = a >> 4;
+                if (d == 0) d = 1;
+                out[x] = ((a / total) << 24) |
+                         (SDL_min(r / d, 255u) << 16) |
+                         (SDL_min(g / d, 255u) << 8) |
+                         SDL_min(b / d, 255u);
+            }
+        }
+    }
+}
+
+static SDL_Texture *Upload(SDL_Surface *s, int blend)
+{
+    SDL_Texture *t = SDL_CreateTexture(gSDL, SDL_PIXELFORMAT_ARGB8888,
+                                       SDL_TEXTUREACCESS_STATIC, s->w, s->h);
+    if (t == NULL) {
+        CLOG_WARN("Texture %dx%d failed: %s", s->w, s->h, SDL_GetError());
+        return NULL;
+    }
+    SDL_UpdateTexture(t, NULL, s->pixels, s->pitch);
+    SDL_SetTextureBlendMode(t, blend ? SDL_BLENDMODE_BLEND
+                                     : SDL_BLENDMODE_NONE);
+    return t;
+}
+
+static void LoadArt(void)
+{
+    short i;
+    for (i = 0; i < SHEET_COUNT; i++) {
+        Sheet *sh = &gSheet[i];
+        sh->src = LoadBmp(sh->file);
+        if (sh->src != NULL && (sh->src->w < sh->cols * sh->cw ||
+                                sh->src->h < sh->rows * sh->ch)) {
+            CLOG_WARN("%s is %dx%d, too small", sh->file,
+                      sh->src->w, sh->src->h);
+            SDL_FreeSurface(sh->src);
+            sh->src = NULL;
+        }
+        if (sh->src == NULL) CLOG_WARN("No %s; drawing shapes", sh->file);
+    }
+    for (i = 0; i < ART_PICS; i++) {
+        gPic[i].src = LoadBmp(gPic[i].file);
+    }
+    gFontSrc = LoadBmp("font/ui.bmp");
+    if (gFontSrc == NULL) CLOG_WARN("No font/ui.bmp; using the 8x8 font");
+}
+
+static void BuildSheet(Sheet *sh)
+{
+    int c, r;
+
+    if (sh->tex != NULL) { SDL_DestroyTexture(sh->tex); sh->tex = NULL; }
+    if (sh->scaled != NULL) { SDL_FreeSurface(sh->scaled); sh->scaled = NULL; }
+    if (sh->src == NULL) return;
+    sh->tw = (short)gCell;
+    sh->th = (short)((gCell * sh->ch + sh->cw / 2) / sh->cw);
+    sh->scaled = NewSurface(sh->cols * sh->tw, sh->rows * sh->th);
+    if (sh->scaled == NULL) return;
+    for (r = 0; r < sh->rows; r++) {
+        for (c = 0; c < sh->cols; c++) {
+            Resample(sh->src, c * sh->cw, r * sh->ch, sh->cw, sh->ch,
+                     sh->scaled, c * sh->tw, r * sh->th, sh->tw, sh->th);
+        }
+    }
+    SDL_SetSurfaceBlendMode(sh->scaled, SDL_BLENDMODE_NONE);
+    sh->tex = Upload(sh->scaled, 1);
+}
+
+/* Glyphs repacked at the output size so text is drawn 1:1. */
+static void BuildFont(void)
+{
+    SDL_Surface *s;
+    int size, i, x = 0, y = 0, rowH = 0, width = 1024, height;
+
+    if (gFontTex != NULL) { SDL_DestroyTexture(gFontTex); gFontTex = NULL; }
+    if (gFontSrc == NULL) return;
+    if (gS > 96) width = 2048;
+    for (size = 0; size < SDL_FONT_SIZES; size++) {
+        for (i = 0; i < SDL_FONT_GLYPHS; i++) {
+            const SdlGlyph *g = &kSdlFont[size][i];
+            SDL_Rect *d = &gGlyph[size][i];
+            d->w = g->w ? (g->w * gS + SRC_T - 1) / SRC_T : 0;
+            d->h = g->h ? (g->h * gS + SRC_T - 1) / SRC_T : 0;
+            if (x + d->w + 1 > width) { x = 0; y += rowH + 1; rowH = 0; }
+            d->x = x;
+            d->y = y;
+            x += d->w + 1;
+            if (d->h > rowH) rowH = d->h;
+        }
+    }
+    height = y + rowH + 1;
+    s = NewSurface(width, height);
+    if (s == NULL) return;
+    for (size = 0; size < SDL_FONT_SIZES; size++) {
+        for (i = 0; i < SDL_FONT_GLYPHS; i++) {
+            const SdlGlyph *g = &kSdlFont[size][i];
+            const SDL_Rect *d = &gGlyph[size][i];
+            if (d->w == 0 || d->h == 0 || g->x + g->w > gFontSrc->w ||
+                g->y + g->h > gFontSrc->h) continue;
+            Resample(gFontSrc, g->x, g->y, g->w, g->h,
+                     s, d->x, d->y, d->w, d->h);
+        }
+    }
+    gFontTex = Upload(s, 1);
+    SDL_FreeSurface(s);
+}
+
+static void BuildPictures(void)
+{
+    short i;
+    int w = (gGame.winWidth / gGame.tileSize) * gS;
+    int h = (gGame.winHeight / gGame.tileSize) * gS;
+
+    for (i = 0; i < ART_PICS; i++) {
+        Picture *p = &gPic[i];
+        SDL_Surface *s;
+        int tw = w, th = h;
+        if (p->tex != NULL) { SDL_DestroyTexture(p->tex); p->tex = NULL; }
+        if (p->src == NULL) continue;
+        if (tw > p->src->w) { tw = p->src->w; th = p->src->h; }
+        s = NewSurface(tw, th);
+        if (s == NULL) continue;
+        Resample(p->src, 0, 0, p->src->w, p->src->h, s, 0, 0, tw, th);
+        p->tex = Upload(s, 0);
+        SDL_FreeSurface(s);
+    }
+}
+
+/* Soft round sprites made in code: the drop shadow and the flame glow. */
+static SDL_Texture *MakeBlob(int r, int g, int b, int peak)
+{
+    SDL_Surface *s = NewSurface(64, 64);
+    SDL_Texture *t;
+    int x, y;
+
+    if (s == NULL) return NULL;
+    for (y = 0; y < 64; y++) {
+        Uint32 *out = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
+        for (x = 0; x < 64; x++) {
+            int dx = 2 * x - 63, dy = 2 * y - 63;
+            int d = dx * dx + dy * dy;
+            int a = d >= 63 * 63 ? 0 : peak * (63 * 63 - d) / (63 * 63);
+            out[x] = ((Uint32)a << 24) | ((Uint32)r << 16) |
+                     ((Uint32)g << 8) | (Uint32)b;
+        }
+    }
+    t = Upload(s, 1);
+    SDL_FreeSurface(s);
+    return t;
+}
+
+/* ==== Layout ==== */
+
+static void UpdateLayout(void)
+{
+    int w = 0, h = 0, cols, rows, s, i;
+
+    if (gSDL == NULL) return;
+    SDL_GetRendererOutputSize(gSDL, &w, &h);
+    if (w == gOutW && h == gOutH) return;
+    gOutW = w;
+    gOutH = h;
+    cols = gGame.winWidth / gGame.tileSize;
+    rows = gGame.winHeight / gGame.tileSize;
+    s = SDL_min(w / cols, h / rows);
+    if (s < 8) s = 8;
+    gOX = (w - cols * s) / 2;
+    gOY = (h - rows * s) / 2;
+    if (s == gS) return;
+    gS = s;
+    gCell = SDL_min(s, MAX_CELL);
+    for (i = 0; i < SHEET_COUNT; i++) BuildSheet(&gSheet[i]);
+    BuildPictures();
+    BuildFont();
+    if (gBgTexture != NULL) { SDL_DestroyTexture(gBgTexture); gBgTexture = NULL; }
+    if (gBgSurface != NULL) { SDL_FreeSurface(gBgSurface); gBgSurface = NULL; }
+    gBgDirty = TRUE;
 }
 
 /* ==== Init / Shutdown ==== */
 
 void Renderer_Init(WindowPtr window)
 {
-    int w = gGame.playWidth;
-    int h = gGame.playHeight;
+    SDL_RendererInfo info;
+    SDL_DisplayMode mode;
+    int cols, rows, s = SRC_T;
 
     (void)window;
-
-    gWindow = SDL_CreateWindow("BomberTalk",
-                               SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                               w * SDL_WINDOW_SCALE, h * SDL_WINDOW_SCALE,
-                               SDL_WINDOW_SHOWN);
+    cols = gGame.winWidth / gGame.tileSize;
+    rows = gGame.winHeight / gGame.tileSize;
+    /* headless captures are taken at the full 1280x832 */
+    if (SDL_getenv("BT_SCREENSHOT") == NULL &&
+        SDL_GetDesktopDisplayMode(0, &mode) == 0) {
+        /* leave room for a title bar, menu bar and dock */
+        s = SDL_min(s, SDL_min(mode.w / cols, (mode.h - 96) / rows));
+        if (s < 24) s = 24;
+    }
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    gWindow = SDL_CreateWindow("BomberTalk", SDL_WINDOWPOS_CENTERED,
+                               SDL_WINDOWPOS_CENTERED, cols * s, rows * s,
+                               SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
+                               SDL_WINDOW_ALLOW_HIGHDPI);
     if (gWindow == NULL) {
         CLOG_ERR("SDL_CreateWindow failed: %s", SDL_GetError());
         return;
     }
-
     gSDL = SDL_CreateRenderer(gWindow, -1, SDL_RENDERER_ACCELERATED);
+    if (gSDL != NULL && SDL_GetRendererInfo(gSDL, &info) == 0 &&
+        info.max_texture_width > 0 && info.max_texture_width < 2048) {
+        /* The sprite sheets would not fit (very old GPUs). */
+        SDL_DestroyRenderer(gSDL);
+        gSDL = NULL;
+    }
+    gAccel = gSDL != NULL;
     if (gSDL == NULL) {
-        CLOG_WARN("Accelerated renderer failed (%s); trying software",
-                  SDL_GetError());
         gSDL = SDL_CreateRenderer(gWindow, -1, SDL_RENDERER_SOFTWARE);
     }
     if (gSDL == NULL) {
         CLOG_ERR("SDL_CreateRenderer failed: %s", SDL_GetError());
         return;
     }
-    /* Render at native play resolution; SDL scales to the window. */
-    SDL_RenderSetLogicalSize(gSDL, w, h);
-
-    gTexture = SDL_CreateTexture(gSDL, SDL_PIXELFORMAT_ARGB8888,
-                                 SDL_TEXTUREACCESS_STREAMING, w, h);
-    gBackground = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
-                                                 SDL_PIXELFORMAT_ARGB8888);
-    gWork = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
-                                           SDL_PIXELFORMAT_ARGB8888);
-    if (gTexture == NULL || gBackground == NULL || gWork == NULL) {
-        CLOG_ERR("SDL surface/texture alloc failed: %s", SDL_GetError());
-        return;
+    if (SDL_GetRendererInfo(gSDL, &info) == 0) {
+        gAccel = (info.flags & SDL_RENDERER_SOFTWARE) == 0;
+        CLOG_INFO("SDL renderer: %s", info.name);
     }
-
-    Renderer_RebuildBackground();
-
-    CLOG_INFO("SDL renderer initialized: %dx%d (window %dx%d), tile=%d",
-              w, h, w * SDL_WINDOW_SCALE, h * SDL_WINDOW_SCALE, gGame.tileSize);
+    LoadArt();
+    gShadowTex = MakeBlob(0, 0, 0, 170);
+    if (gAccel) {
+        gGlowTex = MakeBlob(255, 140, 32, 110);
+        if (gGlowTex) SDL_SetTextureBlendMode(gGlowTex, SDL_BLENDMODE_ADD);
+    }
+    UpdateLayout();
+    CLOG_INFO("Window %dx%d game pixels, %d screen pixels per tile",
+              gGame.winWidth, gGame.winHeight, gS);
 }
 
 void Renderer_Shutdown(void)
 {
-    if (gTexture)    { SDL_DestroyTexture(gTexture); gTexture = NULL; }
-    if (gBackground) { SDL_FreeSurface(gBackground); gBackground = NULL; }
-    if (gWork)       { SDL_FreeSurface(gWork); gWork = NULL; }
-    if (gSDL)        { SDL_DestroyRenderer(gSDL); gSDL = NULL; }
-    if (gWindow)     { SDL_DestroyWindow(gWindow); gWindow = NULL; }
+    int i;
+    for (i = 0; i < SHEET_COUNT; i++) {
+        if (gSheet[i].tex) SDL_DestroyTexture(gSheet[i].tex);
+        if (gSheet[i].scaled) SDL_FreeSurface(gSheet[i].scaled);
+        if (gSheet[i].src) SDL_FreeSurface(gSheet[i].src);
+        gSheet[i].tex = NULL;
+        gSheet[i].scaled = gSheet[i].src = NULL;
+    }
+    for (i = 0; i < ART_PICS; i++) {
+        if (gPic[i].tex) SDL_DestroyTexture(gPic[i].tex);
+        if (gPic[i].src) SDL_FreeSurface(gPic[i].src);
+        gPic[i].tex = NULL;
+        gPic[i].src = NULL;
+    }
+    if (gFontTex) SDL_DestroyTexture(gFontTex);
+    if (gFontSrc) SDL_FreeSurface(gFontSrc);
+    if (gShadowTex) SDL_DestroyTexture(gShadowTex);
+    if (gGlowTex) SDL_DestroyTexture(gGlowTex);
+    if (gBgTexture) SDL_DestroyTexture(gBgTexture);
+    if (gBgSurface) SDL_FreeSurface(gBgSurface);
+    if (gOverlayTex) SDL_DestroyTexture(gOverlayTex);
+    if (gOverlay) SDL_FreeSurface(gOverlay);
+    if (gSDL) SDL_DestroyRenderer(gSDL);
+    if (gWindow) SDL_DestroyWindow(gWindow);
+    gFontTex = gShadowTex = gGlowTex = gBgTexture = gOverlayTex = NULL;
+    gFontSrc = gBgSurface = gOverlay = NULL;
+    gSDL = NULL;
+    gWindow = NULL;
+    gOutW = gOutH = gS = 0;
+}
+
+void Renderer_ToggleFullscreen(void)
+{
+    Uint32 on;
+    if (gWindow == NULL) return;
+    on = SDL_GetWindowFlags(gWindow) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (SDL_SetWindowFullscreen(gWindow,
+                                on ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) {
+        CLOG_WARN("Fullscreen: %s", SDL_GetError());
+    } else {
+        SDL_ShowCursor(on ? SDL_ENABLE : SDL_DISABLE);
+    }
+}
+
+/* ==== Sheets ==== */
+
+/* Draw one cell with its top left at (x, y), w x h game pixels. */
+static int Blit(int sheet, int col, int row, int x, int y, int w, int h)
+{
+    Sheet *sh = &gSheet[sheet];
+    SDL_Rect src, dst;
+
+    if (sh->tex == NULL) return 0;
+    if (col < 0 || col >= sh->cols) col = 0;
+    if (row < 0 || row >= sh->rows) row = 0;
+    src.x = col * sh->tw;
+    src.y = row * sh->th;
+    src.w = sh->tw;
+    src.h = sh->th;
+    dst = MapRect(x, y, w, h);
+    SDL_RenderCopy(gSDL, sh->tex, &src, &dst);
+    return 1;
+}
+
+static void Shadow(int cx, int cy, int w, int h)
+{
+    SDL_Rect r;
+    if (gShadowTex == NULL) return;
+    r = MapRect(cx - w / 2, cy - h / 2, w, h);
+    SDL_RenderCopy(gSDL, gShadowTex, NULL, &r);
 }
 
 /* ==== Background ==== */
 
-void Renderer_RebuildBackground(void)
+static void BgFill(int col, int row, int r, int g, int b, int inset)
 {
-    TileMap *map;
-    short r, c, mapCols, mapRows, ts;
-    Uint32 green, gray, dgray, brown, dbrown;
+    SDL_Rect rc;
+    rc.x = col * gS + inset;
+    rc.y = row * gS + inset;
+    rc.w = rc.h = gS - 2 * inset;
+    SDL_FillRect(gBgSurface, &rc, SDL_MapRGB(gBgSurface->format, (Uint8)r,
+                                             (Uint8)g, (Uint8)b));
+}
 
-    if (gBackground == NULL) return;
+static void BgTile(int tile, int col, int row)
+{
+    Sheet *sh = &gSheet[SHEET_TILES];
+    SDL_Rect src, dst;
 
-    map = TileMap_Get();
-    mapCols = TileMap_GetCols();
-    mapRows = TileMap_GetRows();
-    ts = gGame.tileSize;
+    src.x = tile * sh->tw;
+    src.y = (gTheme >= 0 && gTheme < ART_THEMES ? gTheme : 0) * sh->th;
+    src.w = sh->tw;
+    src.h = sh->th;
+    dst.x = col * gS;
+    dst.y = row * gS;
+    dst.w = dst.h = gS;
+    if (sh->tw == gS) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
+    else SDL_BlitScaled(sh->scaled, &src, gBgSurface, &dst);
+}
 
-    green  = MapC(gBackground, &kTileGreen);
-    gray   = MapC(gBackground, &kTileGray);
-    dgray  = MapC(gBackground, &kTileDarkGray);
-    brown  = MapC(gBackground, &kTileBrown);
-    dbrown = MapC(gBackground, &kTileDarkBrown);
+static void ShapeTile(int tile, int col, int row)
+{
+    static const unsigned char kFloor[ART_THEMES][3] = {
+        { 72, 140, 68 }, { 92, 96, 108 }, { 160, 200, 224 }
+    };
+    const unsigned char *f = kFloor[gTheme >= 0 && gTheme < ART_THEMES ?
+                                    gTheme : 0];
+    int edge = SDL_max(1, gS / 12);
 
-    for (r = 0; r < mapRows; r++) {
-        for (c = 0; c < mapCols; c++) {
-            unsigned char tile = map->tiles[r][c];
-            short l = (short)(c * ts), t = (short)(r * ts);
-            short rr = (short)(l + ts), bb = (short)(t + ts);
-            if (tile == TILE_WALL) {
-                FillR(gBackground, l, t, rr, bb, gray);
-                FrameR(gBackground, l, t, rr, bb, dgray);
-            } else if (tile == TILE_BLOCK) {
-                FillR(gBackground, l, t, rr, bb, brown);
-                FrameR(gBackground, l, t, rr, bb, dbrown);
-            } else {
-                FillR(gBackground, l, t, rr, bb, green);
-            }
-        }
+    switch (tile) {
+    case ART_TILE_FLOOR_A:
+        BgFill(col, row, f[0], f[1], f[2], 0);
+        break;
+    case ART_TILE_FLOOR_B:
+        BgFill(col, row, f[0] * 9 / 10, f[1] * 9 / 10, f[2] * 9 / 10, 0);
+        break;
+    case ART_TILE_FLOOR_SHADE:
+        BgFill(col, row, f[0] * 7 / 10, f[1] * 7 / 10, f[2] * 7 / 10, 0);
+        break;
+    case ART_TILE_BORDER:
+        BgFill(col, row, 40, 44, 56, 0);
+        BgFill(col, row, 74, 80, 96, edge);
+        break;
+    case ART_TILE_PILLAR:
+        BgFill(col, row, 70, 74, 84, 0);
+        BgFill(col, row, 132, 138, 150, edge);
+        break;
+    default:
+        BgFill(col, row, 96, 58, 28, 0);
+        BgFill(col, row, 172, 112, 56, edge);
+        BgFill(col, row, 150, 94, 44, edge * 3);
+        break;
     }
 }
 
-void Renderer_RequestRebuildBackground(void)
+static void ComposeBackground(void)
 {
-    gNeedRebuildBg = TRUE;
+    TileMap *map = TileMap_Get();
+    short cols = TileMap_GetCols(), rows = TileMap_GetRows();
+    short r, c;
+
+    gBgDirty = FALSE;
+    if (gBgSurface != NULL && (gBgSurface->w != cols * gS ||
+                               gBgSurface->h != rows * gS)) {
+        SDL_FreeSurface(gBgSurface);
+        gBgSurface = NULL;
+        SDL_DestroyTexture(gBgTexture);
+        gBgTexture = NULL;
+    }
+    if (gBgSurface == NULL) gBgSurface = NewSurface(cols * gS, rows * gS);
+    if (gBgSurface == NULL) return;
+
+    for (r = 0; r < rows; r++) {
+        for (c = 0; c < cols; c++) {
+            unsigned char t = map->tiles[r][c];
+            int tile;
+            if (t == TILE_WALL) {
+                tile = (r == 0 || c == 0 || r == rows - 1 || c == cols - 1) ?
+                       ART_TILE_BORDER : ART_TILE_PILLAR;
+            } else if (t == TILE_BLOCK) {
+                tile = ART_TILE_BLOCK;
+            } else if (r > 0 && (map->tiles[r - 1][c] == TILE_WALL ||
+                                 map->tiles[r - 1][c] == TILE_BLOCK)) {
+                tile = ART_TILE_FLOOR_SHADE;
+            } else {
+                tile = ((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A;
+            }
+            if (gSheet[SHEET_TILES].scaled != NULL) BgTile(tile, c, r);
+            else ShapeTile(tile, c, r);
+        }
+    }
+    if (gBgTexture == NULL) gBgTexture = Upload(gBgSurface, 0);
+    else SDL_UpdateTexture(gBgTexture, NULL, gBgSurface->pixels,
+                           gBgSurface->pitch);
 }
 
-/* ==== Per-frame gameplay rendering ==== */
+void Renderer_RebuildBackground(void)         { gBgDirty = TRUE; }
+void Renderer_RequestRebuildBackground(void)  { gBgDirty = TRUE; }
+
+void Renderer_SetTheme(short theme)
+{
+    if (theme != gTheme) {
+        gTheme = theme;
+        gBgDirty = TRUE;
+    }
+}
+
+/* ==== Frame ==== */
+
+static void Clear(void)
+{
+    SDL_RenderSetClipRect(gSDL, NULL);
+    SDL_SetRenderDrawColor(gSDL, 0, 0, 0, 255);
+    SDL_RenderClear(gSDL);
+}
+
+/* A short, small jolt when new flames appear. */
+static void UpdateShake(void)
+{
+    Uint32 age;
+    int amp;
+
+    gShakeX = gShakeY = 0;
+    if (!gShaking) return;
+    age = SDL_GetTicks() - gShakeStart;
+    if (age >= SHAKE_MS) {
+        gShaking = 0;
+        return;
+    }
+    amp = (int)((gS / 20 + 1) * (SHAKE_MS - age) / SHAKE_MS);
+    gShakeX = ((age / 33) & 1) ? amp : -amp;
+    gShakeY = ((age / 49) & 1) ? amp / 2 : -(amp / 2);
+}
 
 void Renderer_BeginFrame(void)
 {
-    if (gNeedRebuildBg) {
-        gNeedRebuildBg = FALSE;
-        Renderer_RebuildBackground();
+    SDL_Rect field;
+
+    if (gSDL == NULL) return;
+    UpdateLayout();
+    if (gBgDirty) ComposeBackground();
+    Clear();
+    gShakeX = gShakeY = 0;
+    field = MapRect(0, 0, gGame.playWidth, gGame.playHeight);
+    UpdateShake();
+    SDL_RenderSetClipRect(gSDL, &field);
+    if (gBgTexture != NULL) {
+        SDL_Rect dst = MapRect(0, 0, gGame.playWidth, gGame.playHeight);
+        SDL_RenderCopy(gSDL, gBgTexture, NULL, &dst);
     }
-    if (gWork && gBackground) {
-        SDL_BlitSurface(gBackground, NULL, gWork, NULL);
-    }
+    gQueued = 0;
+    gFlames = 0;
 }
 
-void Renderer_BeginSpriteDraw(void) { /* no port state on SDL */ }
-void Renderer_EndSpriteDraw(void)   { /* no port state on SDL */ }
-
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY, short facing)
+static void PaintActor(const QueuedActor *a)
 {
-    short ts = gGame.tileSize;
-    short l, t, rr, bb;
+    int ts = gGame.tileSize;
+    SDL_Color body = kUiColour[UI_P0 + (a->colour & 3)];
+    SDL_Color dark = { 24, 24, 32, 255 };
+    SDL_Color skin = { 246, 206, 170, 255 };
+    int cx = a->x + ts / 2, k = 0;
 
-    (void)facing;
-    if (gWork == NULL) return;
+    if (Blit(SHEET_PLAYERS, a->pose, a->colour & 3,
+             a->x, a->y - ts / 2, ts, ts * 3 / 2)) {
+        return;
+    }
+    if (a->pose >= ART_POSE_DEATH && a->pose < ART_POSE_WIN) {
+        k = (a->pose - ART_POSE_DEATH + 1) * ts / 20;   /* shrinks away */
+    }
+    Disc(cx, a->y + ts * 5 / 8, ts * 3 / 8 - k, &dark);
+    Disc(cx, a->y + ts * 5 / 8, ts * 3 / 8 - ts / 24 - k, &body);
+    Disc(cx, a->y + ts / 8, ts * 9 / 32 - k, &dark);
+    Disc(cx, a->y + ts / 8, ts * 9 / 32 - ts / 24 - k, &skin);
+}
 
-    l = (short)(pixelX + 2); t = (short)(pixelY + 2);
-    rr = (short)(pixelX + ts - 2); bb = (short)(pixelY + ts - 2);
-    FillR(gWork, l, t, rr, bb, MapC(gWork, kPlayerColors[playerID & 3]));
-    FrameR(gWork, l, t, rr, bb, SDL_MapRGB(gWork->format, 0, 0, 0));
+static void FlushActors(void)
+{
+    short i, j;
+
+    /* Draw from the back so a lower player overlaps the one above. */
+    for (i = 1; i < gQueued; i++) {
+        QueuedActor a = gQueue[i];
+        for (j = i; j > 0 && gQueue[j - 1].y > a.y; j--) {
+            gQueue[j] = gQueue[j - 1];
+        }
+        gQueue[j] = a;
+    }
+    for (i = 0; i < gQueued; i++) PaintActor(&gQueue[i]);
+    gQueued = 0;
+}
+
+void Renderer_BeginSpriteDraw(void) { gSpriteBracket = 1; }
+
+void Renderer_EndSpriteDraw(void)
+{
+    if (gSDL != NULL) FlushActors();
+    gSpriteBracket = 0;
+}
+
+void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
+{
+    int ts = gGame.tileSize;
+    QueuedActor a;
+
+    if (gSDL == NULL) return;
+    a.colour = colour;
+    a.x = pixelX;
+    a.y = pixelY;
+    a.pose = (pose >= 0 && pose < ART_POSES) ? pose : 0;
+    Shadow(a.x + ts / 2, a.y + ts * 7 / 8, ts * 7 / 8, ts * 3 / 8);
+    if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
+    else PaintActor(&a);
+}
+
+/* Old call: pick a walk pose from the distance moved. */
+void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
+                         short facing)
+{
+    static const short kStep[4] = { 0, 1, 0, 2 };
+    short stride = (short)(gGame.tileSize / 4);
+    short frame = kStep[((pixelX + pixelY) / stride) & 3];
+
+    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
+    Renderer_DrawActor((short)(playerID & 3), pixelX, pixelY,
+                       (short)ART_POSE_WALK(facing, frame));
+}
+
+void Renderer_DrawBombFrame(short col, short row, short frame)
+{
+    int ts = gGame.tileSize;
+    int x = col * ts, y = row * ts;
+    SDL_Color black = { 16, 16, 24, 255 };
+    SDL_Color shine = { 120, 130, 160, 255 };
+    SDL_Color spark = { 255, 200, 60, 255 };
+
+    if (gSDL == NULL) return;
+    frame = (short)(frame & (ART_BOMB_FRAMES - 1));
+    Shadow(x + ts / 2, y + ts * 7 / 8, ts * 7 / 8, ts * 5 / 16);
+    if (Blit(SHEET_BOMBS, frame, 0, x, y, ts, ts)) return;
+    Disc(x + ts / 2, y + ts / 2, ts * 5 / 16 + frame * ts / 40, &black);
+    Disc(x + ts * 3 / 8, y + ts * 3 / 8, ts / 12, &shine);
+    Disc(x + ts * 3 / 4, y + ts / 5, ts / 16 + (frame & 1) * ts / 24, &spark);
 }
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
 {
-    short ts = gGame.tileSize;
-    short f, cx, cy, rad;
+    Renderer_DrawBombFrame(col, row, frameIndex < 0 ? 0 : frameIndex);
+}
 
-    Renderer_MarkDirty(col, row);
-    if (gWork == NULL) return;
+void Renderer_DrawFlame(short col, short row, short piece, short frame)
+{
+    int ts = gGame.tileSize;
+    int x = col * ts, y = row * ts;
+    int in, l, t, w, h, k;
 
-    if (frameIndex < 0) f = 0;
-    else if (frameIndex >= BOMB_ANIM_FRAMES) f = BOMB_ANIM_FRAMES - 1;
-    else f = frameIndex;
+    if (gSDL == NULL) return;
+    if (piece < 0 || piece >= ART_FLAME_PIECES) piece = ART_FLAME_CENTRE;
+    frame = (short)(frame & (ART_FLAME_FRAMES - 1));
+    gFlames++;
+    if (gGlowTex != NULL) {
+        SDL_Rect r = MapRect(x - ts / 3, y - ts / 3,
+                             ts + ts * 2 / 3, ts + ts * 2 / 3);
+        SDL_RenderCopy(gSDL, gGlowTex, NULL, &r);
+    }
+    if (Blit(SHEET_FLAME, piece, frame, x, y, ts, ts)) return;
 
-    cx = (short)(col * ts + ts / 2);
-    cy = (short)(row * ts + ts / 2);
-    /* Pulse: radius grows slightly with frame index. */
-    rad = (short)(ts / 2 - (4 - f));
-    FillCircle(gWork, cx, cy, rad, SDL_MapRGB(gWork->format, 0, 0, 0));
+    in = ts / 8 + (frame == 1 || frame == 2 ? 0 : ts / 12);
+    for (k = 0; k < 2; k++) {
+        l = x + in; t = y + in;
+        w = h = ts - 2 * in;
+        if (piece == ART_FLAME_H || piece == ART_FLAME_END_L ||
+            piece == ART_FLAME_END_R || piece == ART_FLAME_CENTRE) {
+            int x0 = piece == ART_FLAME_END_L ? x + in : x;
+            int x1 = piece == ART_FLAME_END_R ? x + ts - in : x + ts;
+            Fill(x0, y + in, x1 - x0, h, 255, k ? 230 : 110, k ? 90 : 16, 255);
+        }
+        if (piece == ART_FLAME_V || piece == ART_FLAME_END_U ||
+            piece == ART_FLAME_END_D || piece == ART_FLAME_CENTRE) {
+            int y0 = piece == ART_FLAME_END_U ? y + in : y;
+            int y1 = piece == ART_FLAME_END_D ? y + ts - in : y + ts;
+            Fill(l, y0, w, y1 - y0, 255, k ? 230 : 110, k ? 90 : 16, 255);
+        }
+        (void)t;
+        in += ts / 8;
+    }
 }
 
 void Renderer_DrawExplosion(short col, short row)
 {
-    short ts = gGame.tileSize;
-    short l, t;
-
-    if (gWork == NULL) return;
-    l = (short)(col * ts); t = (short)(row * ts);
-    FillR(gWork, l, t, (short)(l + ts), (short)(t + ts),
-          MapC(gWork, &kExplosionOrange));
+    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
 }
 
-void Renderer_EndFrame(WindowPtr window)
+/* A powerup picture of any size, also used by the panel. */
+static void PowerupAt(int x, int y, int size, short type, short frame)
 {
-    (void)window;
-    PresentWork();
+    static const SDL_Color kType[ART_POWER_TYPES] = {
+        { 240, 96, 40, 255 }, { 48, 48, 64, 255 }, { 60, 180, 240, 255 }
+    };
+    SDL_Color white = { 255, 255, 255, 255 };
+
+    if (Blit(SHEET_POWERUPS, type, frame, x, y, size, size)) return;
+    Fill(x + size / 10, y + size / 10, size * 8 / 10, size * 8 / 10,
+         255, 255, 255, 255);
+    Fill(x + size / 6, y + size / 6, size * 2 / 3, size * 2 / 3,
+         kType[type].r, kType[type].g, kType[type].b, 255);
+    if (type == ART_POWER_FLAME) {
+        Disc(x + size / 2, y + size / 2, size / 6, &white);
+    } else if (type == ART_POWER_BOMB) {
+        Fill(x + size * 3 / 10, y + size * 9 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+        Fill(x + size * 9 / 20, y + size * 3 / 10, size / 10, size * 2 / 5,
+             255, 255, 255, 255);
+    } else {
+        Fill(x + size * 3 / 10, y + size * 7 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+        Fill(x + size * 3 / 10, y + size * 11 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+    }
 }
 
-void Renderer_BlitToWindow(WindowPtr window)
+void Renderer_DrawPowerup(short col, short row, short type, short frame)
 {
-    (void)window;
-    PresentWork();
+    int ts = gGame.tileSize;
+    if (gSDL == NULL || type < 0 || type >= ART_POWER_TYPES) return;
+    Shadow(col * ts + ts / 2, row * ts + ts * 7 / 8, ts * 3 / 4, ts / 4);
+    PowerupAt(col * ts, row * ts, ts, type,
+              (short)(frame & (ART_POWER_FRAMES - 1)));
+}
+
+void Renderer_DrawCrumble(short col, short row, short frame)
+{
+    int ts = gGame.tileSize;
+    int i, piece;
+
+    if (gSDL == NULL) return;
+    if (frame < 0) frame = 0;
+    if (frame >= ART_CRUMBLE_FRAMES) frame = ART_CRUMBLE_FRAMES - 1;
+    if (Blit(SHEET_TILES, ART_TILE_CRUMBLE + frame, gTheme,
+             col * ts, row * ts, ts, ts)) return;
+    piece = ts * (ART_CRUMBLE_FRAMES - frame) / 10;
+    for (i = 0; i < 4; i++) {
+        int dx = (i & 1) ? 1 : -1, dy = (i & 2) ? 1 : -1;
+        int cx = col * ts + ts / 2 + dx * (ts / 6 + frame * ts / 16);
+        int cy = row * ts + ts / 2 + dy * (ts / 6 + frame * ts / 16);
+        Fill(cx - piece / 2, cy - piece / 2, piece, piece, 172, 112, 56, 255);
+    }
 }
 
 void Renderer_MarkDirty(short col, short row)
 {
-    /* GPU compositor: full frame every present, so nothing to track. */
+    /* Every frame is drawn whole. */
     (void)col; (void)row;
 }
 
-/* ==== Splash (no PICT assets on SDL yet -- Constitution VI fallback) ==== */
+/* ==== Text ==== */
 
-void Renderer_DrawSplashBackground(void) { /* black background under text */ }
-void Renderer_ReleaseSplash(void)        { /* nothing to release */ }
-
-/* ==== Screen draw helpers (menu/lobby/loading) ==== */
-
-int Renderer_SaveScreenshot(const char *path)
+static int FallbackScale(short size)
 {
-    if (gWork == NULL) return -1;
-    return SDL_SaveBMP(gWork, path);
+    if (size == UI_BIG) return 8;
+    return size == UI_NORMAL ? 3 : 2;
 }
 
-void Renderer_BeginScreenDraw(void)
+static short SizeIndex(short size)
 {
-    if (gWork == NULL) return;
-    SDL_FillRect(gWork, NULL, SDL_MapRGB(gWork->format, 0, 0, 0));
-    MacShim_SetTarget(gWork);
-}
-
-void Renderer_EndScreenDraw(WindowPtr window)
-{
-    (void)window;
-    MacShim_SetTarget(NULL);
-    PresentWork();
-}
-
-/* ==== FPS overlay ==== */
-
-void Renderer_DrawFPS(short fps)
-{
-    Str255 s;
-    Rect bg;
-    short strW, x, y, tens, ones;
-
-    if (gWork == NULL) return;
-
-    tens = (short)(fps / 10);
-    ones = (short)(fps % 10);
-    if (tens > 0) {
-        s[0] = 6; s[1] = (unsigned char)('0' + tens); s[2] = (unsigned char)('0' + ones);
-        s[3] = ' '; s[4] = 'f'; s[5] = 'p'; s[6] = 's';
-    } else {
-        s[0] = 5; s[1] = (unsigned char)('0' + ones);
-        s[2] = ' '; s[3] = 'f'; s[4] = 'p'; s[5] = 's';
-    }
-
-    MacShim_SetTarget(gWork);
-    TextSize(10);
-    strW = StringWidth((ConstStr255Param)s);
-    x = (short)(gGame.playWidth - strW - 4);
-    y = (short)(gGame.playHeight - 4);
-
-    SetRect(&bg, x - 2, y - 10, gGame.playWidth, gGame.playHeight);
-    ForeColor(blackColor);
-    PaintRect(&bg);
-    ForeColor(whiteColor);
-    MoveTo(x, y);
-    DrawString((ConstStr255Param)s);
-
-    MacShim_SetTarget(NULL);
-    PresentWork();
-}
-
-/* ==== 2.0 drawing interface: stubs until the art lands (notes/v2-plan.md) ==== */
-
-void Renderer_SetTheme(short theme) { (void)theme; }
-void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
-{
-    Renderer_DrawPlayer(colour, pixelX, pixelY, DIR_DOWN);
-    (void)pose;
-}
-void Renderer_DrawBombFrame(short col, short row, short frame)
-{
-    Renderer_DrawBomb(col, row, (short)(frame % BOMB_ANIM_FRAMES));
-}
-void Renderer_DrawFlame(short col, short row, short piece, short frame)
-{
-    Renderer_DrawExplosion(col, row);
-    (void)piece; (void)frame;
-}
-void Renderer_DrawPowerup(short col, short row, short type, short frame)
-{
-    (void)col; (void)row; (void)type; (void)frame;
-}
-void Renderer_DrawCrumble(short col, short row, short frame)
-{
-    (void)col; (void)row; (void)frame;
-}
-void Renderer_DrawHud(const HudState *hud) { (void)hud; }
-void Renderer_DrawPicture(short pic) { (void)pic; }
-void Renderer_DrawIcon(short x, short y, short icon)
-{
-    (void)x; (void)y; (void)icon;
-}
-
-static short UiPoints(short size)
-{
-    if (size == UI_BIG) return 24;
-    return (short)(size == UI_NORMAL ? 14 : 10);
-}
-
-static void UiPascal(const char *text, Str255 out)
-{
-    short n = 0;
-    while (text[n] != 0 && n < 255) {
-        out[n + 1] = (unsigned char)text[n];
-        n++;
-    }
-    out[0] = (unsigned char)n;
+    return (size < 0 || size >= SDL_FONT_SIZES) ? UI_NORMAL : size;
 }
 
 short Renderer_TextWidth(const char *text, short size)
 {
-    Str255 s;
-    UiPascal(text, s);
-    TextSize(UiPoints(size));
-    return StringWidth((ConstStr255Param)s);
+    int w = 0;
+    size = SizeIndex(size);
+    for (; *text != 0; text++) {
+        unsigned char c = (unsigned char)*text;
+        if (gFontSrc == NULL) {
+            w += 8 * FallbackScale(size);
+        } else {
+            if (c < SDL_FONT_FIRST || c >= SDL_FONT_FIRST + SDL_FONT_GLYPHS)
+                c = '?';
+            w += kSdlFont[size][c - SDL_FONT_FIRST].adv;
+        }
+    }
+    return (short)w;
 }
 
 short Renderer_LineHeight(short size)
 {
-    return (short)(UiPoints(size) + 4);
+    size = SizeIndex(size);
+    if (gFontSrc == NULL) return (short)(8 * FallbackScale(size) + 8);
+    return kSdlFontLine[size];
+}
+
+static void TextRun(int x, int y, const char *text, short size,
+                    const SDL_Color *c)
+{
+    for (; *text != 0; text++) {
+        unsigned char ch = (unsigned char)*text;
+        if (ch < SDL_FONT_FIRST || ch >= SDL_FONT_FIRST + SDL_FONT_GLYPHS)
+            ch = '?';
+        if (gFontTex != NULL) {
+            const SdlGlyph *g = &kSdlFont[size][ch - SDL_FONT_FIRST];
+            const SDL_Rect *src = &gGlyph[size][ch - SDL_FONT_FIRST];
+            if (src->w > 0 && src->h > 0) {
+                SDL_Rect dst;
+                dst.x = gOX + gShakeX + Scale(x + g->xoff);
+                dst.y = gOY + gShakeY + Scale(y + g->yoff);
+                dst.w = src->w;
+                dst.h = src->h;
+                SDL_RenderCopy(gSDL, gFontTex, src, &dst);
+            }
+            x += g->adv;
+        } else {
+            int k = FallbackScale(size), row, col;
+            for (row = 0; row < 8; row++) {
+                for (col = 0; col < 8; col++) {
+                    if (kFont8x8[ch][row] & (1 << col)) {
+                        Fill(x + col * k, y + 4 + row * k, k, k,
+                             c->r, c->g, c->b, 255);
+                    }
+                }
+            }
+            x += 8 * k;
+        }
+    }
 }
 
 void Renderer_DrawText(short x, short y, const char *text, short size,
                        short align, short colour)
 {
-    Str255 s;
-    short w = Renderer_TextWidth(text, size);
-    (void)colour;
+    SDL_Color black = { 0, 0, 0, 255 };
+    const SDL_Color *c;
+    int w, drop;
+
+    if (gSDL == NULL || text == NULL) return;
+    size = SizeIndex(size);
+    if (colour < 0 || colour >= (short)(sizeof(kUiColour) /
+                                        sizeof(kUiColour[0]))) colour = 0;
+    c = &kUiColour[colour];
+    w = Renderer_TextWidth(text, size);
     if (align == UI_CENTRE) x = (short)(x - w / 2);
     else if (align == UI_RIGHT) x = (short)(x - w);
-    UiPascal(text, s);
-    ForeColor(whiteColor);
-    MoveTo(x, (short)(y + UiPoints(size)));
-    DrawString((ConstStr255Param)s);
+    drop = size == UI_BIG ? 4 : 2;
+    if (gFontTex != NULL) {
+        SDL_SetTextureColorMod(gFontTex, 0, 0, 0);
+        SDL_SetTextureAlphaMod(gFontTex, 170);
+    }
+    TextRun(x + drop, y + drop, text, size, &black);
+    if (gFontTex != NULL) {
+        SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);
+        SDL_SetTextureAlphaMod(gFontTex, 255);
+    }
+    TextRun(x, y, text, size, c);
 }
+
+/* ==== Screen pieces ==== */
 
 void Renderer_DrawPanelBox(short x, short y, short w, short h)
 {
-    (void)x; (void)y; (void)w; (void)h;
+    if (gSDL == NULL) return;
+    Fill(x, y, w, h, 92, 108, 150, 255);
+    Fill(x + 3, y + 3, w - 6, h - 6, 16, 22, 40, 225);
+}
+
+void Renderer_DrawPicture(short pic)
+{
+    SDL_Rect r;
+    int i, h;
+
+    if (gSDL == NULL || pic < 0 || pic >= ART_PICS) return;
+    r = MapRect(0, 0, gGame.winWidth, gGame.winHeight);
+    if (gPic[pic].tex != NULL) {
+        SDL_RenderCopy(gSDL, gPic[pic].tex, NULL, &r);
+        return;
+    }
+    h = gGame.winHeight / 16;
+    for (i = 0; i < 16; i++) {
+        Fill(0, i * h, gGame.winWidth, h, 20 + i, 24 + i * 2,
+             (pic == ART_PIC_TITLE ? 64 : 48) + i * 4, 255);
+    }
+}
+
+static void IconAt(int x, int y, int size, short icon)
+{
+    SDL_Color c = { 200, 200, 210, 255 };
+    SDL_Color dark = { 24, 24, 32, 255 };
+
+    if (icon < 0 || icon >= ART_ICONS) return;
+    if (Blit(SHEET_ICONS, icon, 0, x, y, size, size)) return;
+    if (icon < ART_COLOURS) c = kUiColour[UI_P0 + icon];
+    else if (icon == ART_ICON_TROPHY) c = kUiColour[UI_ACCENT];
+    Disc(x + size / 2, y + size / 2, size * 7 / 16, &dark);
+    Disc(x + size / 2, y + size / 2, size * 3 / 8, &c);
+}
+
+void Renderer_DrawIcon(short x, short y, short icon)
+{
+    if (gSDL != NULL) IconAt(x, y, gGame.tileSize, icon);
+}
+
+/* The splash is the title picture. */
+void Renderer_DrawSplashBackground(void) { Renderer_DrawPicture(ART_PIC_TITLE); }
+void Renderer_ReleaseSplash(void)        { }
+
+/* ==== Side panel ==== */
+
+/* A short label with one number. */
+static void Num(char *out, const char *prefix, int v)
+{
+    SDL_snprintf(out, 24, "%s%d", prefix, v);
+}
+
+static void PaintPanel(void)
+{
+    int x = gGame.playWidth, w = gGame.winWidth - gGame.playWidth;
+    SDL_Rect clip;
+    char buf[24];
+    short i;
+
+    if (w <= 0) return;
+    clip = MapRect(x, 0, w, gGame.winHeight);
+    SDL_RenderSetClipRect(gSDL, &clip);
+    Fill(x, 0, w, gGame.winHeight, 22, 28, 48, 255);
+    Fill(x, 0, 4, gGame.winHeight, 92, 108, 150, 255);
+    if (!gHudValid) {
+        Renderer_DrawText((short)(x + w / 2), 24, "BomberTalk", UI_NORMAL,
+                          UI_CENTRE, UI_ACCENT);
+        return;
+    }
+
+    SDL_snprintf(buf, sizeof(buf), "Round %d  (best of %d)",
+                 gHud.round, gHud.bestOf);
+    Renderer_DrawText((short)(x + w / 2), 14, buf, UI_SMALL, UI_CENTRE,
+                      UI_DIM);
+    if (gHud.secondsLeft >= 0) {
+        SDL_snprintf(buf, sizeof(buf), "%d:%02d",
+                     gHud.secondsLeft / 60, gHud.secondsLeft % 60);
+        Renderer_DrawText((short)(x + w / 2), 48, buf, UI_BIG, UI_CENTRE,
+                          gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
+    }
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const HudSlot *s = &gHud.slot[i];
+        int y = 144 + i * 170, cx = x + 16;
+        short colour = (short)(s->colour & 3);
+        char name[sizeof(s->name)];
+
+        if (!s->active) continue;
+        Renderer_DrawPanelBox((short)(x + 12), (short)y, (short)(w - 20), 158);
+        IconAt(cx + 6, y + 10, 64, colour);
+        SDL_strlcpy(name, s->name, sizeof(name));
+        Renderer_DrawText((short)(cx + 80), (short)(y + 10), name,
+                          Renderer_TextWidth(name, UI_NORMAL) > w - 112 ?
+                          UI_SMALL : UI_NORMAL,
+                          UI_LEFT, (short)(UI_P0 + colour));
+        IconAt(cx + 80, y + 50, 36, ART_ICON_TROPHY);
+        Num(buf, "", s->score);
+        Renderer_DrawText((short)(cx + 122), (short)(y + 48), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        if (s->isBot) IconAt(cx + 168, y + 50, 36, ART_ICON_BOT);
+        if (!s->alive) {
+            Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
+                              UI_NORMAL, UI_RIGHT, UI_WARN);
+        }
+        PowerupAt(cx + 4, y + 100, 44, ART_POWER_BOMB, 0);
+        Num(buf, "", s->bombs);
+        Renderer_DrawText((short)(cx + 52), (short)(y + 102), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        PowerupAt(cx + 94, y + 100, 44, ART_POWER_FLAME, 0);
+        Num(buf, "", s->range);
+        Renderer_DrawText((short)(cx + 142), (short)(y + 102), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        PowerupAt(cx + 184, y + 100, 44, ART_POWER_SPEED, 0);
+        Num(buf, "", s->speed);
+        Renderer_DrawText((short)(cx + 232), (short)(y + 102), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        if (!s->alive) {
+            Fill(x + 15, y + 3, w - 26, 152, 0, 0, 0, 90);
+        }
+    }
+}
+
+void Renderer_DrawHud(const HudState *hud)
+{
+    if (hud == NULL) return;
+    gHud = *hud;
+    gHudValid = 1;
+}
+
+/* ==== Present ==== */
+
+int Renderer_SaveScreenshot(const char *path)
+{
+    gShotPath = path;
+    return gSDL != NULL ? 0 : -1;
+}
+
+static void CaptureFrame(const char *path)
+{
+    SDL_Surface *s = SDL_CreateRGBSurface(0, gOutW, gOutH, 32, 0x00FF0000u,
+                                          0x0000FF00u, 0x000000FFu, 0);
+    if (s == NULL) return;
+    if (SDL_RenderReadPixels(gSDL, NULL, SDL_PIXELFORMAT_ARGB8888,
+                             s->pixels, s->pitch) != 0 ||
+        SDL_SaveBMP(s, path) != 0) {
+        CLOG_ERR("Screenshot failed: %s", SDL_GetError());
+    } else {
+        CLOG_INFO("Saved screenshot to %s", path);
+    }
+    SDL_FreeSurface(s);
+}
+
+static void Present(void)
+{
+    gShakeX = gShakeY = 0;
+    SDL_RenderSetClipRect(gSDL, NULL);
+    if (gGame.showFPS && gFps >= 0) {
+        char buf[24];
+        Num(buf, "fps ", gFps);
+        Renderer_DrawText(8, (short)(gGame.winHeight -
+                                     Renderer_LineHeight(UI_SMALL)),
+                          buf, UI_SMALL, UI_LEFT, UI_WHITE);
+    }
+    if (gShotPath != NULL) {
+        CaptureFrame(gShotPath);
+        gShotPath = NULL;
+    }
+    SDL_RenderPresent(gSDL);
+}
+
+void Renderer_EndFrame(WindowPtr window)
+{
+    (void)window;
+    if (gSDL == NULL) return;
+    FlushActors();
+    gSpriteBracket = 0;
+    if (gFlames > gPrevFlames) {
+        gShaking = 1;
+        gShakeStart = SDL_GetTicks();
+    }
+    gPrevFlames = gFlames;
+    gShakeX = gShakeY = 0;
+    PaintPanel();
+    Present();
+}
+
+/* Every frame is drawn whole, so there is nothing to copy again. */
+void Renderer_BlitToWindow(WindowPtr window) { (void)window; }
+
+/* The counter is shown by the next presented frame. */
+void Renderer_DrawFPS(short fps) { gFps = fps; }
+
+void Renderer_BeginScreenDraw(void)
+{
+    if (gSDL == NULL) return;
+    UpdateLayout();
+    gHudValid = 0;
+    gShaking = 0;
+    gPrevFlames = 0;
+    gShakeX = gShakeY = 0;
+    gQueued = 0;
+    Clear();
+    if (gOverlay == NULL) {
+        gOverlay = NewSurface(gGame.playWidth, gGame.playHeight);
+    }
+    if (gOverlay != NULL) {
+        SDL_FillRect(gOverlay, NULL, 0);
+        MacShim_SetTarget(gOverlay);
+        MacShim_TakeDirty();
+    }
+}
+
+void Renderer_EndScreenDraw(WindowPtr window)
+{
+    (void)window;
+    if (gSDL == NULL) return;
+    MacShim_SetTarget(NULL);
+    FlushActors();
+    /* Screens that still use the QuickDraw calls: centre their drawing. */
+    if (MacShim_TakeDirty()) {
+        if (gOverlayTex == NULL) gOverlayTex = Upload(gOverlay, 1);
+        else SDL_UpdateTexture(gOverlayTex, NULL, gOverlay->pixels,
+                               gOverlay->pitch);
+        if (gOverlayTex != NULL) {
+            SDL_Rect r = MapRect((gGame.winWidth - gGame.playWidth) / 2, 0,
+                                 gGame.playWidth, gGame.playHeight);
+            SDL_RenderCopy(gSDL, gOverlayTex, NULL, &r);
+        }
+    }
+    Present();
 }
