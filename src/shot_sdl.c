@@ -3,7 +3,9 @@
  *
  *   SDL_VIDEODRIVER=dummy BT_SCREENSHOT=out.bmp ./BomberTalk
  *
- *   BT_SCREEN       menu (default), loading, lobby, game: the real screens;
+ *   BT_SCREEN       menu (default), loading, lobby: the real screens;
+ *                   game, score, match: an unattended match against three
+ *                   bots (score and match end the round at once);
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
  *   BT_THEME        0..2, for stage
@@ -15,6 +17,7 @@
 #include "renderer.h"
 #include "tilemap.h"
 #include "artdefs.h"
+#include "core.h"
 #include "sdl_backend.h"
 #include <stdlib.h>
 #include <string.h>
@@ -149,16 +152,34 @@ int Shot_Frame(int *done)
     Screens_Update();
     if (!entered && gGame.currentScreen == SCREEN_MENU) {
         entered = 1;
-        if (strcmp(screen, "lobby") == 0) {
+        if (strcmp(screen, "menu") != 0) {
+            Session_EnterLobby();
             Screens_TransitionTo(SCREEN_LOBBY);
-        } else if (strcmp(screen, "game") == 0) {
-            gGame.numPlayers = MAX_PLAYERS;
-            gGame.localPlayerID = 0;
-            Screens_TransitionTo(SCREEN_GAME);
+        }
+        if (strcmp(screen, "game") == 0 || strcmp(screen, "score") == 0 ||
+            strcmp(screen, "match") == 0) {
+            gC->bots = 3;
+            gC->bestOf = (unsigned char)(screen[0] == 'm' ? 1 : 3);
+            gC->ready = 1;
+            gC->autopilot = 1;
+            Session_Changed();
         }
     }
+    /* wait for the round to start before counting frames */
+    if (gC->ready && gC->phase < PHASE_PLAY) {
+        Screens_Draw(gGame.window);
+        return TRUE;
+    }
+    if (gC->phase == PHASE_PLAY && strcmp(screen, "game") != 0) {
+        Session_EndRound(0);
+        gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
+    }
     last = entered && ++frame >= frames;
-    if (last) Renderer_SaveScreenshot(path);
+    if (last) {
+        /* screens redraw only on change, so ask for a fresh one */
+        Screens_TransitionTo(gGame.currentScreen);
+        Renderer_SaveScreenshot(path);
+    }
     Screens_Draw(gGame.window);
     *done = last;
     return TRUE;
