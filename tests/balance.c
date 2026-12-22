@@ -1,0 +1,219 @@
+/*
+ * balance.c -- How do rounds between bots go?  Not part of `check`:
+ * `make -C tests balance` plays every skill level on every map with 2, 3 and
+ * 4 players, one machine, and prints a table.
+ *
+ *   BALANCE_ROUNDS=n  rounds per cell (default 200)
+ *   BALANCE_DT=n      ticks per frame (default 2, the SDL client; 5 is about
+ *                     what an SE manages)
+ *   BALANCE_IDLE=1    one player is a human who never touches a key
+ */
+#include "core.h"
+#include "tilemap.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LENGTHS 16384
+
+typedef struct {
+    long rounds, draws, walls;      /* walls: ended by the closing spiral */
+    long kills, selfKills, crushed; /* how each death happened */
+    long reached;                   /* rounds that got to sudden death */
+    long band;                      /* decided by bombs in 45 to 100 s */
+    long crates;                    /* left standing at the end */
+    long n;
+    short secs[LENGTHS];
+} Stats;
+
+static Stats *st;
+static int idle;
+static unsigned char owners[MAP_ROWS][MAP_COLS];  /* whose flame: bit a slot */
+static long lastDeath;
+static int lastByWall;
+
+/* A death report: who did it? */
+static void Death(int slot)
+{
+    const Actor *a = &gC->a[slot];
+    int c, r, col = a->x / UNIT, row = a->y / UNIT, own = 0, others = 0;
+
+    for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
+        for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
+            int dx = a->x - c * UNIT, dy = a->y - r * UNIT;
+            if (!gC->flameT[r][c] || dx <= -(UNIT - 64) || dx >= UNIT - 64 ||
+                dy <= -(UNIT - 64) || dy >= UNIT - 64)
+                continue;
+            if (owners[r][c] & (1 << slot)) own = 1;
+            if (owners[r][c] & ~(1 << slot)) others = 1;
+        }
+    }
+    lastDeath = gC->now;
+    lastByWall = !own && !others;
+    if (others) st->kills++;
+    else if (own) st->selfKills++;
+    else st->crushed++;
+}
+
+/* The one machine sends to nobody; what it would send says what happened. */
+void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
+{
+    static const int kDC[4] = { 0, 0, -1, 1 }, kDR[4] = { -1, 1, 0, 0 };
+    const unsigned char *m = (const unsigned char *)data;
+    int d, i, c, r;
+
+    (void)ip;
+    (void)len;
+    if (type == MSG_KILLED) Death(m[2]);
+    if (type != MSG_BLAST) return;
+    for (d = -1; d < 4; d++) {
+        for (i = d < 0 ? 0 : 1; i <= (d < 0 ? 0 : m[6 + d]); i++) {
+            c = m[3] + (d < 0 ? 0 : kDC[d] * i);
+            r = m[4] + (d < 0 ? 0 : kDR[d] * i);
+            if (!gC->flameT[r][c]) owners[r][c] = 0;
+            owners[r][c] |= (unsigned char)(1 << (m[2] / BOMBS_PER_SLOT));
+        }
+    }
+}
+
+/* Fresh flames forget who lit the old ones. */
+static void ForgetFlames(void)
+{
+    int c, r;
+
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (!gC->flameT[r][c]) owners[r][c] = 0;
+        }
+    }
+}
+
+static void EndOfRound(long playStart)
+{
+    int c, r;
+    long secs = (lastDeath - playStart) / 60;
+
+    st->rounds++;
+    if (gC->winner == WINNER_DRAW) st->draws++;
+    if (lastByWall) st->walls++;
+    else if (secs >= 45 && secs <= 100) st->band++;
+    if (gC->closed) st->reached++;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gC->map.tiles[r][c] == TILE_BLOCK) st->crates++;
+        }
+    }
+    if (st->n < LENGTHS) st->secs[st->n++] = (short)secs;
+}
+
+static void Play(int level, int map, int players, long rounds, short dt)
+{
+    long now = 1000, seed = 1;
+    int phase = PHASE_OFF;
+
+    while (st->rounds < rounds) {
+        if (gC->phase == PHASE_OFF || gC->phase == PHASE_LOBBY) {
+            Session_Init(0x0A000002UL, "b", 1,
+                         (unsigned long)(seed++ * 7919 + level * 97 +
+                                         map * 31 + players));
+            gC->bots = (unsigned char)(players - 1);
+            gC->botLevel = (unsigned char)level;
+            gC->mapId = (unsigned char)map;
+            gC->bestOf = 5;
+            gC->autopilot = (unsigned char)!idle;
+            gC->now = now;
+            Session_EnterLobby();
+            gC->ready = 1;
+            phase = PHASE_LOBBY;
+        }
+        now += dt;
+        Session_Tick(now, dt);
+        ForgetFlames();
+        if (gC->phase == PHASE_SCORE && phase == PHASE_PLAY)
+            EndOfRound(gC->playStart);
+        if (gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH)
+            Session_Continue();
+        phase = gC->phase;
+        gC->events = 0;
+    }
+}
+
+static int ByValue(const void *a, const void *b)
+{
+    return *(const short *)a - *(const short *)b;
+}
+
+static void Row(const char *label, Stats *s)
+{
+    long deaths = s->kills + s->selfKills + s->crushed;
+
+    qsort(s->secs, (size_t)s->n, sizeof(s->secs[0]), ByValue);
+    printf("%-16s %4d %4d %4d  %4ld%% %4ld%% %4ld%% %4ld%%  %4ld%% %4ld%% "
+           "%4ld%%  %5.1f\n", label,
+           s->secs[s->n / 10], s->secs[s->n / 2], s->secs[s->n * 9 / 10],
+           100 * s->band / s->rounds, 100 * s->walls / s->rounds,
+           100 * s->reached / s->rounds, 100 * s->draws / s->rounds,
+           100 * s->kills / (deaths ? deaths : 1),
+           100 * s->selfKills / (deaths ? deaths : 1),
+           100 * s->crushed / (deaths ? deaths : 1),
+           (double)s->crates / (double)s->rounds);
+}
+
+static void Add(Stats *sum, const Stats *s)
+{
+    long i;
+
+    sum->rounds += s->rounds;
+    sum->draws += s->draws;
+    sum->walls += s->walls;
+    sum->kills += s->kills;
+    sum->selfKills += s->selfKills;
+    sum->crushed += s->crushed;
+    sum->reached += s->reached;
+    sum->band += s->band;
+    sum->crates += s->crates;
+    for (i = 0; i < s->n && sum->n < LENGTHS; i++)
+        sum->secs[sum->n++] = s->secs[i];
+}
+
+int main(void)
+{
+    static const char *kLevel[3] = { "easy", "normal", "hard" };
+    static Stats cell, sum, whole;
+    const char *e;
+    long rounds = 200;
+    short dt = 2;
+    int level, map, players;
+    char label[32];
+
+    if ((e = getenv("BALANCE_ROUNDS")) != 0) rounds = atol(e);
+    if ((e = getenv("BALANCE_DT")) != 0) dt = (short)atoi(e);
+    idle = (e = getenv("BALANCE_IDLE")) != 0 && atoi(e);
+    printf("%ld rounds a row, %d ticks a frame, %s\n", rounds, dt,
+           idle ? "one idle human" : "bots only");
+    printf("                 seconds (p10/50/90)  bombs  wall  s.d. draw   "
+           "deaths by            crates\n");
+    printf("level map players                    45-100  ends  seen        "
+           "rival  self  wall    left\n");
+    for (level = 0; level < 3; level++) {
+        memset(&whole, 0, sizeof(whole));
+        for (players = 2; players <= 4; players++) {
+            memset(&sum, 0, sizeof(sum));
+            for (map = 0; map < MAP_COUNT; map++) {
+                memset(&cell, 0, sizeof(cell));
+                st = &cell;
+                gC->phase = PHASE_OFF;
+                Play(level, map, players, rounds, dt);
+                sprintf(label, "%-6s %d %d", kLevel[level], map, players);
+                Row(label, &cell);
+                Add(&sum, &cell);
+                Add(&whole, &cell);
+            }
+            sprintf(label, "%-6s all %d", kLevel[level], players);
+            Row(label, &sum);
+        }
+        sprintf(label, "%-6s total", kLevel[level]);
+        Row(label, &whole);
+    }
+    return 0;
+}

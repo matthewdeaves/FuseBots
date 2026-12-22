@@ -41,6 +41,13 @@ test_sim: test_sim.c $(RULES) ../include/core.h
 soak: test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 ./test_sim
 
+# How rounds between bots go, per level, map and player count (not in check).
+balance: balance_sim
+	./balance_sim
+
+balance_sim: balance.c $(RULES) ../include/core.h
+	$(CC) $(CFLAGS) -O2 -o $@ balance.c $(RULES)
+
 test_frameplan: test_frameplan.c ../src/frameplan.c ../include/frameplan.h
 	$(CC) $(CFLAGS) -o $@ test_frameplan.c ../src/frameplan.c
 
@@ -77,6 +84,6 @@ check: $(BINS)
 	fi
 
 clean:
-	rm -f $(BINS)
+	rm -f $(BINS) balance_sim
 
-.PHONY: all check soak clean
+.PHONY: all check soak balance clean
