@@ -1920,7 +1920,7 @@ static short Baseline(short size)
 static void UiPascal(const char *text, Str255 out)
 {
     short n = 0;
-    while (text[n] != 0 && n < 255) {
+    while (n < 255 && text[n] != 0) {
         out[n + 1] = (unsigned char)text[n];
         n++;
     }
