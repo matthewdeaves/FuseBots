@@ -52,7 +52,12 @@ void Screens_TransitionTo(ScreenState newScreen)
 
 void Screens_Redraw(void)
 {
-    Enter(gGame.currentScreen);
+    switch (gGame.currentScreen) {
+    case SCREEN_LOADING: Loading_Redraw(); break;
+    case SCREEN_MENU:    Menu_Redraw();    break;
+    case SCREEN_LOBBY:   Lobby_Redraw();   break;
+    case SCREEN_GAME:    Game_Redraw();    break;
+    }
 }
 
 short Screens_Iris(void)
@@ -205,6 +210,7 @@ void Screens_Update(void)
     FollowSession();
     Sounds();
     Anim_Tick(gC, gGame.deltaTicks);
+    Anim_Count(Session_Countdown());
 }
 
 void Screens_Draw(void)

@@ -55,9 +55,15 @@ void Anim_Shake(short *dx, short *dy);
 /* How high the HUD draws a slot's number: stat 0 bombs, 1 range, 2 speed. */
 int Anim_HudLift(int slot, int stat);
 
-/* The start count. Returns ANIM_BANNER_* and how far above its resting
- * place to draw it. It never holds anything up. */
-enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO };
+/* The start count. Anim_Count is told Session_Countdown() once a frame
+ * (3, 2, 1 while counting, 0 otherwise) and returns 1 when a new number has
+ * appeared, for a sound. Anim_Banner returns ANIM_BANNER_* (ANIM_BANNER_ONE
+ * + count - 1 for a number) and how far above its resting place to draw it.
+ * It never holds anything up. */
+#define ANIM_COUNT_MAX  3
+enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO,
+       ANIM_BANNER_ONE, ANIM_BANNER_TWO, ANIM_BANNER_THREE };
+int Anim_Count(int count);
 int Anim_Banner(short *lift);
 
 /* ---- Transitions ---- */
