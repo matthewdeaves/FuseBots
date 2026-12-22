@@ -8,13 +8,17 @@ reduce.py -- turn the supersampled renders into the three tiers.
 import os
 import struct
 
+import random
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 import flame
 import se_art
 import se_pics
-from common import (A, GFX, SHEET_ORDER, blank_sheet, dilate, load_render, player_put, put, resize)
+import sparks
+from common import (A, BIG_POSES, GFX, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
+                    resize)
 
 MAGENTA = (255, 0, 255)
 INK = (22, 16, 34)
@@ -104,49 +108,75 @@ def rendered_tiles(t):
 _fitted = {}
 
 
-def actor_render(c, pose):
-    """(image, cell width, cell height): the render has a margin left, right
-    and below the cell (scene.py, ACTOR_MARGIN)."""
-    im = load_render("actor_%d_%02d" % (c, pose))
-    w = int(round(im.width / 1.25))
-    return im, w, w * 3 // 2
+ACTOR_MARGIN = 0.35         # the render's margin all round, in cells (scene.py)
 
 
-def fitted_actor(c, pose):
-    """The render of a bomber, enlarged about its feet to fill the cell. Each
-    character has one size for standing, walking and idling; a wide pose takes
-    what still fits."""
-    if not _fitted:
-        def box(cc, pp):
-            im, w, _ = actor_render(cc, pp)
-            b = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
-            m = (im.width - w) // 2
-            return (b[0] - m, b[1], b[2] - m, b[3])
+def actor_render(name):
+    """(image, cell width, cell height, flames in the image's pixels)."""
+    im = load_render(name)
+    w = int(round(im.width / (1 + 2 * ACTOR_MARGIN)))
+    flames = [(x * im.width, y * im.height, r * im.width) for x, y, r in sparks.load(name)]
+    return im, w, w * 3 // 2, flames
 
-        for cc in range(A["ART_COLOURS"]):
-            boxes = {pp: box(cc, pp) for pp in range(A["ART_POSES"])}
-            _, w, h = actor_render(cc, 0)
-            foot = max(boxes[pp][3] for pp in range(A["ART_POSE_IDLE"]))
 
-            base = min(foot, 0.97 * h)
+def extent(name):
+    """The box of everything in a render, flames included, x from the middle."""
+    im, w, _, flames = actor_render(name)
+    b = list(im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox())
+    for x, y, r in flames:
+        reach = 1.1 * r       # the flame's body; its flying bits may be trimmed
+        b = [min(b[0], x - reach), min(b[1], y - reach), max(b[2], x + reach), max(b[3], y + reach)]
+    return (b[0] - im.width / 2.0, b[1], b[2] - im.width / 2.0, b[3])
 
-            def fit(b):
-                half = max(w / 2 - b[0], b[2] - w / 2)
-                return min(0.47 * w / half, (base - 0.02 * h) / max(1, foot - b[1]),
-                           0.97 * h / (b[3] - b[1]))
 
-            walk = min(1.24, min(fit(boxes[pp]) for pp in range(A["ART_POSE_DEATH"])))
-            for pp in range(A["ART_POSES"]):
-                k = min(walk, fit(boxes[pp]))
-                # a pose that reaches below the feet line is lifted, not shrunk
-                oy = min(base - foot * k, 0.99 * h - boxes[pp][3] * k)
-                _fitted[cc, pp] = (k, oy)
-    k, oy = _fitted[c, pose]
-    src, w, h = actor_render(c, pose)
+def fit_colour(c):
+    """One size for every pose the bomber is whole and on its feet in (standing,
+    walking, idling, dancing), so that it never shrinks between them; the death
+    and the arrival, which throw things about, may be smaller if they must.
+    Feet in the middle, moved only as far as the cell needs."""
+    boxes = [extent("actor_%d_%02d" % (c, p)) for p in range(A["ART_POSES"])]
+    _, w, h, _ = actor_render("actor_%d_00" % c)
+    base = max(b[3] for b in boxes[:A["ART_POSE_IDLE"]])         # the feet, in the render
+    base_cell = min(base - ACTOR_MARGIN * w, 0.97 * h)              # and in the cell
+
+    def fit(b):
+        return min(0.87 * w / (b[2] - b[0]), 0.93 * h / (b[3] - b[1]))
+
+    upright = list(range(A["ART_POSE_DEATH"])) + list(range(A["ART_POSE_WIN"], A["ART_POSE_SPAWN"]))
+    size = min([1.24] + [fit(boxes[p]) for p in upright])
+    for p, b in enumerate(boxes):
+        k = min(size, fit(b))
+        dx = max(0.0, 0.065 * w - (w / 2 + k * b[0])) - max(0.0, (w / 2 + k * b[2]) - 0.935 * w)
+        oy = base_cell - base * k
+        oy += max(0.0, 0.04 * h - (oy + k * b[1])) - max(0.0, (oy + k * b[3]) - 0.99 * h)
+        _fitted[c, p] = (k, dx, oy)
+
+
+def fitted_actor(c, pose, big_render=False):
+    """A bomber placed in its cell: (image, flames as (x, y, r) in its pixels)."""
+    if (c, pose) not in _fitted:
+        fit_colour(c)
+    k, dx, oy = _fitted[c, pose]
+    name = "%s_%d_%02d" % ("big" if big_render else "actor", c, pose)
+    src, w, h, flames = actor_render(name)
+    if big_render:              # the same pose rendered twice as fine
+        dx, oy = 2 * dx, 2 * oy
     big = resize(src, (int(round(src.width * k)), int(round(src.height * k))))
+    left, top = int(round((w - big.width) / 2.0 + dx)), int(round(oy))
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    out.paste(big, (int(round((w - big.width) / 2.0)), int(round(oy))))
-    return out
+    out.paste(big, (left, top))
+    return out, [(left + x * k, top + y * k, r * k) for x, y, r in flames]
+
+
+def burn(im, flames, fitted, seed, soft, n=1):
+    """The flames of a fitted pose, drawn on the finished cell of that pose."""
+    for x, y, r in flames:
+        x, y, r = x * im.width / fitted.width, y * im.height / fitted.height, r * im.width / fitted.width
+        if soft:
+            sparks.soft(im, x, y, r, seed)
+        else:
+            sparks.pixel(im, x, y, seed, n)
+    return im
 
 
 def rendered_players(t):
@@ -154,7 +184,8 @@ def rendered_players(t):
     size = (t, t * 3 // 2)
     for c in range(A["ART_COLOURS"]):
         for p in range(A["ART_POSES"]):
-            im = resize(fitted_actor(c, p), size)
+            fitted, flames = fitted_actor(c, p)
+            im = resize(fitted, size)
             if t >= 64:
                 im = outline(punch(im, 1.08, 1.08, 50), 1.4)
                 # the contact shadow shrinks while a dancer is off the floor
@@ -168,7 +199,33 @@ def rendered_players(t):
                     im = shadow
             else:
                 im = hard_outline(punch(im, 1.18, 1.2, 140))
+            burn(im, flames, fitted, 97 * c + p, t >= 64)
             player_put(s, t, c, p, im)
+    return s
+
+
+def rendered_bigbots(t):
+    s = blank_sheet("bigbots", t)
+    bt = t * big_scale(t)
+    size = (bt, bt * 3 // 2)
+    for c in range(A["ART_COLOURS"]):
+        for i, p in enumerate(BIG_POSES):
+            fitted, flames = fitted_actor(c, p, True)
+            im = resize(fitted, size)
+            if t >= 64:
+                im = outline(punch(im, 1.06, 1.08, 40), 2.0)
+                box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
+                lift = 1.0
+                if p >= A["ART_POSE_WIN"]:
+                    lift = max(0.6, 1.0 - max(0, size[1] - bt * 0.12 - box[3]) / (bt * 0.5))
+                shadow = contact_shadow(size, bt * 0.5, size[1] - bt * 0.14, bt * 0.33 * lift,
+                                        bt * 0.12 * lift, 120)
+                shadow.alpha_composite(im)
+                im = shadow
+            else:
+                im = hard_outline(punch(im, 1.12, 1.15, 100))
+            burn(im, flames, fitted, 97 * c + p, t >= 64, 2)
+            put(s, "bigbots", t, i, c, im)
     return s
 
 
@@ -236,10 +293,81 @@ def rendered_shield(t):
     return s
 
 
+def portrait(c, t):
+    """The head and its flame, cropped so that all of both fills the square."""
+    src = load_render("icon_%d" % c)
+    flames = [(x * src.width, y * src.height, r * src.width) for x, y, r in sparks.load("icon_%d" % c)]
+    box = list(src.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox())
+    for x, y, r in flames:
+        reach = 1.45 * r
+        box = [min(box[0], x - reach), min(box[1], y - reach), max(box[2], x + reach), max(box[3], y + reach)]
+    side = max(box[2] - box[0], box[3] - box[1]) * (1.08 if t >= 64 else 1.12)
+    left = int(round((box[0] + box[2] - side) / 2.0))
+    top = int(round((box[1] + box[3] - side) / 2.0))
+    n = int(round(side))
+    fitted = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    fitted.paste(src, (-left, -top))
+    im = finish(resize(fitted, (t, t)), t)
+    return burn(im, [(x - left, y - top, r) for x, y, r in flames], fitted, 11 + c, t >= 64)
+
+
+def flat_icon(kind, t):
+    """The trophy and the computer player: flat, bold shapes on a 24-unit grid,
+    which stay readable at the size the panels draw them."""
+    n = t * 8
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    u = n / 24.0
+    ink = (24, 18, 40, 255)
+
+    def q(*v):
+        return [c * u for c in v]
+
+    def rect(x0, y0, x1, y1, col, r=0.6):
+        d.rounded_rectangle(q(x0, y0, x1, y1), radius=r * u, fill=col)
+
+    def poly(pts, col):
+        d.polygon([(x * u, y * u) for x, y in pts], fill=col)
+
+    if kind == "trophy":
+        gold, light, dark = (248, 184, 32, 255), (255, 232, 130, 255), (188, 116, 16, 255)
+        for x0, a0, a1 in ((1.5, 60, 290), (14.0, 250, 120)):
+            d.arc(q(x0, 3.0, x0 + 8.5, 11.5), a0, a1, fill=gold, width=int(2.2 * u))
+        poly([(5.5, 3), (18.5, 3), (17.6, 9), (15, 12.6), (13, 13.6), (11, 13.6), (9, 12.6), (6.4, 9)], gold)
+        poly([(14.5, 4), (18.3, 4), (17.4, 9), (14.6, 12.4)], dark)
+        rect(4.5, 1.5, 19.5, 4.2, light, 1.0)
+        rect(7.6, 5.0, 9.6, 10.4, light, 1.0)
+        rect(10.4, 13, 13.6, 17.4, dark, 0.2)
+        rect(10.4, 13, 12.0, 17.4, gold, 0.2)
+        rect(7.0, 16.8, 17.0, 19.2, gold)
+        rect(5.0, 18.8, 19.0, 22.6, (120, 66, 30, 255), 0.8)
+        rect(9.0, 20.0, 15.0, 21.4, light, 0.3)
+    else:                       # a robot head with an antenna
+        shell, shade = (232, 240, 255, 255), (150, 168, 210, 255)
+        rect(10.9, 3.5, 13.1, 8, shade, 0.2)
+        d.ellipse(q(9.2, 0.8, 14.8, 6.4), fill=(255, 92, 60, 255))
+        for x in (1.2, 19.3):
+            rect(x, 11, x + 3.5, 17.5, (255, 196, 48, 255), 1.0)
+        rect(3.6, 7, 20.4, 22.4, shell, 3.5)
+        rect(3.6, 19, 20.4, 22.4, shade, 2.0)
+        for x in (6.0, 13.2):
+            d.ellipse(q(x, 10.2, x + 4.8, 15.4), fill=ink)
+            d.ellipse(q(x + 1.0, 11.0, x + 2.6, 12.6), fill=(90, 230, 255, 255))
+        rect(8, 17, 16, 18.8, ink, 0.6)
+    im = resize(im, (t, t))
+    return outline(im, 1.4) if t >= 64 else hard_outline(im)
+
+
 def rendered_icons(t):
     s = blank_sheet("icons", t)
     for i in range(A["ART_ICONS"]):
-        put(s, "icons", t, i, 0, finish(resize(load_render("icon_%d" % i), (t, t)), t))
+        if i < A["ART_COLOURS"]:
+            im = portrait(i, t)
+        elif i in (A["ART_ICON_TROPHY"], A["ART_ICON_BOT"]):
+            im = flat_icon("trophy" if i == A["ART_ICON_TROPHY"] else "bot", t)
+        else:
+            im = finish(resize(load_render("icon_%d" % i), (t, t)), t)
+        put(s, "icons", t, i, 0, im)
     return s
 
 
@@ -319,6 +447,7 @@ def rendered_sheets(t):
         "icons": rendered_icons(t),
         "fx": rendered_fx(t),
         "shield": rendered_shield(t),
+        "bigbots": rendered_bigbots(t),
     }
 
 
@@ -429,11 +558,40 @@ def write_bmp(path, img):
         f.write(head + data)
 
 
+def dusk(field):
+    """The sky behind the title's garden: deep blue to a warm horizon, stars,
+    and a soft light behind the logo."""
+    w, h = field.size
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    at = yy / h
+    stops = ((0.0, (14, 16, 48)), (0.11, (40, 34, 96)), (0.19, (110, 62, 128)), (0.245, (236, 128, 100)),
+             (1.0, (236, 128, 100)))
+    sky = np.zeros((h, w, 3), np.float32)
+    for k in range(3):
+        sky[..., k] = np.interp(at, [s[0] for s in stops], [s[1][k] for s in stops])
+    glow = np.exp(-(((xx - 0.45 * w) / (0.36 * w)) ** 2 + ((yy - 0.14 * h) / (0.13 * h)) ** 2))
+    sky += glow[..., None] * (np.array((150, 100, 90), np.float32) * 0.75)
+    img = Image.fromarray(np.clip(sky, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img, "RGBA")
+    rnd = random.Random(9)
+    u = w / 640.0
+    for _ in range(90):
+        x, y = rnd.uniform(0, w), rnd.uniform(0, 0.17 * h) ** 1.0
+        r = u * rnd.choice((0.5, 0.7, 0.7, 1.0, 1.5))
+        a = int(255 * max(0.25, 1.0 - y / (0.2 * h)))
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 244, 220, a))
+    img = img.convert("RGBA")
+    img.alpha_composite(field)
+    return img
+
+
 def main():
     for sub in ("sdl", "colour", "se"):
         os.makedirs(os.path.join(GFX, sub), exist_ok=True)
 
-    title = load_render("title")
+    title = dusk(load_render("title"))
+    for i, (x, y, r) in enumerate(sparks.load("title")):
+        sparks.soft(title, x * title.width, y * title.height, r * title.width, 5 + i)
     back = load_render("backdrop")
 
     sdl = rendered_sheets(64)
