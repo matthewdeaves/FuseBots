@@ -62,6 +62,7 @@ static int tracing;
 
 /* When each machine started each round, in matches without trouble. */
 static long startedAt[ROUNDS_MAX][MAXM], countFrom[MAXM];
+static unsigned long countBy[MAXM];
 static int clean, prevPhase[MAXM];
 
 /* a cut link between two live machines, and a crashed one coming back */
@@ -216,6 +217,9 @@ static void Counting(int i)
     short num = Session_Countdown();
     long step = gC->matchRound <= 1 ? COUNT_STEP_FIRST : COUNT_STEP;
 
+    /* a better START for the same round counts again from three */
+    if (gC->startedBy != countBy[i]) countFrom[i] = 0;
+    countBy[i] = gC->startedBy;
     CHECK(num >= 0 && num <= 3, "countdown range");
     CHECK(num == 0 || gC->phase == PHASE_WAIT, "countdown only while waiting");
     if (gC->phase == PHASE_WAIT) {
@@ -322,6 +326,123 @@ static void Differs(const char *what, int round, int i, int j)
 }
 
 static void Invariants(void);
+
+/* ---- Agreement during play ---- */
+
+/* Members all noticed (5 s), two of the referee's SYNCs (4 s), margin. */
+#define CONVERGE_TICKS  600
+
+typedef struct {
+    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
+    unsigned char bombs[MAX_BOMBS][5];
+} View;
+
+static long agreedAt, worstApart, tAgreed;
+static unsigned short agreeRound;
+
+static void Look(const Core *c, View *v)
+{
+    int k;
+
+    memset(v, 0, sizeof(*v));
+    v->closed = (unsigned char)c->closed;
+    for (k = 0; k < MAP_ROWS; k++)
+        memcpy(v->tiles[k], c->map.tiles[k], MAP_COLS);
+    memcpy(v->taken, c->taken, MASK_BYTES);
+    for (k = 0; k < MAX_PLAYERS; k++) {
+        const Actor *a = &c->a[k];
+        v->alive[k] = a->alive;
+        v->held[k][0] = a->range;
+        v->held[k][1] = a->bombsMax;
+        v->held[k][2] = a->speed;
+        v->held[k][3] = a->shields;
+        v->held[k][4] = a->broken;
+        v->held[k][5] = a->pierce;
+        v->held[k][6] = a->ghost;
+    }
+    for (k = 0; k < MAX_BOMBS; k++) {
+        const CBomb *b = &c->bombs[k];
+        if (!b->on) continue;
+        v->bombs[k][0] = 1;
+        v->bombs[k][1] = b->col;
+        v->bombs[k][2] = b->row;
+        v->bombs[k][3] = b->range;
+        v->bombs[k][4] = b->pierce;
+    }
+}
+
+/* The referee closes a tile every half second and a follower hears of it a
+ * trip later: close the last two for it before comparing. */
+static void CatchUp(View *behind, const View *ahead)
+{
+    int k, col, row;
+
+    if (ahead->closed - behind->closed > 2) return;
+    while (behind->closed < ahead->closed) {
+        Map_CloseCell(behind->closed++, &col, &row);
+        behind->tiles[row][col] = TILE_WALL;
+        for (k = 0; k < MAX_BOMBS; k++) {
+            if (behind->bombs[k][1] == col && behind->bombs[k][2] == row)
+                memset(behind->bombs[k], 0, sizeof(behind->bombs[k]));
+        }
+    }
+}
+
+/* The machines playing the newest round: 0 if there is nothing to compare
+ * (fewer than two, or two of them are not connected). */
+static int Playing(int *who, unsigned short *round)
+{
+    int i, j, n = 0;
+
+    for (i = 0; i < nm; i++) {
+        if (!alive[i] || cores[i].phase != PHASE_PLAY) continue;
+        if (n && (short)(cores[i].round - *round) < 0) continue;
+        if (!n || cores[i].round != *round) n = 0;
+        *round = cores[i].round;
+        who[n++] = i;
+    }
+    for (i = 0; i < n; i++) {
+        for (j = i + 1; j < n; j++) {
+            if (!linked[who[i]][who[j]]) return 0;
+        }
+    }
+    return n < 2 ? 0 : n;
+}
+
+/* While everyone is connected, all see the same actors, powers, bombs and map
+ * at some moment in every CONVERGE_TICKS of play, whatever went before. */
+static void CheckAgreement(int trouble)
+{
+    static View first, other;
+    int who[MAXM], i, n;
+    unsigned short round = 0;
+
+    n = partitioned ? 0 : Playing(who, &round);
+    if (trouble || !n || round != agreeRound) {
+        agreeRound = round;
+        agreedAt = t_now;
+        return;
+    }
+    Look(&cores[who[0]], &first);
+    for (i = 1; i < n; i++) {
+        Look(&cores[who[i]], &other);
+        CatchUp(&first, &other);
+        CatchUp(&other, &first);
+        if (memcmp(&first, &other, sizeof(first))) break;
+    }
+    if (i == n) {
+        if (t_now - agreedAt > worstApart) worstApart = t_now - agreedAt;
+        agreedAt = t_now;
+        tAgreed++;
+    } else if (t_now - agreedAt > CONVERGE_TICKS) {
+        g_fails++;
+        if (g_fails < 20)
+            printf("  FAIL: seed %lu t=%ld: machines %d and %d apart for %d "
+                   "ticks\n", seedNow, t_now, who[0], who[i], CONVERGE_TICKS);
+        agreedAt = t_now;
+    }
+}
 
 /* Drop what is on the way between two machines. */
 static void Unplug(int a, int b)
@@ -626,8 +747,15 @@ static void RunMatch(unsigned long seed)
     for (i = 0; i < nm; i++) {
         if (failAt[i] != NEVER) clean = 0;
     }
+    agreeRound = 0;
     for (; t_now < limit; t_now++) {
+        int trouble = t_now == partAt || t_now == healAt ||
+                      (back >= 0 && t_now == backAt);
+
         for (i = 0; i < nm; i++) {
+            if ((!alive[i] && joinAt[i] == t_now) ||
+                (alive[i] && failAt[i] == t_now))
+                trouble = 1;
             if (!alive[i] && joinAt[i] == t_now) Join(i);
             if (alive[i] && failAt[i] == t_now) {
                 if (cores[i].phase >= PHASE_WAIT) {
@@ -650,6 +778,7 @@ static void RunMatch(unsigned long seed)
                 else Session_Quit();
                 tLeave++;
                 leaver = -1;
+                trouble = 1;
             }
         }
         for (i = 0; i < nm; i++) {
@@ -702,6 +831,7 @@ static void RunMatch(unsigned long seed)
             if (i == late && gC->phase >= PHASE_WAIT && !gC->watching)
                 latePlayed = 1;
         }
+        if ((t_now & 3) == 0 || trouble) CheckAgreement(trouble);
         if (regroup && started && !seated) {
             /* once every machine has the new roster */
             for (i = 0; i < nm; i++) {
@@ -950,6 +1080,47 @@ static void TestQuietAtStart(void)
     CHECK_EQ(cores[1].refIdx, 0, "the quiet member is still the referee");
 }
 
+/* The referee repeats SYNC: a second copy must change nothing at all, so
+ * nothing is redrawn for it. */
+static void TestIdenticalSync(void)
+{
+    static Core once;
+    int k;
+
+    while (cores[1].phase != PHASE_PLAY && t_now < 3000) {
+        t_now++;
+        Deliver();
+        for (k = 0; k < nm; k++) {
+            Use(k);
+            Session_Tick(t_now, 1);
+        }
+    }
+    CHECK_EQ(cores[1].phase, PHASE_PLAY, "in play");
+    nq = 0;
+    Use(0);
+    Session_SendSync(Ip(1));
+    CHECK(nq == 1 && queue[0].type == MSG_SYNC, "a SYNC");
+    Use(1);
+    for (k = 0; k < 2; k++) {
+        memcpy(&once, gC, sizeof(once));
+        Session_Message(Ip(0), MSG_SYNC, queue[0].data, queue[0].len, t_now);
+    }
+    CHECK(!memcmp(&once, gC, sizeof(once)), "the second SYNC changes nothing");
+    nq = 0;
+}
+
+/* Seeds that once ended with machines apart or a live machine dropped. */
+static void Regressions(void)
+{
+    static const unsigned long kSeeds[] = {
+        518, 890, 1085, 6793, 22852, 9628, 40621
+    };
+    int i;
+
+    for (i = 0; i < (int)(sizeof(kSeeds) / sizeof(kSeeds[0])); i++)
+        RunMatch(kSeeds[i]);
+}
+
 int main(void)
 {
     const char *e;
@@ -961,7 +1132,9 @@ int main(void)
     tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
     TestDiscoveryRetry();
     TestQuietAtStart();
+    TestIdenticalSync();
     printf("test_sim\n");
+    if (!getenv("SIM_SEED")) Regressions();
     for (i = 0; i < seeds && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
@@ -978,6 +1151,8 @@ int main(void)
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
+    printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
+           tAgreed, worstApart);
     Fuzz(fuzz);
     printf("  %ld fuzzed messages\n", fuzz);
     return TEST_RESULT();
