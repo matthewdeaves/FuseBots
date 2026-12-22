@@ -17,6 +17,8 @@
 #include <string.h>
 
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
+#define LONG_STEP   10   /* a longer frame (a slow Mac) is walked in slices */
+#define SLICE_TICKS 4
 #define NUDGE       80   /* corner slide threshold, units */
 #define INTERP      4
 
@@ -290,7 +292,8 @@ static void Burn(int slot)
     Session_Send(0, MSG_HIT, m, 4);
 }
 
-static int InFlame(const Actor *a)
+/* In a flame that will still be burning `after` ticks from now. */
+static int InFlame(const Actor *a, int after)
 {
     int c, r, col, row;
 
@@ -299,7 +302,7 @@ static int InFlame(const Actor *a)
     row = a->y / UNIT;
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
-            if (gC->flameT[r][c] && Overlaps(a, c, r, HIT_INSET)) return 1;
+            if (gC->flameT[r][c] > after && Overlaps(a, c, r, HIT_INSET)) return 1;
         }
     }
     return 0;
@@ -311,7 +314,7 @@ static void CheckDeath(int slot)
     int col, row;
 
     if (!a->alive) return;
-    if (InFlame(a)) Burn(slot);
+    if (InFlame(a, 0)) Burn(slot);
     /* sudden death: crushed when a wall lands on the actor's tile */
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
@@ -811,10 +814,13 @@ static void FadeTimers(short dt)
 
     if (!gC->lit) return; /* most frames: nothing is burning */
     for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
+        /* one lit since the last frame is seen at least once */
         if (*flame)
-            *flame = (unsigned char)(*flame > dt ? *flame - dt : 0);
+            *flame = (unsigned char)(*flame > dt ? *flame - dt :
+                                     *flame == FLAME_TICKS);
         if (*crumble)
-            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt : 0);
+            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt :
+                                       *crumble == CRUMBLE_TICKS);
         left |= (unsigned char)(*flame | *crumble);
     }
     gC->lit = left != 0;
@@ -866,19 +872,65 @@ static void Control(int slot, short dt)
     Claim(slot);
 }
 
+/* A long frame, walked in slices: nothing is stepped over, a flame crossed
+ * burns, a pickup passed is taken and a bot can turn where it meant to.  The
+ * flames are still as the frame found them (FadeTimers comes after).  A bot
+ * thinks once, however long the frame; the slices only follow its path. */
+static void LongControl(int slot, short dt)
+{
+    Actor *a = &gC->a[slot];
+    int bot = a->kind == KIND_BOT || gC->autopilot;
+    signed char dx = 0, dy = 0;
+    unsigned char bomb = 0;
+    short done = 0, s;
+
+    if (InFlame(a, 0)) Burn(slot); /* one that came over the network */
+    if (bot) {
+        PROF_BEGIN(PROF_BOTS);
+        Bot_Replan(slot, dt);
+        PROF_END(PROF_BOTS);
+    }
+    while (a->alive && done < dt) {
+        s = (short)(dt - done > SLICE_TICKS ? SLICE_TICKS : dt - done);
+        if (bot) {
+            PROF_BEGIN(PROF_BOTS);
+            Bot_Steer(slot, s, &dx, &dy, &bomb);
+            PROF_END(PROF_BOTS);
+        } else {
+            dx = gC->inDx[a->localIdx & 1];
+            dy = gC->inDy[a->localIdx & 1];
+            /* dropped where the player last saw themselves */
+            bomb = (unsigned char)(done == 0 && gC->inBomb[a->localIdx & 1]);
+        }
+        done = (short)(done + s);
+        a->safeT = (short)(a->safeT > s ? a->safeT - s : 0);
+        Act(slot, s, dx, dy, bomb);
+        /* start looking for the way out now, not a long frame later */
+        if (bot && bomb) Bot_Replan(slot, 0);
+        if (InFlame(a, done)) Burn(slot);
+        if (a->alive) Claim(slot);
+    }
+}
+
 static void ActorTick(int slot, short dt, int playing)
 {
     Actor *a = &gC->a[slot];
+    int mine, sliced;
 
     if (a->kind == KIND_NONE) return;
     if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
-    if (a->safeT > 0) a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
+    mine = Session_SlotIsMine(slot);
+    sliced = mine && playing && a->alive && dt > LONG_STEP;
+    /* a sliced walk counts the shield's safe time down as it goes */
+    if (!sliced && a->safeT > 0)
+        a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
     if (!a->alive) return;
-    if (!Session_SlotIsMine(slot)) {
+    if (!mine) {
         Interpolate(a, dt);
         return;
     }
-    if (playing) Control(slot, dt);
+    if (sliced) LongControl(slot, dt);
+    else if (playing) Control(slot, dt);
     SendPosition(slot);
 }
 
@@ -913,10 +965,12 @@ void Round_Tick(short dt)
     int i;
     int playing = gC->phase == PHASE_PLAY;
     int referee = Session_IsReferee();
+    int longStep = dt > LONG_STEP;
 
-    FadeTimers(dt);
+    if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
+    if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();
     PROF_END(PROF_BOTS);

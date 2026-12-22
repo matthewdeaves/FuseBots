@@ -620,7 +620,20 @@ static void Arrive(int slot, int cell, unsigned char *bomb)
     }
 }
 
+void Bot_Replan(int slot, short dt)
+{
+    Replan(slot, &gC->bot[slot], dt);
+}
+
 void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
+               unsigned char *bomb)
+{
+    Bot_Replan(slot, dt);
+    Bot_Steer(slot, dt, dx, dy, bomb);
+}
+
+/* Follow the path: the cheap half of thinking. */
+void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
@@ -629,7 +642,6 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
 
     *dx = *dy = 0;
     *bomb = 0;
-    Replan(slot, b, dt);
 
     if (b->pos >= b->len) return;
     cell = b->path[b->pos];

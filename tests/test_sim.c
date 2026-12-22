@@ -44,6 +44,7 @@ typedef struct {
 } Snap;
 
 static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
+static int longFrames; /* SIM_LONG: one machine at 2 to 3 frames a second */
 
 /* The speed class a simulated machine joins with. */
 static int Class(int drawn)
@@ -683,6 +684,7 @@ static void RunMatch(unsigned long seed)
          * The rules have no tile size in them; positions are in units. */
         period[i] = Rnd(3) == 0 ? 6 + Rnd(5) : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
+        if (longFrames && i == 0) period[i] = 18 + Rnd(13);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
         alive[i] = 1;
@@ -1187,6 +1189,96 @@ static void TestLobbySeats(void)
     for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
 }
 
+/* One machine at 3 frames a second (a Mac SE, busy) and two at 30, each
+ * player holding a direction on a board without crates: all go as far, and
+ * all agree where everyone is. */
+static void Frames(long until, const int *dir)
+{
+    int i, s;
+
+    for (; t_now < until; ) {
+        t_now++;
+        Deliver();
+        for (i = 0; i < nm; i++) {
+            if (t_now % period[i]) continue;
+            Use(i);
+            gC->inDx[0] = 0;
+            for (s = 0; dir && s < MAX_PLAYERS; s++) {
+                if (gC->a[s].ip == Ip(i)) gC->inDx[0] = (signed char)dir[s];
+            }
+            Session_Tick(t_now, (short)period[i]);
+        }
+    }
+}
+
+static void TestSlowMachine(void)
+{
+    static const int kPeriod[3] = { 20, 2, 2 };
+    int dir[MAX_PLAYERS], x0[MAX_PLAYERS];
+    int i, s, r, c, went, moved = 0;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    memset(alive, 0, sizeof(alive));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 2;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = kPeriod[i];
+        Use(i);
+        Session_Init(Ip(i), "n", i ? 2 : 0, 99UL);
+    }
+    for (i = 0; i < nm; i++) {
+        for (s = i + 1; s < nm; s++) Connect(i, s);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    while ((cores[0].phase != PHASE_PLAY || cores[1].phase != PHASE_PLAY ||
+            cores[2].phase != PHASE_PLAY) && t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[0].phase, PHASE_PLAY, "slow machine in play");
+    for (i = 0; i < nm; i++) {
+        for (r = 0; r < MAP_ROWS; r++) {
+            for (c = 0; c < MAP_COLS; c++) {
+                if (cores[i].map.tiles[r][c] == TILE_BLOCK)
+                    cores[i].map.tiles[r][c] = TILE_FLOOR;
+            }
+        }
+    }
+    /* and without the pickups under them: a speed-up would add distance */
+    for (i = 0; i < nm; i++) memset(cores[i].taken, 0xFF, MASK_BYTES);
+    Frames(t_now + 20 - t_now % 20, 0);
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        x0[s] = cores[0].a[s].x;
+        dir[s] = x0[s] < MAP_COLS * UNIT / 2 ? 1 : -1;
+    }
+    Frames(t_now + 100, dir);
+    Frames(t_now + 100, 0);
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        const Actor *a = &cores[0].a[s];
+
+        if (a->kind == KIND_NONE) continue;
+        for (i = 0; i < nm; i++) {
+            CHECK(cores[i].a[s].x == a->x && cores[i].a[s].y == a->y &&
+                  cores[i].a[s].alive, "all agree where a player is");
+        }
+        went = a->x > x0[s] ? a->x - x0[s] : x0[s] - a->x;
+        CHECK_EQ(went, 100 * UNIT / 12, "as far as time allows");
+        moved++;
+    }
+    CHECK_EQ(moved, 3, "three players");
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1210,12 +1302,21 @@ int main(void)
     if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
     tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
     slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
+    longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
     TestDiscoveryRetry();
     TestQuietAtStart();
     TestIdenticalSync();
     TestLobbySeats();
+    TestSlowMachine();
     printf("test_sim\n");
-    if (!getenv("SIM_SEED")) Regressions();
+    if (!getenv("SIM_SEED")) {
+        Regressions();
+        /* and a share of matches with a very slow machine in them */
+        longFrames = 1;
+        for (i = 0; i < 100 && g_fails < 20; i++)
+            RunMatch((unsigned long)(5000 + i));
+        longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+    }
     for (i = 0; i < seeds && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "

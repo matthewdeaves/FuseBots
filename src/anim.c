@@ -283,10 +283,11 @@ static void TrackPlayer(const Core *c, int i, short dt)
     p->x = a->x;
     p->y = a->y;
     /* a jump (a remote machine catching up) is not a step */
-    if (a->alive && d > 0 && d <= UNIT) {
+    /* a long frame walks further at once than a short one */
+    if (a->alive && d > 0 && d <= (dt > 10 ? 4 * UNIT : UNIT)) {
         p->still = 0;
         p->moved = 1;
-        k = p->walked + d; /* d <= UNIT: a step or two past the end */
+        k = p->walked + d; /* a few strides past the end at most */
         while (k >= STRIDE) k -= STRIDE;
         p->walked = (short)k;
         p->sinceDust = (short)(p->sinceDust + d);

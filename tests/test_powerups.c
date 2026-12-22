@@ -484,6 +484,72 @@ static void test_full_sync_fits(void)
               cores[1].bombs[k].range == 2, "bomb arrives whole");
 }
 
+/* Frames as long as a Mac SE's: machine 0's player holds a direction for
+ * `ticks`, `dt` at a time.  Returns how far it went. */
+static int Hold(int dx, int ticks, short dt)
+{
+    int x0 = cores[0].a[0].x;
+
+    Use(0);
+    gC->inDx[0] = (signed char)dx;
+    gC->inDy[0] = 0;
+    for (; ticks > 0; ticks -= dt) {
+        now += dt;
+        Session_Tick(now, dt);
+    }
+    gC->inDx[0] = 0;
+    return cores[0].a[0].x - x0;
+}
+
+static void test_long_steps(void)
+{
+    int c, r, fine, coarse;
+
+    printf("test_long_steps\n");
+    Start();
+    Place(0, 1, 1);
+    fine = Hold(1, 60, 2);
+    Start();
+    Place(0, 1, 1);
+    coarse = Hold(1, 60, 30);
+    CHECK(fine > 4 * UNIT, "walked a long way");
+    CHECK_EQ(coarse, fine, "as far in two frames as in thirty");
+
+    Start();
+    Place(0, 1, 1);
+    Hold(-1, 30, 30);
+    CHECK_EQ(cores[0].a[0].x, UNIT, "not through the wall");
+    Use(0);
+    gC->map.tiles[1][3] = TILE_BLOCK;
+    Hold(1, 60, 30);
+    CHECK_EQ(cores[0].a[0].x, 2 * UNIT, "not through a crate");
+
+    /* a flame two tiles on burns out before the frame ends */
+    Start();
+    Place(0, 1, 1);
+    Flame(0, 3, 1);
+    Hold(1, 30, 30);
+    CHECK(!cores[0].a[0].alive, "a flame crossed burns");
+
+    /* one that arrived from the network just before a long frame */
+    Start();
+    Place(0, 3, 1);
+    Flame(0, 3, 1);
+    Hold(0, 30, 30);
+    CHECK(!cores[0].a[0].alive, "a flame stood in burns");
+    CHECK(cores[0].flameT[1][3] > 0, "and is seen once");
+
+    /* a pickup passed by is taken */
+    Start();
+    if (Item(PW_PIERCE, &c, &r)) {
+        cores[0].map.tiles[r][c - 1] = TILE_FLOOR;
+        cores[0].map.tiles[r][c + 1] = TILE_FLOOR;
+        Place(0, c > 1 ? c - 1 : c + 1, r);
+        Hold(c > 1 ? 1 : -1, 30, 30);
+        CHECK(MASK_GET(cores[0].taken, r * MAP_COLS + c), "taken in passing");
+    }
+}
+
 int main(void)
 {
     printf("== test_powerups ==\n");
@@ -498,5 +564,6 @@ int main(void)
     test_ghost();
     test_new_round_clears();
     test_full_sync_fits();
+    test_long_steps();
     return TEST_RESULT();
 }
