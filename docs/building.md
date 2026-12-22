@@ -29,6 +29,10 @@ tools/static-analysis.sh
    it and makes the disk image.
 3. `tools/make-classic-disks.sh` makes the floppy, startup disk and BlueSCSI
    images. It runs on Linux.
+4. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
+   classic files; add the disk image and its `.sha256`.
+5. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
+   draft, publish, then run it again: it also tries each download link.
 
 ## Watching a game's log
 

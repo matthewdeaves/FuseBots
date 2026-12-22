@@ -19,7 +19,8 @@ shift 2
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
 APP="$OUT/FuseBots.app"
 PROGRAM="$APP/Contents/MacOS/FuseBots"
-DMG="$OUT/FuseBots-$VERSION-Mac-OS-X.dmg"
+# No version in the name, so the README can link to the latest one.
+DMG="$OUT/FuseBots-Mac-OS-X.dmg"
 
 notarise() { # FILE
   local result

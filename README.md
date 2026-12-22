@@ -36,21 +36,22 @@ on, sudden death fills the edges with walls.
 
 ## Which download?
 
-| Your Mac | Get |
+| Your Mac | Download |
 |---|---|
-| Mac OS X 10.3.9 or later on PowerPC, 10.6 or later on Intel, or any Apple Silicon Mac | `FuseBots-…-Mac-OS-X.dmg` |
-| Mac SE or another black and white Mac | `FuseBots-SE-800K` floppy (`.dsk`, or `.image` for Disk Copy) |
-| Colour 68k Mac | `FuseBots-68K.bin` |
-| Power Mac with MacTCP | `FuseBots-PPC-MacTCP.bin` |
-| Power Mac with Open Transport | `FuseBots-PPC-OT.bin` |
-| BlueSCSI | `HD1_FuseBots.hda`: copy it to the SD card |
-| Mini vMac | `FuseBots-20MB.dsk` |
-
-The last two hold all four classic versions. `FuseBots PPC` is for MacTCP and
-`FuseBots PPC OT` is for Open Transport.
+| **Apple Silicon**, any macOS | [FuseBots-Mac-OS-X.dmg](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg) |
+| **Intel**, Mac OS X 10.6 or later | the same file |
+| **PowerPC**, Mac OS X 10.3.9 or later | the same file |
+| **Mac SE** or another black and white Mac | [FuseBots-SE-800K.dsk](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE-800K.dsk), or [FuseBots-SE-800K.image](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE-800K.image) for Disk Copy |
+| **Colour 68k Mac** with MacTCP | [FuseBots-68K.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-68K.bin) |
+| **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
+| **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
+| **BlueSCSI** | [HD1_FuseBots.hda](https://github.com/matthewdeaves/FuseBots/releases/latest/download/HD1_FuseBots.hda): copy it to the SD card |
+| **Mini vMac** | [FuseBots-20MB.dsk](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-20MB.dsk) |
 
 The Mac OS X app is one download for all three kinds of Mac, and Apple has
-notarised it, so a new Mac will open it.
+notarised it. The BlueSCSI and Mini vMac disks start up in System 6.0.8 and hold
+all four classic versions: `FuseBots PPC` is for MacTCP and `FuseBots PPC OT` is
+for Open Transport.
 
 ## Play together
 
