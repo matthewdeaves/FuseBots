@@ -1353,7 +1353,9 @@ static void RefereeUpkeep(void)
 void Session_Tick(long now, short dt)
 {
     gC->now = now;
-    if (now - gC->lastLobby >= LOBBY_SEND_TICKS) SendLobby();
+    if (now - gC->lastLobby >=
+        (InMatch() ? MATCH_BEAT_TICKS : LOBBY_SEND_TICKS))
+        SendLobby();
     Liveness();
     if (Stalled()) Session_LeaveMatch();
 

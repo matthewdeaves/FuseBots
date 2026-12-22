@@ -47,6 +47,8 @@
 #define SUSPECT_TICKS       120
 #define STALL_TICKS         900  /* in a match, nothing from the referee */
 #define LOBBY_SEND_TICKS    60
+#define MATCH_BEAT_TICKS    30  /* oftener in a match: a run of lost UDP LOBBYs
+                                 * must not look like a dead machine */
 #define LOBBY_FORGET_TICKS  600  /* ten lost datagrams in a row */
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
