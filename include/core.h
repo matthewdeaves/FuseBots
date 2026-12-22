@@ -201,6 +201,7 @@ typedef struct {
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
+    unsigned char lit;           /* flameT or crumbleT may be nonzero */
     short         closed;        /* sudden death tiles closed */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
 
