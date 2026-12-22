@@ -1,20 +1,89 @@
---- a/src/video/cocoa/SDL_cocoawindow.m	2026-12-22 18:37:38.052278151 +0000
-+++ b/src/video/cocoa/SDL_cocoawindow.m	2026-12-22 18:37:38.090889716 +0000
-@@ -1321,8 +1321,15 @@
+--- a/src/video/cocoa/SDL_cocoawindow.m	2026-12-22 19:22:35.052519725 +0000
++++ b/src/video/cocoa/SDL_cocoawindow.m	2026-12-22 22:21:13.714963720 +0000
+@@ -58,7 +58,30 @@
+ - (void)sendEvent:(NSEvent *)event;
+ @end
+ 
++/* Mac OS X 10.3-10.5 cannot change a window's style, and replacing the window
++   loses the picture (or crashes). There the window keeps its title bar in full
++   screen, placed just above the screen. */
++static BOOL
++CanChangeStyle(void)
++{
++    return [NSWindow instancesRespondToSelector:@selector(setStyleMask:)];
++}
++
+ @implementation SDLWindow
++- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen
++{
++    if (!CanChangeStyle()) {
++        /* AppKit 10.4 passes a nil screen here. */
++        NSScreen *on = screen ? screen : [NSScreen mainScreen];
++        NSSize content = [self contentRectForFrameRect:frameRect].size;
++        NSSize full = [on frame].size;
++        if (on && content.width >= full.width && content.height >= full.height) {
++            return frameRect;
++        }
++    }
++    return [super constrainFrameRect:frameRect toScreen:screen];
++}
++
+ - (BOOL)canBecomeKeyWindow
+ {
+     return YES;
+@@ -131,7 +154,7 @@
+ {
+     unsigned int style;
+ 
+-    if (window->flags & SDL_WINDOW_FULLSCREEN) {
++    if ((window->flags & SDL_WINDOW_FULLSCREEN) && CanChangeStyle()) {
+         style = NSBorderlessWindowMask;
+     } else {
+         if (window->flags & SDL_WINDOW_BORDERLESS) {
+@@ -1377,7 +1400,7 @@
+         if ([nswindow respondsToSelector: @selector(setStyleMask:)]) {
+             [nswindow performSelector: @selector(setStyleMask:) withObject: (id)NSBorderlessWindowMask];
+         } else {
+-            nswindow = Cocoa_RebuildWindow(data, nswindow, NSBorderlessWindowMask);
++            [nswindow setShowsResizeIndicator:NO];
+         }
+     } else {
+         rect.origin.x = window->windowed.x;
+@@ -1389,7 +1412,7 @@
+         if ([nswindow respondsToSelector: @selector(setStyleMask:)]) {
+             [nswindow performSelector: @selector(setStyleMask:) withObject: (id)(uintptr_t)GetWindowStyle(window)];
+         } else {
+-            nswindow = Cocoa_RebuildWindow(data, nswindow, GetWindowStyle(window));
++            [nswindow setShowsResizeIndicator:(window->flags & SDL_WINDOW_RESIZABLE) ? YES : NO];
+         }
      }
  
-     [data->listener close];
--    data->nswindow = [[SDLWindow alloc] initWithContentRect:[[nswindow contentView] frame] styleMask:style backing:NSBackingStoreBuffered defer:NO screen:[nswindow screen]];
--    [data->nswindow setContentView:[nswindow contentView]];
-+    /* The old window must let go of the view before the new one takes it, or
-+       closing the old window frees a view that is still in use (Mac OS X 10.4). */
-+    NSView *view = [[nswindow contentView] retain];
-+    NSView *empty = [[NSView alloc] initWithFrame:[view frame]];
-+    data->nswindow = [[SDLWindow alloc] initWithContentRect:[view frame] styleMask:style backing:NSBackingStoreBuffered defer:NO screen:[nswindow screen]];
-+    [nswindow setContentView:empty];
-+    [empty release];
-+    [data->nswindow setContentView:view];
-+    [view release];
-     /* See comment in SetupWindowData. */
-     [data->nswindow setOneShot:NO];
-     [data->listener listen:data];
+@@ -1399,8 +1422,12 @@
+     }
+ 
+     s_moveHack = 0;
+-    [nswindow setContentSize:rect.size];
+-    [nswindow setFrameOrigin:rect.origin];
++    if (CanChangeStyle()) {
++        [nswindow setContentSize:rect.size];
++        [nswindow setFrameOrigin:rect.origin];
++    } else {
++        [nswindow setFrame:[nswindow frameRectForContentRect:rect] display:YES];
++    }
+     s_moveHack = SDL_GetTicks();
+ 
+     /* When the window style changes the title is cleared */
+--- a/src/timer/unix/SDL_systimer.c	2026-12-22 23:00:40.126226631 +0000
++++ b/src/timer/unix/SDL_systimer.c	2026-12-22 23:00:40.144255728 +0000
+@@ -105,7 +105,10 @@
+                                                  start_ts.tv_nsec) / 1000000;
+ #elif defined(__APPLE__)
+         uint64_t now = mach_absolute_time();
+-        ticks = (((now - start_mach) * mach_base_info.numer) / mach_base_info.denom) / 1000000;
++        /* On PowerPC numer is about 1e9, so (elapsed * numer) overflows 64
++           bits after a few minutes and the ticks start again near zero. */
++        ticks = (Uint32)(uint64_t)((double)(now - start_mach) *
++                 mach_base_info.numer / mach_base_info.denom / 1000000.0);
+ #endif
+     } else {
+         struct timeval now;
