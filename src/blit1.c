@@ -87,6 +87,29 @@ void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
     if ((end - first) & 1) dst[end - 1] = src[end - 1];
 }
 
+short Iris_Half(short radius, short dy)
+{
+    long left;
+    long root = 0;
+    long bit = 1L << 22;
+
+    if (dy < 0) dy = (short)-dy;
+    if (dy >= radius) return 0;
+    left = (long)radius * radius - (long)dy * dy;
+    /* integer square root: shifts and adds, no divide */
+    while (bit > left) bit >>= 2;
+    while (bit != 0) {
+        if (left >= root + bit) {
+            left -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (short)root;
+}
+
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
                   short *start, short *len)
 {

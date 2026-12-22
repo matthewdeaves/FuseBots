@@ -112,6 +112,8 @@ static int   gNeedRebuild = FALSE;
 static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
 static int   gFullPresent = TRUE;
+static short gShakeX = 0;               /* the field on screen is moved */
+static short gShakeY = 0;
 
 static HudState gHud;
 static int   gHudValid = FALSE;
@@ -918,29 +920,42 @@ static void DrawCell(short which, short col, short row, short x, short y,
     }
 }
 
-/* A sprite over the field: draw it and remember which tiles it covered. */
+/* Something was drawn over this part of the field: show it this frame and
+ * restore it the next. */
+static void MarkArea(short l, short t, short r, short b)
+{
+    short ts = gGame.tileSize;
+    short c, row, c1, r1;
+
+    if (r <= 0 || b <= 0) return;
+    c1 = (short)((r - 1) / ts);
+    r1 = (short)((b - 1) / ts);
+    if (c1 >= gCols) c1 = (short)(gCols - 1);
+    if (r1 >= gRows) r1 = (short)(gRows - 1);
+    for (row = (short)(t < 0 ? 0 : t / ts); row <= r1; row++) {
+        for (c = (short)(l < 0 ? 0 : l / ts); c <= c1; c++) {
+            gDrawn[row][c] = 1;
+            gDirty[row][c] = 1;
+        }
+    }
+}
+
+/* A sprite over the field, or anywhere on a screen. */
 static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
-    short ts = gGame.tileSize;
-    short c, r, c1, r1;
 
     if (!gReady) return;
     PROF_BEGIN(PROF_SPRITES);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
-    DrawCell(which, col, row, x, y, gGame.playWidth, gGame.playHeight,
+    DrawCell(which, col, row, x, y,
+             gScreenInWork ? gGame.winWidth : gGame.playWidth,
+             gScreenInWork ? gGame.winHeight : gGame.playHeight,
              TRUE, FALSE);
     if (!gGame.isMacSE) RestorePort(&save);
-
-    c1 = (short)((x + gSheet[which].cellW - 1) / ts);
-    r1 = (short)((y + gSheet[which].cellH - 1) / ts);
-    if (c1 >= gCols) c1 = (short)(gCols - 1);
-    if (r1 >= gRows) r1 = (short)(gRows - 1);
-    for (r = (short)(y < 0 ? 0 : y / ts); r <= r1; r++) {
-        for (c = (short)(x < 0 ? 0 : x / ts); c <= c1; c++) {
-            gDrawn[r][c] = 1;
-            gDirty[r][c] = 1;
-        }
+    if (!gScreenInWork) {
+        MarkArea(x, y, (short)(x + gSheet[which].cellW),
+                 (short)(y + gSheet[which].cellH));
     }
     PROF_END(PROF_SPRITES);
 }
@@ -1263,6 +1278,51 @@ static void PresentEnd(const Present *p)
     SetPort(p->savePort);
 }
 
+/* Part of the field, moved by the shake and kept inside the field. */
+static void PresentField(const Present *p, short l, short t, short r, short b)
+{
+    Rect from, to;
+
+    if (gShakeX == 0 && gShakeY == 0) {
+        PresentRect(p, l, t, r, b);
+        return;
+    }
+    if (l + gShakeX < 0) l = (short)-gShakeX;
+    if (t + gShakeY < 0) t = (short)-gShakeY;
+    if (r + gShakeX > gGame.playWidth) r = (short)(gGame.playWidth - gShakeX);
+    if (b + gShakeY > gGame.playHeight) {
+        b = (short)(gGame.playHeight - gShakeY);
+    }
+    if (l >= r || t >= b) return;
+    SetRect(&from, l, t, r, b);
+    to = from;
+    OffsetRect(&to, gShakeX, gShakeY);
+    /* only the colour tier shakes */
+    CopyBits(WorldBits(gWorkWorld), BT_WindowCopyBitsBits(p->window),
+             &from, &to, srcCopy, NULL);
+}
+
+/* The strips the moved field leaves uncovered. */
+static void BlackEdges(void)
+{
+    short w = gGame.playWidth, h = gGame.playHeight;
+
+    ForeColor(blackColor);
+    if (gShakeX > 0) FillBox(0, 0, gShakeX, h);
+    else if (gShakeX < 0) FillBox((short)(w + gShakeX), 0, w, h);
+    if (gShakeY > 0) FillBox(0, 0, w, gShakeY);
+    else if (gShakeY < 0) FillBox(0, (short)(h + gShakeY), w, h);
+}
+
+void Renderer_SetShake(short dx, short dy)
+{
+    if (gGame.isMacSE) return;          /* a whole-field copy every frame */
+    if (dx == gShakeX && dy == gShakeY) return;
+    gShakeX = dx;
+    gShakeY = dy;
+    gFullPresent = TRUE;
+}
+
 /* The whole window: update events and screen changes. */
 void Renderer_BlitToWindow(void)
 {
@@ -1270,7 +1330,14 @@ void Renderer_BlitToWindow(void)
     Present p;
 
     if (!PresentBegin(&p, window)) return;
-    PresentRect(&p, 0, 0, gGame.winWidth, gGame.winHeight);
+    if (gScreenInWork || (gShakeX == 0 && gShakeY == 0)) {
+        PresentRect(&p, 0, 0, gGame.winWidth, gGame.winHeight);
+    } else {
+        BlackEdges();
+        NormalColours();
+        PresentField(&p, 0, 0, gGame.playWidth, gGame.playHeight);
+        PresentRect(&p, gGame.playWidth, 0, gGame.winWidth, gGame.winHeight);
+    }
     PresentEnd(&p);
 }
 
@@ -1290,7 +1357,7 @@ void Renderer_EndFrame(void)
         for (r = 0; r < gRows; r++) {
             pos = 0;
             while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
-                PresentRect(&p, (short)(start * ts), (short)(r * ts),
+                PresentField(&p, (short)(start * ts), (short)(r * ts),
                             (short)((start + len) * ts),
                             (short)((r + 1) * ts));
             }
@@ -1307,6 +1374,58 @@ void Renderer_EndFrame(void)
     memset(gDirty, 0, sizeof(gDirty));
     memset(gPanelDirty, 0, sizeof(gPanelDirty));
     PROF_END(PROF_PRESENT);
+}
+
+/* ==== Iris ==== */
+
+#define IRIS_BAND 8     /* rows painted at a time on the colour tier */
+
+/* A square on the 1-bit tier (four fills), a circle in bands on colour. */
+void Renderer_DrawIris(short cx, short cy, short step)
+{
+    PortSave save;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short farX, farY, radius;
+
+    if (!gReady || step >= RENDERER_IRIS_STEPS) return;
+    if (step < 0) step = 0;
+    farX = (short)(cx > w - cx ? cx : w - cx);
+    farY = (short)(cy > h - cy ? cy : h - cy);
+    /* reaches the far corner when fully open */
+    radius = (short)(gGame.isMacSE ? (farX > farY ? farX : farY)
+                     : farX + farY);
+    radius = (short)((long)radius * step / RENDERER_IRIS_STEPS);
+
+    EnterBuffer(&save, FALSE);
+    ForeColor(blackColor);
+    if (gGame.isMacSE) {
+        short l = (short)(cx - radius), r = (short)(cx + radius);
+        short t = (short)(cy - radius), b = (short)(cy + radius);
+        if (t > 0) FillBox(0, 0, w, t);
+        if (b < h) FillBox(0, b, w, h);
+        if (l > 0) FillBox(0, t, l, b);
+        if (r < w) FillBox(r, t, w, b);
+    } else {
+        short top;
+        for (top = 0; top < h; top = (short)(top + IRIS_BAND)) {
+            short half = Iris_Half(radius,
+                                   (short)(top + IRIS_BAND / 2 - cy));
+            short bottom = (short)(top + IRIS_BAND);
+            if (half == 0) {
+                FillBox(0, top, w, bottom);
+                continue;
+            }
+            if (cx - half > 0) FillBox(0, top, (short)(cx - half), bottom);
+            if (cx + half < w) FillBox((short)(cx + half), top, w, bottom);
+        }
+    }
+    RestorePort(&save);
+
+    if (!gScreenInWork) {   /* all of it changed, the panel too */
+        MarkArea(0, 0, gGame.playWidth, gGame.playHeight);
+        gHudValid = FALSE;
+        gFullPresent = TRUE;
+    }
 }
 
 /* ==== Text ==== */
@@ -1449,6 +1568,14 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     PortSave save;
 
     if (!gReady) return;
+    if (!gScreenInWork) {   /* over the field: outline and shadow included */
+        short w = Renderer_TextWidth(text, size);
+        short l = x;
+        if (align == UI_CENTRE) l = (short)(x - w / 2);
+        else if (align == UI_RIGHT) l = (short)(x - w);
+        MarkArea((short)(l - 2), (short)(y - 1), (short)(l + w + 2),
+                 (short)(y + Renderer_LineHeight(size) + 1));
+    }
     EnterBuffer(&save, FALSE);
     TextInPort(x, y, text, size, align, colour);
     RestorePort(&save);
@@ -1610,6 +1737,8 @@ static void DrawHudHeader(const HudState *hud, short headerH)
 
 static void DrawHudSlot(const HudSlot *slot, short top, short height)
 {
+    /* HudSlot.lift is bombs, range, speed; the icons are in sheet order */
+    static const short kLiftOf[ART_POWER_TYPES] = { 1, 0, 2 };
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
@@ -1656,8 +1785,9 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         DrawCell(SHEET_POWER, i, 0, sx, statY, right, gGame.winHeight,
                  TRUE, FALSE);
         NumberText(stat[i], num);
-        TextInPort((short)(sx + t + 1), (short)(statY + (t - small) / 2), num,
-                   UI_SMALL, UI_LEFT, UI_WHITE);
+        TextInPort((short)(sx + t + 1),
+                   (short)(statY + (t - small) / 2 - slot->lift[kLiftOf[i]]),
+                   num, UI_SMALL, UI_LEFT, UI_WHITE);
     }
 }
 
@@ -1667,6 +1797,8 @@ static int SlotSame(const HudSlot *a, const HudSlot *b)
         && a->colour == b->colour && a->isBot == b->isBot
         && a->score == b->score && a->bombs == b->bombs
         && a->range == b->range && a->speed == b->speed
+        && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
+        && a->lift[2] == b->lift[2]
         && strncmp(a->name, b->name, sizeof(a->name)) == 0;
 }
 

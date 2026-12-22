@@ -32,6 +32,10 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y,
 void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
                 short end);
 
+/* Half the width of a circle of this radius, dy rows from its centre;
+ * 0 outside it. radius up to 2000. */
+short Iris_Half(short radius, short dy);
+
 /* Next run of set cells in row[0..cols). Start with *pos = 0. */
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
                   short *start, short *len);

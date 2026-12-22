@@ -117,6 +117,20 @@ static void TestCopyBytes(void)
     }
 }
 
+static void TestIris(void)
+{
+    int radius, dy;
+
+    for (radius = 0; radius <= 700; radius += 7) {
+        for (dy = -720; dy <= 720; dy += 5) {
+            long w = Iris_Half((short)radius, (short)dy);
+            long rest = (long)radius * radius - (long)dy * dy;
+            if (rest <= 0) CHECK(w == 0);
+            else CHECK(w * w <= rest && (w + 1) * (w + 1) > rest);
+        }
+    }
+}
+
 static void TestRuns(void)
 {
     unsigned char row[31];
@@ -215,6 +229,7 @@ int main(void)
 {
     TestBlit();
     TestCopyBytes();
+    TestIris();
     TestRuns();
     TestClipAndLayout();
     TestSum();

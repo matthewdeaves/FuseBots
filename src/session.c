@@ -10,7 +10,7 @@
  *   LOBBY  ver, ready, colour, nlocal, class, phase|0x80 watching, map,
  *          bestOf, bots, level, yourIp32, round16                       16
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
- *          referee, scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
+ *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, slot, facing, x16, y16                               8
  *   BOMB   round16, id, slot, col, row, range                            7
@@ -240,7 +240,8 @@ static void PutStart(unsigned char *m, const Seat *s, unsigned short round,
     NetWire_PutU16(m + 6, Map_Crc(mapId));
     NetWire_PutU32(m + 8, seed);
     m[12] = (unsigned char)level;
-    m[13] = 0;
+    /* who referees now: not the first seat for one who joins late */
+    m[13] = (unsigned char)(round == gC->round && InMatch() ? gC->refIdx : 0);
     memcpy(m + 14, gC->scores, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++) {
         unsigned char *p = m + 18 + i * 8;
@@ -385,8 +386,8 @@ static void ApplyStart(const unsigned char *m)
         seatClass[j] = a->cls;
         gC->nOrder++;
     }
-    gC->refIdx = 0;
-    gone = 0;
+    gC->refIdx = (unsigned char)(m[13] < gC->nOrder ? m[13] : 0);
+    gone = (unsigned char)((1 << gC->refIdx) - 1);
     gC->haveResult = 0;
     gC->matchOver = 0;
     gC->winner = WINNER_DRAW;
@@ -599,6 +600,16 @@ static void MemberGone(int idx)
     Advance(next);
 }
 
+/* A member whose own LOBBY, sent `after` ticks into the round, says it is
+ * not playing: it never got START (the leader can vanish half way through
+ * sending it) or it has dropped out without our hearing. */
+static int Absent(const Peer *p, long after)
+{
+    return (p->phase == PHASE_LOBBY || p->phase == PHASE_OFF) &&
+           p->lobbyAt && p->lobbyAt - gC->phaseStart >= after &&
+           gC->phase >= PHASE_WAIT && gC->phase <= PHASE_PLAY;
+}
+
 /* May `ip` speak as the referee? Moves the referee on if it may. */
 static int FromReferee(unsigned long ip)
 {
@@ -609,7 +620,9 @@ static int FromReferee(unsigned long ip)
     if (idx == gC->refIdx) return 1;
     if (gC->order[gC->refIdx] == gC->myIp) return 0;
     cur = FindPeer(gC->order[gC->refIdx]);
-    if (cur && gC->now - cur->lastHeard < SUSPECT_TICKS) return 0;
+    if (cur && gC->now - cur->lastHeard < SUSPECT_TICKS &&
+        !Absent(cur, LIVENESS_TICKS - LOBBY_SEND_TICKS))
+        return 0;
     Advance(idx);
     return 1;
 }
@@ -648,6 +661,7 @@ static int ValidStart(const unsigned char *m)
 
     if (m[0] != BT_PROTOCOL_VERSION || m[5] >= MAP_COUNT ||
         NetWire_GetU16(m + 6) != Map_Crc(m[5]) || m[12] > 2 ||
+        m[13] >= MAX_PLAYERS ||
         (m[4] != 1 && m[4] != 3 && m[4] != 5))
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -747,7 +761,7 @@ static void OnEnd(const unsigned char *m)
 }
 
 /* A message of the round in progress, from a machine in the match. */
-static void OnRound(unsigned long ip, int idx, unsigned char type,
+static void OnRound(unsigned long ip, unsigned char type,
                     const unsigned char *m, long len)
 {
     int slot, col, row, i;
@@ -806,9 +820,6 @@ static void OnRound(unsigned long ip, int idx, unsigned char type,
     case MSG_SYNC:
         OnSync(m, len);
         break;
-    case MSG_LEAVE:
-        MemberGone(idx);
-        break;
     default:
         break;
     }
@@ -855,7 +866,7 @@ void Session_Message(unsigned long ip, unsigned char type, const void *data,
         return;
     }
     if (NetWire_GetU16(m) != gC->round || (gone & (1 << idx))) return;
-    OnRound(ip, idx, type, m, len);
+    OnRound(ip, type, m, len);
 }
 
 void Session_PeerUp(unsigned long ip, const char *name, long now)
@@ -942,7 +953,12 @@ static void LobbyTick(void)
         return;
     }
     for (i = 0; i < MAX_PEERS; i++) {
-        if (!LobbyPeer(&gC->peers[i])) continue;
+        const Peer *p = &gC->peers[i];
+        /* just connected and not heard from yet: not alone after all */
+        if (p->used && !p->lobbyAt &&
+            gC->now - p->lastHeard < 2 * LOBBY_SEND_TICKS)
+            waiting++;
+        if (!LobbyPeer(p)) continue;
         others++;
         if (!gC->peers[i].ready) waiting++;
     }
@@ -1015,7 +1031,8 @@ static void Liveness(void)
         if (gC->order[i] == gC->myIp || (gone & (1 << i))) continue;
         p = FindPeer(gC->order[i]);
         /* a member not heard of yet gets the same five seconds */
-        if (p ? gC->now - p->lastHeard >= LIVENESS_TICKS
+        if (p ? gC->now - p->lastHeard >= LIVENESS_TICKS ||
+                    Absent(p, LIVENESS_TICKS)
               : gC->now - gC->phaseStart >= LIVENESS_TICKS)
             MemberGone(i);
     }
