@@ -199,6 +199,7 @@ typedef struct {
     long          now;
     long          phaseStart, playStart, lastLobby, lastSync, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
+    unsigned long startedBy;     /* whose START the round in progress is */
     long          refHeard;      /* last round message from the referee */
     long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
     unsigned char countShown;    /* the number last announced */

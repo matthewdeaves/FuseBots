@@ -541,6 +541,7 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
     r.seed = Random() ^ ((unsigned long)gC->now << 12);
     PutStart(m, s, &r);
     Session_Send(0, MSG_START, m, START_LEN);
+    gC->startedBy = gC->myIp;
     ApplyStart(m);
 }
 
@@ -784,6 +785,14 @@ static int JoinStart(unsigned short round, int mine)
     return mine || gC->ready;
 }
 
+/* Two machines, each believing it led, started a match at once (one had
+ * missed the other's LOBBYs): everyone takes the lower address's. */
+static int BetterStart(unsigned long ip, unsigned short round, int mine)
+{
+    return mine && gC->phase == PHASE_WAIT && gC->matchRound == 1 &&
+           ip < gC->startedBy && (short)(round - gC->round) >= 0;
+}
+
 static void OnStart(unsigned long ip, const unsigned char *m)
 {
     unsigned short round;
@@ -792,13 +801,14 @@ static void OnStart(unsigned long ip, const unsigned char *m)
     if (!ValidStart(m)) return;
     round = NetWire_GetU16(m + 1);
     mine = SeatsMe(m);
-    if (InMatch()) {
+    if (!InMatch()) {
+        if (!JoinStart(round, mine)) return;
+    } else if (!BetterStart(ip, round, mine)) {
         if ((short)(round - gC->round) <= 0 || !FromReferee(ip)) return;
         /* FromReferee may have dropped a stale watch */
         if (!InMatch()) return;
-    } else if (!JoinStart(round, mine)) {
-        return;
     }
+    gC->startedBy = ip;
     ApplyStart(m);
 }
 
