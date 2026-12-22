@@ -99,6 +99,7 @@ set(GAME_SOURCES
     src/net_wire.c
     src/sound_mac.c
     src/sndres.c
+    src/profile.c
 )
 
 # Resource files. The art and sound files are generated (tools/art); the game

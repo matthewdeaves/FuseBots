@@ -27,7 +27,7 @@ LAYERS = {
         SDL | {'renderer.h', 'input.h', 'sound.h', 'screens.h'},
         True),
     'screens': (
-        ['anim', 'screens', 'screen_menu', 'screen_lobby', 'screen_loading', 'screen_game', 'screen_score'],
+        ['anim', 'screens', 'screen_menu', 'screen_lobby', 'screen_loading', 'screen_game', 'screen_score', 'profile'],
         TOOLBOX | SDL | {'peertalk.h', 'game.h'},
         False),
     'backends': (

@@ -17,6 +17,7 @@
 #include "sdl_backend.h"
 #include "sdl_font.h"
 #include "font8x8.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
 
@@ -1735,7 +1736,9 @@ static void Present(void)
         CaptureFrame(gShotPath);
         gShotPath = NULL;
     }
+    PROF_BEGIN(PROF_PRESENT);
     SDL_RenderPresent(gSDL);
+    PROF_END(PROF_PRESENT);
 }
 
 void Renderer_EndFrame(void)
