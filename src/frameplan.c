@@ -20,34 +20,70 @@ static int Tiles(const FramePlan *p, short l, short t, short r, short b,
     return s->c0 <= s->c1 && s->r0 <= s->r1;
 }
 
-static int SpriteTiles(const FramePlan *p, const PlanSprite *q, Span *s)
+/* A sprite's span is needed several times a frame, and a 68000 divides
+ * slowly: the tile of each field pixel is looked up instead. */
+#define PIXELS      1024    /* wider than any field */
+#define BUCKETS     128     /* for finding last frame's sprites */
+
+static unsigned char gTileOf[PIXELS];
+static short gTileFor = 0;          /* the tile size gTileOf is for */
+
+static void FillTileOf(short tile)
 {
-    return Tiles(p, q->x, q->y, (short)(q->x + q->w), (short)(q->y + q->h), s);
+    short x, c = 0, n = 0;
+
+    for (x = 0; x < PIXELS; x++) {
+        gTileOf[x] = (unsigned char)(c < 255 ? c : 255);
+        if (++n == tile) {
+            n = 0;
+            c++;
+        }
+    }
+    gTileFor = tile;
 }
 
-static void MarkSpan(FramePlan *p, const Span *s)
+static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
+{
+    short l = q->x, t = q->y;
+    short r = (short)(l + q->w), b = (short)(t + q->h);
+    unsigned char c1, r1;
+
+    if (p->tile <= 0 || r <= 0 || b <= 0 || !q->w || !q->h
+        || l >= PIXELS || t >= PIXELS) {
+        s->r0 = 1;
+        s->r1 = 0;
+        s->c0 = 1;
+        s->c1 = 0;
+        return;
+    }
+    s->c0 = l > 0 ? gTileOf[l] : 0;
+    s->r0 = t > 0 ? gTileOf[t] : 0;
+    c1 = gTileOf[r > PIXELS ? PIXELS - 1 : r - 1];
+    r1 = gTileOf[b > PIXELS ? PIXELS - 1 : b - 1];
+    s->c1 = c1 < p->cols ? c1 : (unsigned char)(p->cols - 1);
+    s->r1 = r1 < p->rows ? r1 : (unsigned char)(p->rows - 1);
+}
+
+static void MarkSpan(FramePlan *p, const PlanSpan *s)
 {
     short c, r;
 
-    for (r = s->r0; r <= s->r1; r++)
-        for (c = s->c0; c <= s->c1; c++) p->dirty[r][c] = 1;
+    for (r = s->r0; r <= s->r1; r++) {
+        unsigned char *row = p->dirty[r];
+        for (c = s->c0; c <= s->c1; c++) row[c] = 1;
+    }
 }
 
-static int SpanDirty(const FramePlan *p, const Span *s)
+static int SpanDirty(const FramePlan *p, const PlanSpan *s)
 {
     short c, r;
 
-    for (r = s->r0; r <= s->r1; r++)
+    for (r = s->r0; r <= s->r1; r++) {
+        const unsigned char *row = p->dirty[r];
         for (c = s->c0; c <= s->c1; c++)
-            if (p->dirty[r][c]) return 1;
+            if (row[c]) return 1;
+    }
     return 0;
-}
-
-static void MarkSprite(FramePlan *p, const PlanSprite *q)
-{
-    Span s;
-
-    if (SpriteTiles(p, q, &s)) MarkSpan(p, &s);
 }
 
 void Plan_Reset(FramePlan *p)
@@ -66,9 +102,8 @@ void Plan_MarkArea(FramePlan *p, short l, short t, short r, short b)
     short c, row;
 
     if (!Tiles(p, l, t, r, b, &s)) return;
-    MarkSpan(p, &s);
     for (row = s.r0; row <= s.r1; row++)
-        for (c = s.c0; c <= s.c1; c++) p->over[row][c] = 1;
+        for (c = s.c0; c <= s.c1; c++) p->dirty[row][c] = p->over[row][c] = 1;
 }
 
 void Plan_Cover(FramePlan *p)
@@ -91,8 +126,13 @@ void Plan_Begin(FramePlan *p)
 
 void Plan_Add(FramePlan *p, const PlanSprite *sprite)
 {
-    if (p->count >= PLAN_SPRITES) return;
-    p->list[p->now][p->count++] = *sprite;
+    short i = p->count;
+
+    if (i >= PLAN_SPRITES) return;
+    if (p->tile != gTileFor && p->tile > 0) FillTileOf(p->tile);
+    p->list[p->now][i] = *sprite;
+    SpanOf(p, sprite, &p->span[p->now][i]);
+    p->count = (short)(i + 1);
 }
 
 static int Same(const PlanSprite *a, const PlanSprite *b)
@@ -102,39 +142,64 @@ static int Same(const PlanSprite *a, const PlanSprite *b)
         && a->w == b->w && a->h == b->h;
 }
 
-void Plan_Resolve(FramePlan *p)
+static short Bucket(const PlanSprite *q)
 {
+    return (short)((q->x ^ (q->y << 2) ^ (q->col << 4) ^ q->which)
+                   & (BUCKETS - 1));
+}
+
+/* Pairs with last frame's, keeping the order, so that two that swapped
+ * places in it count as changed: each takes the first like it that comes
+ * after the last one paired. Those passed over are gone. Last frame's are
+ * chained by what they look like, so that none is searched for in vain. */
+static void Pair(FramePlan *p)
+{
+    static short head[BUCKETS], chain[PLAN_SPRITES];
     const PlanSprite *cur = p->list[p->now];
     const PlanSprite *prev = p->list[p->now ^ 1];
-    short i, j, next = 0;   /* first of last frame's not yet paired */
-    int again;
-    Span s;
+    const PlanSpan *was = p->span[p->now ^ 1];
+    short i, j, k, b, next = 0;     /* first of last frame's not yet paired */
 
-    /* pair with last frame's, keeping the order, so that two that swapped
-     * places in it count as changed */
+    memset(head, 0xFF, sizeof(head));                   /* all -1 */
+    for (j = (short)(p->prevCount - 1); j >= 0; j--) {
+        b = Bucket(&prev[j]);
+        chain[j] = head[b];
+        head[b] = j;
+    }
     for (i = 0; i < p->count; i++) {
-        for (j = next; j < p->prevCount && !Same(&cur[i], &prev[j]); j++) {
+        b = Bucket(&cur[i]);
+        for (j = head[b]; j >= 0 && j < next; j = chain[j]) {
         }
-        if (j < p->prevCount) {
-            while (next < j) MarkSprite(p, &prev[next++]);      /* gone */
+        head[b] = j;                        /* next only grows */
+        for (k = j; k >= 0 && !Same(&cur[i], &prev[k]); k = chain[k]) {
+        }
+        if (k >= 0) {
+            while (next < k) MarkSpan(p, &was[next++]);         /* gone */
             next++;
             p->draw[i] = 0;
         } else {
-            MarkSprite(p, &cur[i]);                             /* new */
+            MarkSpan(p, &p->span[p->now][i]);                   /* new */
             p->draw[i] = 1;
         }
     }
-    while (next < p->prevCount) MarkSprite(p, &prev[next++]);
+    while (next < p->prevCount) MarkSpan(p, &was[next++]);
+}
 
+void Plan_Resolve(FramePlan *p)
+{
+    const PlanSpan *s = p->span[p->now];
+    short i;
+    int again;
+
+    Pair(p);
     /* whatever stands on a tile to be restored is drawn again, and so its
      * own tiles are restored too */
     do {
         again = 0;
         for (i = 0; i < p->count; i++) {
-            if (p->draw[i] || !SpriteTiles(p, &cur[i], &s)
-                || !SpanDirty(p, &s)) continue;
+            if (p->draw[i] || !SpanDirty(p, &s[i])) continue;
             p->draw[i] = 1;
-            MarkSpan(p, &s);
+            MarkSpan(p, &s[i]);
             again = 1;
         }
     } while (again);

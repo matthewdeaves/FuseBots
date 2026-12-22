@@ -35,7 +35,7 @@ static int      gQuitting = FALSE;
 static int      gSuspended = FALSE;     /* another application is in front */
 static int      gSoundBeforeSuspend = TRUE;
 #ifndef BT_CARBON
-static WindowPtr gBackdrop = NULL;      /* black surround, 1-bit tier only */
+static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
 #endif
 
 /*
@@ -228,9 +228,10 @@ static void DetectMachine(void)
 
 #ifndef BT_CARBON
 /*
- * The 1-bit window has no title bar: a plain box just under the menu bar.
- * Where the screen is bigger than that, a black window behind it hides the
- * desktop; on a Mac SE only a few rows below the game show.
+ * A window with no title bar (the 1-bit tier, or a screen no wider than the
+ * game) is a plain box just under the menu bar. Where the screen is bigger
+ * than that, a black window behind it hides the desktop; on a Mac SE only a
+ * few rows below the game show.
  */
 static void CreateBackdrop(const Rect *screen)
 {
@@ -267,16 +268,23 @@ static void CreateGameWindow(void)
     Rect screenRect;
     short screenW, screenH;
     short winLeft, winTop;
+    int plain = FALSE;          /* no title bar, over the backdrop */
 
     BT_GetScreenBounds(&screenRect);
     screenW = screenRect.right - screenRect.left;
     screenH = screenRect.bottom - screenRect.top;
 
     winLeft = (screenW - gGame.winWidth) / 2;
+#ifndef BT_CARBON
+    /* a document window's borders and zoom box need room beside the game */
+    plain = gGame.isMacSE || screenW < gGame.winWidth + 16;
+#endif
     if (gGame.isMacSE) {
         /* centred in what the menu bar leaves */
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
+    } else if (plain) {
+        winTop = 20;            /* clear of the Control Strip below */
     } else {
         winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
         if (winTop < 39) winTop = 39;           /* menu bar and title bar */
@@ -289,11 +297,12 @@ static void CreateGameWindow(void)
             winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
 #ifndef BT_CARBON
+    if (plain && (screenW > gGame.winWidth ||
+                  screenH - 20 > gGame.winHeight)) {
+        CreateBackdrop(&screenRect);
+    }
     if (gGame.isMacSE) {
         /* Mac SE: no Color QuickDraw, use NewWindow */
-        if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
-            CreateBackdrop(&screenRect);
-        }
         gGame.window = NewWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             plainDBox, (WindowPtr)-1L, FALSE, 0L);
@@ -302,7 +311,7 @@ static void CreateGameWindow(void)
     {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
-            noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
+            plain ? plainDBox : noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
     }
 
     if (gGame.window == NULL) {

@@ -99,24 +99,42 @@ static void TestBlit(void)
     }
 }
 
-static void TestCopyBytes(void)
+/* Every start and end in a row, several rows, against a byte at a time. */
+/* rows of the two sides differ: the SE's field is 32 bytes wide, its frame 40 */
+static void CheckCopyRect(int dstRow, int srcRow, int first, int end)
 {
-    static unsigned short a[24], b[24], c[24];
-    int first, end, i;
+    static unsigned int a[64], b[64], c[64];
+    unsigned char *got = (unsigned char *)a;
+    const unsigned char *from = (const unsigned char *)b;
+    const unsigned char *was = (const unsigned char *)c;
+    int rows = 1 + (first + end + 1) % 3;
+    int i, x, y;
 
-    for (first = 0; first < 20; first++) {
-        for (end = first; end < 40; end++) {
-            unsigned char *got = (unsigned char *)a;
-            const unsigned char *from = (const unsigned char *)b;
-            for (i = 0; i < 24; i++) {
-                a[i] = c[i] = (unsigned short)(i * 257);
-                b[i] = (unsigned short)(i * 1031 + 7);
-            }
-            Copy_Bytes(got, from, (short)first, (short)end);
-            for (i = 0; i < 48; i++) {
-                unsigned char want = (i >= first && i < end)
-                    ? from[i] : ((const unsigned char *)c)[i];
-                CHECK(got[i] == want);
+    for (i = 0; i < 64; i++) {
+        a[i] = c[i] = (unsigned int)i * 0x01010101U;
+        b[i] = (unsigned int)i * 0x9E3779B9U + 7U;
+    }
+    Copy_Rect(got, (short)dstRow, from, (short)srcRow, (short)first,
+              (short)end, (short)rows);
+    for (i = 0; i < 4 * dstRow; i++) {
+        x = i % dstRow;
+        y = i / dstRow;
+        CHECK(got[i] == (y < rows && x >= first && x < end
+                         ? from[y * srcRow + x] : was[i]));
+    }
+}
+
+static void TestCopyRect(void)
+{
+    int dstRow, srcRow, first, end;
+
+    for (dstRow = 4; dstRow <= 48; dstRow += 4) {
+        for (srcRow = 4; srcRow <= 48; srcRow += 4) {
+            int both = dstRow < srcRow ? dstRow : srcRow;
+            for (first = 0; first <= both; first++) {
+                for (end = first - 1; end <= both; end++) {
+                    CheckCopyRect(dstRow, srcRow, first, end);
+                }
             }
         }
     }
@@ -233,7 +251,7 @@ static void TestSnd(void)
 int main(void)
 {
     TestBlit();
-    TestCopyBytes();
+    TestCopyRect();
     TestIris();
     TestRuns();
     TestClipAndLayout();

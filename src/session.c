@@ -41,6 +41,7 @@ static Core sCore;
 Core *gC = &sCore;
 
 /* match state that needs no screen access */
+#define SYNC_BOMB_AGE 120
 #define gone (gC->goneMask)
 
 /* ---- Small helpers ---- */
@@ -674,6 +675,13 @@ static void MemberGone(int idx)
     Advance(next);
 }
 
+/* Only the referee says who has dropped out (its SYNC tells the rest), so
+ * that all agree.  Anyone may give up on the referee itself. */
+static int MayDrop(int idx)
+{
+    return idx == gC->refIdx || Session_IsReferee();
+}
+
 /* A member whose own LOBBY, sent `after` ticks into the round, says it is
  * not playing: it never got START (the leader can vanish half way through
  * sending it) or it has dropped out without our hearing. */
@@ -816,13 +824,20 @@ static int ValidSync(const unsigned char *m, long len)
     return n <= MAX_BOMBS && len >= SYNC_HEAD + n * 5;
 }
 
-/* Power-ups held: take whatever is better than what I know. */
-static void SyncPowers(const unsigned char *p)
+/* Power-ups held.  Only the referee grants them, so its SYNC is the truth: a
+ * grant from a referee since lost, which the new one never heard of, is taken
+ * back.  Breaks are the owner's to report: only a watcher lowers those. */
+static void SyncPowers(const unsigned char *p, int mirror)
 {
     int i;
 
     for (i = 0; i < MAX_PLAYERS; i++, p += SYNC_ACTOR) {
         Actor *a = &gC->a[i];
+        if (mirror) {
+            a->range = a->bombsMax = 1;
+            a->speed = a->pierce = a->ghost = a->shields = 0;
+            if (gC->watching && p[5] < a->broken) a->broken = p[5];
+        }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
         if (p[2] > a->speed && p[2] <= SPEED_MAX) a->speed = p[2];
@@ -834,15 +849,27 @@ static void SyncPowers(const unsigned char *p)
     }
 }
 
-static void SyncBombs(const unsigned char *p, int n)
+/* The bombs the SYNC lists and I lack.  A bomb has reached everyone long
+ * before it is SYNC_BOMB_AGE old, so the referee drops one it does not list:
+ * it has blown up, or its owner was dropped before the referee heard. */
+static void SyncBombs(const unsigned char *p, int n, int authority)
 {
+    unsigned char listed[MAX_BOMBS];
     int i;
 
+    memset(listed, 0, sizeof(listed));
     for (i = 0; i < n; i++, p += 5) {
-        if (p[0] >= MAX_BOMBS || gC->bombs[p[0]].on) continue;
+        if (p[0] >= MAX_BOMBS) continue;
+        listed[p[0]] = 1;
+        if (gC->bombs[p[0]].on) continue;
         Round_AddBomb(p[0], p[1], p[2], p[3] & 0x7F, p[3] >> 7);
         if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
             gC->bombs[p[0]].fuse = p[4];
+    }
+    for (i = 0; authority && i < MAX_BOMBS; i++) {
+        if (!listed[i] && gC->bombs[i].on &&
+            gC->bombs[i].fuse <= FUSE_TICKS - SYNC_BOMB_AGE)
+            Round_RemoveBomb(i);
     }
 }
 
@@ -854,17 +881,20 @@ static void OnSync(const unsigned char *m, long len, int authority)
 
     if (!ValidSync(m, len)) return;
     ApplyDestroyed(m + 2, authority);
-    for (i = 0; i < MASK_BYTES; i++) gC->taken[i] |= m[2 + MASK_BYTES + i];
+    for (i = 0; i < MASK_BYTES; i++) {
+        unsigned char t = m[2 + MASK_BYTES + i];
+        gC->taken[i] = (unsigned char)(authority ? t : gC->taken[i] | t);
+    }
     p = m + 2 + MASK_BYTES * 2;
     dead = *p++;
     closed = NetWire_GetU16(p);
     p += 2;
-    SyncPowers(p);
+    SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);
     ApplyDead(dead);
-    /* only a watcher lacks bombs: members hear of them from their owners */
-    if (gC->watching) SyncBombs(p, m[SYNC_HEAD - 1]);
+    /* otherwise members hear of bombs from their owners */
+    if (authority || gC->watching) SyncBombs(p, m[SYNC_HEAD - 1], authority);
 }
 
 static void OnEnd(const unsigned char *m, int authority)
@@ -1062,7 +1092,7 @@ void Session_PeerDown(unsigned long ip)
 
     if (InMatch()) {
         idx = OrderIndex(ip);
-        if (idx >= 0) MemberGone(idx);
+        if (idx >= 0 && MayDrop(idx)) MemberGone(idx);
     }
     if (p) p->used = 0;
 }
@@ -1086,13 +1116,13 @@ int Session_Leader(void)
     return Session_LeaderPeer() == 0;
 }
 
-void Session_LobbySeats(Seat *s)
+void Session_LobbySeats(Seat *seats)
 {
     const Peer *lead = Session_LeaderPeer();
 
-    memset(s, 0, MAX_PLAYERS * sizeof(*s));
-    SeatLobby(s, 0);
-    SeatBots(s, lead ? lead->bots : gC->bots);
+    memset(seats, 0, MAX_PLAYERS * sizeof(*seats));
+    SeatLobby(seats, 0);
+    SeatBots(seats, lead ? lead->bots : gC->bots);
 }
 
 int Session_MatchElsewhere(void)
@@ -1192,9 +1222,10 @@ static void LobbyTick(void)
     }
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
-        /* just connected and not heard from yet: not alone after all */
+        /* connected and not heard from yet: not alone after all.  LOBBY is
+         * UDP, so give it as long as a silent machine gets. */
         if (p->used && !p->lobbyAt &&
-            gC->now - p->lastHeard < 2 * LOBBY_SEND_TICKS)
+            gC->now - p->lastHeard < LIVENESS_TICKS)
             waiting++;
         if (!LobbyPeer(p)) continue;
         others++;
@@ -1277,7 +1308,8 @@ static void Liveness(void)
 
     for (i = 0; i < gC->nOrder && InMatch(); i++) {
         const Peer *p;
-        if (gC->order[i] == gC->myIp || (gone & (1 << i))) continue;
+        if (gC->order[i] == gC->myIp || (gone & (1 << i)) || !MayDrop(i))
+            continue;
         p = FindPeer(gC->order[i]);
         /* a member not heard of yet gets the same five seconds */
         if (p ? gC->now - p->lastHeard >= LIVENESS_TICKS ||
@@ -1307,9 +1339,12 @@ static void AdmitLateJoiners(void)
         Peer *p = &gC->peers[i];
         if (!LobbyPeer(p) || !p->ready || p->joinSent == gC->round)
             continue;
-        /* a member still in its lobby two seconds on never got START */
+        /* A member still in its lobby two seconds on never got START.  Once
+         * play has begun it is too late: a machine that restarted would
+         * come back with a fresh board; Liveness drops it instead. */
         if (OrderIndex(p->ip) >= 0 &&
-            (gC->now - gC->phaseStart < 2 * LOBBY_SEND_TICKS ||
+            (gC->phase != PHASE_WAIT ||
+             gC->now - gC->phaseStart < 2 * LOBBY_SEND_TICKS ||
              p->readyRound == gC->round ||
              (gone & (1 << OrderIndex(p->ip)))))
             continue;

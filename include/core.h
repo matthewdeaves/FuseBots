@@ -159,6 +159,8 @@ typedef struct {
     unsigned char bestBomb, escaping;
     unsigned char turn;          /* which way this search looks first */
     unsigned char press;         /* this search is out to finish a rival */
+    long          began;         /* gC->now when the search started */
+    short         age;           /* ticks since, counted on slow machines */
     unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
@@ -216,7 +218,12 @@ typedef struct {
     unsigned char inBomb[2];
 
     short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
+    unsigned char pressing;      /* this round's bots have turned hunters */
+    unsigned char dangerOk;      /* danger is this frame's ... */
+    unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
+    unsigned char danger[MAP_CELLS];  /* blasts to come (bot.c) */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 
@@ -266,6 +273,7 @@ void Round_Setup(void);
 void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
+void Round_RemoveBomb(int id);   /* gone without a blast */
 void Round_Blast(int id, int col, int row, int range,
                  const unsigned char *len);
 /* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */

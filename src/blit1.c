@@ -5,6 +5,24 @@
 #include "blit1.h"
 #include <stddef.h>
 
+/* A long of pixels at a word address. The 68000 and the PowerPC hold it in
+ * pixel order; a little-endian test host has to put the two words together. */
+#if defined(__GNUC__) && defined(__BYTE_ORDER__) \
+    && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+typedef unsigned int __attribute__((may_alias)) Pixels32;
+#define LOAD32(p)     (*(const Pixels32 *)(p))
+#define STORE32(p, v) (*(Pixels32 *)(p) = (v))
+#else
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias)) Pixels32;
+#else
+typedef unsigned int Pixels32;
+#endif
+#define LOAD32(p)     (((unsigned int)(p)[0] << 16) | (unsigned int)(p)[1])
+#define STORE32(p, v) ((p)[0] = (unsigned short)((v) >> 16), \
+                       (p)[1] = (unsigned short)(v))
+#endif
+
 /* Takes off what lies above, below or right of the surface. FALSE when
  * nothing of the cell is on it. */
 static int ClipToSurf(const Blit1Surf *dst, short x, short *y, Blit1Src *c)
@@ -32,85 +50,183 @@ static int WordsOnSurf(short word, short rowWords)
     return cols;
 }
 
-void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
+/* One cell laid out for the row loops. */
+typedef struct {
+    const unsigned short *bits, *mask;  /* mask NULL: opaque */
+    unsigned short *d;                  /* first word touched, first row */
+    short srcRowWords, dstRowWords, h, shift;
+    unsigned int wide;                  /* the w leftmost bits of the cell */
+} Rows;
+
+/* The cell ends within 32 pixels of the first word, as every cell on a tile
+ * boundary does: one long a row, two shifts. */
+static void RowsLong(const Rows *r)
 {
-    Blit1Src cell = *src;
-    const unsigned short *bits, *mask;
-    short srcRowWords, w, h;
-    unsigned short *d;
-    unsigned long wide, s, m;
-    unsigned short m0, m1, m2;
-    short word, shift;
-    int cols, use0, use1, use2;
-
-    if (!ClipToSurf(dst, x, &y, &cell)) return;
-    bits = cell.bits;
-    mask = cell.mask;
-    w = cell.w;
-    h = cell.h;
-    srcRowWords = cell.rowWords;
-
-    /* the w leftmost bits of the cell */
-    wide = w >= 32 ? 0xFFFFFFFFUL
-                   : (0xFFFFFFFFUL << (32 - w)) & 0xFFFFFFFFUL;
-    /* floor(x / 16) without relying on signed shifts; x > -32 here */
-    word = (short)((x + 32) / 16 - 2);
-    shift = (short)(x - word * 16);
-    cols = WordsOnSurf(word, dst->rowWords);
-    use0 = cols & 1;
-    use1 = cols & 2;
-    use2 = cols & 4;
-
-    d = dst->base + (long)y * dst->rowWords + word;
+    const unsigned short *bits = r->bits, *mask = r->mask;
+    unsigned short *d = r->d;
+    unsigned int wide = r->wide, m = wide, s;
+    short h = r->h, shift = r->shift;
 
     for (; h > 0; h--) {
-        s = (unsigned long)bits[0] << 16;
-        if (w > 16) s |= bits[1];
-        bits += srcRowWords;
-        m = wide;
         if (mask != NULL) {
-            unsigned long opaque = (unsigned long)mask[0] << 16;
-            if (w > 16) opaque |= mask[1];
-            m &= opaque;
-            mask += srcRowWords;
+            m = LOAD32(mask) & wide;
+            mask += r->srcRowWords;
         }
         if (m != 0) {
-            s &= m;
-            m0 = (unsigned short)(m >> (16 + shift));
-            m1 = (unsigned short)(m >> shift);
-            m2 = (unsigned short)(m << (16 - shift));
-            if (use0 && m0 != 0) {
-                d[0] = (unsigned short)((d[0] & ~m0) | (s >> (16 + shift)));
-            }
-            if (use1 && m1 != 0) {
-                d[1] = (unsigned short)((d[1] & ~m1)
-                                        | (unsigned short)(s >> shift));
-            }
-            if (use2 && m2 != 0) {
-                d[2] = (unsigned short)((d[2] & ~m2)
-                                        | (unsigned short)(s << (16 - shift)));
-            }
+            unsigned int under = ~(m >> shift);
+            s = (LOAD32(bits) & m) >> shift;
+            s |= LOAD32(d) & under;
+            STORE32(d, s);
         }
-        d += dst->rowWords;
+        bits += r->srcRowWords;
+        d += r->dstRowWords;
     }
 }
 
-void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
-                short end)
+/* It reaches into a third word: the same long, and the rest after it. */
+static void RowsSpill(const Rows *r)
 {
-    unsigned short *d;
-    const unsigned short *s;
-    short n;
+    const unsigned short *bits = r->bits, *mask = r->mask;
+    unsigned short *d = r->d;
+    unsigned int wide = r->wide, m = wide, s;
+    short h = r->h, shift = r->shift, back = (short)(16 - r->shift);
 
-    if (end <= first) return;
-    if (first & 1) {
-        dst[first] = src[first];
-        first++;
+    for (; h > 0; h--) {
+        if (mask != NULL) {
+            m = LOAD32(mask) & wide;
+            mask += r->srcRowWords;
+        }
+        if (m != 0) {
+            unsigned int under, over;
+            unsigned short last;
+
+            s = LOAD32(bits) & m;
+            under = ~(m >> shift);
+            over = (LOAD32(d) & under) | (s >> shift);
+            STORE32(d, over);
+            /* shift is 1 to 15 here, so the low word of a left shift by
+             * 16 - shift is what fell off the long */
+            last = (unsigned short)(m << back);
+            if (last != 0) {
+                d[2] = (unsigned short)((d[2] & ~last)
+                                        | (unsigned short)(s << back));
+            }
+        }
+        bits += r->srcRowWords;
+        d += r->dstRowWords;
     }
-    d = (unsigned short *)(dst + first);
-    s = (const unsigned short *)(src + first);
-    for (n = (short)((end - first) >> 1); n > 0; n--) *d++ = *s++;
-    if ((end - first) & 1) dst[end - 1] = src[end - 1];
+}
+
+/* A cell hanging off the left or right edge: word by word. */
+static void RowsEdge(const Rows *r, int cols)
+{
+    const unsigned short *bits = r->bits, *mask = r->mask;
+    unsigned short *d = r->d;
+    unsigned int wide = r->wide, m = wide, s;
+    short h = r->h, shift = r->shift;
+    int i;
+
+    for (; h > 0; h--) {
+        if (mask != NULL) {
+            m = LOAD32(mask) & wide;
+            mask += r->srcRowWords;
+        }
+        s = LOAD32(bits) & m;
+        for (i = 0; i < 3; i++) {
+            unsigned short mw, sw;
+
+            if (!(cols & (1 << i))) continue;
+            if (i == 2) {
+                mw = (unsigned short)(m << (16 - shift));
+                sw = (unsigned short)(s << (16 - shift));
+            } else {
+                short down = (short)(i == 0 ? 16 + shift : shift);
+                mw = (unsigned short)(m >> down);
+                sw = (unsigned short)(s >> down);
+            }
+            if (mw != 0) d[i] = (unsigned short)((d[i] & ~mw) | sw);
+        }
+        bits += r->srcRowWords;
+        d += r->dstRowWords;
+    }
+}
+
+void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
+{
+    Blit1Src cell = *src;
+    Rows r;
+    short word;
+
+    if (!ClipToSurf(dst, x, &y, &cell)) return;
+    r.bits = cell.bits;
+    r.mask = cell.mask;
+    r.srcRowWords = cell.rowWords;
+    r.dstRowWords = dst->rowWords;
+    r.h = cell.h;
+    r.wide = cell.w >= 32 ? 0xFFFFFFFFU : 0xFFFFFFFFU << (32 - cell.w);
+    /* floor(x / 16) without relying on signed shifts; x > -32 here */
+    word = (short)((x + 32) / 16 - 2);
+    r.shift = (short)(x - word * 16);
+    r.d = dst->base + (long)y * dst->rowWords + word;
+
+    if (word >= 0 && word + 2 <= dst->rowWords && r.shift + cell.w <= 32) {
+        RowsLong(&r);
+    } else if (word >= 0 && word + 3 <= dst->rowWords && r.shift > 0) {
+        RowsSpill(&r);
+    } else {
+        RowsEdge(&r, WordsOnSurf(word, dst->rowWords));
+    }
+}
+
+void Copy_Rect(unsigned char *dst, short dstRowBytes,
+               const unsigned char *src, short srcRowBytes,
+               short first, short end, short rows)
+{
+    short n = (short)(end - first);
+    short odd, pair, rest, fours, ones, tail, k, dstSkip, srcSkip;
+    Pixels32 *d;
+    const Pixels32 *s;
+
+    if (n <= 0 || rows <= 0) return;
+    /* a byte to get even, a word to get to a long boundary */
+    odd = (short)(first & 1);
+    rest = (short)(n - odd);
+    pair = (short)((((first + odd) & 2) && rest >= 2) ? 2 : 0);
+    rest = (short)(rest - pair);
+    tail = (short)(rest & 3);
+    fours = (short)(rest >> 4);
+    ones = (short)((rest >> 2) & 3);
+    dstSkip = (short)(dstRowBytes - n);
+    srcSkip = (short)(srcRowBytes - n);
+    dst += first;
+    src += first;
+    for (; rows > 0; rows--) {
+        if (odd) *dst++ = *src++;
+        if (pair) {
+            *(unsigned short *)dst = *(const unsigned short *)src;
+            dst += 2;
+            src += 2;
+        }
+        d = (Pixels32 *)dst;
+        s = (const Pixels32 *)src;
+        for (k = fours; k > 0; k--) {
+            *d++ = *s++;
+            *d++ = *s++;
+            *d++ = *s++;
+            *d++ = *s++;
+        }
+        for (k = ones; k > 0; k--) *d++ = *s++;
+        dst = (unsigned char *)d;
+        src = (const unsigned char *)s;
+        if (tail & 2) {
+            *(unsigned short *)dst = *(const unsigned short *)src;
+            dst += 2;
+            src += 2;
+        }
+        if (tail & 1) *dst++ = *src++;
+        dst += dstSkip;
+        src += srcSkip;
+    }
 }
 
 short Iris_Half(short radius, short dy)

@@ -131,6 +131,13 @@ static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
 static HudState gHud;
+
+/* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
+ * Slot: PANEL_ALL, PANEL_TOP and a PANEL_COUNT for each number. */
+#define PANEL_COUNT(i) (1 << (i))       /* i: the icon's order */
+#define PANEL_TOP      8                /* all above the icons */
+#define PANEL_CLOCK    8
+#define PANEL_ALL      16
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -1304,20 +1311,17 @@ static void RestoreRun(short row, short start, short len)
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        /* byte exact: the field ends in the middle of a word */
+        /* byte exact: the field ends in the middle of a word; a tile is
+         * three bytes wide */
         const unsigned char *src = (const unsigned char *)gBgBits.baseAddr
                                    + (long)row * ts * gBgBits.rowBytes;
         unsigned char *dst = (unsigned char *)gWorkBits.baseAddr
                              + (long)row * ts * gWorkBits.rowBytes;
         short first = (short)((start * ts) >> 3);
         short end = (short)(((start + len) * ts) >> 3);
-        short y;
 
-        for (y = 0; y < ts; y++) {
-            Copy_Bytes(dst, src, first, end);
-            src += gBgBits.rowBytes;
-            dst += gWorkBits.rowBytes;
-        }
+        Copy_Rect(dst, gWorkBits.rowBytes, src, gBgBits.rowBytes,
+                  first, end, ts);
         return;
     }
 #endif
@@ -1730,6 +1734,64 @@ void Renderer_BlitToWindow(void)
     PresentEnd(&p);
 }
 
+/* Where the clock is in the header. */
+static void ClockRect(short headerH, Rect *rc)
+{
+    SetRect(rc, gGame.playWidth,
+            (short)(1 + 2 * Renderer_LineHeight(UI_SMALL)),
+            gGame.winWidth, headerH);
+}
+
+/* The top of the row of icons and counts. */
+static short CountsTop(short top, short height)
+{
+    return (short)(top + height - gGame.tileSize - 1);
+}
+
+/* Room for count i, from its icon to the next; lifted, it stays inside. */
+static void CountRect(short i, short top, short height, Rect *rc)
+{
+    short x = gGame.playWidth;
+    short step = (short)((gGame.winWidth - x) / (ART_POWER_SPEED + 1));
+    short left = (short)(x + 1 + i * step);
+
+    SetRect(rc, (short)(left + gGame.tileSize), CountsTop(top, height),
+            (short)(i == ART_POWER_SPEED ? gGame.winWidth : left + step),
+            (short)(top + height));
+}
+
+static void PresentHeader(const Present *p, int parts, short headerH)
+{
+    Rect rc;
+
+    if (parts & PANEL_ALL) {
+        PresentRect(p, gGame.playWidth, 0, gGame.winWidth, headerH);
+    } else if (parts) {
+        ClockRect(headerH, &rc);
+        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
+    }
+}
+
+static void PresentSlot(const Present *p, int parts, short top, short height)
+{
+    Rect rc;
+    short i;
+
+    if (parts & PANEL_ALL) {
+        PresentRect(p, gGame.playWidth, top, gGame.winWidth,
+                    (short)(top + height));
+        return;
+    }
+    if (parts & PANEL_TOP)
+        PresentRect(p, gGame.playWidth, top, gGame.winWidth,
+                    CountsTop(top, height));
+    for (i = 0; i <= ART_POWER_SPEED; i++) {
+        if (!(parts & PANEL_COUNT(i))) continue;
+        CountRect(i, top, height, &rc);
+        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
+    }
+}
+
 void Renderer_EndFrame(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
@@ -1753,12 +1815,10 @@ void Renderer_EndFrame(void)
             }
         }
         Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
-        for (i = 0; i <= MAX_PLAYERS; i++) {
-            short top = (short)(i == 0 ? 0 : headerH + (i - 1) * slotH);
-            if (!gPanelDirty[i]) continue;
-            PresentRect(&p, gGame.playWidth, top, gGame.winWidth,
-                        (short)(top + (i == 0 ? headerH : slotH)));
-        }
+        PresentHeader(&p, gPanelDirty[0], headerH);
+        for (i = 0; i < MAX_PLAYERS; i++)
+            PresentSlot(&p, gPanelDirty[1 + i],
+                        (short)(headerH + i * slotH), slotH);
         PresentEnd(&p);
     }
     Plan_End(gPlan);
@@ -1860,7 +1920,7 @@ static short Baseline(short size)
 static void UiPascal(const char *text, Str255 out)
 {
     short n = 0;
-    while (text[n] != 0 && n < 255) {
+    while (n < 255 && text[n] != 0) {
         out[n + 1] = (unsigned char)text[n];
         n++;
     }
@@ -2111,46 +2171,58 @@ static void NumberText(short value, char *out)
     out[i] = 0;
 }
 
-static void DrawHudHeader(const HudState *hud, short headerH)
+static void DrawClock(short secondsLeft)
+{
+    char line[24];
+    short mid = (short)(gGame.playWidth
+                        + (gGame.winWidth - gGame.playWidth) / 2);
+    short n;
+
+    if (secondsLeft < 0) return;
+    NumberText((short)(secondsLeft / 60), line);
+    n = (short)strlen(line);
+    line[n++] = ':';
+    line[n++] = (char)('0' + (secondsLeft % 60) / 10);
+    line[n++] = (char)('0' + secondsLeft % 10);
+    line[n] = 0;
+    TextInPort(mid, (short)(1 + 2 * Renderer_LineHeight(UI_SMALL)), line,
+               UI_NORMAL, UI_CENTRE,
+               (short)(secondsLeft <= 30 ? UI_WARN : UI_WHITE));
+}
+
+static void DrawHudHeader(const HudState *hud, int parts, short headerH)
 {
     char line[24];
     short x = gGame.playWidth;
     short mid = (short)(x + (gGame.winWidth - x) / 2);
-    short small = Renderer_LineHeight(UI_SMALL);
-    short n;
+    Rect rc;
 
     ForeColor(blackColor);
-    FillBox(x, 0, gGame.winWidth, headerH);
-
-    /* drawn rounds are replayed, so the round can pass bestOf: two
-     * statements rather than "4 of 3" */
-    strcpy(line, "Round ");
-    NumberText(hud->round, line + 6);
-    TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
-    strcpy(line, "best of ");
-    NumberText(hud->bestOf, line + 8);
-    TextInPort(mid, (short)(1 + small), line, UI_SMALL, UI_CENTRE, UI_DIM);
-
-    if (hud->secondsLeft >= 0) {
-        NumberText((short)(hud->secondsLeft / 60), line);
-        n = (short)strlen(line);
-        line[n++] = ':';
-        line[n++] = (char)('0' + (hud->secondsLeft % 60) / 10);
-        line[n++] = (char)('0' + hud->secondsLeft % 10);
-        line[n] = 0;
-        TextInPort(mid, (short)(1 + 2 * small), line,
-                   UI_NORMAL, UI_CENTRE,
-                   (short)(hud->secondsLeft <= 30 ? UI_WARN : UI_WHITE));
+    if (parts & PANEL_ALL) {
+        FillBox(x, 0, gGame.winWidth, headerH);
+        /* drawn rounds are replayed, so the round can pass bestOf: two
+         * statements rather than "4 of 3" */
+        strcpy(line, "Round ");
+        NumberText(hud->round, line + 6);
+        TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
+        strcpy(line, "best of ");
+        NumberText(hud->bestOf, line + 8);
+        TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
+                   UI_SMALL, UI_CENTRE, UI_DIM);
+    } else {
+        ClockRect(headerH, &rc);
+        PaintRect(&rc);
     }
+    DrawClock(hud->secondsLeft);
 }
 
-/* Rounds won: the count at the panel's edge, a trophy before it. */
+/* Rounds won: the count near the panel's edge, a trophy before it. */
 static void DrawWins(short score, short top)
 {
     char num[8];
     short t = gGame.tileSize;
     short small = Renderer_LineHeight(UI_SMALL);
-    short edge = (short)(gGame.winWidth - 3);
+    short edge = (short)(gGame.winWidth - t / 4 - 2);
 
     NumberText(score, num);
     TextInPort(edge, (short)(top + 2 + (t - small) / 2), num, UI_SMALL,
@@ -2189,22 +2261,12 @@ static void DrawMarks(short marks, int pop, short x, short y)
     NormalColours();
 }
 
-static void DrawHudSlot(const HudSlot *slot, short top, short height)
+/* Face, name, trophy and marks. */
+static void DrawSlotTop(const HudSlot *slot, short top)
 {
-    /* HudSlot.lift is bombs, range, speed; the icons are in sheet order */
-    static const short kLiftOf[ART_POWER_SPEED + 1] = { 1, 0, 2 };
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
-    short small = Renderer_LineHeight(UI_SMALL);
-    short statY = (short)(top + height - t - 1);
-    short stat[ART_POWER_SPEED + 1];
-    char num[8];
-    short i;
-
-    ForeColor(blackColor);
-    FillBox(x, top, right, (short)(top + height));
-    if (!slot->active) return;
 
     Ink(0x444477UL, 0);
     FillBox((short)(x + 2), top, (short)(right - 2), (short)(top + 1));
@@ -2226,51 +2288,104 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         NormalColours();
     }
     DrawWins(slot->score, top);
-    DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4), (short)(top + 3 + small));
+    DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
+              (short)(top + 3 + Renderer_LineHeight(UI_SMALL)));
+}
 
-    stat[ART_POWER_BOMB] = slot->bombs;
-    stat[ART_POWER_FLAME] = slot->range;
-    stat[ART_POWER_SPEED] = slot->speed;
-    for (i = 0; i <= ART_POWER_SPEED; i++) {   /* the three counts */
-        short sx = (short)(x + 1 + i * ((right - x) / (ART_POWER_SPEED + 1)));
-        DrawCell(SHEET_POWER, i, 0, sx, statY, INTO_WINDOW);
-        NumberText(stat[i], num);
-        TextInPort((short)(sx + t + 1),
-                   (short)(statY + (t - small) / 2 - slot->lift[kLiftOf[i]]),
-                   num, UI_SMALL, UI_LEFT, UI_WHITE);
+/* HudSlot.lift is bombs, range, speed; the icons are in sheet order. */
+static const short kLiftOf[ART_POWER_SPEED + 1] = { 1, 0, 2 };
+
+static short CountOf(const HudSlot *slot, short i)
+{
+    if (i == ART_POWER_BOMB) return slot->bombs;
+    return i == ART_POWER_FLAME ? slot->range : slot->speed;
+}
+
+static void DrawCount(const HudSlot *slot, short i, short top, short height)
+{
+    char num[8];
+    Rect rc;
+
+    CountRect(i, top, height, &rc);
+    NumberText(CountOf(slot, i), num);
+    TextInPort((short)(rc.left + 1),
+               (short)(rc.top + (gGame.tileSize - Renderer_LineHeight(UI_SMALL))
+                       / 2 - slot->lift[kLiftOf[i]]),
+               num, UI_SMALL, UI_LEFT, UI_WHITE);
+}
+
+static void DrawHudSlot(const HudSlot *slot, int parts, short top,
+                        short height)
+{
+    short right = gGame.winWidth;
+    Rect rc;
+    short i;
+
+    ForeColor(blackColor);
+    if (parts & PANEL_ALL)
+        FillBox(gGame.playWidth, top, right, (short)(top + height));
+    else if (parts & PANEL_TOP)
+        FillBox(gGame.playWidth, top, right, CountsTop(top, height));
+    if (!slot->active) return;
+
+    if (parts & (PANEL_ALL | PANEL_TOP)) DrawSlotTop(slot, top);
+    for (i = 0; i <= ART_POWER_SPEED; i++) {
+        CountRect(i, top, height, &rc);
+        if (parts & PANEL_ALL) {
+            DrawCell(SHEET_POWER, i, 0, (short)(rc.left - gGame.tileSize),
+                     rc.top, INTO_WINDOW);
+        } else if (parts & PANEL_COUNT(i)) {
+            ForeColor(blackColor);
+            PaintRect(&rc);
+        } else {
+            continue;
+        }
+        DrawCount(slot, i, top, height);
     }
 }
 
-static int SlotSame(const HudSlot *a, const HudSlot *b)
+/* The parts of a slot that differ: 0 for none. */
+static int SlotParts(const HudSlot *a, const HudSlot *b)
 {
-    return a->active == b->active && a->alive == b->alive
-        && a->colour == b->colour && a->isBot == b->isBot
-        && a->score == b->score && a->bombs == b->bombs
-        && a->range == b->range && a->speed == b->speed
-        && a->marks == b->marks && (a->pop > 0) == (b->pop > 0)
-        && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
-        && a->lift[2] == b->lift[2]
-        && strncmp(a->name, b->name, sizeof(a->name)) == 0;
+    int parts = 0;
+    short i;
+
+    if (a->active != b->active) return PANEL_ALL;
+    if (a->alive != b->alive || a->colour != b->colour
+        || a->score != b->score || a->marks != b->marks
+        || (a->pop > 0) != (b->pop > 0)
+        || strncmp(a->name, b->name, sizeof(a->name)) != 0)
+        parts = PANEL_TOP;
+    for (i = 0; i <= ART_POWER_SPEED; i++) {
+        if (CountOf(a, i) != CountOf(b, i)
+            || a->lift[kLiftOf[i]] != b->lift[kLiftOf[i]])
+            parts |= PANEL_COUNT(i);
+    }
+    return parts;
+}
+
+static int HeaderParts(const HudState *a, const HudState *b)
+{
+    if (a->round != b->round || a->bestOf != b->bestOf) return PANEL_ALL;
+    return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
 }
 
 void Renderer_DrawHud(const HudState *hud)
 {
     PortSave save;
     short headerH, slotH, i;
-    int header;
-    int slot[MAX_PLAYERS];
+    int part[1 + MAX_PLAYERS];      /* header, slots */
     int any;
 
     if (!gReady || hud == NULL) return;
     EnterGameFrame();
 
-    header = !gPlan->hudValid || hud->round != gHud.round
-             || hud->bestOf != gHud.bestOf
-             || hud->secondsLeft != gHud.secondsLeft;
-    any = header;
+    any = part[0] = gPlan->hudValid ? HeaderParts(hud, &gHud) : PANEL_ALL;
     for (i = 0; i < MAX_PLAYERS; i++) {
-        slot[i] = !gPlan->hudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
-        any = any || slot[i];
+        part[1 + i] = gPlan->hudValid
+                          ? SlotParts(&hud->slot[i], &gHud.slot[i])
+                          : PANEL_ALL;
+        any |= part[1 + i];
     }
     if (!any) return;
 
@@ -2280,18 +2395,15 @@ void Renderer_DrawHud(const HudState *hud)
     Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
-    if (header) {
-        DrawHudHeader(&gHud, headerH);
-        gPanelDirty[0] = 1;
-    }
+    if (part[0]) DrawHudHeader(&gHud, part[0], headerH);
     for (i = 0; i < MAX_PLAYERS; i++) {
-        HudSlot shown;
-        if (!slot[i]) continue;
-        shown = gHud.slot[i];
-        shown.name[sizeof(shown.name) - 1] = 0;
-        DrawHudSlot(&shown, (short)(headerH + i * slotH), slotH);
-        gPanelDirty[1 + i] = 1;
+        gHud.slot[i].name[sizeof(gHud.slot[i].name) - 1] = 0;
+        if (part[1 + i])
+            DrawHudSlot(&gHud.slot[i], part[1 + i],
+                        (short)(headerH + i * slotH), slotH);
     }
+    for (i = 0; i <= MAX_PLAYERS; i++)
+        gPanelDirty[i] = (unsigned char)(gPanelDirty[i] | part[i]);
     RestorePort(&save);
     PROF_END(PROF_HUD);
 }
@@ -2588,7 +2700,7 @@ void Renderer_Init(void *window)
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
-    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 13 KB */
+    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 17 KB */
     if (gPlan == NULL) Fatal("no memory for the frame plan");
 
     freeBefore = FreeMem();

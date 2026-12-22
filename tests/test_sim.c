@@ -43,6 +43,14 @@ typedef struct {
     unsigned char powers[MAX_PLAYERS][4];  /* shields, broken, pierce, ghost */
 } Snap;
 
+static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
+
+/* The speed class a simulated machine joins with. */
+static int Class(int drawn)
+{
+    return slowOnly ? 0 : drawn;
+}
+
 static Core cores[MAXM];
 static int nm, cur;
 static int alive[MAXM], linked[MAXM][MAXM];
@@ -503,7 +511,7 @@ static void Restart(int i)
     for (k = 0; k < ROUNDS_MAX; k++) snap[k][i].seen = 0;
     Use(i);
     memset(gC, 0, sizeof(*gC));
-    Session_Init(Ip(i), names[i], Rnd(4), seedNow ^ 0x77UL);
+    Session_Init(Ip(i), names[i], Class(Rnd(4)), seedNow ^ 0x77UL);
     gC->now = t_now + offset[i];
     gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
     gC->autopilot = 1;
@@ -714,7 +722,7 @@ static void RunMatch(unsigned long seed)
 
     for (i = 0; i < nm; i++) {
         Use(i);
-        Session_Init(Ip(i), "m", period[i] >= 6 ? 0 : 1 + Rnd(3),
+        Session_Init(Ip(i), "m", Class(period[i] >= 6 ? 0 : 1 + Rnd(3)),
                      seed + (unsigned long)i);
         gC->now = t_now + offset[i];
         gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
@@ -1183,7 +1191,8 @@ static void TestLobbySeats(void)
 static void Regressions(void)
 {
     static const unsigned long kSeeds[] = {
-        518, 890, 1085, 6793, 22852, 9628, 40621
+        518, 890, 1085, 6793, 22852, 9628, 40621,
+        102033, 102251, 156241, 103172, 109412, 109425, 112864, 116969, 117655
     };
     int i;
 
@@ -1200,6 +1209,7 @@ int main(void)
     if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
     if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
     tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
+    slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
     TestDiscoveryRetry();
     TestQuietAtStart();
     TestIdenticalSync();

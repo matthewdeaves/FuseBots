@@ -32,6 +32,7 @@
 #define LINE_LEN        80
 #define STACK_FILL      0xA5A5A5A5UL
 #define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
+#define QUIT_AFTER_SENT 3600L   /* or one, when it goes back to who sent it */
 
 enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_DONE };
 
@@ -281,20 +282,15 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
     AddLine(text);
 }
 
-/* The report as a text file beside the program, for reading later. */
-static int SaveReport(void)
-{
 #ifndef BT_CARBON
-    static const unsigned char kName[] = "\pFuseBots Bench";
-    short ref, i;
+/* Replaces what an open file holds with the report. */
+static int WriteReport(short ref)
+{
+    short i;
     long n, cr;
     char ret = '\r';
-    OSErr err;
+    OSErr err = SetEOF(ref, 0);
 
-    err = Create(kName, 0, 'ttxt', 'TEXT');
-    if (err != noErr && err != dupFNErr) return 0;
-    if (FSOpen(kName, 0, &ref) != noErr) return 0;
-    err = SetEOF(ref, 0);
     for (i = 0; i < gLines && err == noErr; i++) {
         n = (long)strlen(gLine[i]);
         err = FSWrite(ref, &n, gLine[i]);
@@ -304,6 +300,35 @@ static int SaveReport(void)
     FSClose(ref);
     FlushVol(NULL, 0);
     return err == noErr;
+}
+#endif
+
+/* The report as a text file beside the program, for reading later. */
+static int SaveReport(void)
+{
+#ifndef BT_CARBON
+    static const unsigned char kName[] = "\pFuseBots Bench";
+    short ref;
+    OSErr err;
+
+    err = Create(kName, 0, 'ttxt', 'TEXT');
+    if (err != noErr && err != dupFNErr) return 0;
+    if (FSOpen(kName, 0, &ref) != noErr) return 0;
+    return WriteReport(ref);
+#else
+    return 0;
+#endif
+}
+
+/* LaunchAPPL's server leaves a file "out" beside the program it starts and
+ * sends it back when that quits. It is written only if it is there. */
+static int SendReport(void)
+{
+#ifndef BT_CARBON
+    short ref;
+
+    if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return 0;
+    return WriteReport(ref);
 #else
     return 0;
 #endif
@@ -315,7 +340,7 @@ static void BuildReport(const Scene *s)
     long total, contig, used, size, version = 0;
 
     gLines = 0;
-#ifdef __powerpc__
+#if defined(__powerpc__) || defined(__ppc__)
     sprintf(text, "FuseBots benchmark, PowerPC, %s, %d x %d",
 #else
     sprintf(text, "FuseBots benchmark, 68K, %s, %d x %d",
@@ -385,10 +410,10 @@ static void ShowReport(void)
     }
 }
 
-static void WaitForKey(void)
+static void WaitForKey(long wait)
 {
     EventRecord event;
-    long until = (long)TickCount() + QUIT_AFTER;
+    long until = (long)TickCount() + wait;
 
     FlushEvents(everyEvent, 0);
     ShowReport();
@@ -406,10 +431,13 @@ static void WaitForKey(void)
 /* Report, save, wait, and leave the usual way. */
 static void Finish(void)
 {
+    int sent;
+
     gState = ST_DONE;
     BuildReport(gScene);
+    sent = SendReport();
     ShowCursor();
     ReportWindow();
-    WaitForKey();
+    WaitForKey(sent ? QUIT_AFTER_SENT : QUIT_AFTER);
     Game_RequestQuit();
 }

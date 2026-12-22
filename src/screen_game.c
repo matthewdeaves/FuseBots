@@ -25,7 +25,22 @@ typedef struct {
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
 } Card;
 
+/* a cell of the floor with something to draw in it */
+typedef struct {
+    unsigned char c, r, power;   /* PW_*, PW_NONE if it only crumbles */
+} FloorCell;
+
+/* What the floor list was made from: it is made again when this changes. */
+typedef struct {
+    unsigned long seed;
+    long round;
+    unsigned char taken[MASK_BYTES];
+} FloorKey;
+
 static unsigned char gBack[MAP_ROWS][MAP_COLS];
+static FloorCell gFloor[MAP_ROWS * MAP_COLS];
+static short gFloorCount;
+static FloorKey gFloorKey;
 static Sprite gSprite[MAX_PLAYERS];
 static short gTheme;
 static int gFull;                /* redraw the whole field */
@@ -111,28 +126,44 @@ static short Marks(int slot)
                    (Round_HasGhost(slot) ? HUD_MARK_GHOST : 0));
 }
 
+/* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */
+static short HereAs(const Actor *a)
+{
+    if (a->kind == KIND_BOT || a->ip != gC->myIp) return 0;
+    return (short)(a->localIdx ? 2 : 1);
+}
+
 /* Everyone goes by their robot's name; those at this computer are marked. */
 static void SlotName(int i, char *out)
 {
+    static const char *const kHere[3] = { "", " (you)", " (you 2)" };
     const Actor *a = &gC->a[i];
 
-    sprintf(out, "%s%s", Screens_RobotName(a->colour),
-            a->kind == KIND_BOT || a->ip != gC->myIp ? ""
-            : a->localIdx ? " (you 2)" : " (you)");
+    sprintf(out, "%s%s", Screens_RobotName(a->colour), kHere[HereAs(a)]);
+}
+
+/* The same for the panel, written again only when it is someone else. */
+static void PanelName(int i, char *out)
+{
+    static short was[MAX_PLAYERS];
+    short who = (short)(gC->a[i].colour * 3 + HereAs(&gC->a[i]) + 1);
+
+    if (who == was[i]) return;
+    was[i] = who;
+    SlotName(i, out);
 }
 
 static void UpdateHud(void)
 {
-    HudState h;
+    static HudState h;               /* keeps the names between frames */
     long left;
     int i;
 
-    memset(&h, 0, sizeof(h));
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
         HudSlot *s = &h.slot[i];
-        if (a->kind == KIND_NONE) continue;
-        s->active = 1;
+        s->active = a->kind != KIND_NONE;
+        if (!s->active) continue;
         s->alive = a->alive;
         s->colour = a->colour;
         s->isBot = a->kind == KIND_BOT;
@@ -145,7 +176,7 @@ static void UpdateHud(void)
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
-        SlotName(i, s->name);
+        PanelName(i, s->name);
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
@@ -172,23 +203,48 @@ static void DrawBanner(int banner, short lift)
 }
 
 /* Take the theme and map as they are now; restore what needs restoring. */
+/* Lists the cells with a power-up or a crumbling block. A block starts to
+ * crumble as its tile turns to floor, so no cell joins without a change that
+ * SyncField sees. */
+static void ListFloor(void)
+{
+    FloorCell *f = gFloor;
+    int c, r, p;
+
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gC->map.tiles[r][c] != TILE_FLOOR) continue;
+            p = Round_Powerup(c, r);
+            if (p == PW_NONE && !gC->crumbleT[r][c]) continue;
+            f->c = (unsigned char)c;
+            f->r = (unsigned char)r;
+            f->power = (unsigned char)p;
+            f++;
+        }
+    }
+    gFloorCount = (short)(f - gFloor);
+    gFloorKey.seed = gC->seed;
+    gFloorKey.round = (long)gC->round;
+    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+}
+
 static void SyncField(void)
 {
-    int c, r;
     short theme = Map_Theme(gC->mMap);
+    int tiles = memcmp(gBack, gC->map.tiles, sizeof(gBack)) != 0;
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
         Renderer_SetTheme(theme);
         gFull = TRUE;
     }
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gBack[r][c] != gC->map.tiles[r][c]) gFull = TRUE;
-            gBack[r][c] = gC->map.tiles[r][c];
-        }
-    }
-    if (gFull) Renderer_RequestRebuildBackground();
+    if (tiles) memcpy(gBack, gC->map.tiles, sizeof(gBack));
+    /* the renderer finds the tiles that changed and marks them itself */
+    if (tiles || gFull) Renderer_RequestRebuildBackground();
+    if (tiles || gFull || gFloorKey.seed != gC->seed
+        || gFloorKey.round != (long)gC->round
+        || memcmp(gFloorKey.taken, gC->taken, sizeof(gC->taken)) != 0)
+        ListFloor();
 }
 
 static void MarkAll(void)
@@ -204,18 +260,16 @@ static void MarkAll(void)
 /* What is set into the floor: power-ups and crumbling blocks. */
 static void DrawFloor(void)
 {
-    int c, r, p;
+    const FloorCell *f = gFloor;
+    short n;
 
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            p = Round_Powerup(c, r);
-            if (p != PW_NONE)
-                Renderer_DrawPowerup((short)c, (short)r, (short)(p - 1),
-                                     (short)Anim_PowerFrame(c, r));
-            if (gC->crumbleT[r][c])
-                Renderer_DrawCrumble((short)c, (short)r,
-                                     (short)Anim_CrumbleFrame(gC, c, r));
-        }
+    for (n = gFloorCount; n > 0; n--, f++) {
+        if (f->power != PW_NONE)
+            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1),
+                                 (short)Anim_PowerFrame(f->c, f->r));
+        if (gC->crumbleT[f->r][f->c])
+            Renderer_DrawCrumble(f->c, f->r,
+                                 (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
 }
 
@@ -448,11 +502,12 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
         Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
                           UI_CENTRE, UI_DIM);
     CardTrophies(i, cx, (short)(text + small * 2), now);
-    if (won && now->over)       /* the match: a trophy drops in above */
+    if (won && now->over)       /* the match: a trophy drops in, clear of
+                                 * the head and its fuse */
         Renderer_DrawIcon((short)(cx - ts / 2),
                           (short)(bottom - ts * 3 / 2 *
                                       Renderer_ActorScale(times) -
-                                  Pixels(now->trophy) + ts / 2),
+                                  Pixels(now->trophy) - ts - 2),
                           ART_ICON_TROPHY);
 }
 
