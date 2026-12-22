@@ -110,6 +110,16 @@ static short Marks(int slot)
                    (Round_HasGhost(slot) ? HUD_MARK_GHOST : 0));
 }
 
+/* Everyone goes by their robot's name; those at this computer are marked. */
+static void SlotName(int i, char *out)
+{
+    const Actor *a = &gC->a[i];
+
+    sprintf(out, "%s%s", Screens_RobotName(a->colour),
+            a->kind == KIND_BOT || a->ip != gC->myIp ? ""
+            : a->localIdx ? " (you 2)" : " (you)");
+}
+
 static void UpdateHud(void)
 {
     HudState h;
@@ -135,11 +145,7 @@ static void UpdateHud(void)
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
-        if (a->kind == KIND_BOT)
-            strcpy(s->name, Screens_BotName(a->colour));
-        else if (a->ip == gC->myIp)
-            strcpy(s->name, a->localIdx ? "You 2" : "You");
-        else sprintf(s->name, "Player %d", i + 1);
+        SlotName(i, s->name);
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
@@ -285,19 +291,6 @@ static void DrawField(void)
 }
 
 /* ---- Score and match-over cards ---- */
-
-static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
-
-/* A bot goes by its own name, a person by their colour. */
-static void SlotName(int i, char *out)
-{
-    const Actor *a = &gC->a[i];
-
-    if (a->kind == KIND_BOT) strcpy(out, Screens_BotName(a->colour));
-    else sprintf(out, "%s%s", kColour[a->colour & 3],
-                 a->ip != gC->myIp ? ""
-                 : a->localIdx ? " (you 2)" : " (you)");
-}
 
 static void CardNow(Card *now)
 {

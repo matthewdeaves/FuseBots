@@ -93,7 +93,7 @@ typedef struct {
     short bombs;
     short range;
     short speed;        /* 0..3 steps above the start */
-    char  name[12];     /* C string, already shortened */
+    char  name[16];     /* C string, already shortened */
     short lift[3];      /* bombs, range, speed: draw the number this many
                          * game pixels higher (it just went up); 0 = rest */
     short marks;        /* HUD_MARK_* bits: what the player holds */

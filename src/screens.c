@@ -87,7 +87,7 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
-const char *Screens_BotName(short colour)
+const char *Screens_RobotName(short colour)
 {
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
 

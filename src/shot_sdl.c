@@ -42,7 +42,6 @@
 
 static void StageHud(void)
 {
-    static const char *const kName[2] = { "Player", "Guest" };
     HudState h;
     short i;
 
@@ -61,7 +60,7 @@ static void StageHud(void)
         h.slot[i].speed = (short)(i & 3);
         h.slot[i].marks = (short)(i == 3 ? 7 : (1 << i) & 7);
         SDL_strlcpy(h.slot[i].name,
-                    i < 2 ? kName[i] : Screens_BotName((short)i),
+                    Screens_RobotName(i),
                     sizeof(h.slot[i].name));
     }
     Renderer_DrawHud(&h);
