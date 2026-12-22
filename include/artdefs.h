@@ -97,6 +97,22 @@
 #define ART_PIC_BACKDROP    1   /* quiet background for lobby and scores */
 #define ART_PICS            2
 
+/* The part of the title picture left calm for the menu, in window pixels of
+ * each tier (SDL 1280x832, colour 640x416, Mac SE 512x312). The logo is part
+ * of the picture, so nothing draws the title text over it. */
+#define ART_TITLE_FREE_SDL_X     384
+#define ART_TITLE_FREE_SDL_Y     352
+#define ART_TITLE_FREE_SDL_W     512
+#define ART_TITLE_FREE_SDL_H     480
+#define ART_TITLE_FREE_COLOUR_X  192
+#define ART_TITLE_FREE_COLOUR_Y  176
+#define ART_TITLE_FREE_COLOUR_W  256
+#define ART_TITLE_FREE_COLOUR_H  240
+#define ART_TITLE_FREE_SE_X      152
+#define ART_TITLE_FREE_SE_Y      132
+#define ART_TITLE_FREE_SE_W      208
+#define ART_TITLE_FREE_SE_H      180
+
 /* The window is the 15 x 13 tile field plus a panel to its right: 5 tiles
  * wide, but 152 px on the Mac SE, where field and panel fill the 512 px
  * screen. Drawing code takes the panel as winWidth - playWidth. */

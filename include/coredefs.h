@@ -18,10 +18,10 @@
 #define MAX_GRID_ROWS   25
 
 /* Tile size is set at runtime based on screen dimensions:
- * 32x32 for 640x480+ (color Macs), 16x16 for 512x342 (Mac SE).
+ * 32x32 for 640x480+ (color Macs), 24x24 for 512x342 (Mac SE).
  * These are the defaults for color Macs. */
 #define TILE_SIZE_LARGE 32
-#define TILE_SIZE_SMALL 16
+#define TILE_SIZE_SMALL 24
 
 
 /* ---- Tile Types ---- */

@@ -170,11 +170,10 @@ static void FollowSession(void)
                                                     : SCREEN_LOBBY);
 }
 
-/* One per event, in EV_* order. The count's beep is the menu's tick, so
- * that "GO!" (SND_ROUND_START) stands apart from it. */
+/* One per event, in EV_* order. */
 static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
-    SND_MENU_MOVE };
+    SND_COUNTDOWN };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
