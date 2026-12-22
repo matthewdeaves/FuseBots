@@ -6,27 +6,33 @@
  */
 #include "raycast.h"
 
-#define TILE_AT(t, col, row)  ((t)[(row) * MAX_GRID_COLS + (col)])
-
+/* Pointer steps, not row * columns per tile: the rules run this often
+ * enough to matter on a 68000. */
 short Ray_Reach(short originCol, short originRow, short dCol, short dRow,
                 short range, short mapCols, short mapRows,
                 const unsigned char *tiles, int *hitBlockOut)
 {
-    short dist, col, row;
+    short dist, col = originCol, row = originRow;
+    short step = (short)(dRow > 0 ? MAX_GRID_COLS : dRow < 0 ? -MAX_GRID_COLS : 0);
+    const unsigned char *at;
     unsigned char t;
 
     *hitBlockOut = 0;
+    if (range <= 0) return range;
+    step = (short)(step + dCol);
+    at = tiles + (short)(originRow * MAX_GRID_COLS) + originCol;
 
     for (dist = 1; dist <= range; dist++) {
-        col = (short)(originCol + dCol * dist);
-        row = (short)(originRow + dRow * dist);
+        col = (short)(col + dCol);
+        row = (short)(row + dRow);
 
         /* Off the map stops the ray short of this step. */
         if (col < 0 || col >= mapCols || row < 0 || row >= mapRows) {
             return (short)(dist - 1);
         }
 
-        t = TILE_AT(tiles, col, row);
+        at += step;
+        t = *at;
 
         /* A wall blocks the blast without being covered. */
         if (t == TILE_WALL) {

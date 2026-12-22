@@ -216,6 +216,7 @@ typedef struct {
     unsigned char inBomb[2];
 
     short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
