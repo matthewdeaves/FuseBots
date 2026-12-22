@@ -417,43 +417,132 @@ def flames():
     return s
 
 
-# ---- power-ups: a card that bobs, with a sweeping glint
+# ---- power-ups: six emblems that differ by outline alone, bobbing and twinkling
 
-def symbol(d, kind, y):
+def _poly_mask(pts, ox=0, oy=0):
+    m = Image.new("L", (T, T), 0)
+    ImageDraw.Draw(m).polygon([(x + ox, y + oy) for x, y in pts], fill=255)
+    return np.asarray(m) > 127
+
+
+def _ellipse_mask(box):
+    m = Image.new("L", (T, T), 0)
+    ImageDraw.Draw(m).ellipse(box, fill=255)
+    return np.asarray(m) > 127
+
+
+def _bits(rows, ox, oy):
+    """A hand drawn patch: '#' in the mask at (ox, oy) on."""
+    m = np.zeros((T, T), bool)
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch == "#" and 0 <= y + oy < T and 0 <= x + ox < T:
+                m[y + oy, x + ox] = True
+    return m
+
+
+FLAMES = [
+    [(11, 0), (14, 4), (15, 7), (18, 4), (21, 10), (21, 14), (18, 18), (14, 19), (8, 19), (4, 17),
+     (2, 13), (3, 8), (6, 5), (7, 9), (9, 6)],
+    [(13, 0), (14, 5), (17, 7), (19, 5), (21, 11), (21, 14), (18, 18), (14, 19), (8, 19), (4, 17),
+     (2, 13), (3, 6), (5, 3), (7, 8), (10, 5)],
+]
+BOLT = [(10, 0), (20, 0), (15, 7), (21, 7), (5, 20), (9, 11), (3, 11)]
+CREST = [(2, 1), (8, 2), (11, 0), (12, 0), (15, 2), (21, 1), (21, 10), (17, 15), (12, 19), (11, 19),
+         (6, 15), (2, 10)]
+
+
+def emblem(kind, f, y):
+    """(body mask, black detail, white detail) for one frame, top at y."""
+    black, white = np.zeros((T, T), bool), np.zeros((T, T), bool)
     if kind == A["ART_POWER_FLAME"]:
-        d.polygon([(12, y + 3), (15, y + 7), (17, y + 6), (18, y + 12), (16, y + 16), (12, y + 17),
-                   (8, y + 16), (6, y + 12), (7, y + 8), (9, y + 10)], fill=BK)
-        d.polygon([(12, y + 10), (15, y + 13), (13, y + 16), (10, y + 15), (10, y + 13)], fill=WH)
-    elif kind == A["ART_POWER_BOMB"]:
-        d.ellipse([5, y + 6, 16, y + 17], fill=BK)
-        d.line([13, y + 7, 15, y + 4], fill=BK, width=2)
-        d.arc([7, y + 8, 12, y + 13], 180, 270, fill=WH)
-        d.line([16, y + 5, 20, y + 5], fill=BK, width=2)          # plus one
-        d.line([18, y + 3, 18, y + 7], fill=BK, width=2)
-    else:                             # speed: a bolt, as in colour
-        d.polygon([(11, y + 3), (17, y + 3), (13, y + 8), (17, y + 8), (7, y + 17),
-                   (10, y + 11), (6, y + 11)], fill=BK)
+        body = _poly_mask(FLAMES[(f // 2) % 2], 0, y)
+        core = [(12, 7), (13, 10), (16, 10), (16, 15), (13, 17), (10, 17), (7, 15), (7, 12), (10, 12)]
+        if f % 2:
+            core = [(10, 7), (12, 11), (15, 9), (16, 15), (13, 17), (10, 17), (7, 15), (8, 10)]
+        black = _poly_mask(core, 0, y)
+        white = _ellipse_mask([10, y + 13, 13, y + 16])
+    elif kind == A["ART_POWER_BOMB"]:      # a round token: little bomb and a plus
+        body = _ellipse_mask([2, y, 21, y + 19])
+        black = _ellipse_mask([5, y + 7, 14, y + 16])
+        black |= _bits(["..##", ".##.", "##.."], 11, y + 5)
+        black |= _bits([".##.", ".##.", "####", "####", ".##.", ".##."], 14, y + 10)
+        black &= ~_bits(["#..#", "....", "....", "....", "....", "#..#"], 14, y + 10)
+        white = _bits([".##", "#..", "#.."], 7, y + 9)
+        black |= _bits([["#.#", ".#.", "#.#"], [".#.", "###", ".#."]][f % 2], 14, y + 2)
+    elif kind == A["ART_POWER_SPEED"]:     # a bolt, solid
+        body = _poly_mask(BOLT, 0, y)
+        black = body.copy()
+        white = _poly_mask([(12, 2), (16, 2), (11, 9), (8, 9)], 0, y) if f % 3 != 2 else white
+        for j, row in enumerate((4, 14, 17)):
+            n = 2 + (f + j * 2) % 3
+            x0 = (1, 17, 14)[j]
+            line = np.zeros((T, T), bool)
+            line[y + row, x0:x0 + n] = True
+            body |= line
+            black |= line
+    elif kind == A["ART_POWER_SHIELD"]:    # a crest, quartered
+        body = _poly_mask(CREST, 0, y)
+        black = body & (_bits(["#" * 9] * 7, 3, y + 3) | _bits(["#" * 9] * 9, 12, y + 10))
+    elif kind == A["ART_POWER_PIERCE"]:    # a fat arrow through a broken bar
+        dx = (-1, 0, 1, 2, 1, 0)[f]
+        arrow = [(1, 4), (5, 7), (12, 7), (12, 2), (22, 10), (12, 18), (12, 13), (5, 13), (1, 16),
+                 (4, 10)]
+        body = _poly_mask(arrow, dx - 1 if dx > 0 else 0, y)
+        black = _poly_mask([(4, 9), (13, 9), (13, 7), (18, 10), (13, 13), (13, 11), (4, 11)],
+                           dx - 1 if dx > 0 else 0, y)
+        for top, n in ((0, 5), (15, 5)):           # the two halves of the bar
+            jolt = 1 if f in (2, 3) else 0
+            piece = np.zeros((T, T), bool)
+            y0 = max(0, y + top + (-jolt if top == 0 else jolt))
+            piece[y0:y0 + n, 7:11] = True
+            piece &= ~body
+            body |= piece
+            black |= piece
+    else:                                  # a ghost: round head, ragged hem
+        head = _ellipse_mask([3, y, 20, y + 17])
+        head[y + 9:, :] = False
+        trunk = np.zeros((T, T), bool)
+        trunk[y + 8:y + 17, 3:21] = True
+        body = head | trunk
+        shift = (f % 4 >= 2) * 3
+        for x in range(3, 21):
+            k = (x + shift) % 6
+            depth = (0, 1, 3, 3, 1, 0)[k]
+            body[y + 17:y + 17 + depth, x] = True
+        eye = ["###", "###", "###", "###"] if f != 4 else ["...", "...", "###", "..."]
+        look = (0, 0, 1, 1, 0, -1)[f]
+        black = _bits(eye, 7 + look, y + 5) | _bits(eye, 14 + look, y + 5)
+        black |= _bits(["##", "##"], 11 + look, y + 11)
+    return body, black, white
 
 
 def power(kind, f):
-    o = Obj()
-    d = o.d
     y = [2, 1, 0, 0, 1, 2][f]
-    d.rounded_rectangle([1, y, 22, y + 19], 4, fill=WH, outline=BK, width=2)
-    symbol(d, kind, y)
-    if f >= 3:                        # the glint crosses the card
-        off = [-8, 4, 15][f - 3]
-        a = np.asarray(o.img).copy()
-        yy, xx = np.mgrid[0:T, 0:T]
-        band = (np.abs(xx + (yy - y) - 16 - off) <= 1) & (xx > 2) & (xx < 21) & (yy > y + 1) & (yy < y + 18)
-        a[band, :3] = 255 - a[band, :3]
-        o.img = Image.fromarray(a, "RGBA")
-        o.d = d = ImageDraw.Draw(o.img)
-    if y < 2:                         # its shadow stays on the floor
-        d.line([6 + (2 - y), 23, 17 - (2 - y), 23], fill=BK)
-    else:
-        d.line([3, 23, 20, 23], fill=BK)
-    return o.done()
+    body, black, white = emblem(kind, f, y)
+    inner = _erode(body)
+    a = np.zeros((T, T, 4), np.uint8)
+    a[body] = BK
+    a[_erode(inner)] = WH
+    a[black & inner] = BK
+    a[white & inner] = WH
+    if kind == A["ART_POWER_SPEED"]:
+        a[black] = BK
+    ink = a[..., 3] > 0
+    halo = dilate(ink) & ~ink
+    a[halo] = WH
+    # a twinkle beside it: what every pickup has and no danger does
+    for k, (sx, sy) in enumerate(((2, 3), (21, 2), (21, 17))):
+        r = (0, 1, 2, 1, 0, 0)[(f + 2 * k) % 6]
+        if r and not ink[sy - 2:sy + 3, max(0, sx - 2):sx + 3].any():
+            for d in range(-r, r + 1):
+                a[sy, min(T - 1, max(0, sx + d))] = BK
+                a[min(T - 1, max(0, sy + d)), sx] = BK
+    # its shadow stays on the floor and narrows as it rises
+    inset = 6 - y
+    if not ink[23].any():
+        a[23, 2 + inset:22 - inset] = BK
+    return Image.fromarray(a, "RGBA")
 
 
 def powerups():
@@ -461,6 +550,104 @@ def powerups():
     for k in range(A["ART_POWER_TYPES"]):
         for f in range(A["ART_POWER_FRAMES"]):
             put(s, "powerups", T, k, f, power(k, f))
+    return s
+
+
+# ---- the shield: a marching rim and a glint, no fill; then it shatters
+
+SH = 36
+RIM = (12.0, 20.5, 11.3, 15.0)      # centre and radii in the cell
+
+
+def _ring(k=1.0, width=1.0):
+    """Pixels on the ellipse, and the angle of every pixel round it."""
+    cx, cy, rx, ry = RIM
+    yy, xx = np.mgrid[0:SH, 0:T] + 0.5
+    dx, dy = xx - cx, yy - cy
+    r = np.hypot(dx / (rx * k), dy / (ry * k))
+    dist = np.abs(r - 1.0) * (np.hypot(dx, dy) / np.maximum(r, 1e-3))
+    return dist <= width / 2.0, np.arctan2(-dy / ry, dx / rx)
+
+
+def _near(ang, centre):
+    return np.abs((ang - centre + np.pi) % (2 * np.pi) - np.pi)
+
+
+def _twinkle(a, x, y, r):
+    pts = [(x + d, y) for d in range(-r, r + 1)] + [(x, y + d) for d in range(-r, r + 1)]
+    m = np.zeros(a.shape[:2], bool)
+    for px, py in pts:
+        if 0 <= px < a.shape[1] and 0 <= py < a.shape[0]:
+            m[py, px] = True
+    a[dilate(m) & ~m] = WH
+    a[m] = BK
+
+
+def shield_cell(frame):
+    a = np.zeros((SH, T, 4), np.uint8)
+    cx, cy, rx, ry = RIM
+
+    yy, xx = np.mgrid[0:SH, 0:T] + 0.5
+    outside = np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1.0
+
+    def stroke(m, inner_halo=False):
+        # a white edge outside only, so the rim does not eat into the robot
+        a[dilate(m) & ~m & (a[..., 3] == 0) & (outside | inner_halo)] = WH
+        a[m] = BK
+
+    if frame < A["ART_SHIELD_BREAK"]:
+        rim, ang = _ring()
+        phase = frame / 6.0
+        dash = ((ang / (2 * np.pi) * 14 - phase) % 1.0) < 0.62
+        stroke(rim & dash)
+        # the glint: a white sickle edged in black, circling the upper side
+        at = np.radians(135) - frame * 2 * np.pi / 6
+        outer, _ = _ring(1.0, 3.4)
+        core, _ = _ring(0.99, 1.5)
+        a[outer & (_near(ang, at) < 0.52)] = BK
+        a[core & (_near(ang, at) < 0.34)] = WH
+        for k, (x, y) in enumerate(((20, 6), (3, 33), (21, 31))):
+            r = (0, 1, 2, 1, 0, 0)[(frame + 2 * k) % 6]
+            if r:
+                _twinkle(a, x, y, r)
+        return Image.fromarray(a, "RGBA")
+    k = frame - A["ART_SHIELD_BREAK"]
+    if k == 0:                       # the rim thickens and cracks run across
+        rim, ang = _ring(1.0, 1.8)
+        stroke(rim)
+        m = Image.new("L", (T, SH), 0)
+        d = ImageDraw.Draw(m)
+        hit = (7, 13)
+        for path in ([hit, (10, 9), (9, 6)], [hit, (3, 16), (2, 19)], [hit, (12, 16), (11, 21), (16, 24)],
+                     [hit, (13, 10), (19, 11)], [hit, (5, 20), (7, 26)]):
+            d.line(path, fill=255, width=1)
+        stroke(np.asarray(m) > 127, True)
+        _twinkle(a, 7, 13, 3)
+        return Image.fromarray(a, "RGBA")
+    grow = [1.0, 1.04, 1.07, 1.09, 1.10][k]
+    half = [0.0, 0.30, 0.20, 0.10, 0.0][k]
+    for i in range(8):
+        at = i * np.pi / 4 + 0.35 + (i % 3 - 1) * 0.12
+        x = cx + rx * grow * np.cos(at) * (1.0 if i % 2 else 0.94)
+        y = cy - ry * grow * np.sin(at) * (1.0 if i % 2 else 0.94) + (k - 1) * (k - 1) * 0.7
+        x, y = min(T - 2.5, max(2.5, x)), min(SH - 2.5, max(2.5, y))
+        if k < 4:                    # a tumbling sliver of the shell
+            tilt = at + np.pi / 2 + (k - 1) * (0.7 if i % 2 else -0.7)
+            n = [0, 4.0, 3.0, 2.0][k]
+            m = Image.new("L", (T, SH), 0)
+            ImageDraw.Draw(m).polygon(
+                [(x - n * np.cos(tilt), y + n * np.sin(tilt)), (x + n * np.cos(tilt), y - n * np.sin(tilt)),
+                 (x + n * 0.6 * np.cos(at), y - n * 0.6 * np.sin(at))], fill=255, outline=255)
+            stroke(np.asarray(m) > 127)
+        if (k >= 2 and (i + k) % 2 == 0) or k == 4:
+            _twinkle(a, int(x), int(y), 1 if k == 4 or i % 3 else 2)
+    return Image.fromarray(a, "RGBA")
+
+
+def shield():
+    s = blank_sheet("shield", T)
+    for f in range(A["ART_SHIELD_FRAMES"]):
+        put(s, "shield", T, f, 0, shield_cell(f))
     return s
 
 
@@ -571,4 +758,4 @@ def sheets():
     import se_actors
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
-            "powerups": powerups(), "icons": icons(players), "fx": fx()}
+            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield()}
