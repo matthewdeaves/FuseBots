@@ -575,6 +575,37 @@ static void test_watcher_clock(void)
     CHECK_EQ(now - cores[1].playStart, 2990, "a player's own clock");
 }
 
+/* A slow Mac's bot will not walk its old path into a blast that is due. */
+static int Stepped(int speedClass, int fuse)
+{
+    Bot *b;
+    signed char dx = 0, dy = 0;
+    unsigned char bomb;
+    int i;
+
+    Start();
+    Use(0);
+    gC->myClass = (unsigned char)speedClass;
+    for (i = 1; i < 8; i++) gC->map.tiles[1][i] = TILE_FLOOR;
+    Place(0, 1, 1);
+    Round_AddBomb(0, 3, 1, 1, 0);
+    gC->bombs[0].fuse = (short)fuse;
+    b = &gC->bot[0];
+    b->path[0] = (unsigned char)(MAP_COLS + 2);
+    b->len = 1;
+    b->pos = 0;
+    Bot_Steer(0, 10, &dx, &dy, &bomb);
+    return dx;
+}
+
+static void test_bot_not_rash(void)
+{
+    printf("test_bot_not_rash\n");
+    CHECK_EQ(Stepped(0, 30), 0, "holds back");
+    CHECK_EQ(Stepped(0, FUSE_TICKS), 1, "time enough");
+    CHECK_EQ(Stepped(1, 30), 1, "a fast Mac plans often enough");
+}
+
 /* Frames as long as a Mac SE's: machine 0's player holds a direction for
  * `ticks`, `dt` at a time.  Returns how far it went. */
 static int Hold(int dx, int ticks, short dt)
@@ -824,6 +855,7 @@ int main(void)
     test_new_round_clears();
     test_full_sync_fits();
     test_watcher_clock();
+    test_bot_not_rash();
     test_long_steps();
     test_blast_burns();
     test_claim_against_blast();
