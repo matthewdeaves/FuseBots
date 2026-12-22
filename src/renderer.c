@@ -2367,6 +2367,15 @@ static void EndScreenPatch(WindowPtr window)
 
     ClipWork(NULL);
     SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
+    /* off the offscreen's device before anything touches the window */
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(window);
+    } else
+#endif
+    {
+        SetGWorld(BT_WindowCGrafPort(window), GetMainDevice());
+    }
     if (PresentBegin(&p, window)) {
         for (i = 0; i < gPatchCount; i++) {
             if (SectRect(&gPatch[i], &all, &r))
