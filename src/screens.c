@@ -3,6 +3,8 @@
  * session once per frame, follows its phase, and passes on sounds.
  */
 #include "screens.h"
+#include "renderer.h"
+#include "anim.h"
 #include "core.h"
 #include "input.h"
 #include "sound.h"
@@ -15,6 +17,8 @@ static unsigned short gLoggedRound = 0;
 
 void Screens_Init(void)
 {
+    Anim_Init(gGame.isMacSE ? ANIM_TIER_SE
+              : gGame.tileSize >= 64 ? ANIM_TIER_FULL : ANIM_TIER_COLOUR);
     gGame.currentScreen = SCREEN_LOADING;
     Loading_Init();
 }
@@ -23,7 +27,7 @@ void Screens_Init(void)
 static const char *gScreenNames[] = {"LOADING", "MENU", "LOBBY", "GAME"};
 #endif
 
-void Screens_TransitionTo(ScreenState newScreen)
+static void Enter(ScreenState newScreen)
 {
     CLOG_INFO("Screen transition: %s -> %s",
               gScreenNames[gGame.currentScreen], gScreenNames[newScreen]);
@@ -38,6 +42,42 @@ void Screens_TransitionTo(ScreenState newScreen)
     case SCREEN_LOBBY:   Lobby_Init();   break;
     case SCREEN_GAME:    Game_Init();    break;
     }
+}
+
+void Screens_TransitionTo(ScreenState newScreen)
+{
+    Enter(newScreen);
+    Anim_OpenScreen();
+}
+
+void Screens_Redraw(void)
+{
+    Enter(gGame.currentScreen);
+}
+
+short Screens_Iris(void)
+{
+    short x, y, step;
+
+    if (Anim_Iris(&x, &y, &step) == ANIM_IRIS_NONE)
+        return RENDERER_IRIS_STEPS;
+    return step;
+}
+
+void Screens_DrawIris(void)
+{
+    short x, y, step;
+    int kind = Anim_Iris(&x, &y, &step);
+
+    if (kind == ANIM_IRIS_NONE || step >= RENDERER_IRIS_STEPS) return;
+    if (kind == ANIM_IRIS_CENTRE) {
+        x = (short)(gGame.winWidth / 2);
+        y = (short)(gGame.winHeight / 2);
+    } else {
+        x = (short)((long)x * gGame.tileSize / UNIT);
+        y = (short)((long)y * gGame.tileSize / UNIT);
+    }
+    Renderer_DrawIris(x, y, step);
 }
 
 /* One line per finished round: what every machine must agree on. */
@@ -158,6 +198,7 @@ void Screens_Update(void)
     LogResult();
     FollowSession();
     Sounds();
+    Anim_Tick(gC, gGame.deltaTicks);
 }
 
 void Screens_Draw(void)

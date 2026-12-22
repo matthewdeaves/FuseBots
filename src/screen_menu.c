@@ -11,6 +11,7 @@
 static short gSelection = 0;  /* 0 Play, 1 Quit */
 static int gDirty = TRUE;
 static int gSoundShown = -1;
+static short gIrisShown;
 
 void Menu_Init(void)
 {
@@ -21,7 +22,9 @@ void Menu_Init(void)
 void Menu_Update(void)
 {
     if (Input_WasKeyPressed(KEY_UP_ARROW) ||
-        Input_WasKeyPressed(KEY_DOWN_ARROW)) {
+        Input_WasKeyPressed(KEY_DOWN_ARROW) ||
+        Input_WasKeyPressed(KEY_LEFT_ARROW) ||
+        Input_WasKeyPressed(KEY_RIGHT_ARROW)) {
         gSelection = (short)(1 - gSelection);
         gDirty = TRUE;
         Sound_Post(SND_MENU_MOVE);
@@ -37,29 +40,41 @@ void Menu_Update(void)
     }
 }
 
+/* One of the two choices, on the grass below the characters. */
+static void Choice(short cx, short y, const char *text, int chosen)
+{
+    short w = (short)(gGame.winWidth / 5);
+    short h = Renderer_LineHeight(UI_BIG);
+
+    Renderer_DrawPanelBox((short)(cx - w / 2), (short)(y - h / 8), w,
+                          (short)(h + h / 4));
+    Renderer_DrawText(cx, y, text, UI_BIG, UI_CENTRE,
+                      chosen ? UI_ACCENT : UI_DIM);
+}
+
 void Menu_Draw(void)
 {
-    short cx = (short)(gGame.winWidth / 2);
-    short h = gGame.winHeight;
-    short line = Renderer_LineHeight(UI_BIG);
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short small = Renderer_LineHeight(UI_SMALL);
+    short y = (short)(h - small * 3 / 2 - Renderer_LineHeight(UI_BIG) * 5 / 4);
+    short iris = Screens_Iris();
 
-    if (!gDirty && gSoundShown == Sound_IsEnabled()) return;
+    if (!gDirty && gSoundShown == Sound_IsEnabled() && iris == gIrisShown)
+        return;
     gDirty = FALSE;
     gSoundShown = Sound_IsEnabled();
+    gIrisShown = iris;
 
     Renderer_BeginScreenDraw();
+    /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
-    Renderer_DrawText(cx, (short)(h / 6), "BomberTalk", UI_BIG, UI_CENTRE,
-                      UI_ACCENT);
-    Renderer_DrawText(cx, (short)(h / 2),
-                      gSelection == 0 ? "> Play <" : "Play", UI_BIG,
-                      UI_CENTRE, gSelection == 0 ? UI_WHITE : UI_DIM);
-    Renderer_DrawText(cx, (short)(h / 2 + line + line / 4),
-                      gSelection == 1 ? "> Quit <" : "Quit", UI_BIG,
-                      UI_CENTRE, gSelection == 1 ? UI_WHITE : UI_DIM);
-    Renderer_DrawText(cx,
-                      (short)(h - Renderer_LineHeight(UI_SMALL) * 2),
+    Choice((short)(w * 3 / 8), y, gSelection == 0 ? "> Play <" : "Play",
+           gSelection == 0);
+    Choice((short)(w * 5 / 8), y, gSelection == 1 ? "> Quit <" : "Quit",
+           gSelection == 1);
+    Renderer_DrawText((short)(w / 2), (short)(h - small * 3 / 2),
                       Sound_IsEnabled() ? "M: sound on" : "M: sound off",
-                      UI_SMALL, UI_CENTRE, UI_DIM);
+                      UI_SMALL, UI_CENTRE, UI_WHITE);
+    Screens_DrawIris();
     Renderer_EndScreenDraw();
 }

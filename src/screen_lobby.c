@@ -9,6 +9,7 @@
 #include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
+#include "anim.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -16,6 +17,7 @@ enum { ROW_COLOUR = 0, ROW_PLAYERS, ROW_MAP, ROW_BESTOF, ROW_BOTS,
        ROW_LEVEL, ROW_READY, ROWS };
 
 #define MAX_LINES 6
+#define SEATS     MAX_PLAYERS
 #define LINE_LEN  40
 
 static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
@@ -30,6 +32,11 @@ typedef struct {
     char lines[MAX_LINES][LINE_LEN];
     unsigned char lineColour[MAX_LINES];
     const char *status;
+    /* the characters along the bottom: who sits where and what they do */
+    unsigned char seatUsed[SEATS], seatColour[SEATS], seatReady[SEATS];
+    char seatName[SEATS][12];
+    short seatPose[SEATS], seatLift[SEATS];
+    short iris;
 } View;
 
 static short gRow = ROW_READY;
@@ -103,6 +110,52 @@ static void Address(char *out, unsigned long ip)
     sprintf(out, "%lu.%lu", (ip >> 8) & 255, ip & 255);
 }
 
+static void Sit(View *v, int colour, int ready, const char *name)
+{
+    int i, k, taken;
+
+    for (i = 0; i < SEATS && v->seatUsed[i]; i++) { }
+    if (i == SEATS) return;
+    if (colour < 0) {       /* no colour of their own yet: a free one */
+        for (colour = 0; colour < 3; colour++) {
+            taken = 0;
+            for (k = 0; k < SEATS; k++) {
+                if (v->seatUsed[k] && v->seatColour[k] == colour) taken = 1;
+            }
+            if (!taken) break;
+        }
+    }
+    v->seatUsed[i] = 1;
+    v->seatColour[i] = (unsigned char)colour;
+    v->seatReady[i] = (unsigned char)ready;
+    strcpy(v->seatName[i], name);
+}
+
+static void Seats(View *v)
+{
+    char addr[12];
+    int i;
+
+    Sit(v, v->colour & 3, v->ready, "You");
+    if (v->nlocal == 2) Sit(v, -1, v->ready, "You 2");
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+
+        if (!p->used || !p->lobbyAt || p->version != BT_PROTOCOL_VERSION ||
+            (p->phase & 0x7F) != PHASE_LOBBY)
+            continue;
+        Address(addr, p->ip);
+        Sit(v, p->colour & 3, p->ready, addr);
+        if (p->nlocal == 2) Sit(v, -1, p->ready, addr);
+    }
+    for (i = 0; i < v->bots; i++) Sit(v, -1, 0, "CPU");
+    for (i = 0; i < SEATS; i++) {
+        v->seatPose[i] = (short)Anim_SeatPose(i, v->seatUsed[i],
+                                              v->seatReady[i],
+                                              &v->seatLift[i]);
+    }
+}
+
 static void Gather(View *v)
 {
     const Peer *lead = Session_LeaderPeer();
@@ -142,7 +195,11 @@ static void Gather(View *v)
         v->nlines++;
         others++;
     }
-    if (Session_OtherVersion())
+    Seats(v);
+    v->iris = Screens_Iris();
+    if (gC->startAt)
+        v->status = "Here we go!";
+    else if (Session_OtherVersion())
         v->status = "Someone runs another version";
     else if (Session_MatchElsewhere())
         v->status = gC->ready ? "You join at the next round"
@@ -166,12 +223,13 @@ static void Value(const View *v, int row, char *out)
     }
 }
 
+/* The options on the left, who is here on the right, equally wide. */
 void Lobby_Draw(void)
 {
     View v;
     char value[24];
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short margin, line, y, i, colour, top;
+    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
+    short margin, line, y, i, colour, top, width, left, right, floor;
 
     Gather(&v);
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
@@ -181,13 +239,17 @@ void Lobby_Draw(void)
     margin = (short)(w / 20);
     line = (short)(Renderer_LineHeight(UI_NORMAL) + h / 104);
     top = (short)(Renderer_LineHeight(UI_BIG) + h / 26);
+    width = (short)(w / 2 - margin * 3 / 4);
+    left = (short)(margin / 2);
+    right = (short)(w - margin / 2 - width);
 
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     Renderer_DrawText((short)(w / 2), (short)(h / 52), "Lobby", UI_BIG,
                       UI_CENTRE, UI_ACCENT);
-    Renderer_DrawPanelBox((short)(margin / 2), (short)(top - h / 70),
-                          (short)(w / 2 - margin / 2),
+    Renderer_DrawPanelBox(left, (short)(top - h / 70), width,
+                          (short)(line * ROWS + h / 35));
+    Renderer_DrawPanelBox(right, (short)(top - h / 70), width,
                           (short)(line * ROWS + h / 35));
     for (i = 0; i < ROWS; i++) {
         y = (short)(top + i * line);
@@ -195,19 +257,38 @@ void Lobby_Draw(void)
                          !v.leader && i >= ROW_MAP && i <= ROW_LEVEL
                              ? UI_DIM : UI_WHITE);
         if (i == v.row)
-            Renderer_DrawText(margin, y, ">", UI_NORMAL, UI_LEFT, colour);
+            Renderer_DrawText((short)(left + margin / 4), y, ">", UI_NORMAL,
+                              UI_LEFT, colour);
         Value(&v, i, value);
-        Renderer_DrawText((short)(margin + w / 32), y,
+        Renderer_DrawText((short)(left + margin * 3 / 4), y,
                           i == ROW_READY ? value : kLabel[i], UI_NORMAL,
                           UI_LEFT, colour);
         if (i != ROW_READY)
-            Renderer_DrawText((short)(w / 2 - margin / 2), y, value,
+            Renderer_DrawText((short)(left + width - margin / 3), y, value,
                               UI_NORMAL, UI_RIGHT, colour);
     }
+    Renderer_DrawText((short)(right + width / 2), top, "Players", UI_NORMAL,
+                      UI_CENTRE, UI_DIM);
     for (i = 0; i < v.nlines; i++) {
-        Renderer_DrawText((short)(w / 2 + margin / 2), (short)(top + i * line),
-                          v.lines[i], UI_SMALL, UI_LEFT, v.lineColour[i]);
+        Renderer_DrawText((short)(right + margin / 3),
+                          (short)(top + (i + 1) * line), v.lines[i], UI_SMALL,
+                          UI_LEFT, v.lineColour[i]);
     }
+
+    /* the players, inside the field's width: some renderers clip there */
+    floor = (short)(h * 7 / 10);
+    for (i = 0; i < SEATS; i++) {
+        short cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
+
+        if (v.seatPose[i] < 0) continue;
+        Renderer_DrawActor(v.seatColour[i], (short)(cx - ts / 2),
+                           (short)(floor - (long)v.seatLift[i] * ts / UNIT),
+                           v.seatPose[i]);
+        Renderer_DrawText(cx, (short)(floor + ts + h / 100), v.seatName[i],
+                          UI_SMALL, UI_CENTRE,
+                          (short)(UI_P0 + v.seatColour[i]));
+    }
+
     y = (short)(h - Renderer_LineHeight(UI_SMALL) * 2 - h / 104);
     Renderer_DrawText((short)(w / 2), y, v.status, UI_SMALL, UI_CENTRE,
                       UI_WHITE);
@@ -216,5 +297,6 @@ void Lobby_Draw(void)
                       v.soundOn ? "Return: ready  Esc: back  M: mute"
                                 : "Return: ready  Esc: back  M: sound",
                       UI_SMALL, UI_CENTRE, UI_DIM);
+    Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
