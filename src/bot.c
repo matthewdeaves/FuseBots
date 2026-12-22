@@ -5,6 +5,10 @@
  * One breadth-first search is in progress at a time and Bot_Plan expands at
  * most NODES_PER_SLICE tiles of it per frame, so the cost per frame is flat
  * however many bots there are.
+ *
+ * A 68000 referee gets less: smaller slices, and in any frame only one of
+ * the expensive things (a new search, a look for a bomb to drop, a slice).
+ * Its robots think a little later; running from a bomb is not rationed.
  */
 #include "core.h"
 #include "tilemap.h"
@@ -12,6 +16,9 @@
 
 #define NODES_PER_SLICE 40
 #define ENOUGH_NODES    90
+#define SLOW_NODES      12    /* a slice, on a 68000 ... */
+#define SLOW_ENOUGH     36    /* ... where a search also settles sooner */
+#define SLOW_MOST       96    /* ... and never looks further than this */
 #define ESCAPE_DEPTH    8
 #define MARGIN          20    /* ticks to spare when crossing a blast */
 #define NO_CELL         0xFF
@@ -55,6 +62,12 @@ static int Level(void)
     return gC->mBotLevel > 2 ? 2 : gC->mBotLevel;
 }
 
+/* Is the machine playing these bots an SE or Plus (platform speed class)? */
+static int Slow(void)
+{
+    return gC->myClass == 0;
+}
+
 static int Cell(const Actor *a)
 {
     return ((a->y + UNIT / 2) / UNIT) * MAP_COLS + (a->x + UNIT / 2) / UNIT;
@@ -64,6 +77,7 @@ void Bot_Reset(void)
 {
     CellTables();
     memset(gC->bot, 0, sizeof(gC->bot));
+    gC->pressing = gC->dangerOk = 0;
     gC->plan.slot = -1;
 }
 
@@ -135,12 +149,22 @@ static void MarkClosing(unsigned char *d)
     }
 }
 
+/* The blasts to come.  Nothing but a new bomb changes them while the actors
+ * move, so they are worked out once a frame for everyone who asks
+ * (Round_Tick clears dangerOk). */
 static void BuildDanger(unsigned char *d)
 {
-    memset(d, 0, MAP_CELLS);
-    MarkFlamesAndBombs(d);
-    if (Level() > 0) MarkChains(d);      /* easy bots forget */
-    if (gC->closed) MarkClosing(d);
+    unsigned char *all = gC->danger;
+
+    if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
+        memset(all, 0, MAP_CELLS);
+        MarkFlamesAndBombs(all);
+        if (Level() > 0) MarkChains(all);      /* easy bots forget */
+        if (gC->closed) MarkClosing(all);
+        gC->dangerOk = 1;
+        gC->dangerSeq = gC->bombSeq;
+    }
+    memcpy(d, all, MAP_CELLS);
 }
 
 /* Can a walker be in this tile `ticks` from now and get out again? */
@@ -223,7 +247,8 @@ static int TimeToPress(void)
     const unsigned char *t;
     int c, r, crates = 0;
 
-    if (gC->now - gC->playStart >= PRESS_TICKS) return 1;
+    /* crates never come back: once true, true for the round */
+    if (gC->pressing || gC->now - gC->playStart >= PRESS_TICKS) return 1;
     for (r = 0; r < MAP_ROWS; r++) {
         t = gC->map.tiles[r];
         for (c = 0; c < MAP_COLS; c++) {
@@ -231,6 +256,7 @@ static int TimeToPress(void)
         }
         if (crates > PRESS_CRATES) return 0;
     }
+    gC->pressing = 1;
     return 1;
 }
 
@@ -372,6 +398,9 @@ static void StartPlan(int slot)
     /* bots standing on one spot must not all walk off the same way */
     p->turn = (unsigned char)Rand(4);
     p->press = (unsigned char)TimeToPress();
+    p->began = gC->now;
+    p->age = 0;
+    if (Slow()) gC->botLooked = 1;      /* this frame's work */
     gC->bot[slot].seenBombs = gC->bombSeq;
     gC->bot[slot].fleeing = 0;
 }
@@ -435,7 +464,7 @@ static void Expand(Planner *p, int c, int speed)
 {
     const Actor *a = &gC->a[p->slot];
     int i, dir, n;
-    int ticks = (short)(p->dist[c] + 1) * (short)speed;
+    int ticks = p->age + (short)(p->dist[c] + 1) * (short)speed;
 
     for (i = 0; i < 4; i++) {
         dir = (i + p->turn) & 3;
@@ -451,11 +480,21 @@ static void Expand(Planner *p, int c, int speed)
     }
 }
 
+/* Has the search seen enough to choose? */
+static int Settled(const Planner *p)
+{
+    if (p->head >= p->tail) return 1;
+    if (p->escaping) return 0;
+    if (Slow() && p->head >= SLOW_MOST) return 1;
+    return !p->press && p->head >= (Slow() ? SLOW_ENOUGH : ENOUGH_NODES) &&
+           p->bestScore >= 30;
+}
+
 void Bot_Plan(void)
 {
     Planner *p = &gC->plan;
     const Actor *a;
-    int done, c, speed;
+    int done, c, speed, nodes = NODES_PER_SLICE;
 
     if (p->slot < 0) return;
     a = &gC->a[p->slot];
@@ -463,8 +502,13 @@ void Bot_Plan(void)
         p->slot = -1;
         return;
     }
+    if (Slow() && !p->escaping) {
+        if (gC->botLooked) return;      /* the frame has had its share */
+        nodes = SLOW_NODES;
+        p->age = (short)(gC->now - p->began);  /* fuses burn meanwhile */
+    }
     speed = Round_SpeedTicks(a->speed);
-    for (done = 0; done < NODES_PER_SLICE && p->head < p->tail; done++) {
+    for (done = 0; done < nodes && p->head < p->tail; done++) {
         c = p->queue[p->head++];
         if (!p->danger[c] && Consider(p, c)) {
             FinishPlan();
@@ -472,10 +516,18 @@ void Bot_Plan(void)
         }
         Expand(p, c, speed);
     }
-    if (p->head >= p->tail ||
-        (!p->escaping && !p->press && p->head >= ENOUGH_NODES &&
-         p->bestScore >= 30))
-        FinishPlan();
+    if (Settled(p)) FinishPlan();
+}
+
+/* A slow machine's long search must not keep a bot standing in a blast:
+ * drop it for that bot's escape. */
+static int Urgent(const Actor *a)
+{
+    unsigned char d[MAP_CELLS];
+
+    if (!Slow() || gC->plan.escaping) return 0;
+    BuildDanger(d);
+    return d[Cell(a)] != 0;
 }
 
 /* Start a new search when the old path is done with or in doubt. */
@@ -487,9 +539,14 @@ static void Replan(int slot, Bot *b, short dt)
         b->fleeing = 1;              /* the path may be stale */
         b->think = kReact[Level()];
     }
-    if (gC->plan.slot < 0 && b->think <= 0 &&
-        (b->fleeing || b->pos >= b->len))
+    /* on a slow machine wait for a free frame, unless running away */
+    if (b->think > 0) return;
+    if (b->fleeing) {
+        if (gC->plan.slot < 0 || Urgent(&gC->a[slot])) StartPlan(slot);
+    } else if (gC->plan.slot < 0 && b->pos >= b->len &&
+               !(Slow() && gC->botLooked)) {
         StartPlan(slot);
+    }
 }
 
 /* The hunted rival nearest to a bomb at `cell` that could reach them. */
@@ -517,9 +574,10 @@ static int Opportunity(int slot, int cell)
 {
     const Actor *a = &gC->a[slot];
     int blocks = 0, enemy = 0, col = sCol[cell], row = sRow[cell];
-    int t = Target(slot, cell);
+    int t;
 
     if (gC->botLooked || gC->bombGrid[row][col]) return 0;
+    t = Target(slot, cell);
     Aim(slot, col, row, &blocks, &enemy);
     if (t < 0 && !enemy) return 0;
     gC->botLooked = 1;
