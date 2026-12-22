@@ -70,7 +70,7 @@ GAME_SOURCES="
   src/screen_lobby.c src/screen_game.c src/anim.c src/tilemap.c src/session.c
   src/round.c src/bot.c
   src/raycast.c src/renderer.c src/movement.c
-  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/frameplan.c src/sndres.c src/profile.c
+  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/blit8.c src/frameplan.c src/sndres.c src/profile.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c

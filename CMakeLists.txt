@@ -73,6 +73,10 @@ if(FUSEBOTS_PROFILE AND NOT FUSEBOTS_DEBUG)
     message(FATAL_ERROR "FUSEBOTS_PROFILE needs FUSEBOTS_DEBUG=ON")
 endif()
 
+# The unattended build: plays one match by itself, then quits (the words of
+# BT_AUTOPLAY in screens.c), so machines without an environment can be tested
+set(FUSEBOTS_AUTOPLAY "" CACHE STRING "Unattended match, e.g. machines=3,bots=1,bestof=3")
+
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -O2")
 
@@ -92,6 +96,7 @@ set(GAME_SOURCES
     src/raycast.c
     src/renderer.c
     src/blit1.c
+    src/blit8.c
     src/frameplan.c
     src/movement.c
     src/input.c
@@ -151,6 +156,11 @@ endif()
 
 if(FUSEBOTS_PROFILE)
     target_compile_definitions(FuseBots PRIVATE BT_PROFILE)
+endif()
+
+if(FUSEBOTS_AUTOPLAY)
+    target_compile_definitions(FuseBots PRIVATE
+        "BT_AUTOPLAY_TEXT=\"${FUSEBOTS_AUTOPLAY}\"")
 endif()
 
 # Link PeerTalk and clog targets (built from source as subdirectories)

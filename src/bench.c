@@ -32,7 +32,7 @@
 #define LINE_LEN        80
 #define STACK_FILL      0xA5A5A5A5UL
 #define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
-#define QUIT_AFTER_SENT 3600L   /* or one, when it goes back to who sent it */
+#define QUIT_AFTER_SENT 300L    /* or 5 s, when it goes back to who sent it */
 
 enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_DONE };
 
@@ -245,6 +245,13 @@ void Prof_Frame(void)
 
 /* ---- Report ---- */
 
+/* A screen that isn't 8-bit has every pixel converted on its way there. */
+static short ScreenBits(void)
+{
+    if (gGame.isMacSE) return 1;
+    return (**(**GetMainDevice()).gdPMap).pixelSize;
+}
+
 static void AddLine(const char *text)
 {
     if (gLines < REPORT_LINES) {
@@ -341,11 +348,11 @@ static void BuildReport(const Scene *s)
 
     gLines = 0;
 #if defined(__powerpc__) || defined(__ppc__)
-    sprintf(text, "FuseBots benchmark, PowerPC, %s, %d x %d",
+    sprintf(text, "FuseBots benchmark, PowerPC, %d-bit, %d x %d",
 #else
-    sprintf(text, "FuseBots benchmark, 68K, %s, %d x %d",
+    sprintf(text, "FuseBots benchmark, 68K, %d-bit, %d x %d",
 #endif
-            gGame.isMacSE ? "1-bit" : "colour",
+            (int)ScreenBits(),
             (int)gGame.winWidth, (int)gGame.winHeight);
     AddLine(text);
     Gestalt(gestaltSystemVersion, &version);

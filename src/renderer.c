@@ -3,7 +3,7 @@
  *
  * Two tiers, chosen at startup (gGame.isMacSE):
  *   colour -- 32 px tiles, 8-bit GWorlds with one fixed colour table at any
- *             screen depth, CopyMask with 1-bit masks.
+ *             screen depth, sprites through the masked copy in blit8.c.
  *   1-bit  -- 16 px tiles, plain bitmaps and the word blitter in blit1.c.
  *             Original QuickDraw only, so it runs on the Mac SE.
  *
@@ -23,6 +23,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "blit1.h"
+#include "blit8.h"
 #include "frameplan.h"
 #include "bt_profile.h"
 #include <clog.h>
@@ -1051,27 +1052,6 @@ static void FaintCell1(Blit1Src *cell)
 }
 #endif
 
-/* The colour tiers' checkered mask for one cell, its origin at 0, 0. */
-static void FaintMask(const Sheet *s, short col, short row, BitMap *half)
-{
-    static unsigned char mask[FAINT_ROWS * FAINT_BYTES];
-    const unsigned char *src = (const unsigned char *)s->maskBM.baseAddr
-                               + (long)row * s->cellH * s->maskBM.rowBytes
-                               + ((col * s->cellW) >> 3);
-    short bytes = (short)(s->cellW >> 3);
-    short r, i;
-
-    for (r = 0; r < s->cellH; r++) {
-        unsigned char odd = (unsigned char)((r & 1) ? 0x55 : 0xAA);
-        for (i = 0; i < bytes; i++)
-            mask[r * FAINT_BYTES + i] = (unsigned char)(src[i] & odd);
-        src += s->maskBM.rowBytes;
-    }
-    half->baseAddr = (Ptr)mask;
-    half->rowBytes = FAINT_BYTES;
-    SetRect(&half->bounds, 0, 0, s->cellW, s->cellH);
-}
-
 static int Meets(const Rect *a, const Rect *b)
 {
     return a->left < b->right && b->left < a->right
@@ -1140,14 +1120,14 @@ static void DrawCell1(const CellPick *p, short x, short y)
 }
 #endif
 
-/* Colour: CopyBits and CopyMask from the sheet's world. */
+/* Colour: straight from the sheet's world to the buffer. Every world has 8
+ * bits a pixel and the same colours, and its pixels stay locked. */
 static void DrawCellColour(const CellPick *p, short x, short y)
 {
-    Sheet *s = p->s;
+    const Sheet *s = p->s;
     int masked = (p->into != INTO_BACKGROUND);
+    GWorldPtr into = masked ? gWorkWorld : gBgWorld;
     CellClip c;
-    Rect from, to;
-    BitMap *dstBits = WorldBits(masked ? gWorkWorld : gBgWorld);
 
     c.dx = x;
     c.dy = y;
@@ -1159,21 +1139,27 @@ static void DrawCellColour(const CellPick *p, short x, short y)
                    (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth,
                    (p->into == INTO_WINDOW) ? gGame.winHeight
                                             : gGame.playHeight)) return;
-    SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
-    SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
-    if (masked && p->faint && (s->cellW & 7) == 0
-        && s->cellW <= FAINT_BYTES * 8 && s->cellH <= FAINT_ROWS) {
-        BitMap half;
-        Rect part = from;
+    if (masked) {
+        PixMapHandle to = GetGWorldPixMap(into);
+        PixMapHandle from = GetGWorldPixMap(s->gw);
+        long toRow = (**to).rowBytes & 0x3FFF;
+        Blit8Src src;
 
-        FaintMask(s, p->col, p->row, &half);
-        OffsetRect(&part, (short)(-p->col * s->cellW),
-                   (short)(-p->row * s->cellH));
-        CopyMask(WorldBits(s->gw), &half, dstBits, &from, &part, &to);
-    } else if (masked) {
-        CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
+        src.pixels = (const unsigned char *)GetPixBaseAddr(from);
+        src.mask = (const unsigned char *)s->maskBM.baseAddr;
+        src.rowBytes = (**from).rowBytes & 0x3FFF;
+        src.maskRowBytes = s->maskBM.rowBytes;
+        src.x = c.sx;
+        src.y = c.sy;
+        src.faint = p->faint;
+        Blit8_Masked((unsigned char *)GetPixBaseAddr(to) + c.dy * toRow + c.dx,
+                     toRow, &src, c.w, c.h);
     } else {
-        CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
+        Rect from, to;
+
+        SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
+        SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
+        CopyBits(WorldBits(s->gw), WorldBits(into), &from, &to, srcCopy, NULL);
     }
 }
 
@@ -1326,11 +1312,18 @@ static void RestoreRun(short row, short start, short len)
     }
 #endif
     {
-        Rect rc;
-        SetRect(&rc, (short)(start * ts), (short)(row * ts),
-                (short)((start + len) * ts), (short)((row + 1) * ts));
-        CopyBits(WorldBits(gBgWorld), WorldBits(gWorkWorld), &rc, &rc,
-                 srcCopy, NULL);
+        /* a byte a pixel, and both have our colours */
+        PixMapHandle from = GetGWorldPixMap(gBgWorld);
+        PixMapHandle to = GetGWorldPixMap(gWorkWorld);
+        short fromRow = (short)((**from).rowBytes & 0x3FFF);
+        short toRow = (short)((**to).rowBytes & 0x3FFF);
+
+        Copy_Rect((unsigned char *)GetPixBaseAddr(to) + (long)row * ts * toRow,
+                  toRow,
+                  (const unsigned char *)GetPixBaseAddr(from)
+                      + (long)row * ts * fromRow,
+                  fromRow, (short)(start * ts), (short)((start + len) * ts),
+                  ts);
     }
 }
 
@@ -1796,7 +1789,8 @@ void Renderer_EndFrame(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
     Present p;
-    short r, pos, start, len, i, headerH, slotH;
+    DirtyBlock block;
+    short i, headerH, slotH;
     short ts = gGame.tileSize;
 
     if (!gReady) return;
@@ -1806,13 +1800,12 @@ void Renderer_EndFrame(void)
         Renderer_BlitToWindow();
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
-        for (r = 0; r < gRows; r++) {
-            pos = 0;
-            while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
-                PresentField(&p, (short)(start * ts), (short)(r * ts),
-                            (short)((start + len) * ts),
-                            (short)((r + 1) * ts));
-            }
+        block.row = 0;
+        while (Dirty_TakeBlock(gPlan->dirty[0], MAX_GRID_COLS, gRows, gCols,
+                               &block)) {
+            PresentField(&p, (short)(block.col * ts), (short)(block.row * ts),
+                         (short)((block.col + block.width) * ts),
+                         (short)((block.row + block.height) * ts));
         }
         Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
         PresentHeader(&p, gPanelDirty[0], headerH);
@@ -1989,10 +1982,11 @@ static void TextInPort(short x, short y, const char *text, short size,
         TextMode(srcBic);
         TextAt(x, base, (ConstStr255Param)s);
         TextMode(srcOr);
-        /* a grey mask leaves small text unreadable */
+        /* half the dots go black: the screens behind are black too. Small
+         * text would be unreadable. */
         if (colour == UI_DIM && size != UI_SMALL) {
             PenPat(&qd.gray);
-            PenMode(patBic);
+            PenMode(patOr);
             SetRect(&box, x, y, (short)(x + w), box.bottom);
             PaintRect(&box);
             PenNormal();

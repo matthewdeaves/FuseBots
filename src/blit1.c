@@ -4,6 +4,7 @@
  */
 #include "blit1.h"
 #include <stddef.h>
+#include <string.h>
 
 /* A long of pixels at a word address. The 68000 and the PowerPC hold it in
  * pixel order; a little-endian test host has to put the two words together. */
@@ -267,6 +268,41 @@ int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
     *len = (short)(c - *start);
     *pos = c;
     return 1;
+}
+
+/* Whether row has exactly the run [start, end): set, and clear either side. */
+static int SameRun(const unsigned char *row, short cols, short start,
+                   short end)
+{
+    short c;
+
+    if ((start > 0 && row[start - 1]) || (end < cols && row[end])) return 0;
+    for (c = start; c < end; c++) {
+        if (!row[c]) return 0;
+    }
+    return 1;
+}
+
+int Dirty_TakeBlock(unsigned char *cells, short stride, short rows,
+                    short cols, DirtyBlock *b)
+{
+    unsigned char *row = cells + (long)b->row * stride;
+    short pos, end;
+
+    for (; b->row < rows; b->row++, row += stride) {
+        pos = 0;
+        if (!Dirty_NextRun(row, cols, &pos, &b->col, &b->width)) continue;
+        end = (short)(b->col + b->width);
+        b->height = 0;
+        do {
+            memset(row + b->col, 0, (size_t)b->width);
+            b->height++;
+            row += stride;
+        } while (b->row + b->height < rows
+                 && SameRun(row, cols, b->col, end));
+        return 1;
+    }
+    return 0;
 }
 
 int Clip_Cell(CellClip *c, short boundW, short boundH)
