@@ -587,7 +587,11 @@ long App_Ticks(void)
 
 const char *App_Autoplay(void)
 {
+#ifdef BT_AUTOPLAY_TEXT
+    return BT_AUTOPLAY_TEXT;
+#else
     return NULL;    /* no environment on a classic Mac */
+#endif
 }
 
 /* ---- Entry Point ---- */
@@ -602,7 +606,11 @@ int main(void)
      * The Mac SE logs nothing below a warning: one File Manager write per
      * line is far too slow there. */
     clog_set_flush(CLOG_FLUSH_ERRORS);
+#ifdef BT_AUTOPLAY_TEXT
+    clog_init("FuseBots", CLOG_LVL_INFO);   /* the log is the result */
+#else
     clog_init("FuseBots", gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
+#endif
 #endif
 
     CLOG_INFO("FuseBots starting");
