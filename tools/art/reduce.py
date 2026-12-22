@@ -3,7 +3,7 @@ reduce.py -- turn the supersampled renders into the three tiers.
 
   resources/gfx/sdl/*.bmp      64 px, 32-bit with alpha
   resources/gfx/colour/*.png   32 px, the shared 8-bit palette, magenta = clear
-  resources/gfx/se/*.png       16 px, one bit (hand drawn, see pixel16.py)
+  resources/gfx/se/*.png       24 px, one bit (drawn by script: se_art.py, se_actors.py)
 """
 import os
 import struct
@@ -12,8 +12,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 import flame
-import pixel16
-from common import (A, GFX, SHEET_ORDER, SHEETS, blank_sheet, cell, dilate, load_render, put, resize)
+import se_art
+import se_pics
+from common import (A, GFX, SHEET_ORDER, blank_sheet, dilate, load_render, player_put, put, resize)
 
 MAGENTA = (255, 0, 255)
 INK = (22, 16, 34)
@@ -93,7 +94,7 @@ def rendered_tiles(t):
         cells[2] = shade_tile(cells[0])
         for col, im in cells.items():
             put(s, "tiles", t, col, th, im)
-        for f in range(4):
+        for f in range(A["ART_CRUMBLE_FRAMES"]):
             im = resize(load_render("crumble_%d_%d" % (th, f)), (t, t))
             im = outline(punch(im), 1.0, strength=0.7) if soft else hard_outline(punch(im))
             put(s, "tiles", t, A["ART_TILE_CRUMBLE"] + f, th, im)
@@ -103,69 +104,189 @@ def rendered_tiles(t):
 _fitted = {}
 
 
+def actor_render(c, pose):
+    """(image, cell width, cell height): the render has a margin left, right
+    and below the cell (scene.py, ACTOR_MARGIN)."""
+    im = load_render("actor_%d_%02d" % (c, pose))
+    w = int(round(im.width / 1.25))
+    return im, w, w * 3 // 2
+
+
 def fitted_actor(c, pose):
     """The render of a bomber, enlarged about its feet to fill the cell. Each
-    character has one size for walking; a wide pose takes what still fits."""
+    character has one size for standing, walking and idling; a wide pose takes
+    what still fits."""
     if not _fitted:
         def box(cc, pp):
-            return load_render("actor_%d_%02d" % (cc, pp)).getchannel("A").point(
-                lambda v: 255 if v > 96 else 0).getbbox()
+            im, w, _ = actor_render(cc, pp)
+            b = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
+            m = (im.width - w) // 2
+            return (b[0] - m, b[1], b[2] - m, b[3])
 
-        for cc in range(4):
-            boxes = {pp: box(cc, pp) for pp in range(20)}
-            w, h = load_render("actor_%d_00" % cc).size
-            foot = max(boxes[pp][3] for pp in range(12))
+        for cc in range(A["ART_COLOURS"]):
+            boxes = {pp: box(cc, pp) for pp in range(A["ART_POSES"])}
+            _, w, h = actor_render(cc, 0)
+            foot = max(boxes[pp][3] for pp in range(A["ART_POSE_IDLE"]))
+
+            base = min(foot, 0.97 * h)
 
             def fit(b):
                 half = max(w / 2 - b[0], b[2] - w / 2)
-                return min(0.47 * w / half, (foot - 0.02 * h) / max(1, foot - b[1]))
+                return min(0.47 * w / half, (base - 0.02 * h) / max(1, foot - b[1]),
+                           0.97 * h / (b[3] - b[1]))
 
-            walk = min(1.24, min(fit(boxes[pp]) for pp in range(12)))
-            for pp in range(20):
-                _fitted[cc, pp] = (min(walk, fit(boxes[pp])), foot)
-    k, foot = _fitted[c, pose]
-    src = load_render("actor_%d_%02d" % (c, pose))
-    w, h = src.size
-    big = resize(src, (int(round(w * k)), int(round(h * k))))
+            walk = min(1.24, min(fit(boxes[pp]) for pp in range(A["ART_POSE_DEATH"])))
+            for pp in range(A["ART_POSES"]):
+                k = min(walk, fit(boxes[pp]))
+                # a pose that reaches below the feet line is lifted, not shrunk
+                oy = min(base - foot * k, 0.99 * h - boxes[pp][3] * k)
+                _fitted[cc, pp] = (k, oy)
+    k, oy = _fitted[c, pose]
+    src, w, h = actor_render(c, pose)
+    big = resize(src, (int(round(src.width * k)), int(round(src.height * k))))
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ox, oy = int(round((w - big.width) / 2.0)), int(round(foot - foot * k))
-    out.paste(big, (ox, oy))
+    out.paste(big, (int(round((w - big.width) / 2.0)), int(round(oy))))
     return out
 
 
 def rendered_players(t):
     s = blank_sheet("players", t)
     size = (t, t * 3 // 2)
-    for c in range(4):
-        for p in range(20):
+    for c in range(A["ART_COLOURS"]):
+        for p in range(A["ART_POSES"]):
             im = resize(fitted_actor(c, p), size)
             if t >= 64:
                 im = outline(punch(im, 1.08, 1.08, 50), 1.4)
-                lift = 1.0 if p != A["ART_POSE_WIN"] + 1 else 0.7
-                shadow = contact_shadow(size, t * 0.5, size[1] - t * 0.14, t * 0.33 * lift, t * 0.12 * lift, 120)
-                shadow.alpha_composite(im)
-                im = shadow
+                # the contact shadow shrinks while a dancer is off the floor
+                box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
+                lift = 1.0
+                if A["ART_POSE_WIN"] <= p < A["ART_POSE_SPAWN"]:
+                    lift = max(0.6, 1.0 - max(0, size[1] - t * 0.12 - box[3]) / (t * 0.5))
+                if not (p == A["ART_POSE_SPAWN"]):
+                    shadow = contact_shadow(size, t * 0.5, size[1] - t * 0.14, t * 0.33 * lift, t * 0.12 * lift, 120)
+                    shadow.alpha_composite(im)
+                    im = shadow
             else:
                 im = hard_outline(punch(im, 1.18, 1.2, 140))
-            put(s, "players", t, p, c, im)
+            player_put(s, t, c, p, im)
     return s
 
 
-def rendered_row(t, name, names, width=1.4, shadow=False):
-    """bombs, powerups and icons: names[row][col] are render names."""
-    s = blank_sheet(name, t)
-    for r, line in enumerate(names):
-        for c, n in enumerate(line):
-            im = resize(load_render(n), (t, t))
-            if t >= 64:
-                im = outline(punch(im, 1.08, 1.08, 50), width)
-                if shadow:
-                    sh = contact_shadow((t, t), t * 0.5, t * 0.86, t * 0.30, t * 0.10, 110)
-                    sh.alpha_composite(im)
-                    im = sh
-            else:
-                im = hard_outline(punch(im, 1.18, 1.2, 140))
-            put(s, name, t, c, r, im)
+def finish(im, t, width=1.4):
+    if t >= 64:
+        return outline(punch(im, 1.08, 1.08, 50), width)
+    return hard_outline(punch(im, 1.18, 1.2, 140))
+
+
+def on_shadow(t, im, lift=0.0):
+    sh = contact_shadow((t, t), t * 0.5, t * 0.86, t * (0.30 - lift), t * (0.10 - lift / 3), 110)
+    sh.alpha_composite(im)
+    return sh
+
+
+def rendered_bombs(t):
+    s = blank_sheet("bombs", t)
+    for f in range(A["ART_BOMB_FRAMES"]):
+        im = finish(resize(load_render("bomb_%d" % f), (t, t)), t)
+        put(s, "bombs", t, f, 0, on_shadow(t, im) if t >= 64 else im)
+    return s
+
+
+def rendered_powerups(t):
+    """A badge that bobs (moved in the supersampled image) with a glint that
+    sweeps across it in the second half of the loop."""
+    s = blank_sheet("powerups", t)
+    n = A["ART_POWER_FRAMES"]
+    for k in range(A["ART_POWER_TYPES"]):
+        src = load_render("power_%d_0" % k)
+        w, h = src.size
+        for f in range(n):
+            bob = 0.5 - 0.5 * np.cos(2 * np.pi * f / n)
+            big = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            big.paste(src, (0, int(round((0.025 - 0.07 * bob) * h))))
+            if f >= n // 2:
+                a = np.asarray(big).astype(np.float32)
+                yy, xx = np.mgrid[0:h, 0:w]
+                pos = (0.55, 1.0, 1.45)[f - n // 2] * w
+                band = np.clip(1.0 - np.abs(xx + yy - pos) / (0.11 * w), 0, 1)
+                band *= (a[..., 3] > 200)
+                a[..., :3] += (255 - a[..., :3]) * (0.75 * band)[..., None]
+                big = Image.fromarray((a + 0.5).astype(np.uint8), "RGBA")
+            im = finish(resize(big, (t, t)), t)
+            put(s, "powerups", t, k, f, on_shadow(t, im, 0.05 * bob) if t >= 64 else im)
+    return s
+
+
+def rendered_icons(t):
+    s = blank_sheet("icons", t)
+    for i in range(A["ART_ICONS"]):
+        put(s, "icons", t, i, 0, finish(resize(load_render("icon_%d" % i), (t, t)), t))
+    return s
+
+
+# effects are flat shapes, drawn at four times the size and averaged down
+def fx_frame(kind, f, n):
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    u = f / (A["ART_FX_FRAMES"] - 1.0)
+    rng = np.random.RandomState(40 + kind)
+
+    def disc(x, y, r, col):
+        if r > 0.004:
+            d.ellipse([(x - r) * n, (y - r) * n, (x + r) * n, (y + r) * n], fill=col)
+
+    fade = int(255 * min(1.0, 1.6 - 1.45 * u))
+    if kind == A["ART_FX_DUST"]:
+        for side in (-1, 1):
+            for j in range(3):
+                x = 0.5 + side * (0.10 + (0.16 + 0.07 * j) * u)
+                y = 0.84 - 0.05 * j - 0.10 * u * j
+                r = (0.11 - 0.02 * j) * (0.55 + 0.9 * u) * (1.0 - 0.6 * u * u)
+                disc(x, y, r, (214, 200, 176, fade))
+                disc(x - 0.02, y - 0.02, r * 0.62, (244, 236, 218, fade))
+    elif kind == A["ART_FX_PICKUP"]:
+        for j in range(7):
+            a = j * 2 * np.pi / 7 + 0.3
+            rr = 0.10 + 0.34 * u
+            x, y = 0.5 + rr * np.cos(a), 0.5 + rr * np.sin(a) - 0.08 * u
+            s = (0.11 if j % 2 else 0.075) * (1.0 - 0.75 * u)
+            pts = []
+            for k in range(8):
+                ss = s if k % 2 == 0 else s * 0.28
+                pts.append(((x + ss * np.cos(k * np.pi / 4)) * n, (y + ss * np.sin(k * np.pi / 4)) * n))
+            d.polygon(pts, fill=(255, 230, 90, fade) if j % 2 else (255, 255, 255, fade))
+        if f < 2:
+            disc(0.5, 0.5, 0.13 - 0.05 * f, (255, 255, 236, 230))
+    elif kind == A["ART_FX_SMOKE"]:
+        for j in range(5):
+            x = 0.5 + (j - 2) * 0.14 + 0.05 * np.sin(j * 2.1 + f)
+            y = 0.62 - 0.36 * u - 0.10 * (j % 2)
+            r = (0.17 - 0.012 * j) * (0.75 + 0.5 * u) * (1.0 - 0.75 * u * u)
+            al = int(225 * (1.0 - 0.7 * u))
+            disc(x, y, r, (104, 98, 116, al))
+            disc(x - 0.03, y - 0.03, r * 0.65, (164, 158, 178, al))
+    else:
+        for j in range(8):
+            a = -np.pi * (0.08 + 0.84 * rng.rand())
+            v = 0.30 + 0.22 * rng.rand()
+            x = 0.5 + np.cos(a) * v * u * 1.3
+            y = 0.62 + np.sin(a) * v * u * 1.6 + 0.62 * u * u
+            s = (0.055 + 0.04 * rng.rand()) * (1.0 - 0.5 * u)
+            spin = rng.rand() * 6 + u * (6 if j % 2 else -6)
+            pts = [((x + s * (1 + 0.4 * (k % 2)) * np.cos(spin + k * np.pi / 2)) * n,
+                    (y + s * (1 + 0.4 * (k % 2)) * np.sin(spin + k * np.pi / 2)) * n) for k in range(4)]
+            d.polygon(pts, fill=((226, 164, 92, fade) if j % 2 else (150, 96, 52, fade)))
+    return img
+
+
+def rendered_fx(t):
+    s = blank_sheet("fx", t)
+    for k in range(A["ART_FX_KINDS"]):
+        for f in range(A["ART_FX_FRAMES"]):
+            im = resize(fx_frame(k, f, t * 4), (t, t))
+            if t < 64:
+                im = hard_outline(im, (70, 54, 60))
+            put(s, "fx", t, f, k, im)
     return s
 
 
@@ -173,10 +294,11 @@ def rendered_sheets(t):
     return {
         "tiles": rendered_tiles(t),
         "players": rendered_players(t),
-        "bombs": rendered_row(t, "bombs", [["bomb_%d" % f for f in range(4)]], shadow=True),
+        "bombs": rendered_bombs(t),
         "flame": flame.sheet(t, "soft" if t >= 64 else "hard"),
-        "powerups": rendered_row(t, "powerups", [["power_%d_%d" % (k, f) for k in range(3)] for f in range(2)], shadow=True),
-        "icons": rendered_row(t, "icons", [["icon_%d" % i for i in range(8)]]),
+        "powerups": rendered_powerups(t),
+        "icons": rendered_icons(t),
+        "fx": rendered_fx(t),
     }
 
 
@@ -272,88 +394,6 @@ def diffuse(img, palette):
     return out
 
 
-# ---------------------------------------------------------------- 1-bit pictures
-
-def atkinson(grey):
-    """The classic Macintosh dither: crisp, keeps blacks black and whites white."""
-    g = np.asarray(grey, np.float32).copy()
-    h, w = g.shape
-    for y in range(h):
-        for x in range(w):
-            old = g[y, x]
-            new = 255.0 if old >= 128 else 0.0
-            g[y, x] = new
-            e = (old - new) / 8.0
-            for dx, dy in ((1, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (0, 2)):
-                if 0 <= x + dx < w and 0 <= y + dy < h:
-                    g[y + dy, x + dx] += e
-    return Image.fromarray(np.clip(g, 0, 255).astype(np.uint8), "L")
-
-
-def se_title():
-    """Built for one bit: black stage, a large outlined logo, dithered cast."""
-    from PIL import ImageFont
-    w, h = 320, 208
-    img = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(img)
-    d.fontmode = "1"
-    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    for x in range(4, w, 16):
-        for y in range(4, h, 16):
-            d.point((x, y), fill=255)
-    big = ImageFont.truetype(font, 46)
-    mid = ImageFont.truetype(font, 34)
-    d.text((w // 2, 30), "BOMBER", font=big, fill=0, anchor="mm", stroke_width=5, stroke_fill=0)
-    d.text((w // 2, 30), "BOMBER", font=big, fill=255, anchor="mm", stroke_width=2, stroke_fill=255)
-    d.text((w // 2, 30), "BOMBER", font=big, fill=0, anchor="mm")
-    # speech bubble
-    d.rounded_rectangle([104, 58, 232, 104], 12, fill=255)
-    d.polygon([(124, 100), (148, 100), (112, 118)], fill=255)
-    d.text((168, 81), "TALK", font=mid, fill=0, anchor="mm")
-    # cast, from the 64 px-style renders, each with a white edge
-    for c, x, pose in ((1, 30, 4), (0, 92, 18), (2, 228, 4), (3, 290, 19)):
-        im = resize(fitted_actor(c, pose), (60, 90))
-        a = np.asarray(im).astype(np.float32)
-        lum = a[..., 0] * 0.3 + a[..., 1] * 0.55 + a[..., 2] * 0.15
-        solid = a[..., 3] > 120
-        gain = [1.0, 1.55, 1.7, 1.12][c]
-        lum = np.clip((lum - 110) * 1.35 + 110, 0, 255) * 1.0
-        lum = np.clip(lum * gain, 0, 255)
-        dithered = np.asarray(atkinson(lum)).copy()
-        inner = solid & ~dilate(~solid)
-        dithered[solid & ~inner] = 0
-        ring1 = dilate(solid) & ~solid
-        out = np.asarray(img).copy()
-        y0, x0 = 116, x - 30
-        region = out[y0:y0 + 90, x0:x0 + 60]
-        rh, rw = region.shape
-        region[ring1[:rh, :rw]] = 255
-        region[solid[:rh, :rw]] = dithered[:rh, :rw][solid[:rh, :rw]]
-        img = Image.fromarray(out, "L")
-        d = ImageDraw.Draw(img)
-    bomb = pixel16.bombs().crop((32, 0, 48, 16)).resize((48, 48), Image.NEAREST)
-    halo = bomb.getchannel("A")
-    img.paste(bomb.convert("L"), (136, 146), halo)
-    return img.point(lambda v: 255 if v >= 128 else 0)
-
-
-def se_backdrop():
-    """Nearly black, so white text reads anywhere; a few bubbles at the edges."""
-    w, h = 320, 208
-    img = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(img)
-    for x in range(8, w, 16):
-        for y in range(8, h, 16):
-            d.point((x, y), fill=255)
-    for x, y, s in ((6, 6, 30), (286, 8, 24), (8, 180, 22), (278, 176, 32)):
-        d.rounded_rectangle([x, y, x + s, y + s * 0.6], 5, outline=255, fill=0)
-        d.polygon([(x + 6, y + s * 0.6), (x + 12, y + s * 0.6), (x + 3, y + s * 0.6 + 7)], fill=255)
-        for k in range(3):
-            cx = x + s * (0.28 + 0.22 * k)
-            d.rectangle([cx - 1, y + s * 0.3 - 1, cx, y + s * 0.3], fill=255)
-    return img
-
-
 # ---------------------------------------------------------------- output
 
 def write_bmp(path, img):
@@ -391,12 +431,12 @@ def main():
     for name, img in pics.items():
         diffuse(img, palette).save(os.path.join(GFX, "colour", name + ".png"))
 
-    se = {"tiles": pixel16.tiles(), "players": pixel16.players(), "bombs": pixel16.bombs(),
-          "flame": flame.sheet(16, "mono"), "powerups": pixel16.powerups(), "icons": pixel16.icons()}
+    se = se_art.sheets()
     for name, img in se.items():
         img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
-    se_title().convert("RGBA").save(os.path.join(GFX, "se", "title.png"), optimize=True)
-    se_backdrop().convert("RGBA").save(os.path.join(GFX, "se", "backdrop.png"), optimize=True)
+    size = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
+    se_pics.title(size).save(os.path.join(GFX, "se", "title.png"), optimize=True)
+    se_pics.backdrop(size).save(os.path.join(GFX, "se", "backdrop.png"), optimize=True)
 
 
 if __name__ == "__main__":

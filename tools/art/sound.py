@@ -16,7 +16,7 @@ SR = 88200            # synthesis rate; decimated at the end
 rng = np.random.RandomState(1985)
 
 EFFECTS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
-           "round_start", "round_win", "draw", "hurry"]
+           "round_start", "round_win", "draw", "hurry", "count"]
 
 
 def t_of(sec):
@@ -190,6 +190,15 @@ def fx_hurry():
         add(x, blip(note("B5"), 0.065, 0.5, 0.2), i * 0.17, 0.6)
         add(x, blip(note("F5"), 0.065, 0.5, 0.2), i * 0.17 + 0.075, 0.6)
     return x
+
+
+def fx_count():
+    """The 3, 2, 1 before a round: one plain, round note, nothing like the
+    round_start jingle."""
+    n = len(t_of(0.12))
+    f = note("A5")
+    x = sine(np.full(n, f), n) * 0.8 + pulse(np.full(n, f), n, 0.5) * 0.2
+    return x * env(n, 0.004, release=0.035)
 
 
 # ---------------------------------------------------------------- tunes
@@ -379,7 +388,8 @@ def write_wav(path, x, rate, bits):
 def main():
     for d in ("sdl", "classic/22k", "classic/11k"):
         os.makedirs(os.path.join(SFX, d), exist_ok=True)
-    peaks = {"menu_move": 0.45, "menu_ok": 0.6, "place": 0.8, "explode": 0.97}
+    peaks = {"menu_move": 0.45, "menu_ok": 0.6, "place": 0.8, "explode": 0.97, "draw": 0.62, "hurry": 0.62,
+             "count": 0.6}
     for name in EFFECTS:
         x = globals()["fx_" + name]()
         peak = peaks.get(name, 0.78)
