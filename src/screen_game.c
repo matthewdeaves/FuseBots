@@ -245,10 +245,24 @@ static void ListFloor(void)
     memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
 }
 
+/* The cells in play only: the grids are far wider, and comparing all of
+ * gBack cost a slow Mac milliseconds every frame. */
+static int TilesChanged(void)
+{
+    int r, c;
+
+    for (r = 0; r < MAP_ROWS; r++) {
+        const unsigned char *was = gBack[r], *is = gC->map.tiles[r];
+        for (c = 0; c < MAP_COLS; c++)
+            if (was[c] != is[c]) return TRUE;
+    }
+    return FALSE;
+}
+
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
-    int tiles = memcmp(gBack, gC->map.tiles, sizeof(gBack)) != 0;
+    int tiles = TilesChanged();
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
