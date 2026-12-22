@@ -42,7 +42,7 @@
 
 typedef struct {
     short x, y, age;
-    unsigned char on, kind;
+    unsigned char on, kind, item;
 } Fx;
 
 typedef struct {
@@ -123,17 +123,16 @@ static void Advance(short *t, short dt)
 /* Which may push which out of a full pool. */
 static int Weight(int kind)
 {
-    return kind == ART_FX_PICKUP ? 3 : kind == ART_FX_CHIPS ? 2 : 1;
+    return kind == ART_FX_PICKUP || kind == ANIM_FX_BURN ? 3 :
+           kind == ART_FX_CHIPS ? 2 : 1;
 }
 
-static void Spawn(int kind, int x, int y)
+static void SpawnItem(int kind, int x, int y, int item)
 {
     int i, pick = -1;
 
     /* the SE keeps only what says something happened */
-    if (g.tier == ANIM_TIER_SE && kind != ART_FX_PICKUP &&
-        kind != ART_FX_CHIPS)
-        return;
+    if (g.tier == ANIM_TIER_SE && Weight(kind) < 2) return;
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) {
             pick = i;
@@ -151,6 +150,12 @@ static void Spawn(int kind, int x, int y)
     g.fx[pick].x = (short)x;
     g.fx[pick].y = (short)y;
     g.fx[pick].age = 0;
+    g.fx[pick].item = (unsigned char)item;
+}
+
+static void Spawn(int kind, int x, int y)
+{
+    SpawnItem(kind, x, y, 0);
 }
 
 int Anim_Effect(int i, AnimFx *out)
@@ -164,6 +169,7 @@ int Anim_Effect(int i, AnimFx *out)
     out->y = f->y;
     out->kind = f->kind;
     out->frame = (short)(f->age / FX_STEP);
+    out->item = f->item;
     return 1;
 }
 
@@ -314,6 +320,20 @@ static void TrackPlayer(const Core *c, int i, short dt)
     }
 }
 
+/* A pickup has gone from a tile: taken, or burnt by a blast. */
+static void PickupGone(const Core *c, int cell, int x, int y)
+{
+    int i;
+
+    for (i = 0; i < c->nBurnt; i++) {
+        if (c->burnCell[i] == cell) {
+            SpawnItem(ANIM_FX_BURN, x, y, c->burnItem[i] - 1);
+            return;
+        }
+    }
+    Spawn(ART_FX_PICKUP, x, y);
+}
+
 /* What the field itself has to say: smoke, chips and pick-ups.  True when a
  * blast is new.  No multiplies: this is 195 tiles on a 68000. */
 static int TrackTiles(const Core *c)
@@ -341,7 +361,7 @@ static int TrackTiles(const Core *c)
             if (!f && *wasFlame && !*bomb) Spawn(ART_FX_SMOKE, x, y);
             if (k > *wasCrumble) Spawn(ART_FX_CHIPS, x, y);
             if (took && MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
-                Spawn(ART_FX_PICKUP, x, y);
+                PickupGone(c, cell, x, y);
             *wasFlame = f;
             *wasCrumble = k;
         }

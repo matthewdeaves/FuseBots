@@ -107,6 +107,16 @@ static void SetSprite(int i)
     s->py = Pixels(a->y);
 }
 
+/* The item blinks over the flames that destroy it, then only pieces fly. */
+static void DrawBurn(const AnimFx *fx)
+{
+    if (fx->frame < 4 && fx->frame != 2)
+        Renderer_DrawPowerup((short)(fx->x / UNIT), (short)(fx->y / UNIT),
+                             fx->item, 0);
+    Renderer_DrawEffect(Pixels(fx->x), Pixels(fx->y), ART_FX_CHIPS,
+                        fx->frame);
+}
+
 /* Dust lies under the players' feet, everything else flies above them. */
 static void DrawEffects(int under)
 {
@@ -115,8 +125,12 @@ static void DrawEffects(int under)
 
     for (i = 0; i < n; i++) {
         if (!Anim_Effect(i, &fx)) continue;
-        over = fx.kind == ART_FX_PICKUP || fx.kind == ART_FX_CHIPS;
+        over = fx.kind != ART_FX_DUST && fx.kind != ART_FX_SMOKE;
         if (over == under) continue;
+        if (fx.kind == ANIM_FX_BURN) {
+            DrawBurn(&fx);
+            continue;
+        }
         Renderer_DrawEffect(Pixels(fx.x), Pixels(fx.y), fx.kind, fx.frame);
     }
 }

@@ -136,7 +136,8 @@ static void TestEveryTick(void)
         CHECK(Anim_TrophyLift() >= 0, "trophy");
         for (i = 0; i < ANIM_FX_MAX; i++) {
             if (!Anim_Effect(i, &fx)) continue;
-            CHECK(fx.kind >= 0 && fx.kind < ART_FX_KINDS, "effect kind");
+            CHECK(fx.kind >= 0 && (fx.kind < ART_FX_KINDS ||
+                                   fx.kind == ANIM_FX_BURN), "effect kind");
             CHECK(fx.frame >= 0 && fx.frame < ART_FX_FRAMES, "effect frame");
         }
     }
@@ -177,6 +178,37 @@ static void TestPool(void)
         CHECK_EQ(Effects(), kMax[tier], "still full");
         for (i = 0; i < 100; i++) Anim_Tick(&c, 1);
         CHECK_EQ(Effects(), 0, "effects end");
+    }
+}
+
+/* A pickup caught in a blast burns; one that is taken sparkles. */
+static void TestBurn(void)
+{
+    int tier, i, burnt, taken;
+    AnimFx fx;
+
+    for (tier = 0; tier < 3; tier++) {
+        Setup(tier);
+        MASK_SET(c.taken, 20);
+        MASK_SET(c.taken, 40);
+        c.nBurnt = 1;
+        c.burnCell[0] = 40;
+        c.burnItem[0] = PW_SHIELD;
+        Anim_Tick(&c, 1);
+        burnt = taken = 0;
+        for (i = 0; i < ANIM_FX_MAX; i++) {
+            if (!Anim_Effect(i, &fx)) continue;
+            if (fx.kind == ART_FX_PICKUP) taken++;
+            if (fx.kind != ANIM_FX_BURN) continue;
+            burnt++;
+            CHECK_EQ(fx.item, ART_POWER_SHIELD, "the item that burnt");
+            CHECK_EQ(fx.x, 40 % MAP_COLS * UNIT, "burns where it lay");
+            CHECK_EQ(fx.y, 40 / MAP_COLS * UNIT, "burns where it lay");
+        }
+        CHECK_EQ(burnt, 1, "one burnt");
+        CHECK_EQ(taken, 1, "one taken");
+        for (i = 0; i < 100; i++) Anim_Tick(&c, 1);
+        CHECK_EQ(Effects(), 0, "a burn ends");
     }
 }
 
@@ -394,6 +426,7 @@ int main(void)
     TestIdle();
     TestEveryTick();
     TestPool();
+    TestBurn();
     TestFlame();
     TestMoments();
     TestEasing();

@@ -248,7 +248,8 @@ static void FollowSession(void)
 /* One per event, in EV_* order. */
 static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
-    SND_COUNTDOWN, SND_SHIELD, SND_SHIELD };
+    SND_COUNTDOWN, SND_SHIELD,
+    SND_EXPLODE /* a burnt pickup goes with the bang */ };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
