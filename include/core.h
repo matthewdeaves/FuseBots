@@ -138,6 +138,7 @@ typedef struct {
     short         head, tail;
     short         best, bestScore;
     unsigned char bestBomb, escaping;
+    unsigned char turn;          /* which way this search looks first */
     unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];

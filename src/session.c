@@ -237,22 +237,28 @@ typedef struct {
     unsigned char localIdx, kind, colour, cls;
 } Seat;
 
-static void PutStart(unsigned char *m, const Seat *s, unsigned short round,
-                     int matchRound, int bestOf, int mapId,
-                     unsigned long seed, int level)
+/* What a START says besides the seats and the scores. */
+typedef struct {
+    unsigned short round;
+    int matchRound, bestOf, mapId, level;
+    unsigned long seed;
+} RoundInfo;
+
+static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
 {
     int i;
 
     m[0] = BT_PROTOCOL_VERSION;
-    NetWire_PutU16(m + 1, round);
-    m[3] = (unsigned char)matchRound;
-    m[4] = (unsigned char)bestOf;
-    m[5] = (unsigned char)mapId;
-    NetWire_PutU16(m + 6, Map_Crc(mapId));
-    NetWire_PutU32(m + 8, seed);
-    m[12] = (unsigned char)level;
+    NetWire_PutU16(m + 1, r->round);
+    m[3] = (unsigned char)r->matchRound;
+    m[4] = (unsigned char)r->bestOf;
+    m[5] = (unsigned char)r->mapId;
+    NetWire_PutU16(m + 6, Map_Crc(r->mapId));
+    NetWire_PutU32(m + 8, r->seed);
+    m[12] = (unsigned char)r->level;
     /* who referees now: not the first seat for one who joins late */
-    m[13] = (unsigned char)(round == gC->round && InMatch() ? gC->refIdx : 0);
+    m[13] = (unsigned char)
+        (r->round == gC->round && InMatch() ? gC->refIdx : 0);
     memcpy(m + 14, gC->scores, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++) {
         unsigned char *p = m + 18 + i * 8;
@@ -493,25 +499,44 @@ static unsigned short NextRound(void)
     return (unsigned short)(r ? r : 1);
 }
 
-/* Leader: a new match from the lobby. */
-static void StartMatch(void)
+/* Tell everyone about a new round, then take it over myself. */
+static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
+                      int level)
 {
-    Seat s[MAX_PLAYERS];
     unsigned char m[START_LEN];
+    RoundInfo r;
+
+    r.round = NextRound();
+    r.matchRound = matchRound;
+    r.bestOf = bestOf;
+    r.mapId = mapId;
+    r.level = level;
+    r.seed = Random() ^ ((unsigned long)gC->now << 12);
+    PutStart(m, s, &r);
+    Session_Send(0, MSG_START, m, START_LEN);
+    ApplyStart(m);
+}
+
+static int ReadyInLobby(const Peer *p)
+{
+    return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
+           p->phase == PHASE_LOBBY && p->ready;
+}
+
+/* Everyone who is ready, me included, in address order. */
+static void SeatReady(Seat *s)
+{
     unsigned long last = 0, best;
     Peer *p;
-    int i, bots, humans;
+    int i;
 
-    memset(s, 0, sizeof(s));
-    /* machines in address order */
     for (;;) {
         best = 0;
         p = 0;
         if (gC->myIp > last) best = gC->myIp;
         for (i = 0; i < MAX_PEERS; i++) {
             Peer *q = &gC->peers[i];
-            if (q->used && q->lobbyAt && q->version == BT_PROTOCOL_VERSION &&
-                q->phase == PHASE_LOBBY && q->ready && q->ip > last &&
+            if (ReadyInLobby(q) && q->ip > last &&
                 (best == 0 || q->ip < best)) {
                 best = q->ip;
                 p = q;
@@ -524,6 +549,13 @@ static void StartMatch(void)
             SeatMachine(s, best, p->nlocal, p->colour, p->cls);
         last = best;
     }
+}
+
+/* The bots asked for, and enough for a match of two. */
+static void SeatBots(Seat *s)
+{
+    int i, bots, humans;
+
     humans = Seated(s, 1 << KIND_HUMAN);
     bots = gC->bots;
     if (humans + bots < 2) bots = 2 - humans;
@@ -534,18 +566,24 @@ static void StartMatch(void)
             bots--;
         }
     }
+}
+
+/* Leader: a new match from the lobby. */
+static void StartMatch(void)
+{
+    Seat s[MAX_PLAYERS];
+
+    memset(s, 0, sizeof(s));
+    SeatReady(s);
+    SeatBots(s);
     memset(gC->scores, 0, sizeof(gC->scores));
-    PutStart(m, s, NextRound(), 1, gC->bestOf, gC->mapId, Random() ^
-             ((unsigned long)gC->now << 12), gC->botLevel);
-    Session_Send(0, MSG_START, m, START_LEN);
-    ApplyStart(m);
+    SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel);
 }
 
 /* Referee: the next round of this match. */
 static void StartNextRound(void)
 {
     Seat s[MAX_PLAYERS];
-    unsigned char m[START_LEN];
     int i, idx;
 
     CurrentSeats(s);
@@ -566,10 +604,7 @@ static void StartNextRound(void)
         SendEnd(0);
         return;
     }
-    PutStart(m, s, NextRound(), gC->matchRound + 1, gC->mBestOf, gC->mMap,
-             Random() ^ ((unsigned long)gC->now << 12), gC->mBotLevel);
-    Session_Send(0, MSG_START, m, START_LEN);
-    ApplyStart(m);
+    SendStart(s, gC->matchRound + 1, gC->mBestOf, gC->mMap, gC->mBotLevel);
 }
 
 /* ---- Members and the referee ---- */
@@ -693,71 +728,106 @@ static int ValidStart(const unsigned char *m)
     return humans >= 1 && seated >= 2;
 }
 
-static void OnStart(unsigned long ip, const unsigned char *m)
+/* Does this START give me a seat? */
+static int SeatsMe(const unsigned char *m)
 {
-    unsigned short round;
     int i, mine = 0;
 
-    if (!ValidStart(m)) return;
-    round = NetWire_GetU16(m + 1);
     for (i = 0; i < MAX_PLAYERS; i++) {
         const unsigned char *p = m + 18 + i * 8;
         if (p[5] == KIND_HUMAN && NetWire_GetU32(p) == gC->myIp) mine = 1;
     }
+    return mine;
+}
+
+/* A START while I am in no match: is it one I take? */
+static int JoinStart(unsigned short round, int mine)
+{
+    /* the referee may not have heard that I walked out; but if I have
+     * readied up again since, its START is one I want */
+    if (gC->leftRound && !gC->ready &&
+        round == (unsigned short)(gC->leftRound + 1)) {
+        SendRound(MSG_LEAVE, round);
+        return 0;
+    }
+    if (gC->phase == PHASE_OFF) {
+        if (mine) SendRound(MSG_LEAVE, round);
+        return 0;
+    }
+    return mine || gC->ready;
+}
+
+static void OnStart(unsigned long ip, const unsigned char *m)
+{
+    unsigned short round;
+    int mine;
+
+    if (!ValidStart(m)) return;
+    round = NetWire_GetU16(m + 1);
+    mine = SeatsMe(m);
     if (InMatch()) {
         if ((short)(round - gC->round) <= 0 || !FromReferee(ip)) return;
         /* FromReferee may have dropped a stale watch */
         if (!InMatch()) return;
-    } else {
-        /* the referee may not have heard that I walked out; but if I have
-         * readied up again since, its START is one I want */
-        if (gC->leftRound && !gC->ready &&
-            round == (unsigned short)(gC->leftRound + 1)) {
-            SendRound(MSG_LEAVE, round);
-            return;
-        }
-        if (gC->phase == PHASE_OFF) {
-            if (mine) SendRound(MSG_LEAVE, round);
-            return;
-        }
-        if (!mine && !gC->ready) return;
+    } else if (!JoinStart(round, mine)) {
+        return;
     }
     ApplyStart(m);
 }
 
-static void OnSync(const unsigned char *m, long len, int authority)
+static int ValidSync(const unsigned char *m, long len)
 {
-    const unsigned char *p;
-    int i, n, closed;
-    unsigned char dead;
+    int n;
 
-    if (len < SYNC_HEAD) return;
+    if (len < SYNC_HEAD) return 0;
     n = m[SYNC_HEAD - 1];
-    if (n > MAX_BOMBS || len < SYNC_HEAD + n * 5) return;
-    ApplyDestroyed(m + 2, authority);
-    for (i = 0; i < MASK_BYTES; i++) gC->taken[i] |= m[2 + MASK_BYTES + i];
-    p = m + 2 + MASK_BYTES * 2;
-    dead = *p++;
-    closed = NetWire_GetU16(p);
-    p += 2;
+    return n <= MAX_BOMBS && len >= SYNC_HEAD + n * 5;
+}
+
+/* Power-ups held: take whatever is better than what I know. */
+static void SyncPowers(const unsigned char *p)
+{
+    int i;
+
     for (i = 0; i < MAX_PLAYERS; i++, p += 3) {
         Actor *a = &gC->a[i];
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
         if (p[2] > a->speed && p[2] <= SPEED_MAX) a->speed = p[2];
     }
-    p++;
+}
+
+static void SyncBombs(const unsigned char *p, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++, p += 5) {
+        if (p[0] >= MAX_BOMBS || gC->bombs[p[0]].on) continue;
+        Round_AddBomb(p[0], p[1], p[2], p[3]);
+        if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
+            gC->bombs[p[0]].fuse = p[4];
+    }
+}
+
+static void OnSync(const unsigned char *m, long len, int authority)
+{
+    const unsigned char *p;
+    int i, closed;
+    unsigned char dead;
+
+    if (!ValidSync(m, len)) return;
+    ApplyDestroyed(m + 2, authority);
+    for (i = 0; i < MASK_BYTES; i++) gC->taken[i] |= m[2 + MASK_BYTES + i];
+    p = m + 2 + MASK_BYTES * 2;
+    dead = *p++;
+    closed = NetWire_GetU16(p);
+    p += 2;
+    SyncPowers(p);
+    p += MAX_PLAYERS * 3 + 1;
     Round_SetClosed(closed);
     ApplyDead(dead);
     /* only a watcher lacks bombs: members hear of them from their owners */
-    if (gC->watching) {
-        for (i = 0; i < n; i++, p += 5) {
-            if (p[0] >= MAX_BOMBS || gC->bombs[p[0]].on) continue;
-            Round_AddBomb(p[0], p[1], p[2], p[3]);
-            if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
-                gC->bombs[p[0]].fuse = p[4];
-        }
-    }
+    if (gC->watching) SyncBombs(p, m[SYNC_HEAD - 1]);
 }
 
 static void OnEnd(const unsigned char *m, int authority)
@@ -780,107 +850,119 @@ static void OnEnd(const unsigned char *m, int authority)
     if (fresh) EnterResult();
 }
 
+/*
+ * Messages of the round in progress.  OnRound has checked the length; each
+ * handler checks that the fields are in range and that the sender may say it,
+ * and only then applies it.
+ */
+static void OnPos(unsigned long ip, const unsigned char *m)
+{
+    int slot = m[2], x, y;
+    Actor *a;
+
+    if (slot >= MAX_PLAYERS || gC->phase > PHASE_SCORE) return;
+    if (SlotOwner(slot) != ip || !gC->a[slot].alive) return;
+    x = NetWire_GetU16(m + 4);
+    y = NetWire_GetU16(m + 6);
+    if (x > (MAP_COLS - 1) * UNIT || y > (MAP_ROWS - 1) * UNIT) return;
+    a = &gC->a[slot];
+    a->tx = (short)x;
+    a->ty = (short)y;
+    if (m[3] >= DIR_UP && m[3] <= DIR_RIGHT) a->facing = m[3];
+}
+
+static void OnBomb(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_BOMBS || m[3] != m[2] / BOMBS_PER_SLOT ||
+        m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
+        return;
+    if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
+    Round_AddBomb(m[2], m[4], m[5], m[6]);
+}
+
+static int ValidBlast(const unsigned char *m)
+{
+    int i;
+
+    if (m[2] >= MAX_BOMBS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
+        m[10] > 4)
+        return 0;
+    for (i = 0; i < m[10]; i++) {
+        if (m[11 + i * 2] >= MAP_COLS || m[12 + i * 2] >= MAP_ROWS) return 0;
+    }
+    return 1;
+}
+
+static void OnBlast(unsigned long ip, const unsigned char *m)
+{
+    if (!ValidBlast(m) || !FromReferee(ip)) return;
+    Round_Blast(m[2], m[3], m[4], m[5], m + 6, m[10], m + 11);
+}
+
+static void OnClaim(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_PLAYERS || !Session_IsReferee() ||
+        gC->phase != PHASE_PLAY || SlotOwner(m[2]) != ip)
+        return;
+    Round_RefGrant(m[2], m[3], m[4]);
+}
+
+static void OnGrant(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_PLAYERS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
+        !FromReferee(ip))
+        return;
+    Round_Grant(m[2], m[3], m[4]);
+}
+
+static void OnKilled(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_PLAYERS || SlotOwner(m[2]) != ip) return;
+    Round_Kill(m[2]);
+}
+
+/* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
+static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
+    LOBBY_LEN, START_LEN, 2, 8, 7, 19, 5, 5, 4, END_LEN, 2, 2
+};
+
 /* A message of the round in progress, from a machine in the match. */
 static void OnRound(unsigned long ip, unsigned char type,
                     const unsigned char *m, long len)
 {
-    int slot, col, row, i;
     int fromRef = OrderIndex(ip) == gC->refIdx;
-    Actor *a;
 
     if (fromRef) gC->refHeard = gC->now;
+    if (len < kMinLen[type - MSG_FIRST]) return;
 
     switch (type) {
-    case MSG_POS:
-        if (len < 8 || m[2] >= MAX_PLAYERS || gC->phase > PHASE_SCORE) return;
-        slot = m[2];
-        if (SlotOwner(slot) != ip || !gC->a[slot].alive) return;
-        a = &gC->a[slot];
-        col = NetWire_GetU16(m + 4);
-        row = NetWire_GetU16(m + 6);
-        if (col > (MAP_COLS - 1) * UNIT || row > (MAP_ROWS - 1) * UNIT) return;
-        a->tx = (short)col;
-        a->ty = (short)row;
-        if (m[3] >= DIR_UP && m[3] <= DIR_RIGHT) a->facing = m[3];
-        break;
-    case MSG_BOMB:
-        if (len < 7 || m[2] >= MAX_BOMBS || m[3] != m[2] / BOMBS_PER_SLOT ||
-            m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
-            return;
-        if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
-        Round_AddBomb(m[2], m[4], m[5], m[6]);
-        break;
-    case MSG_BLAST:
-        if (len < 19 || m[2] >= MAX_BOMBS || m[3] >= MAP_COLS ||
-            m[4] >= MAP_ROWS || m[10] > 4)
-            return;
-        for (i = 0; i < m[10]; i++) {
-            if (m[11 + i * 2] >= MAP_COLS || m[12 + i * 2] >= MAP_ROWS) return;
-        }
-        if (!FromReferee(ip)) return;
-        Round_Blast(m[2], m[3], m[4], m[5], m + 6, m[10], m + 11);
-        break;
-    case MSG_CLAIM:
-        if (len < 5 || m[2] >= MAX_PLAYERS || !Session_IsReferee() ||
-            gC->phase != PHASE_PLAY || SlotOwner(m[2]) != ip)
-            return;
-        Round_RefGrant(m[2], m[3], m[4]);
-        break;
-    case MSG_GRANT:
-        if (len < 5 || m[2] >= MAX_PLAYERS || m[3] >= MAP_COLS ||
-            m[4] >= MAP_ROWS || !FromReferee(ip))
-            return;
-        Round_Grant(m[2], m[3], m[4]);
-        break;
-    case MSG_KILLED:
-        if (len < 4 || m[2] >= MAX_PLAYERS || SlotOwner(m[2]) != ip) return;
-        Round_Kill(m[2]);
-        break;
-    case MSG_END:
-        if (len < END_LEN) return;
-        OnEnd(m, fromRef);
-        break;
-    case MSG_SYNC:
-        OnSync(m, len, fromRef);
-        break;
-    default:
-        break;
+    case MSG_POS:    OnPos(ip, m);            break;
+    case MSG_BOMB:   OnBomb(ip, m);           break;
+    case MSG_BLAST:  OnBlast(ip, m);          break;
+    case MSG_CLAIM:  OnClaim(ip, m);          break;
+    case MSG_GRANT:  OnGrant(ip, m);          break;
+    case MSG_KILLED: OnKilled(ip, m);         break;
+    case MSG_END:    OnEnd(m, fromRef);       break;
+    case MSG_SYNC:   OnSync(m, len, fromRef); break;
+    default:         break;
     }
 }
 
-void Session_Message(unsigned long ip, unsigned char type, const void *data,
-                     long len, long now)
+/* Types outside protocol 7: 1..8 are protocol 6 and older. */
+static void OtherType(Peer *p, unsigned char type)
 {
-    const unsigned char *m = (const unsigned char *)data;
-    Peer *p;
+    if (p && type < MSG_FIRST) {
+        p->version = 0;
+        p->lobbyAt = gC->now;
+    }
+}
+
+/* The rest only counts from a machine that is in my match. */
+static void OnMember(unsigned long ip, unsigned char type,
+                     const unsigned char *m, long len)
+{
     int idx;
 
-    gC->now = now;
-    if (ip == 0 || ip == gC->myIp || len < 0 || (len > 0 && !m)) return;
-    p = AddPeer(ip);
-    if (p) p->lastHeard = now;
-
-    if (type == MSG_LOBBY) {
-        if (p && len >= LOBBY_LEN) OnLobby(p, m);
-        return;
-    }
-    if (type < MSG_FIRST || type > MSG_LAST) {
-        /* protocol 6 and older used types 1..8 */
-        if (p && type < MSG_FIRST) {
-            p->version = 0;
-            p->lobbyAt = now;
-        }
-        return;
-    }
-    if (len < 2) return;
-    if (type == MSG_START) {
-        if (len >= START_LEN) OnStart(ip, m);
-        return;
-    }
-    if (type == MSG_READY) {
-        if (p) p->readyRound = NetWire_GetU16(m);
-        return;
-    }
     if (!InMatch()) return;
     idx = OrderIndex(ip);
     if (idx < 0) return;
@@ -890,6 +972,37 @@ void Session_Message(unsigned long ip, unsigned char type, const void *data,
     }
     if (NetWire_GetU16(m) != gC->round || (gone & (1 << idx))) return;
     OnRound(ip, type, m, len);
+}
+
+static int FromOther(unsigned long ip, const unsigned char *m, long len)
+{
+    return ip != 0 && ip != gC->myIp && len >= 0 && (len == 0 || m != 0);
+}
+
+void Session_Message(unsigned long ip, unsigned char type, const void *data,
+                     long len, long now)
+{
+    const unsigned char *m = (const unsigned char *)data;
+    Peer *p;
+
+    gC->now = now;
+    if (!FromOther(ip, m, len)) return;
+    p = AddPeer(ip);
+    if (p) p->lastHeard = now;
+
+    if (type == MSG_LOBBY) {
+        if (p && len >= LOBBY_LEN) OnLobby(p, m);
+    } else if (type < MSG_FIRST || type > MSG_LAST) {
+        OtherType(p, type);
+    } else if (len < 2) {
+        return;
+    } else if (type == MSG_START) {
+        if (len >= START_LEN) OnStart(ip, m);
+    } else if (type == MSG_READY) {
+        if (p) p->readyRound = NetWire_GetU16(m);
+    } else {
+        OnMember(ip, type, m, len);
+    }
 }
 
 void Session_PeerUp(unsigned long ip, const char *name, long now)
@@ -1125,6 +1238,7 @@ static void AdmitLateJoiners(void)
 {
     unsigned char m[START_LEN];
     Seat s[MAX_PLAYERS];
+    RoundInfo r;
     int i;
 
     for (i = 0; i < MAX_PEERS; i++) {
@@ -1139,8 +1253,13 @@ static void AdmitLateJoiners(void)
             continue;
         p->joinSent = gC->round;
         CurrentSeats(s);
-        PutStart(m, s, gC->round, gC->matchRound, gC->mBestOf, gC->mMap,
-                 gC->seed, gC->mBotLevel);
+        r.round = gC->round;
+        r.matchRound = gC->matchRound;
+        r.bestOf = gC->mBestOf;
+        r.mapId = gC->mMap;
+        r.level = gC->mBotLevel;
+        r.seed = gC->seed;
+        PutStart(m, s, &r);
         Session_Send(p->ip, MSG_START, m, START_LEN);
         Session_SendSync(p->ip);
         if (gC->haveResult) SendEnd(p->ip);
@@ -1158,6 +1277,26 @@ static int AllReady(void)
         if (!p || p->readyRound != gC->round) return 0;
     }
     return 1;
+}
+
+/* The results stay up a while, then the next round or the winner. */
+static void ScoreTick(void)
+{
+    if (gC->now - gC->phaseStart < SCORE_TICKS) return;
+    if (gC->matchOver) {
+        gC->phase = PHASE_MATCH;
+        gC->phaseStart = gC->now;
+    } else if (Session_IsReferee()) {
+        StartNextRound();
+    }
+}
+
+/* What the referee does for machines that are behind. */
+static void RefereeUpkeep(void)
+{
+    if (gC->phase != PHASE_MATCH) AdmitLateJoiners();
+    if (gC->phase == PHASE_PLAY && gC->now - gC->lastSync >= SYNC_TICKS)
+        Session_SendSync(0);
 }
 
 void Session_Tick(long now, short dt)
@@ -1180,14 +1319,7 @@ void Session_Tick(long now, short dt)
         break;
     case PHASE_SCORE:
         Round_Tick(dt);
-        if (gC->matchOver) {
-            if (now - gC->phaseStart >= SCORE_TICKS) {
-                gC->phase = PHASE_MATCH;
-                gC->phaseStart = now;
-            }
-        } else if (Session_IsReferee() && now - gC->phaseStart >= SCORE_TICKS) {
-            StartNextRound();
-        }
+        ScoreTick();
         break;
     case PHASE_MATCH:
         if (now - gC->phaseStart >= MATCH_TICKS) ToLobby();
@@ -1196,9 +1328,5 @@ void Session_Tick(long now, short dt)
         break;
     }
 
-    if (InMatch() && Session_IsReferee()) {
-        if (gC->phase != PHASE_MATCH) AdmitLateJoiners();
-        if (gC->phase == PHASE_PLAY && now - gC->lastSync >= SYNC_TICKS)
-            Session_SendSync(0);
-    }
+    if (InMatch() && Session_IsReferee()) RefereeUpkeep();
 }
