@@ -270,12 +270,16 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
         elif mood == "happy":
             rod((x - 0.055, y, fz - 0.035), (x, y, fz + 0.045), 0.02, glow, head)
             rod((x, y, fz + 0.045), (x + 0.055, y, fz - 0.035), 0.02, glow, head)
+        elif mood == "blink":
+            rod((x - 0.052, y, fz - 0.012), (x + 0.052, y, fz - 0.012), 0.015, glow, head)
         else:
             sphere(1.0, (x, y + 0.012, fz), glow, (0.043, 0.024, 0.072), head, seg=16)
 
 
-def make_head(c, mood, parent):
-    """Head group with its origin at the neck."""
+def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
+    """Head group with its origin at the neck. lag = (sideways, backwards, up)
+    trails the loose parts (antenna, ears, cups, cone) behind the movement."""
+    ls, lb, lz = lag
     head = empty((0, 0, 0), parent)
     shell = mat(SHELL[c], 0.34)
     trim = mat(TRIM[c], 0.4)
@@ -285,18 +289,21 @@ def make_head(c, mood, parent):
         sphere(1.0, (0, 0, 0.34), shell, (0.36, 0.33, 0.36), head)
         face(head, c, mood, -0.295, 0.31, 0.155, 0)
         cyl(0.075, 0.07, (0, 0, 0.70), trim, head)
-        rod((0, 0, 0.70), (0.0, 0, 0.98), 0.028, metal, head)
-        sphere(0.095, (0, 0, 1.01), accent, parent=head)
+        tip = (ls * 0.9, lb * 0.9, 0.98 + lz * 1.6)
+        rod((0, 0, 0.70), (ls * 0.3, lb * 0.3, 0.84 + lz * 0.6), 0.028, metal, head)
+        rod((ls * 0.3, lb * 0.3, 0.84 + lz * 0.6), tip, 0.028, metal, head)
+        sphere(0.095, (tip[0], tip[1], tip[2] + 0.03), accent, parent=head)
         for s in (-1, 1):
             cyl(0.085, 0.07, (s * 0.355, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0))
     elif c == 1:
         box((0.68, 0.56, 0.56), (0, 0, 0.32), shell, 0.16, head)
         face(head, c, mood, -0.265, 0.30, 0.16, 0)
         for s in (-1, 1):
+            splay = s * 0.36 + ls * 2.2 - s * lz * 3.5
             ear = lathe([(0.17, 0.0), (0.12, 0.13), (0.015, 0.36)], (s * 0.22, 0.02, 0.54), shell,
-                        4, head, False, (1, 0.6, 1), (0, s * 0.36, 0))
+                        4, head, False, (1, 0.6, 1), (-lb * 2.5, splay, 0))
             lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
-                  4, head, False, (1, 0.3, 1), (0, s * 0.36, 0))
+                  4, head, False, (1, 0.3, 1), (-lb * 2.5, splay, 0))
         box((0.16, 0.05, 0.05), (0, -0.265, 0.09), trim, 0.015, head)
     elif c == 2:
         cyl(0.33, 0.42, (0, 0, 0.27), shell, head, bevel=0.11)
@@ -304,14 +311,16 @@ def make_head(c, mood, parent):
         cyl(0.34, 0.09, (0, 0, 0.50), trim, head, bevel=0.03)
         sphere(0.20, (0, 0, 0.52), shell, (1, 1, 0.55), head)
         for s in (-1, 1):
-            cyl(0.185, 0.14, (s * 0.385, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
-            cyl(0.10, 0.05, (s * 0.46, 0, 0.30), accent, head, rot=(0, math.pi / 2, 0))
-        cyl(0.055, 0.06, (0, 0, 0.64), accent, head)
+            cx, cz = s * (0.385 + max(0.0, -lz) * 0.5), 0.30 + lz * 0.8
+            cyl(0.185, 0.14, (cx, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
+            cyl(0.10, 0.05, (cx + s * 0.075, lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
+        cyl(0.055, 0.06, (ls * 0.3, lb * 0.3, 0.64 + lz * 0.5), accent, head)
     else:
         sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
         face(head, c, mood, -0.29, 0.27, 0.148, 0)
         hat = empty((0, 0.02, 0.50), head)
-        hat.rotation_euler = (math.radians(-8), 0, 0)
+        hat.rotation_euler = (math.radians(-8) - lb * 2.0, ls * 2.2, 0)
+        hat.scale = (1.0 - lz * 0.8, 1.0 - lz * 0.8, 1.0 + lz * 1.4)
         cyl(0.31, 0.05, (0, 0, 0.0), accent, hat)
         prof = [(0.245, 0.0), (0.175, 0.17), (0.105, 0.34), (0.035, 0.50)]
         cols = [shell, accent, shell]
@@ -322,7 +331,8 @@ def make_head(c, mood, parent):
 
 
 def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1.0,
-             lean=0.0, headoff=(0, 0, 0), headrot=(0, 0, 0), loc=(0, 0, 0)):
+             lean=0.0, headoff=(0, 0, 0), headrot=(0, 0, 0), loc=(0, 0, 0),
+             feet=None, bob=None, lag=(0.0, 0.0, 0.0), swing=None):
     root = empty(loc)
     root.rotation_euler = (0, 0, facing)
     root.scale = (1.0 + (1.0 - squash) * 0.6, 1.0 + (1.0 - squash) * 0.6, squash)
@@ -331,11 +341,14 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
     foot = mat("2a3044", 0.45)
     lf = step == 1
     rf = step == 2
-    for s, fwd, back in ((-1, rf, lf), (1, lf, rf)):
+    for i, (s, fwd, back) in enumerate(((-1, rf, lf), (1, lf, rf))):
         y = -0.11 if fwd else (0.11 if back else -0.015)
         z = 0.085 + (0.085 if fwd else 0.0) + lift
+        if feet:
+            y, z = feet[i][0], 0.085 + feet[i][1] + lift
         sphere(1.0, (s * 0.165, y, z), foot, (0.125, 0.17, 0.09), root)
-    bob = 0.03 if step else 0.0
+    if bob is None:
+        bob = 0.03 if step else 0.0
     body = empty((0, 0, lift + bob), root)
     body.rotation_euler = (0, lean, 0)
     cyl(0.215, 0.26, (0, 0, 0.27), shell, body, bevel=0.09, r2=0.175)
@@ -347,15 +360,17 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
         elif arms == "out":
             hand = (s * 0.46, -0.02, 0.38)
         else:
-            swing = 0.0
+            sw = 0.0
             if step:
-                swing = 0.14 if (step == 1) == (s < 0) else -0.14
-            hand = (s * 0.31, -swing, 0.22 + abs(swing) * 0.4)
+                sw = 0.14 if (step == 1) == (s < 0) else -0.14
+            if swing is not None:
+                sw = swing * -s
+            hand = (s * 0.31, -sw, 0.22 + abs(sw) * 0.4)
         rod((s * 0.17, 0, 0.36), hand, 0.045, foot, body)
         sphere(0.082, hand, shell, parent=body)
     neck = empty((headoff[0], headoff[1], 0.38 + headoff[2]), body)
     neck.rotation_euler = headrot
-    make_head(c, mood, neck)
+    make_head(c, mood, neck, lag)
     return root
 
 
@@ -363,14 +378,18 @@ FACING = {1: math.pi, 2: 0.0, 3: -0.88, 4: 0.88}   # up down left right; 3/4 pro
 
 ACTOR_W = 1.0
 ACTOR_H = 1.5
+# actors are rendered with a margin, so that a wide or low pose is never cut off;
+# reduce.py fits each one back into the cell
+ACTOR_MARGIN = 0.125        # tiles, left, right and below
 
 
 def actor_stage():
     # bottom of the cell is just in front of the feet (ground point y = -0.22)
-    v_bottom = -0.235 * math.cos(ACTOR_TILT)
-    look_v = v_bottom + ACTOR_H / 2.0
+    w, h = ACTOR_W + 2 * ACTOR_MARGIN, ACTOR_H + ACTOR_MARGIN
+    v_bottom = -0.235 * math.cos(ACTOR_TILT) - ACTOR_MARGIN
+    look_v = v_bottom + h / 2.0
     look = (0, look_v * math.cos(ACTOR_TILT), look_v * math.sin(ACTOR_TILT))
-    stage(ACTOR_W, ACTOR_H, look, ACTOR_TILT, PPT, int(PPT * 1.5), ambient=0.6)
+    stage(w, h, look, ACTOR_TILT, int(PPT * w), int(PPT * h), ambient=0.6)
 
 
 def puffs(seed, n, spread, z, r):
@@ -381,53 +400,103 @@ def puffs(seed, n, spread, z, r):
                                            z + rnd.uniform(-0.08, 0.12)), mat("c9ccd8", 0.9))
 
 
+# one walk cycle: (left foot y, lift), (right foot y, lift), body bob, squash, arm swing, lag up
+ART_POSE_IDLE = 28
+WALK = [
+    ((-0.13, 0.00), (0.13, 0.02), 0.000, 1.00, 0.15, 0.000),     # contact
+    ((-0.07, 0.00), (0.10, 0.09), -0.030, 0.92, 0.09, 0.050),    # down: squash
+    ((0.00, 0.00), (-0.03, 0.14), 0.040, 1.06, 0.00, -0.055),    # pass: stretch
+    ((0.13, 0.02), (-0.13, 0.00), 0.000, 1.00, -0.15, 0.000),
+    ((0.10, 0.09), (-0.07, 0.00), -0.030, 0.92, -0.09, 0.050),
+    ((-0.03, 0.14), (0.00, 0.00), 0.040, 1.06, 0.00, -0.055),
+]
+# the loose parts swing from side to side half a beat behind the feet
+WALK_SWAY = [0.030, 0.055, 0.020, -0.030, -0.055, -0.020]
+
+
 def actor(c, pose):
     def build():
         actor_stage()
-        if pose < 12:
-            d, f = pose // 3 + 1, pose % 3
-            make_bot(c, FACING[d], f, lean=0.0)
-        elif pose >= 18:
-            k = pose - 18
-            make_bot(c, 0.0, 0, "happy", "up", lift=0.16 * k, squash=0.94 + 0.08 * k,
-                     lean=0.10 * (1 - 2 * k))
-        else:
-            k = pose - 12
+        if pose < ART_POSE_IDLE:
+            d, f = pose // 7 + 1, pose % 7
+            if f == 0:
+                make_bot(c, FACING[d])
+                return
+            lf, rf, bob, sq, sw, lz = WALK[f - 1]
+            make_bot(c, FACING[d], 0, squash=sq, feet=(lf, rf), bob=bob, swing=sw,
+                     lag=(WALK_SWAY[f - 1], 0.035, -lz))
+        elif pose < 32:
+            k = pose - 28
+            if k == 0:      # breathe out
+                make_bot(c, 0.0, 0, squash=0.95, lag=(0, 0, 0.03))
+            elif k == 1:    # blink
+                make_bot(c, 0.0, 0, "blink")
+            elif k == 2:    # look left
+                make_bot(c, 0.0, 0, headrot=(0, -0.10, -0.55), lag=(0.05, 0, 0))
+            else:           # look right
+                make_bot(c, 0.0, 0, headrot=(0, 0.10, 0.55), lag=(-0.05, 0, 0))
+        elif pose < 40:
             fit = empty()
             fit.scale = (0.86, 0.86, 0.86)
             before = set(bpy.context.scene.collection.objects)
-            death(c, k)
+            death(c, pose - 32)
             for ob in set(bpy.context.scene.collection.objects) - before:
                 if ob.parent is None:
                     ob.parent = fit
+        elif pose < 46:     # win dance: crouch, leap, hang, land, kick left, kick right
+            k = pose - 40
+            kw = [dict(squash=0.82, lag=(0, 0, 0.07), arms="out"),
+                  dict(squash=1.12, lift=0.09, lag=(0, 0, -0.08), arms="up"),
+                  dict(squash=1.02, lift=0.20, lag=(0.02, 0, 0.0), arms="up", feet=((-0.10, 0.07), (-0.10, 0.07))),
+                  dict(squash=0.86, lag=(0, 0, 0.08), arms="up"),
+                  dict(lean=-0.22, lag=(0.09, 0, -0.02), arms="up", feet=((0, 0), (-0.06, 0.17)), headrot=(0, -0.2, 0)),
+                  dict(lean=0.22, lag=(-0.09, 0, -0.02), arms="up", feet=((-0.06, 0.17), (0, 0)), headrot=(0, 0.2, 0))][k]
+            make_bot(c, 0.0, 0, "happy", kw.pop("arms"), **kw)
+        else:               # spawn: a spark, a stretch, a squash, settle
+            k = pose - 46
+            if k == 0:
+                puffs(3, 7, 0.20, 0.16, 0.10)
+                r = make_bot(c, 0.0, 0, "happy")
+                r.scale = (0.42, 0.42, 0.55)
+            elif k == 1:
+                make_bot(c, 0.0, 0, "open", "up", squash=1.22, lift=0.08, lag=(0, 0, -0.09))
+                puffs(4, 6, 0.33, 0.06, 0.055)
+            elif k == 2:
+                make_bot(c, 0.0, 0, "blink", "out", squash=0.76, lag=(0, 0, 0.10))
+            else:
+                make_bot(c, 0.0, 0, "happy", "out", squash=1.05, lag=(0, 0, -0.04))
     return build
 
 
 def death(c, k):
-            if k == 0:
-                make_bot(c, 0.0, 0, "dead", "out", lift=0.05, lean=0.22, headrot=(0, 0.25, 0))
-            elif k == 1:
-                make_bot(c, 0.0, 0, "dead", "out", squash=0.68)
-            elif k == 2:
-                make_bot(c, 0.0, 1, "dead", "up", lift=0.10, headoff=(0.0, -0.03, 0.22),
-                         headrot=(0.25, -0.45, 0.2))
-            else:
-                # the head flies off and lands in a heap of spare parts
-                t = k - 3
-                drop = [0.30, -0.16, -0.30][t]
-                make_head_at = empty((0.0, -0.04, 0.34 + drop))
-                make_head_at.rotation_euler = [(0.3, 0.8, 0.3), (0.2, 0.25, 0.1), (0.1, 0.12, 0.0)][t]
-                s = [0.85, 0.82, 0.78][t]
-                make_head_at.scale = (s, s, s)
-                make_head(c, "dead", make_head_at)
-                rnd = random.Random(40 + c)
-                spread = [0.20, 0.30, 0.33][t]
-                for i, col in enumerate([SHELL[c], "2a3044", TRIM[c], "2a3044", "9aa3b5"]):
-                    a = 2 * math.pi * i / 5 + 0.5
-                    z = [0.28, 0.12, 0.06][t] + rnd.uniform(0, [0.2, 0.08, 0.02][t])
-                    box((0.11, 0.09, 0.08), (spread * math.cos(a) * 1.15, spread * math.sin(a) * 0.55, z),
-                        mat(col, 0.4), 0.025, rot=(rnd.random() * 3, rnd.random() * 3, rnd.random() * 3))
-                puffs(7 + t, [7, 6, 3][t], [0.27, 0.34, 0.37][t], [0.28, 0.16, 0.08][t], [0.13, 0.09, 0.05][t])
+    """Eight frames: hit, squash, the head springs off, flies, falls, and
+    bounces to rest in a heap of spare parts."""
+    if k == 0:
+        make_bot(c, 0.0, 0, "dead", "out", lift=0.05, lean=0.22, headrot=(0, 0.25, 0), lag=(-0.09, 0, 0.05))
+    elif k == 1:
+        make_bot(c, 0.0, 0, "dead", "out", squash=0.66, lag=(0, 0, 0.11))
+    elif k == 2:
+        make_bot(c, 0.0, 1, "dead", "up", squash=1.14, headoff=(0.0, -0.03, 0.20),
+                 headrot=(0.25, -0.45, 0.2), lag=(0.07, 0, -0.08))
+    else:
+        t = k - 3
+        drop = [0.42, 0.20, -0.30, -0.19, -0.30][t]
+        holder = empty((0.0, -0.04, 0.34 + drop))
+        holder.rotation_euler = [(0.5, 1.5, 0.4), (0.4, 2.5, 0.3), (0.1, 0.25, 0.1), (0.1, -0.05, 0.05),
+                                 (0.1, 0.12, 0.0)][t]
+        sc = [0.85, 0.84, 0.82, 0.80, 0.78][t]
+        squash = [1.0, 1.0, 0.70, 1.05, 1.0][t]
+        holder.scale = (sc * (2 - squash), sc * (2 - squash), sc * squash)
+        make_head(c, "dead", holder, lag=(0.0, 0, [-0.06, -0.08, 0.11, -0.04, 0.0][t]))
+        rnd = random.Random(40 + c)
+        spread = [0.17, 0.24, 0.31, 0.33, 0.33][t]
+        for i, col in enumerate([SHELL[c], "2a3044", TRIM[c], "2a3044", "9aa3b5"]):
+            a = 2 * math.pi * i / 5 + 0.5
+            z = [0.34, 0.30, 0.10, 0.09, 0.06][t] + rnd.uniform(0, [0.22, 0.16, 0.03, 0.08, 0.02][t])
+            box((0.11, 0.09, 0.08), (spread * math.cos(a) * 1.15, spread * math.sin(a) * 0.55, z),
+                mat(col, 0.4), 0.025, rot=(rnd.random() * 3, rnd.random() * 3, rnd.random() * 3))
+        puffs(7 + t, [7, 7, 7, 5, 3][t], [0.24, 0.30, 0.35, 0.37, 0.38][t],
+              [0.30, 0.24, 0.14, 0.11, 0.08][t], [0.13, 0.11, 0.10, 0.07, 0.045][t])
 
 
 # ---------------------------------------------------------------- tiles
@@ -603,9 +672,9 @@ CHUNK = [["c28a45", "8a5626", "d9a35c"], ["e2701c", "8d3f10", "ffa040"], ["58d0e
 
 def crumble(theme, frame):
     rnd = random.Random(300 + theme)
-    spread = [0.07, 0.19, 0.30, 0.39][frame]
-    size = [0.27, 0.20, 0.14, 0.08][frame]
-    height = [0.22, 0.30, 0.18, 0.04][frame]
+    spread = [0.01, 0.08, 0.18, 0.28, 0.35, 0.40][frame]
+    size = [0.29, 0.26, 0.21, 0.16, 0.11, 0.07][frame]
+    height = [0.20, 0.23, 0.30, 0.24, 0.11, 0.03][frame]
     cells = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     for n, (i, j) in enumerate(cells):
         jx, jy = rnd.uniform(-0.05, 0.05), rnd.uniform(-0.05, 0.05)
@@ -620,8 +689,8 @@ def crumble(theme, frame):
             box((s * 1.1, s * 0.95, s * 0.22), p, m, 0.012, rot=rot)
         else:
             rock(s * 0.7, p, m, 0.3, n)
-    if frame < 3:
-        puffs(11 + frame, 7, 0.16 + spread * 0.55, 0.10, [0.11, 0.09, 0.055][frame])
+    if 0 < frame < 5:
+        puffs(11 + frame, 7, 0.16 + spread * 0.55, 0.10, [0, 0.10, 0.11, 0.08, 0.05][frame])
 
 
 def tile_job(theme, col):
@@ -657,11 +726,13 @@ def obj_stage(w=1.0, look_z=0.34, res=None, ambient=0.6):
 def make_bomb(frame, loc=(0, 0, 0), scale=1.0):
     """A squat riveted 'word bomb': band, brass cap, curled fuse with a spark."""
     root = empty(loc)
-    pulse = [1.0, 1.06, 1.11, 1.04][frame]
+    # frames 0..5 pulse, 6 and 7 are the red hot flashes before the blast
+    pulse = [1.0, 1.05, 1.10, 1.12, 1.06, 0.97, 1.13, 1.20][frame]
     root.scale = (scale, scale, scale)
     g = empty((0, 0, 0), root)
     g.scale = (pulse, pulse, 2.0 - pulse)
-    shell = mat(["2b3350", "333558", "55304c", "333558"][frame], 0.22, 0.35)
+    shell = mat(["2b3350", "2e3452", "333558", "3a3458", "333558", "2e3452", "b8262e", "ff6a30"][frame],
+                0.22, 0.35, emit=[0, 0, 0, 0, 0, 0, 0.25, 0.6][frame])
     sphere(0.34, (0, 0, 0.34), shell, (1, 1, 0.94), g)
     cyl(0.343, 0.07, (0, 0, 0.30), mat("8f9ab8", 0.3, 0.8), g, bevel=0.02)
     for k in range(8):
@@ -675,7 +746,7 @@ def make_bomb(frame, loc=(0, 0, 0), scale=1.0):
     rnd = random.Random(frame)
     hot = mat("fff2a0", 0.5, emit=4.0)
     mid = mat("ff8a10", 0.5, emit=2.5)
-    r = [0.10, 0.15, 0.18, 0.13][frame]
+    r = [0.10, 0.14, 0.17, 0.12, 0.16, 0.13, 0.20, 0.23][frame]
     sphere(r * 0.45, tip, hot, parent=g, seg=12)
     for k in range(7):
         a = k * 2 * math.pi / 7 + frame * 0.45
@@ -835,6 +906,9 @@ def tile_field(cols, rows, theme, hole, seed, y0=0.0):
                     box((0.84, 0.1, 0.05), (i, y0 + j + dy, 0.61), mat("7d4c22", 0.7), 0.012)
 
 
+Y_LOGO = 2.3
+
+
 def title():
     tilt = math.radians(62)
     look = (0, 0.6, 1.55)
@@ -843,14 +917,15 @@ def title():
     bpy.context.scene.cycles.samples = max(SAMPLES, 32)
     tile_field(16, 11, 0, lambda i, j: j < 5 or (abs(i) < 4 and j < 7), 4, y0=-3.4)
     plane(mat("141a36", 0.95), -0.2, 80)
-    # cast: the four bots and a bomb, front row
-    for c, x, y, rz, pose in ((1, -3.45, -0.25, 0.40, dict(step=1)),
-                              (0, -1.45, -0.85, 0.18, dict(arms="up", mood="happy")),
-                              (2, 1.45, -0.85, -0.18, dict(step=2)),
-                              (3, 3.45, -0.25, -0.40, dict(mood="happy", arms="out", lift=0.12))):
+    # cast: two bots each side; the middle of the lower half stays empty,
+    # because the menu is drawn there (ART_TITLE_FREE_* in artdefs.h)
+    for c, x, y, rz, pose in ((1, -4.25, -0.10, 0.42, dict(step=1)),
+                              (0, -2.85, -0.95, 0.24, dict(arms="up", mood="happy")),
+                              (2, 2.85, -0.95, -0.24, dict(step=2)),
+                              (3, 4.20, -0.10, -0.42, dict(mood="happy", arms="out", lift=0.12))):
         r = make_bot(c, rz, loc=(x, y, 0.0), **pose)
-        r.scale = (1.55, 1.55, 1.55)
-    make_bomb(2, (0.0, -0.55, 0.0), 1.45)
+        r.scale = (1.4, 1.4, 1.4)
+    make_bomb(2, (-3.6, Y_LOGO, 3.2), 0.85)
     # logo: BOMBER in bold yellow, TALK inside a speech bubble
     face_y = mat("ffcb1f", 0.3, emit=0.0)
     edge = mat("8c1d12", 0.5)
@@ -861,10 +936,10 @@ def title():
     rimm = mat("2a57c8", 0.4)
     for dy, grow, m in ((0.30, 0.0, bub), (0.40, 0.12, rimm)):
         box((3.55 + grow * 2, 0.16, 1.32 + grow * 2), (0.85, Y + dy, 2.38 + D), m, min(0.5, 0.42 + grow))
-        mesh_obj("tail", [(-0.55 - grow, Y + dy, 1.82 + D), (0.20 + grow, Y + dy, 1.82 + D), (-0.75 - grow * 1.6, Y + dy, 1.22 + D - grow * 1.8)],
+        mesh_obj("tail", [(-0.55 - grow, Y + dy, 1.82 + D), (0.20 + grow, Y + dy, 1.82 + D), (-1.00 - grow * 1.6, Y + dy, 1.45 + D - grow)],
                  [(0, 1, 2)], m)
     text3d("TALK", 1.22, (0.85, Y + 0.08, 2.38 + D), mat("e0362c", 0.35), mat("24102a", 0.5), offset=0.012, spacing=1.06)
-    make_bomb(1, (3.55, Y, 3.25), 1.15)
+    make_bomb(1, (3.55, Y_LOGO, 3.25), 1.15)
 
 
 def backdrop():
@@ -894,12 +969,12 @@ def main():
     for t in range(3):
         for col in (0, 1, 3, 4, 5):
             job("tile_%d_%d" % (t, col), tile_job(t, col))
-        for f in range(4):
+        for f in range(6):
             job("crumble_%d_%d" % (t, f), crumble_job(t, f))
     for c in range(4):
-        for p in range(20):
+        for p in range(50):
             job("actor_%d_%02d" % (c, p), actor(c, p))
-    for f in range(4):
+    for f in range(8):
         job("bomb_%d" % f, bomb_job(f))
     for k in range(3):
         for f in range(2):

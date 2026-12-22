@@ -15,6 +15,11 @@ void Loading_Init(void)
     CLOG_INFO("Loading screen started");
 }
 
+void Loading_Redraw(void)
+{
+    gDrawn = FALSE;
+}
+
 void Loading_Update(void)
 {
     if (App_Ticks() - gLoadingStartTick >= 120) {

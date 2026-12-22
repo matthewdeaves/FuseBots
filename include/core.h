@@ -224,7 +224,6 @@ int  Session_Leader(void);       /* lobby settings are mine */
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_OtherVersion(void);
-const Peer *Session_Peer(unsigned long ip);
 void Session_Send(unsigned long ip, unsigned char type,
                   const unsigned char *data, int len);
 void Session_SendSync(unsigned long ip);

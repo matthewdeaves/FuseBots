@@ -23,6 +23,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "blit1.h"
+#include "frameplan.h"
 #include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
@@ -39,7 +40,8 @@
 #define SHEET_FLAME     3
 #define SHEET_POWER     4
 #define SHEET_ICONS     5
-#define SHEET_COUNT     6
+#define SHEET_FX        6
+#define SHEET_COUNT     7
 
 #define ID_COLOUR_SHEET 300     /* + SHEET_* */
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
@@ -47,15 +49,20 @@
 #define ID_SE_SHEET     400     /* + SHEET_* */
 #define ID_SE_PIC       406     /* + ART_PIC_* */
 #define ID_SE_MASK      410     /* + SHEET_* */
+/* The effects sheet came later: 306 and 406 are pictures. */
+#define ID_COLOUR_FX    308
+#define ID_SE_FX        408
+#define ID_SE_FX_MASK   416
 
 #define SCREEN_BANDS    16
 
 static const short kSheetCols[SHEET_COUNT] = {
-    ART_TILE_COLS, ART_POSES, ART_BOMB_FRAMES, ART_FLAME_PIECES,
-    ART_POWER_TYPES, ART_ICONS
+    ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
+    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES
 };
 static const short kSheetRows[SHEET_COUNT] = {
-    ART_THEMES, ART_COLOURS, 1, ART_FLAME_FRAMES, ART_POWER_FRAMES, 1
+    ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
+    ART_POWER_FRAMES, 1, ART_FX_KINDS
 };
 
 typedef struct {
@@ -66,6 +73,7 @@ typedef struct {
     short           rowWords;   /* 1-bit tier */
     short           cellW;
     short           cellH;
+    short           pitch;      /* from one cell to the next, across */
     int             ok;
 } Sheet;
 
@@ -95,8 +103,8 @@ static int      gPicHas[ART_PICS];
 static int gReady = FALSE;
 
 /* ---- Frame state ---- */
-static unsigned char gDirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* to restore/show */
-static unsigned char gDrawn[MAX_GRID_ROWS][MAX_GRID_COLS];  /* had a sprite */
+static FramePlan *gPlan = NULL;          /* what to restore, draw and show */
+static int   gPlanned = TRUE;           /* this frame's sprites are drawn */
 static short gCols = 0;
 static short gRows = 0;
 static unsigned char gTileArt[MAX_GRID_ROWS][MAX_GRID_COLS]; /* column + 1 */
@@ -104,10 +112,10 @@ static int   gBgValid = FALSE;
 static int   gNeedRebuild = FALSE;
 static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
-static int   gFullPresent = TRUE;
+static short gShakeX = 0;               /* the field on screen is moved */
+static short gShakeY = 0;
 
 static HudState gHud;
-static int   gHudValid = FALSE;
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -354,40 +362,71 @@ static void ShapeBody(short colour, short l, short t, short r, short b,
 static void ShapePlayer(short pose, short colour, short x, short y, short u,
                         int maskPass)
 {
-    short dir = DIR_DOWN, frame = 0, dead = -1, win = -1;
+    static const signed char kLiftL[ART_WALK_FRAMES] = { 1, 2, 1, 0, 0, 0 };
+    static const signed char kLiftR[ART_WALK_FRAMES] = { 0, 0, 0, 1, 2, 1 };
+    short dir = DIR_DOWN, liftL = 0, liftR = 0, bob = 0;
     short headTop, feet;
-    int white;
+    int white, arms = FALSE, blink = FALSE;
 
-    if (pose < ART_POSE_DEATH) {
-        dir = (short)(pose / ART_WALK_FRAMES + 1);
-        frame = (short)(pose % ART_WALK_FRAMES);
-    } else if (pose < ART_POSE_WIN) {
-        dead = (short)(pose - ART_POSE_DEATH);
-    } else {
-        win = (short)(pose - ART_POSE_WIN);
-    }
     feet = (short)(y + u + u / 2);
 
-    if (dead >= 0) {    /* sinks and shrinks */
-        short in = U(2 + dead);
-        ShapeBody(colour, (short)(x + in), (short)(feet - U(14 - 2 * dead)),
-                  (short)(x + u - in), feet, maskPass);
+    if (pose < ART_POSE_IDLE) {             /* stand, then six walk frames */
+        short sub = (short)(pose % (ART_WALK_FRAMES + 1));
+        dir = (short)(pose / (ART_WALK_FRAMES + 1) + 1);
+        if (sub > 0) {
+            liftL = kLiftL[sub - 1];
+            liftR = kLiftR[sub - 1];
+            bob = (short)(liftL == 2 || liftR == 2);
+        }
+    } else if (pose < ART_POSE_DEATH) {     /* breathe, blink */
+        bob = (short)((pose - ART_POSE_IDLE) & 1);
+        blink = (pose == ART_POSE_IDLE + 2);
+    } else if (pose < ART_POSE_WIN) {       /* flashes, then falls apart */
+        short d = (short)(pose - ART_POSE_DEATH);
+        short gap = U(d), half = U(6 - d / 2), i;
+        if (d < 2) {
+            ShapeBody((short)(d == 0 ? 1 : colour), (short)(x + U(2)),
+                      (short)(feet - U(18)), (short)(x + u - U(2)), feet,
+                      maskPass);
+            return;
+        }
+        for (i = 0; i < 4; i++) {
+            short l = (short)((i & 1) ? x + U(8) + gap / 2
+                                      : x + U(8) - gap / 2 - half);
+            short t = (short)((i & 2) ? feet - half
+                                      : feet - U(16) + gap);
+            ShapeBody(colour, l, t, (short)(l + half), (short)(t + half),
+                      maskPass);
+        }
+        return;
+    } else if (pose < ART_POSE_SPAWN) {     /* dance */
+        short d = (short)(pose - ART_POSE_WIN);
+        arms = TRUE;
+        bob = (short)((d & 1) ? 2 : 0);
+        liftL = (short)(d < 3 ? 2 : 0);
+        liftR = (short)(d < 3 ? 0 : 2);
+    } else {                                /* popping in: grows */
+        short d = (short)(pose - ART_POSE_SPAWN);
+        short in = U(6 - 2 * d);
+        ShapeBody(colour, (short)(x + U(2) + in / 2),
+                  (short)(feet - U(8 + 3 * d)),
+                  (short)(x + u - U(2) - in / 2), feet, maskPass);
         return;
     }
 
-    headTop = (short)(y + U(win == 1 ? 1 : 3));
+    headTop = (short)(y + U(3 - bob));
     /* legs */
     ForeColor(blackColor);
-    FillBox((short)(x + U(4)), (short)(feet - U(frame == 1 ? 6 : 4)),
-            (short)(x + U(7)), (short)(feet - U(frame == 1 ? 2 : 0)));
-    FillBox((short)(x + U(9)), (short)(feet - U(frame == 2 ? 6 : 4)),
-            (short)(x + U(12)), (short)(feet - U(frame == 2 ? 2 : 0)));
+    FillBox((short)(x + U(4)), (short)(feet - U(4 + liftL)),
+            (short)(x + U(7)), (short)(feet - U(liftL)));
+    FillBox((short)(x + U(9)), (short)(feet - U(4 + liftR)),
+            (short)(x + U(12)), (short)(feet - U(liftR)));
     /* body and head */
-    ShapeBody(colour, (short)(x + U(2)), (short)(y + U(11)),
+    ShapeBody(colour, (short)(x + U(2)), (short)(y + U(11 - bob)),
               (short)(x + u - U(2)), (short)(feet - U(3)), maskPass);
     ShapeBody(colour, (short)(x + U(3)), headTop,
               (short)(x + u - U(3)), (short)(headTop + U(10)), maskPass);
-    if (win >= 0) {     /* arms up */
+    if (arms) {
         ShapeBody(colour, x, headTop, (short)(x + U(3)),
                   (short)(headTop + U(10)), maskPass);
         ShapeBody(colour, (short)(x + u - U(3)), headTop, (short)(x + u),
@@ -400,19 +439,23 @@ static void ShapePlayer(short pose, short colour, short x, short y, short u,
     ForeColor(white ? whiteColor : blackColor);
     {
         short shift = 0;
-        short ey = (short)(headTop + U(4));
+        short ey = (short)(headTop + U(blink ? 6 : 4));
+        short eh = U(blink ? 1 : 3);
         if (dir == DIR_LEFT) shift = (short)-U(2);
         else if (dir == DIR_RIGHT) shift = U(2);
         FillBox((short)(x + U(5) + shift), ey,
-                (short)(x + U(7) + shift), (short)(ey + U(3)));
+                (short)(x + U(7) + shift), (short)(ey + eh));
         FillBox((short)(x + U(9) + shift), ey,
-                (short)(x + U(11) + shift), (short)(ey + U(3)));
+                (short)(x + U(11) + shift), (short)(ey + eh));
     }
 }
 
+/* 0..5 pulse with a moving spark; 6 and 7 swap black and white. */
 static void ShapeBomb(short frame, short x, short y, short u, int maskPass)
 {
-    short in = (short)((frame == 1 || frame == 3) ? 2 : (frame == 2 ? 1 : 3));
+    static const signed char kIn[ART_BOMB_FRAMES] = { 3, 2, 2, 1, 2, 2, 1, 1 };
+    short in = kIn[frame];
+    short spark = (short)(10 + (frame & 1) * 2);
 
     ForeColor(blackColor);
     FillDot((short)(x + U(in)), (short)(y + U(in + 1)),
@@ -420,8 +463,14 @@ static void ShapeBomb(short frame, short x, short y, short u, int maskPass)
     FillBox((short)(x + U(8)), (short)(y + U(1)),
             (short)(x + U(10)), (short)(y + U(in + 2)));
     Ink(0xFF9900UL, 1);
-    FillBox((short)(x + U(10)), y, (short)(x + U(13)), (short)(y + U(3)));
-    if (!maskPass) {    /* highlight */
+    FillBox((short)(x + U(spark)), y, (short)(x + U(spark + 3)),
+            (short)(y + U(3)));
+    if (maskPass) return;
+    if (frame == ART_BOMB_HOT + 1) {
+        Ink(0xFFFFFFUL, 0);
+        FillDot((short)(x + U(in + 2)), (short)(y + U(in + 3)),
+                (short)(x + u - U(in + 2)), (short)(y + u - U(in + 1)));
+    } else {            /* highlight */
         Ink(0xCCCCCCUL, 0);
         FillBox((short)(x + U(5)), (short)(y + U(6)),
                 (short)(x + U(7)), (short)(y + U(8)));
@@ -453,7 +502,11 @@ static void ShapeArm(short piece, short x, short y, short u, short half)
 static void ShapeFlame(short piece, short frame, short x, short y, short u,
                        int maskPass)
 {
-    short half = U((frame == 1 || frame == 2) ? 6 : 5);
+    /* burst out, burn, die away */
+    static const signed char kHalf[ART_FLAME_FRAMES] = {
+        4, 6, 6, 5, 6, 5, 4, 2
+    };
+    short half = U(kHalf[frame]);
 
     Ink(0xFF6600UL, 1);
     ShapeArm(piece, x, y, u, half);
@@ -465,8 +518,10 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
 static void ShapePower(short type, short frame, short x, short y, short u,
                        int maskPass)
 {
-    short in = U(frame ? 1 : 2);
+    static const signed char kBob[ART_POWER_FRAMES] = { 0, 0, 1, 2, 2, 1 };
+    short in = U(2);
 
+    y = (short)(y + U(kBob[frame]) - U(1));
     Ink(0x3333CCUL, 1);
     FillBox((short)(x + in), (short)(y + in),
             (short)(x + u - in), (short)(y + u - in));
@@ -491,6 +546,38 @@ static void ShapePower(short type, short frame, short x, short y, short u,
                 (short)(x + U(12)), (short)(y + U(11)));
         FillBox((short)(x + U(10)), (short)(y + U(7)),
                 (short)(x + U(12)), (short)(y + U(9)));
+    }
+}
+
+/* Show only: small, and never shaped like flame. */
+static void ShapeEffect(short kind, short frame, short x, short y, short u,
+                        int maskPass)
+{
+    short spread = U(2 + frame);
+    short size = U(kind == ART_FX_PICKUP ? 2 : 3) - frame / 2;
+    short i;
+
+    if (size < 1) size = 1;
+    Ink(kind == ART_FX_PICKUP ? 0xFFFF99UL
+        : kind == ART_FX_CHIPS ? 0x996633UL : 0xBBBBBBUL, 1);
+    if (maskPass) ForeColor(blackColor);
+    for (i = 0; i < 4; i++) {
+        short dx = (short)((i & 1) ? spread : -spread);
+        short dy = (short)((i & 2) ? spread : -spread);
+        short l, t;
+
+        if (kind == ART_FX_DUST) dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
+        if (kind == ART_FX_PICKUP) {    /* a cross, not a square */
+            dx = (short)(i == 0 ? -spread : i == 1 ? spread : 0);
+            dy = (short)(i == 2 ? -spread : i == 3 ? spread : 0);
+        }
+        l = (short)(x + u / 2 + dx - size / 2);
+        t = (short)(y + u / 2 + dy - size / 2);
+        if (kind == ART_FX_CHIPS) {
+            FillBox(l, t, (short)(l + size), (short)(t + size));
+        } else {
+            FillDot(l, t, (short)(l + size + 1), (short)(t + size + 1));
+        }
     }
 }
 
@@ -559,12 +646,16 @@ static void DrawShapes(short which, int maskPass)
 
     for (r = 0; r < kSheetRows[which]; r++) {
         for (c = 0; c < kSheetCols[which]; c++) {
-            short x = (short)(c * s->cellW);
+            short x = (short)(c * s->pitch);
             short y = (short)(r * s->cellH);
             /* 1-bit tiles other than crumbles are opaque */
             switch (which) {
             case SHEET_TILES:   ShapeTile(c, r, x, y, u, maskPass); break;
-            case SHEET_PLAYERS: ShapePlayer(c, r, x, y, u, maskPass); break;
+            case SHEET_PLAYERS:
+                ShapePlayer((short)(c + (r % ART_POSE_ROWS) * ART_POSE_COLS),
+                            (short)(r / ART_POSE_ROWS), x, y, u, maskPass);
+                break;
+            case SHEET_FX:      ShapeEffect(r, c, x, y, u, maskPass); break;
             case SHEET_BOMBS:   ShapeBomb(c, x, y, u, maskPass); break;
             case SHEET_FLAME:   ShapeFlame(c, r, x, y, u, maskPass); break;
             case SHEET_POWER:   ShapePower(c, r, x, y, u, maskPass); break;
@@ -576,6 +667,24 @@ static void DrawShapes(short which, int maskPass)
 }
 
 /* ==== Sheet loading ==== */
+
+/* A sheet picture must be exactly the size of its grid: art made for another
+ * layout is worse than the shapes. */
+static PicHandle SheetPicture(short id, short w, short h)
+{
+    PicHandle pic = GetPicture(id);
+    const Rect *f;
+
+    if (pic == NULL) return NULL;
+    f = &(**pic).picFrame;
+    if (f->right - f->left != w || f->bottom - f->top != h) {
+        CLOG_WARN("PICT %d is not %dx%d, using shapes", (int)id, (int)w,
+                  (int)h);
+        ReleaseResource((Handle)pic);
+        return NULL;
+    }
+    return pic;
+}
 
 #ifndef BT_CARBON
 static void OpenBitsPort(GrafPort *port, BitMap *bits)
@@ -614,27 +723,67 @@ static void DrawIntoBits(BitMap *bm, PicHandle pic, short which, int maskPass)
     ClosePort(&gDrawPort);
 }
 
+/* Draw a packed sheet picture and spread its cells to the blitter's pitch.
+ * CopyBits does the sub-word shifting, once, at load time. */
+static int LoadPacked(BitMap *dst, PicHandle pic, short which)
+{
+    Sheet *s = &gSheet[which];
+    BitMap packed;
+    short c, r, cw = s->cellW, ch = s->cellH;
+    GrafPtr save;
+
+    if (!AllocBits(&packed, (short)(kSheetCols[which] * cw),
+                   (short)(kSheetRows[which] * ch))) {
+        return FALSE;
+    }
+    DrawIntoBits(&packed, pic, which, FALSE);
+    GetPort(&save);
+    OpenBitsPort(&gDrawPort, dst);
+    for (r = 0; r < kSheetRows[which]; r++) {
+        for (c = 0; c < kSheetCols[which]; c++) {
+            Rect from, to;
+            SetRect(&from, (short)(c * cw), (short)(r * ch),
+                    (short)((c + 1) * cw), (short)((r + 1) * ch));
+            to = from;
+            OffsetRect(&to, (short)(c * (s->pitch - cw)), 0);
+            CopyBits(&packed, dst, &from, &to, srcCopy, NULL);
+        }
+    }
+    SetPort(save);
+    ClosePort(&gDrawPort);
+    DisposePtr(packed.baseAddr);
+    return TRUE;
+}
+
 static void LoadSheetMono(short which)
 {
     Sheet *s = &gSheet[which];
-    short w = (short)(kSheetCols[which] * s->cellW);
+    short packedW = (short)(kSheetCols[which] * s->cellW);
+    short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(kSheetRows[which] * s->cellH);
+    short id = (short)(which == SHEET_FX ? ID_SE_FX : ID_SE_SHEET + which);
+    short maskId = (short)(which == SHEET_FX ? ID_SE_FX_MASK
+                                             : ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
+    int art;
 
     if (!AllocBits(&bits, w, h)) return;
     if (!AllocBits(&mask, w, h)) {
         DisposePtr(bits.baseAddr);
         return;
     }
-    pic = GetPicture((short)(ID_SE_SHEET + which));
-    maskPic = pic != NULL ? GetPicture((short)(ID_SE_MASK + which)) : NULL;
-    DrawIntoBits(&bits, pic, which, FALSE);
-    if (pic != NULL && maskPic == NULL) {
-        /* no mask: the black pixels are the sprite */
-        BlockMove(bits.baseAddr, mask.baseAddr, (long)bits.rowBytes * h);
+    pic = SheetPicture(id, packedW, h);
+    maskPic = pic != NULL ? SheetPicture(maskId, packedW, h) : NULL;
+    art = pic != NULL && LoadPacked(&bits, pic, which);
+    if (art) {
+        if (maskPic == NULL || !LoadPacked(&mask, maskPic, which)) {
+            /* no mask: the black pixels are the sprite */
+            BlockMove(bits.baseAddr, mask.baseAddr, (long)bits.rowBytes * h);
+        }
     } else {
-        DrawIntoBits(&mask, maskPic, which, TRUE);
+        DrawIntoBits(&bits, NULL, which, FALSE);
+        DrawIntoBits(&mask, NULL, which, TRUE);
     }
     if (pic != NULL) ReleaseResource((Handle)pic);
     if (maskPic != NULL) ReleaseResource((Handle)maskPic);
@@ -643,7 +792,7 @@ static void LoadSheetMono(short which)
     s->mask = (unsigned short *)mask.baseAddr;
     s->rowWords = (short)(bits.rowBytes / 2);
     s->ok = TRUE;
-    CLOG_INFO("Sheet %d: %s", (int)which, pic != NULL ? "PICT" : "shapes");
+    CLOG_INFO("Sheet %d: %s", (int)which, art ? "PICT" : "shapes");
 }
 #endif /* !BT_CARBON */
 
@@ -696,7 +845,9 @@ static void LoadSheetColour(short which)
     PaintRect(&r);
     key = src[0];
     NormalColours();
-    pic = GetPicture((short)(ID_COLOUR_SHEET + which));
+    pic = SheetPicture((short)(which == SHEET_FX ? ID_COLOUR_FX
+                                                 : ID_COLOUR_SHEET + which),
+                       w, h);
     if (pic != NULL) {
         DrawPicture(pic, &r);
         ReleaseResource((Handle)pic);
@@ -736,14 +887,16 @@ static void DrawCell(short which, short col, short row, short x, short y,
     if (gGame.isMacSE) {
         Blit1Surf surf;
         BitMap *bm = background ? &gBgBits : &gWorkBits;
-        long offset = (long)row * s->cellH * s->rowWords + col;
+        long offset = (long)row * s->cellH * s->rowWords
+                      + col * (BLIT1_PITCH / 16);
 
         surf.base = (unsigned short *)bm->baseAddr;
         surf.rowWords = (short)(bm->rowBytes / 2);
-        surf.clipWords = (short)(boundW / 16);
+        surf.width = boundW;
         surf.height = boundH;
         Blit1_Cell(&surf, x, y, s->bits + offset,
-                   masked ? s->mask + offset : NULL, s->rowWords, s->cellH);
+                   masked ? s->mask + offset : NULL, s->rowWords, s->cellW,
+                   s->cellH);
         return;
     }
 #endif
@@ -766,44 +919,30 @@ static void DrawCell(short which, short col, short row, short x, short y,
     }
 }
 
-/* A sprite over the field: draw it and remember which tiles it covered. */
+/* A sprite over the field, collected until Plan_Resolve, or anywhere on a
+ * screen, drawn at once. */
 static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
-    short ts = gGame.tileSize;
-    short c, r, c1, r1;
 
-    if (!gReady) return;
-    PROF_BEGIN(PROF_SPRITES);
+    if (!gReady || !gSheet[which].ok) return;
+    if (!gScreenInWork) {
+        Plan_Add(gPlan, which, col, row, x, y, gSheet[which].cellW,
+                 gSheet[which].cellH);
+        return;
+    }
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
-    DrawCell(which, col, row, x, y, gGame.playWidth, gGame.playHeight,
+    DrawCell(which, col, row, x, y, gGame.winWidth, gGame.winHeight,
              TRUE, FALSE);
     if (!gGame.isMacSE) RestorePort(&save);
-
-    c1 = (short)((x + gSheet[which].cellW - 1) / ts);
-    r1 = (short)((y + gSheet[which].cellH - 1) / ts);
-    if (c1 >= gCols) c1 = (short)(gCols - 1);
-    if (r1 >= gRows) r1 = (short)(gRows - 1);
-    for (r = (short)(y < 0 ? 0 : y / ts); r <= r1; r++) {
-        for (c = (short)(x < 0 ? 0 : x / ts); c <= c1; c++) {
-            gDrawn[r][c] = 1;
-            gDirty[r][c] = 1;
-        }
-    }
-    PROF_END(PROF_SPRITES);
 }
 
 /* ==== Dirty tiles and background ==== */
 
 void Renderer_MarkDirty(short col, short row)
 {
-    if (col < 0 || col >= gCols || row < 0 || row >= gRows) return;
-    gDirty[row][col] = 1;
-}
-
-static void MarkAllDirty(void)
-{
-    memset(gDirty, 1, sizeof(gDirty));
+    if (!gReady || col < 0 || col >= gCols || row < 0 || row >= gRows) return;
+    gPlan->dirty[row][col] = 1;
 }
 
 static short TileColumn(const TileMap *map, short c, short r)
@@ -834,6 +973,9 @@ void Renderer_RebuildBackground(void)
     if (!gReady) return;
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
+    gPlan->cols = gCols;
+    gPlan->rows = gRows;
+    gPlan->tile = ts;
 
     if (!gGame.isMacSE) EnterBuffer(&save, TRUE);
     for (r = 0; r < gRows; r++) {
@@ -844,7 +986,7 @@ void Renderer_RebuildBackground(void)
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), gGame.playWidth, gGame.playHeight,
                      FALSE, TRUE);
-            gDirty[r][c] = 1;
+            gPlan->dirty[r][c] = 1;
         }
     }
     if (!gGame.isMacSE) RestorePort(&save);
@@ -872,18 +1014,19 @@ static void RestoreRun(short row, short start, short len)
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        short bgRow = (short)(gBgBits.rowBytes / 2);
-        short workRow = (short)(gWorkBits.rowBytes / 2);
-        const unsigned short *src = (const unsigned short *)gBgBits.baseAddr
-                                    + (long)row * ts * bgRow + start;
-        unsigned short *dst = (unsigned short *)gWorkBits.baseAddr
-                              + (long)row * ts * workRow + start;
-        short y, x;
+        /* byte exact: the field ends in the middle of a word */
+        const unsigned char *src = (const unsigned char *)gBgBits.baseAddr
+                                   + (long)row * ts * gBgBits.rowBytes;
+        unsigned char *dst = (unsigned char *)gWorkBits.baseAddr
+                             + (long)row * ts * gWorkBits.rowBytes;
+        short first = (short)((start * ts) >> 3);
+        short end = (short)(((start + len) * ts) >> 3);
+        short y;
 
         for (y = 0; y < ts; y++) {
-            for (x = 0; x < len; x++) dst[x] = src[x];
-            src += bgRow;
-            dst += workRow;
+            Copy_Bytes(dst, src, first, end);
+            src += gBgBits.rowBytes;
+            dst += gWorkBits.rowBytes;
         }
         return;
     }
@@ -904,79 +1047,99 @@ static void EnterGameFrame(void)
 
     if (!gScreenInWork) return;
     gScreenInWork = FALSE;
-    gHudValid = FALSE;
-    gFullPresent = TRUE;
     gBandsValid = FALSE;
-    MarkAllDirty();
-    memset(gDrawn, 0, sizeof(gDrawn));
+    Plan_Reset(gPlan);
     EnterBuffer(&save, FALSE);
     FillBox(gGame.playWidth, 0, gGame.winWidth, gGame.winHeight);
     RestorePort(&save);
 }
 
-void Renderer_BeginFrame(void)
+/* Restore what has to be, then draw the sprites that stand on it. */
+static void FinishSprites(void)
 {
     PortSave save;
-    short r, c, pos, start, len;
+    const PlanSprite *q;
+    short r, i, pos, start, len;
 
-    if (!gReady) return;
+    if (gPlanned) return;
+    gPlanned = TRUE;
+
     PROF_BEGIN(PROF_RESTORE);
-    if (gNeedRebuild || !gBgValid) Renderer_RebuildBackground();
-    EnterGameFrame();
-
-    /* whatever had a sprite last frame must be restored too */
-    for (r = 0; r < gRows; r++) {
-        for (c = 0; c < gCols; c++) {
-            gDirty[r][c] |= gDrawn[r][c];
-        }
-    }
-    memset(gDrawn, 0, sizeof(gDrawn));
-
+    Plan_Resolve(gPlan);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
     for (r = 0; r < gRows; r++) {
         pos = 0;
-        while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
+        while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
             RestoreRun(r, start, len);
         }
     }
-    if (!gGame.isMacSE) RestorePort(&save);
     PROF_END(PROF_RESTORE);
+
+    PROF_BEGIN(PROF_SPRITES);
+    q = Plan_Sprites(gPlan);
+    for (i = 0; i < gPlan->count; i++) {
+        if (!gPlan->draw[i]) continue;
+        DrawCell(q[i].which, q[i].col, q[i].row, q[i].x, q[i].y,
+                 gGame.playWidth, gGame.playHeight, TRUE, FALSE);
+    }
+    if (!gGame.isMacSE) RestorePort(&save);
+    PROF_END(PROF_SPRITES);
 }
 
-/* Drawing enters and leaves the work port itself, so these have no work. */
+void Renderer_BeginFrame(void)
+{
+    if (!gReady) return;
+    if (gNeedRebuild || !gBgValid) Renderer_RebuildBackground();
+    EnterGameFrame();
+    Plan_Begin(gPlan);
+    gPlanned = FALSE;
+}
+
 void Renderer_BeginSpriteDraw(void)
 {
 }
 
 void Renderer_EndSpriteDraw(void)
 {
+    if (gReady) FinishSprites();
 }
 
 /* ==== Sprites ==== */
 
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 {
-    if (pose < 0 || pose >= ART_POSES) pose = ART_POSE_WALK(DIR_DOWN, 0);
-    DrawSprite(SHEET_PLAYERS, pose, (short)(colour & 3), pixelX,
+    if (pose < 0 || pose >= ART_POSES) pose = ART_POSE_STAND(DIR_DOWN);
+    DrawSprite(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+               ART_PLAYER_ROW(colour & 3, pose), pixelX,
                (short)(pixelY - gGame.tileSize / 2));
 }
 
 void Renderer_DrawBombFrame(short col, short row, short frame)
 {
-    DrawSprite(SHEET_BOMBS, (short)(frame & (ART_BOMB_FRAMES - 1)), 0,
-               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
+    DrawSprite(SHEET_BOMBS, frame, 0, (short)(col * gGame.tileSize),
+               (short)(row * gGame.tileSize));
 }
 
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
 {
-    DrawSprite(SHEET_FLAME, piece, (short)(frame & (ART_FLAME_FRAMES - 1)),
-               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+    if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
+    DrawSprite(SHEET_FLAME, piece, frame, (short)(col * gGame.tileSize),
+               (short)(row * gGame.tileSize));
 }
 
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
 {
-    DrawSprite(SHEET_POWER, type, (short)(frame & (ART_POWER_FRAMES - 1)),
+    if (frame < 0) frame = 0;
+    DrawSprite(SHEET_POWER, type, (short)(frame % ART_POWER_FRAMES),
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
+
+void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
+{
+    if (kind < 0 || kind >= ART_FX_KINDS
+        || frame < 0 || frame >= ART_FX_FRAMES) return;
+    DrawSprite(SHEET_FX, frame, kind, pixelX, pixelY);
 }
 
 void Renderer_DrawCrumble(short col, short row, short frame)
@@ -993,7 +1156,7 @@ void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
 {
     if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
     Renderer_DrawActor(playerID, pixelX, pixelY,
-                       ART_POSE_WALK(facing, 0));
+                       ART_POSE_STAND(facing));
 }
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
@@ -1080,6 +1243,10 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
     SetRect(&rc, l, t, r, b);
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
+        /* whole words are the fast case, and the work buffer is complete */
+        rc.left &= ~15;
+        rc.right = (short)((rc.right + 15) & ~15);
+        if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
         CopyBits(&gWorkBits, BT_WindowCopyBitsBits(p->window), &rc, &rc,
                  srcCopy, NULL);
         return;
@@ -1095,6 +1262,51 @@ static void PresentEnd(const Present *p)
     SetPort(p->savePort);
 }
 
+/* Part of the field, moved by the shake and kept inside the field. */
+static void PresentField(const Present *p, short l, short t, short r, short b)
+{
+    Rect from, to;
+
+    if (gShakeX == 0 && gShakeY == 0) {
+        PresentRect(p, l, t, r, b);
+        return;
+    }
+    if (l + gShakeX < 0) l = (short)-gShakeX;
+    if (t + gShakeY < 0) t = (short)-gShakeY;
+    if (r + gShakeX > gGame.playWidth) r = (short)(gGame.playWidth - gShakeX);
+    if (b + gShakeY > gGame.playHeight) {
+        b = (short)(gGame.playHeight - gShakeY);
+    }
+    if (l >= r || t >= b) return;
+    SetRect(&from, l, t, r, b);
+    to = from;
+    OffsetRect(&to, gShakeX, gShakeY);
+    /* only the colour tier shakes */
+    CopyBits(WorldBits(gWorkWorld), BT_WindowCopyBitsBits(p->window),
+             &from, &to, srcCopy, NULL);
+}
+
+/* The strips the moved field leaves uncovered. */
+static void BlackEdges(void)
+{
+    short w = gGame.playWidth, h = gGame.playHeight;
+
+    ForeColor(blackColor);
+    if (gShakeX > 0) FillBox(0, 0, gShakeX, h);
+    else if (gShakeX < 0) FillBox((short)(w + gShakeX), 0, w, h);
+    if (gShakeY > 0) FillBox(0, 0, w, gShakeY);
+    else if (gShakeY < 0) FillBox(0, (short)(h + gShakeY), w, h);
+}
+
+void Renderer_SetShake(short dx, short dy)
+{
+    if (gGame.isMacSE) return;          /* a whole-field copy every frame */
+    if (dx == gShakeX && dy == gShakeY) return;
+    gShakeX = dx;
+    gShakeY = dy;
+    if (gReady) gPlan->fullPresent = 1;
+}
+
 /* The whole window: update events and screen changes. */
 void Renderer_BlitToWindow(void)
 {
@@ -1102,7 +1314,14 @@ void Renderer_BlitToWindow(void)
     Present p;
 
     if (!PresentBegin(&p, window)) return;
-    PresentRect(&p, 0, 0, gGame.winWidth, gGame.winHeight);
+    if (gScreenInWork || (gShakeX == 0 && gShakeY == 0)) {
+        PresentRect(&p, 0, 0, gGame.winWidth, gGame.winHeight);
+    } else {
+        BlackEdges();
+        NormalColours();
+        PresentField(&p, 0, 0, gGame.playWidth, gGame.playHeight);
+        PresentRect(&p, gGame.playWidth, 0, gGame.winWidth, gGame.winHeight);
+    }
     PresentEnd(&p);
 }
 
@@ -1114,15 +1333,16 @@ void Renderer_EndFrame(void)
     short ts = gGame.tileSize;
 
     if (!gReady) return;
+    FinishSprites();
     PROF_BEGIN(PROF_PRESENT);
-    if (gFullPresent) {
+    if (gPlan->fullPresent) {
         Renderer_BlitToWindow();
-        gFullPresent = FALSE;
+        gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         for (r = 0; r < gRows; r++) {
             pos = 0;
-            while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
-                PresentRect(&p, (short)(start * ts), (short)(r * ts),
+            while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
+                PresentField(&p, (short)(start * ts), (short)(r * ts),
                             (short)((start + len) * ts),
                             (short)((r + 1) * ts));
             }
@@ -1136,9 +1356,58 @@ void Renderer_EndFrame(void)
         }
         PresentEnd(&p);
     }
-    memset(gDirty, 0, sizeof(gDirty));
+    Plan_End(gPlan);
     memset(gPanelDirty, 0, sizeof(gPanelDirty));
     PROF_END(PROF_PRESENT);
+}
+
+/* ==== Iris ==== */
+
+#define IRIS_BAND 8     /* rows painted at a time on the colour tier */
+
+/* A square on the 1-bit tier (four fills), a circle in bands on colour. */
+void Renderer_DrawIris(short cx, short cy, short step)
+{
+    PortSave save;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short farX, farY, radius;
+
+    if (!gReady || step >= RENDERER_IRIS_STEPS) return;
+    if (step < 0) step = 0;
+    farX = (short)(cx > w - cx ? cx : w - cx);
+    farY = (short)(cy > h - cy ? cy : h - cy);
+    /* reaches the far corner when fully open */
+    radius = (short)(gGame.isMacSE ? (farX > farY ? farX : farY)
+                     : farX + farY);
+    radius = (short)((long)radius * step / RENDERER_IRIS_STEPS);
+
+    if (!gScreenInWork) FinishSprites();
+    EnterBuffer(&save, FALSE);
+    ForeColor(blackColor);
+    if (gGame.isMacSE) {
+        short l = (short)(cx - radius), r = (short)(cx + radius);
+        short t = (short)(cy - radius), b = (short)(cy + radius);
+        if (t > 0) FillBox(0, 0, w, t);
+        if (b < h) FillBox(0, b, w, h);
+        if (l > 0) FillBox(0, t, l, b);
+        if (r < w) FillBox(r, t, w, b);
+    } else {
+        short top;
+        for (top = 0; top < h; top = (short)(top + IRIS_BAND)) {
+            short half = Iris_Half(radius,
+                                   (short)(top + IRIS_BAND / 2 - cy));
+            short bottom = (short)(top + IRIS_BAND);
+            if (half == 0) {
+                FillBox(0, top, w, bottom);
+                continue;
+            }
+            if (cx - half > 0) FillBox(0, top, (short)(cx - half), bottom);
+            if (cx + half < w) FillBox((short)(cx + half), top, w, bottom);
+        }
+    }
+    RestorePort(&save);
+
+    if (!gScreenInWork) Plan_Cover(gPlan);
 }
 
 /* ==== Text ==== */
@@ -1258,7 +1527,8 @@ static void TextInPort(short x, short y, const char *text, short size,
         TextMode(srcBic);
         TextAt(x, base, (ConstStr255Param)s);
         TextMode(srcOr);
-        if (colour == UI_DIM) {
+        /* a grey mask leaves small text unreadable */
+        if (colour == UI_DIM && size != UI_SMALL) {
             PenPat(&qd.gray);
             PenMode(patBic);
             SetRect(&box, x, y, (short)(x + w), box.bottom);
@@ -1281,6 +1551,15 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     PortSave save;
 
     if (!gReady) return;
+    if (!gScreenInWork) {   /* over the field: outline and shadow included */
+        short w = Renderer_TextWidth(text, size);
+        short l = x;
+        if (align == UI_CENTRE) l = (short)(x - w / 2);
+        else if (align == UI_RIGHT) l = (short)(x - w);
+        FinishSprites();    /* the text goes on top of them */
+        Plan_MarkArea(gPlan, (short)(l - 2), (short)(y - 1), (short)(l + w + 2),
+                 (short)(y + Renderer_LineHeight(size) + 1));
+    }
     EnterBuffer(&save, FALSE);
     TextInPort(x, y, text, size, align, colour);
     RestorePort(&save);
@@ -1442,6 +1721,8 @@ static void DrawHudHeader(const HudState *hud, short headerH)
 
 static void DrawHudSlot(const HudSlot *slot, short top, short height)
 {
+    /* HudSlot.lift is bombs, range, speed; the icons are in sheet order */
+    static const short kLiftOf[ART_POWER_TYPES] = { 1, 0, 2 };
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
@@ -1488,8 +1769,9 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         DrawCell(SHEET_POWER, i, 0, sx, statY, right, gGame.winHeight,
                  TRUE, FALSE);
         NumberText(stat[i], num);
-        TextInPort((short)(sx + t + 1), (short)(statY + (t - small) / 2), num,
-                   UI_SMALL, UI_LEFT, UI_WHITE);
+        TextInPort((short)(sx + t + 1),
+                   (short)(statY + (t - small) / 2 - slot->lift[kLiftOf[i]]),
+                   num, UI_SMALL, UI_LEFT, UI_WHITE);
     }
 }
 
@@ -1499,6 +1781,8 @@ static int SlotSame(const HudSlot *a, const HudSlot *b)
         && a->colour == b->colour && a->isBot == b->isBot
         && a->score == b->score && a->bombs == b->bombs
         && a->range == b->range && a->speed == b->speed
+        && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
+        && a->lift[2] == b->lift[2]
         && strncmp(a->name, b->name, sizeof(a->name)) == 0;
 }
 
@@ -1513,19 +1797,19 @@ void Renderer_DrawHud(const HudState *hud)
     if (!gReady || hud == NULL) return;
     EnterGameFrame();
 
-    header = !gHudValid || hud->round != gHud.round
+    header = !gPlan->hudValid || hud->round != gHud.round
              || hud->bestOf != gHud.bestOf
              || hud->secondsLeft != gHud.secondsLeft;
     any = header;
     for (i = 0; i < MAX_PLAYERS; i++) {
-        slot[i] = !gHudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
+        slot[i] = !gPlan->hudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
         any = any || slot[i];
     }
     if (!any) return;
 
     PROF_BEGIN(PROF_HUD);
     gHud = *hud;
-    gHudValid = TRUE;
+    gPlan->hudValid = 1;
     Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
@@ -1694,7 +1978,8 @@ static void InitMono(void)
     for (i = 0; i < SHEET_COUNT; i++) LoadSheetMono(i);
 
     for (i = 0; i < ART_PICS; i++) {
-        PicHandle pic = GetPicture((short)(ID_SE_PIC + i));
+        PicHandle pic = SheetPicture((short)(ID_SE_PIC + i), gGame.winWidth,
+                                     gGame.winHeight);
         gPicHas[i] = FALSE;
         if (pic == NULL) continue;
         if (AllocBits(&gPicBits[i], gGame.winWidth, gGame.winHeight)) {
@@ -1711,6 +1996,7 @@ void Renderer_Init(void *window)
     PortSave save;
     GrafPtr savePort;
     short i;
+    long freeBefore;
 
     /* port setup below changes the current port */
     GetPort(&savePort);
@@ -1718,14 +2004,16 @@ void Renderer_Init(void *window)
     for (i = 0; i < SHEET_COUNT; i++) {
         gSheet[i].cellW = gGame.tileSize;
         gSheet[i].cellH = gGame.tileSize;
+        gSheet[i].pitch = gGame.isMacSE ? BLIT1_PITCH : gGame.tileSize;
     }
     gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
-    memset(gDirty, 0, sizeof(gDirty));
-    memset(gDrawn, 0, sizeof(gDrawn));
+    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 13 KB */
+    if (gPlan == NULL) Fatal("no memory for the frame plan");
 
+    freeBefore = FreeMem();
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         InitMono();
@@ -1735,6 +2023,9 @@ void Renderer_Init(void *window)
         InitColour();
     }
     SetPort(savePort);
+    CLOG_WARN("Renderer: buffers and art use %ld bytes, %ld free",
+              freeBefore - FreeMem(), (long)FreeMem());
+    (void)freeBefore;
 
     gReady = TRUE;
     Renderer_RebuildBackground();
@@ -1756,6 +2047,8 @@ void Renderer_Shutdown(void)
 
     if (!gReady) return;
     gReady = FALSE;
+    DisposePtr((Ptr)gPlan);
+    gPlan = NULL;
 
     /* Never dispose the current port: the Font Manager would keep pointers
      * into it and the next application crashes drawing text (Sex, Lies and

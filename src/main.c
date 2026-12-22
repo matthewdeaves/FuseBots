@@ -31,6 +31,9 @@ GameState gGame;
 static int      gQuitting = FALSE;
 static int      gSuspended = FALSE;     /* another application is in front */
 static int      gSoundBeforeSuspend = TRUE;
+#ifndef BT_CARBON
+static WindowPtr gBackdrop = NULL;      /* black surround, 1-bit tier only */
+#endif
 
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
@@ -236,7 +239,7 @@ static void SetupMenus(void)
  *
  * The 32 px colour tier needs GWorlds (32-Bit QuickDraw, asked of Gestalt),
  * a 640 x 480 screen and more than black and white on it at launch. Anything
- * else (Mac SE, a 512-wide screen, a screen set to 1-bit) gets the 16 px
+ * else (Mac SE, a 512-wide screen, a screen set to 1-bit) gets the 24 px
  * 1-bit tier, which uses original QuickDraw only.
  */
 static void DetectMachine(void)
@@ -261,6 +264,35 @@ static void DetectMachine(void)
     /* playWidth/playHeight set after TileMap_Init (dynamic grid dims) */
 }
 
+#ifndef BT_CARBON
+/*
+ * The 1-bit window has no title bar: a plain box just under the menu bar.
+ * Where the screen is bigger than that, a black window behind it hides the
+ * desktop; on a Mac SE only a few rows below the game show.
+ */
+static void CreateBackdrop(const Rect *screen)
+{
+    Rect r;
+
+    SetRect(&r, screen->left, (short)(screen->top + 20), screen->right,
+            screen->bottom);
+    gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
+                          (WindowPtr)-1L, FALSE, 0L);
+}
+
+static void PaintBackdrop(void)
+{
+    GrafPtr save;
+
+    GetPort(&save);
+    BT_SetWindowPort(gBackdrop);
+    ForeColor(blackColor);
+    PaintRect(&(((GrafPtr)gBackdrop)->portRect));
+    SetPort(save);
+}
+
+#endif
+
 /*
  * CreateGameWindow -- Open the game window sized to play area
  *
@@ -279,10 +311,16 @@ static void CreateGameWindow(void)
     screenH = screenRect.bottom - screenRect.top;
 
     winLeft = (screenW - gGame.winWidth) / 2;
-    winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
-    if (winTop < 39) winTop = 39;           /* menu bar and title bar */
-    if (winTop + gGame.winHeight > screenH) {
-        winTop = screenH - gGame.winHeight;
+    if (gGame.isMacSE) {
+        /* centred in what the menu bar leaves */
+        winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
+        if (winTop < 20) winTop = 20;
+    } else {
+        winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
+        if (winTop < 39) winTop = 39;           /* menu bar and title bar */
+        if (winTop + gGame.winHeight > screenH) {
+            winTop = screenH - gGame.winHeight;
+        }
     }
 
     SetRect(&bounds, winLeft, winTop,
@@ -291,9 +329,12 @@ static void CreateGameWindow(void)
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         /* Mac SE: no Color QuickDraw, use NewWindow */
+        if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
+            CreateBackdrop(&screenRect);
+        }
         gGame.window = NewWindow(
             0L, &bounds, (ConstStr255Param)"\pBomberTalk", TRUE,
-            noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
+            plainDBox, (WindowPtr)-1L, FALSE, 0L);
     } else
 #endif
     {
@@ -349,7 +390,7 @@ static void SetSuspended(int suspended)
  * HandleEvent -- Process Mac OS events
  *
  * Keyboard input for movement uses GetKeys() polling (input.c),
- * NOT keyDown events. keyDown only used for Cmd-Q quit.
+ * NOT keyDown events. keyDown serves Cmd-Q and catches taps GetKeys missed.
  * Source: Black Art (1996) Ch. 3, all six books agree.
  */
 static void HandleEvent(EventRecord *event)
@@ -372,6 +413,10 @@ static void HandleEvent(EventRecord *event)
             }
             break;
         case inContent:
+#ifndef BT_CARBON
+            /* a click on the black surround must not cover the game */
+            if (whichWindow == gBackdrop) break;
+#endif
             if (whichWindow != FrontWindow())
                 SelectWindow(whichWindow);
             break;
@@ -380,6 +425,10 @@ static void HandleEvent(EventRecord *event)
 
     case keyDown:
     case autoKey:
+        if (event->what == keyDown && !(event->modifiers & cmdKey)) {
+            Input_KeyDown((unsigned char)
+                          ((event->message & keyCodeMask) >> 8));
+        }
         if (event->modifiers & cmdKey) {
             HandleMenuChoice(MenuKey(
                 (char)(event->message & charCodeMask)));
@@ -389,7 +438,14 @@ static void HandleEvent(EventRecord *event)
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
         BeginUpdate(whichWindow);
-        Renderer_BlitToWindow();    /* the whole window */
+#ifndef BT_CARBON
+        if (whichWindow == gBackdrop) {
+            PaintBackdrop();
+        } else
+#endif
+        {
+            Renderer_BlitToWindow();    /* the whole window */
+        }
         EndUpdate(whichWindow);
         break;
 
@@ -556,7 +612,10 @@ int main(void)
     /* Update play dimensions from loaded tilemap (T027/T030) */
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
     gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
-    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
+    /* the 1-bit panel is narrower than five tiles: field + panel = 512 */
+    gGame.winWidth = gGame.isMacSE ? ART_SE_WIN_W
+                     : (short)(gGame.playWidth
+                               + ART_PANEL_TILES * gGame.tileSize);
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
@@ -574,7 +633,7 @@ int main(void)
     {
         long total, contig;
         PurgeSpace(&total, &contig);
-        CLOG_INFO("Heap after init: %ld bytes obtainable (contig %ld)",
+        CLOG_WARN("Heap after init: %ld bytes obtainable (contig %ld)",
                   total, contig);
         if (total < LOW_HEAP_WARNING_BYTES) {
             CLOG_WARN("Low heap warning: %ld bytes obtainable "

@@ -15,7 +15,8 @@
 #define SND_ROUND_WIN   7
 #define SND_DRAW        8
 #define SND_HURRY       9
-#define SND_COUNT       10
+#define SND_COUNTDOWN   10      /* each number of the 3-2-1 */
+#define SND_COUNT       11      /* how many there are */
 
 #define MUS_NONE        0
 #define MUS_TITLE       1

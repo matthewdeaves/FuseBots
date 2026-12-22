@@ -66,10 +66,10 @@ FRAMEWORKS="-framework Carbon"
 
 GAME_SOURCES="
   src/main.c src/screens.c src/screen_loading.c src/screen_menu.c
-  src/screen_lobby.c src/screen_game.c src/tilemap.c src/session.c
+  src/screen_lobby.c src/screen_game.c src/anim.c src/tilemap.c src/session.c
   src/round.c src/bot.c
-  src/raycast.c src/renderer.c src/pixfmt.c src/movement.c
-  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/sndres.c
+  src/raycast.c src/renderer.c src/movement.c
+  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/frameplan.c src/sndres.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c

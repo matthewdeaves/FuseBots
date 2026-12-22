@@ -80,6 +80,25 @@ void Input_Poll(void)
 }
 
 /*
+ * Input_KeyDown -- A keyDown event.
+ *
+ * On a slow frame a tap can go down and up between two GetKeys() calls; the
+ * event queue still has it. A key GetKeys() has already seen is left alone,
+ * so one press is never counted twice.
+ */
+void Input_KeyDown(unsigned char keyCode)
+{
+    unsigned char *current = (unsigned char *)gCurrentKeys;
+    unsigned char *accum = (unsigned char *)gAccumEdges;
+    unsigned char bitMask = (unsigned char)(1 << (keyCode & 7));
+    short byteIdx = (short)((keyCode >> 3) & 15);
+
+    if (current[byteIdx] & bitMask) return;
+    accum[byteIdx] |= bitMask;
+    current[byteIdx] |= bitMask;    /* the next poll clears it if released */
+}
+
+/*
  * Input_ConsumeFrame -- Reset accumulated edges for next frame.
  *
  * Call this once per frame, after all Input_WasKeyPressed checks.

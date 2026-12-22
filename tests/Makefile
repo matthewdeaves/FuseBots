@@ -19,14 +19,11 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_pixfmt test_movement test_raycast test_net_wire test_blit1 test_sim
+BINS = test_movement test_raycast test_net_wire test_blit1 test_frameplan test_sim test_anim
 RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
         ../src/raycast.c ../src/movement.c ../src/net_wire.c
 
 all: check
-
-test_pixfmt: test_pixfmt.c ../src/pixfmt.c
-	$(CC) $(CFLAGS) -o $@ test_pixfmt.c ../src/pixfmt.c
 
 test_movement: test_movement.c ../src/movement.c
 	$(CC) $(CFLAGS) -o $@ test_movement.c ../src/movement.c
@@ -44,8 +41,14 @@ test_sim: test_sim.c $(RULES) ../include/core.h
 soak: test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 ./test_sim
 
+test_frameplan: test_frameplan.c ../src/frameplan.c ../include/frameplan.h
+	$(CC) $(CFLAGS) -o $@ test_frameplan.c ../src/frameplan.c
+
 test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
 	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c
+
+test_anim: test_anim.c ../src/anim.c
+	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c
 
 check: $(BINS)
 	@fail=0; \
@@ -56,6 +59,11 @@ check: $(BINS)
 	  python3 check_layers.py || fail=1; \
 	else \
 	  echo "skipping check_layers.py (needs python3)"; \
+	fi; \
+	if python3 -c 'import lizard' >/dev/null 2>&1; then \
+	  python3 ../tools/code_health.py || fail=1; \
+	else \
+	  echo "skipping code_health.py (needs python3 with lizard)"; \
 	fi; \
 	if command -v python3 >/dev/null 2>&1; then \
 	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \

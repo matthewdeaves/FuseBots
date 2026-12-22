@@ -1,0 +1,56 @@
+/*
+ * frameplan.h -- What the classic renderer must restore, draw and show in one
+ * frame of the field. No Toolbox, host tested (tests/test_frameplan.c).
+ *
+ * The screens draw every sprite every frame. The renderer collects them, and
+ * only those on a tile that has to be restored are drawn again: the others
+ * are still in the work buffer from the frame before.
+ */
+#ifndef FRAMEPLAN_H
+#define FRAMEPLAN_H
+
+#include "coredefs.h"
+
+#define PLAN_SPRITES 512    /* two per tile, the bombs, effects and players */
+
+typedef struct {
+    short x, y;                     /* field pixels, top left */
+    unsigned char w, h;
+    unsigned char which, col, row;  /* sheet and cell: what it looks like */
+} PlanSprite;
+
+typedef struct {
+    short cols, rows, tile;
+    unsigned char dirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* restore and show */
+    unsigned char over[MAX_GRID_ROWS][MAX_GRID_COLS];   /* restore next time */
+    short hudValid;                 /* the side panel is as last drawn */
+    short fullPresent;              /* show the whole window */
+    short count, prevCount;
+    short now;                      /* which list is this frame's */
+    PlanSprite list[2][PLAN_SPRITES];
+    unsigned char draw[PLAN_SPRITES];   /* after Plan_Resolve */
+} FramePlan;
+
+/* The work buffer holds nothing of the field: restore and draw everything. */
+void Plan_Reset(FramePlan *p);
+
+/* Text or the like was drawn over these field pixels: show them now and
+ * restore them next frame. */
+void Plan_MarkArea(FramePlan *p, short l, short t, short r, short b);
+
+/* The whole window, side panel included, was painted over. */
+void Plan_Cover(FramePlan *p);
+
+void Plan_Begin(FramePlan *p);
+void Plan_Add(FramePlan *p, short which, short col, short row, short x,
+              short y, short w, short h);
+
+/* Sets dirty[][] (tiles to restore, then show) and draw[] (sprites of this
+ * frame to draw, in the order they were added). */
+void Plan_Resolve(FramePlan *p);
+const PlanSprite *Plan_Sprites(const FramePlan *p);
+
+/* The frame is on screen. */
+void Plan_End(FramePlan *p);
+
+#endif /* FRAMEPLAN_H */

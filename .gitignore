@@ -27,3 +27,4 @@ build-static/
 build-osx-ppc/
 build-macos/
 tools/art/out/
+dist/

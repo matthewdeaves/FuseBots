@@ -14,21 +14,34 @@ void Screens_Init(void);
 void Screens_TransitionTo(ScreenState newScreen);
 void Screens_Update(void);
 void Screens_Draw(void);
+/* The picture was lost (window resized or uncovered): the current screen
+ * draws itself whole at its next Screens_Draw. Nothing else changes. */
+void Screens_Redraw(void);
+
+/* The iris transition as it stands: the step (RENDERER_IRIS_STEPS when
+ * there is none). A screen redraws when this changes, and calls
+ * Screens_DrawIris as the last thing it draws. */
+short Screens_Iris(void);
+void Screens_DrawIris(void);
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);
 void Loading_Update(void);
 void Loading_Draw(void);
+void Loading_Redraw(void);
 
 void Menu_Init(void);
 void Menu_Update(void);
 void Menu_Draw(void);
+void Menu_Redraw(void);
 
 void Lobby_Init(void);
 void Lobby_Update(void);
 void Lobby_Draw(void);
+void Lobby_Redraw(void);
 
 void Game_Init(void);
 void Game_Update(void);
 void Game_Draw(void);
+void Game_Redraw(void);
 
 #endif /* SCREENS_H */

@@ -23,11 +23,10 @@
 #define SRC_T        64     /* tile size of the shipped art */
 #define MAX_CELL     96     /* largest resampled tile; above this the GPU scales */
 #define MAX_QUEUE    16
-#define SHAKE_MS     220
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
-    SHEET_ICONS, SHEET_COUNT
+    SHEET_ICONS, SHEET_FX, SHEET_COUNT
 };
 
 typedef struct {
@@ -42,11 +41,13 @@ typedef struct {
 
 static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/tiles.bmp",    ART_TILE_COLS,    ART_THEMES,  64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/players.bmp",  ART_POSES,        ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/players.bmp",  ART_POSE_COLS,    ART_COLOURS * ART_POSE_ROWS,
+                                                 64, 96, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/bombs.bmp",    ART_BOMB_FRAMES,  1,           64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 }
+    { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_KINDS, 64, 64, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -92,13 +93,19 @@ static QueuedActor gQueue[MAX_QUEUE];
 static short       gQueued;
 static int         gSpriteBracket;
 
-static short  gFlames, gPrevFlames;
-static Uint32 gShakeStart;
-static int    gShaking;
+static short gJoltX, gJoltY;                 /* Renderer_SetShake */
+static short gIrisX, gIrisY, gIris = RENDERER_IRIS_STEPS;
 
+/* Text: every one at 4.5:1 or better on a panel box over any backdrop.
+ * The players' colours are lighter tints than their characters wear. */
 static const SDL_Color kUiColour[] = {
-    { 255, 255, 255, 255 }, { 150, 162, 184, 255 },
-    { 255, 204, 64, 255 },  { 255, 100, 76, 255 },
+    { 255, 255, 255, 255 }, { 188, 200, 222, 255 },
+    { 255, 204, 64, 255 },  { 255, 156, 138, 255 },
+    { 242, 242, 242, 255 }, { 255, 160, 150, 255 },
+    { 150, 192, 255, 255 }, { 250, 212, 48, 255 }
+};
+
+static const SDL_Color kBodyColour[4] = {
     { 242, 242, 242, 255 }, { 236, 72, 60, 255 },
     { 84, 142, 255, 255 },  { 250, 212, 48, 255 }
 };
@@ -711,22 +718,75 @@ static void Clear(void)
     SDL_RenderClear(gSDL);
 }
 
-/* A short, small jolt when new flames appear. */
-static void UpdateShake(void)
+void Renderer_SetShake(short dx, short dy)
 {
-    Uint32 age;
-    int amp;
+    gJoltX = dx;
+    gJoltY = dy;
+}
 
-    gShakeX = gShakeY = 0;
-    if (!gShaking) return;
-    age = SDL_GetTicks() - gShakeStart;
-    if (age >= SHAKE_MS) {
-        gShaking = 0;
-        return;
+void Renderer_DrawIris(short cx, short cy, short step)
+{
+    gIrisX = cx;
+    gIrisY = cy;
+    gIris = step < 0 ? 0 : step;
+}
+
+static unsigned long Root(unsigned long v)
+{
+    unsigned long r = 0, bit = 1UL << 30;
+
+    while (bit > v) bit >>= 2;
+    while (bit != 0) {
+        if (v >= r + bit) {
+            v -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
     }
-    amp = (int)((gS / 20 + 1) * (SHAKE_MS - age) / SHAKE_MS);
-    gShakeX = ((age / 33) & 1) ? amp : -amp;
-    gShakeY = ((age / 49) & 1) ? amp / 2 : -(amp / 2);
+    return r;
+}
+
+/* Black outside the circle, as plain fills: nothing to upload. */
+static void PaintIris(void)
+{
+    SDL_Rect r[64];
+    long cx, cy, fx, fy, radius;
+    int n = 0, y, band;
+
+    if (gIris >= RENDERER_IRIS_STEPS) return;
+    cx = gOX + Scale(gIrisX);
+    cy = gOY + Scale(gIrisY);
+    fx = cx > gOutW / 2 ? cx : gOutW - cx;
+    fy = cy > gOutH / 2 ? cy : gOutH - cy;
+    radius = (long)Root((unsigned long)(fx * fx + fy * fy)) + 1;
+    radius = radius * gIris / RENDERER_IRIS_STEPS;
+    band = gS / 16 > 0 ? gS / 16 : 1;
+    SDL_SetRenderDrawBlendMode(gSDL, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(gSDL, 0, 0, 0, 255);
+    for (y = 0; y < gOutH; y += band) {
+        long dy = y + band / 2 - cy;
+        long half = dy * dy >= radius * radius ? -1 :
+                    (long)Root((unsigned long)(radius * radius - dy * dy));
+        SDL_Rect a;
+
+        a.x = 0;
+        a.y = y;
+        a.h = band;
+        a.w = half < 0 ? gOutW : (int)(cx - half);
+        if (a.w > 0) r[n++] = a;
+        if (half >= 0 && cx + half < gOutW) {
+            a.x = (int)(cx + half);
+            a.w = gOutW - a.x;
+            r[n++] = a;
+        }
+        if (n > 62) {
+            SDL_RenderFillRects(gSDL, r, n);
+            n = 0;
+        }
+    }
+    if (n > 0) SDL_RenderFillRects(gSDL, r, n);
 }
 
 void Renderer_BeginFrame(void)
@@ -739,35 +799,94 @@ void Renderer_BeginFrame(void)
     Clear();
     gShakeX = gShakeY = 0;
     field = MapRect(0, 0, gGame.playWidth, gGame.playHeight);
-    UpdateShake();
+    gShakeX = Scale(gJoltX);
+    gShakeY = Scale(gJoltY);
     SDL_RenderSetClipRect(gSDL, &field);
     if (gBgTexture != NULL) {
         SDL_Rect dst = MapRect(0, 0, gGame.playWidth, gGame.playHeight);
         SDL_RenderCopy(gSDL, gBgTexture, NULL, &dst);
     }
     gQueued = 0;
-    gFlames = 0;
+}
+
+/* A round little character that still shows what it is doing. */
+static void ShapeActor(int x, int y, int pose, const SDL_Color *body,
+                       const SDL_Color *dark, const SDL_Color *skin)
+{
+    int ts = gGame.tileSize;
+    int cx = x + ts / 2, edge = ts / 24;
+    int bob = 0, lean = 0, shrink = 0, feet = 0, arms = 0;
+    int eyes = 2;                   /* 0 shut, 1 one side, 2 both */
+    int face = DIR_DOWN, f;
+
+    if (pose < ART_POSE_IDLE) {
+        face = pose / (ART_WALK_FRAMES + 1) + 1;
+        f = pose % (ART_WALK_FRAMES + 1);
+        if (f > 0) {
+            static const signed char kBob[ART_WALK_FRAMES] =
+                { 0, 2, 1, 0, 2, 1 };
+            static const signed char kFoot[ART_WALK_FRAMES] =
+                { 2, 1, -1, -2, -1, 1 };
+            bob = kBob[f - 1] * ts / 40;
+            feet = kFoot[f - 1] * ts / 20;
+        }
+    } else if (pose < ART_POSE_DEATH) {
+        f = pose - ART_POSE_IDLE;
+        bob = f == 1 ? -ts / 32 : 0;            /* breathe */
+        eyes = f == 2 ? 0 : 2;                  /* blink */
+        lean = f == 3 ? ts / 12 : 0;            /* look round */
+    } else if (pose < ART_POSE_WIN) {
+        shrink = (pose - ART_POSE_DEATH + 1) * ts / 24;
+        lean = ((pose & 1) ? ts : -ts) / 24;
+        eyes = 0;
+    } else if (pose < ART_POSE_SPAWN) {
+        static const signed char kHop[ART_WIN_FRAMES] = { 0, 3, 6, 6, 3, 0 };
+        bob = kHop[pose - ART_POSE_WIN] * ts / 32;
+        arms = 1;
+    } else {
+        shrink = (ART_SPAWN_FRAMES - 1 - (pose - ART_POSE_SPAWN)) * ts / 10;
+    }
+    if (face == DIR_UP) eyes = 0;
+    else if (face == DIR_LEFT) { eyes = eyes ? 1 : 0; lean = -ts / 10; }
+    else if (face == DIR_RIGHT) { eyes = eyes ? 1 : 0; lean = ts / 10; }
+
+    Disc(cx - ts / 6 + feet, y + ts * 7 / 8 - shrink / 2, ts / 9, dark);
+    Disc(cx + ts / 6 - feet, y + ts * 7 / 8 - shrink / 2, ts / 9, dark);
+    Disc(cx, y + ts * 5 / 8 - bob, ts * 5 / 16 - shrink, dark);
+    Disc(cx, y + ts * 5 / 8 - bob, ts * 5 / 16 - edge - shrink, body);
+    if (arms) {
+        Disc(cx - ts * 3 / 8, y + ts / 8 - bob, ts / 10, body);
+        Disc(cx + ts * 3 / 8, y + ts / 8 - bob, ts / 10, body);
+    }
+    Disc(cx + lean / 2, y + ts / 8 - bob + shrink, ts * 9 / 32 - shrink, dark);
+    Disc(cx + lean / 2, y + ts / 8 - bob + shrink,
+         ts * 9 / 32 - edge - shrink, skin);
+    if (shrink < ts / 6) {
+        int ey = y + ts / 8 - bob + shrink;
+        int h = eyes ? ts / 10 : ts / 32;
+        if (face == DIR_UP) return;
+        if (eyes == 2 || face == DIR_DOWN || face == DIR_LEFT)
+            Fill(cx + lean - ts / 8, ey - h / 2, ts / 20, h,
+                 dark->r, dark->g, dark->b, 255);
+        if (eyes == 2 || face == DIR_DOWN || face == DIR_RIGHT)
+            Fill(cx + lean + ts / 12, ey - h / 2, ts / 20, h,
+                 dark->r, dark->g, dark->b, 255);
+    }
 }
 
 static void PaintActor(const QueuedActor *a)
 {
     int ts = gGame.tileSize;
-    SDL_Color body = kUiColour[UI_P0 + (a->colour & 3)];
+    SDL_Color body = kBodyColour[a->colour & 3];
     SDL_Color dark = { 24, 24, 32, 255 };
     SDL_Color skin = { 246, 206, 170, 255 };
-    int cx = a->x + ts / 2, k = 0;
 
-    if (Blit(SHEET_PLAYERS, a->pose, a->colour & 3,
+    if (Blit(SHEET_PLAYERS, ART_PLAYER_COL(a->pose),
+             ART_PLAYER_ROW(a->colour & 3, a->pose),
              a->x, a->y - ts / 2, ts, ts * 3 / 2)) {
         return;
     }
-    if (a->pose >= ART_POSE_DEATH && a->pose < ART_POSE_WIN) {
-        k = (a->pose - ART_POSE_DEATH + 1) * ts / 20;   /* shrinks away */
-    }
-    Disc(cx, a->y + ts * 5 / 8, ts * 3 / 8 - k, &dark);
-    Disc(cx, a->y + ts * 5 / 8, ts * 3 / 8 - ts / 24 - k, &body);
-    Disc(cx, a->y + ts / 8, ts * 9 / 32 - k, &dark);
-    Disc(cx, a->y + ts / 8, ts * 9 / 32 - ts / 24 - k, &skin);
+    ShapeActor(a->x, a->y, a->pose, &body, &dark, &skin);
 }
 
 static void FlushActors(void)
@@ -831,12 +950,25 @@ void Renderer_DrawBombFrame(short col, short row, short frame)
     SDL_Color spark = { 255, 200, 60, 255 };
 
     if (gSDL == NULL) return;
-    frame = (short)(frame & (ART_BOMB_FRAMES - 1));
+    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
     Shadow(x + ts / 2, y + ts * 7 / 8, ts * 7 / 8, ts * 5 / 16);
     if (Blit(SHEET_BOMBS, frame, 0, x, y, ts, ts)) return;
-    Disc(x + ts / 2, y + ts / 2, ts * 5 / 16 + frame * ts / 40, &black);
-    Disc(x + ts * 3 / 8, y + ts * 3 / 8, ts / 12, &shine);
-    Disc(x + ts * 3 / 4, y + ts / 5, ts / 16 + (frame & 1) * ts / 24, &spark);
+    {
+        /* pulses as it ticks, turns red and white at the end */
+        static const signed char kSwell[ART_BOMB_TICK_FRAMES] =
+            { 0, 1, 2, 3, 2, 1 };
+        SDL_Color red = { 220, 56, 40, 255 };
+        int hot = frame >= ART_BOMB_HOT;
+        int rad = hot ? ts * 3 / 8 : ts * 5 / 16 + kSwell[frame] * ts / 64;
+        const SDL_Color *body = !hot ? &black :
+                                frame == ART_BOMB_HOT ? &red : &shine;
+
+        Disc(x + ts / 2, y + ts / 2, rad, body);
+        Disc(x + ts * 3 / 8, y + ts * 3 / 8, ts / 12,
+             hot ? &spark : &shine);
+        Disc(x + ts * 3 / 4, y + ts / 5,
+             ts / 16 + (frame % 3) * ts / 48, &spark);
+    }
 }
 
 void Renderer_DrawBomb(short col, short row, short frameIndex)
@@ -852,8 +984,7 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
 
     if (gSDL == NULL) return;
     if (piece < 0 || piece >= ART_FLAME_PIECES) piece = ART_FLAME_CENTRE;
-    frame = (short)(frame & (ART_FLAME_FRAMES - 1));
-    gFlames++;
+    if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
     if (gGlowTex != NULL) {
         SDL_Rect r = MapRect(x - ts / 3, y - ts / 3,
                              ts + ts * 2 / 3, ts + ts * 2 / 3);
@@ -861,7 +992,11 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
     }
     if (Blit(SHEET_FLAME, piece, frame, x, y, ts, ts)) return;
 
-    in = ts / 8 + (frame == 1 || frame == 2 ? 0 : ts / 12);
+    /* thin as it bursts out, flickering, thinning to smoke; the tile it
+     * kills on stays covered */
+    in = frame == 0 ? ts / 4 : frame == 1 ? ts / 6 :
+         frame >= ART_FLAME_DIE ? ts / 6 + (frame - ART_FLAME_DIE) * ts / 16 :
+         ts / 10 + ((frame & 1) ? ts / 24 : 0);
     for (k = 0; k < 2; k++) {
         l = x + in; t = y + in;
         w = h = ts - 2 * in;
@@ -869,13 +1004,17 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
             piece == ART_FLAME_END_R || piece == ART_FLAME_CENTRE) {
             int x0 = piece == ART_FLAME_END_L ? x + in : x;
             int x1 = piece == ART_FLAME_END_R ? x + ts - in : x + ts;
-            Fill(x0, y + in, x1 - x0, h, 255, k ? 230 : 110, k ? 90 : 16, 255);
+            Fill(x0, y + in, x1 - x0, h, 255,
+                 k ? 230 : frame >= ART_FLAME_DIE ? 90 : 110,
+                 k ? 90 : 16, 255);
         }
         if (piece == ART_FLAME_V || piece == ART_FLAME_END_U ||
             piece == ART_FLAME_END_D || piece == ART_FLAME_CENTRE) {
             int y0 = piece == ART_FLAME_END_U ? y + in : y;
             int y1 = piece == ART_FLAME_END_D ? y + ts - in : y + ts;
-            Fill(l, y0, w, y1 - y0, 255, k ? 230 : 110, k ? 90 : 16, 255);
+            Fill(l, y0, w, y1 - y0, 255,
+                 k ? 230 : frame >= ART_FLAME_DIE ? 90 : 110,
+                 k ? 90 : 16, 255);
         }
         (void)t;
         in += ts / 8;
@@ -917,11 +1056,17 @@ static void PowerupAt(int x, int y, int size, short type, short frame)
 
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
 {
+    static const signed char kBob[ART_POWER_FRAMES] = { 0, 1, 2, 3, 2, 1 };
     int ts = gGame.tileSize;
+    int lift = 0;
+
     if (gSDL == NULL || type < 0 || type >= ART_POWER_TYPES) return;
+    /* the art bobs by itself; the shape has to be moved */
+    if (gSheet[SHEET_POWERUPS].tex == NULL && frame >= 0)
+        lift = kBob[frame % ART_POWER_FRAMES] * ts / 40;
     Shadow(col * ts + ts / 2, row * ts + ts * 7 / 8, ts * 3 / 4, ts / 4);
-    PowerupAt(col * ts, row * ts, ts, type,
-              (short)(frame & (ART_POWER_FRAMES - 1)));
+    PowerupAt(col * ts, row * ts - lift, ts, type,
+              (short)(frame < 0 ? 0 : frame % ART_POWER_FRAMES));
 }
 
 void Renderer_DrawCrumble(short col, short row, short frame)
@@ -940,6 +1085,45 @@ void Renderer_DrawCrumble(short col, short row, short frame)
         int cx = col * ts + ts / 2 + dx * (ts / 6 + frame * ts / 16);
         int cy = row * ts + ts / 2 + dy * (ts / 6 + frame * ts / 16);
         Fill(cx - piece / 2, cy - piece / 2, piece, piece, 172, 112, 56, 255);
+    }
+}
+
+void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
+{
+    static const signed char kX[4] = { -1, 1, -1, 1 };
+    static const signed char kY[4] = { -1, -1, 1, 1 };
+    int ts = gGame.tileSize;
+    int cx = pixelX + ts / 2, cy = pixelY + ts / 2;
+    int i, size;
+
+    if (gSDL == NULL || kind < 0 || kind >= ART_FX_KINDS ||
+        frame < 0 || frame >= ART_FX_FRAMES) return;
+    if (Blit(SHEET_FX, frame, kind, pixelX, pixelY, ts, ts)) return;
+    size = ts * (ART_FX_FRAMES - frame) / 40 + 1;
+    for (i = 0; i < 4; i++) {
+        int out = ts / 8 + frame * ts / 16;
+        if (kind == ART_FX_CHIPS) {
+            int fall = frame * frame * ts / 96 - frame * ts / 16;
+            Fill(cx + kX[i] * out - size,
+                 cy + kY[i] * out / 2 + fall - size, size * 2, size * 2,
+                 150, 94, 44, 255);
+        } else if (kind == ART_FX_PICKUP) {
+            int x = cx + (i < 2 ? kX[i] * out : 0);
+            int y = cy + (i < 2 ? 0 : kX[i] * out);
+            Fill(x - size / 2, y - size * 2, size, size * 4,
+                 255, 244, 160, 255);
+            Fill(x - size * 2, y - size / 2, size * 4, size,
+                 255, 244, 160, 255);
+        } else {
+            /* dust at the feet, smoke rising: soft grey, never flame */
+            int up = kind == ART_FX_SMOKE ? frame * ts / 16 : -ts / 4;
+            int grey = kind == ART_FX_SMOKE ? 110 : 190;
+            SDL_Color c;
+            c.r = c.g = c.b = (Uint8)grey;
+            c.a = 255;
+            Disc(cx + kX[i] * out * 3 / 4, cy - up + kY[i] * ts / 12,
+                 size * 2, &c);
+        }
     }
 }
 
@@ -1041,6 +1225,16 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
         SDL_SetTextureAlphaMod(gFontTex, 170);
     }
     TextRun(x + drop, y + drop, text, size, &black);
+    if (size == UI_BIG) {
+        /* titles and counts stand on pictures and the field: outline them */
+        static const signed char kX[4] = { -3, 3, 0, 0 };
+        static const signed char kY[4] = { 0, 0, -3, 3 };
+        int i;
+
+        if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
+        for (i = 0; i < 4; i++)
+            TextRun(x + kX[i], y + kY[i], text, size, &black);
+    }
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);
         SDL_SetTextureAlphaMod(gFontTex, 255);
@@ -1082,7 +1276,7 @@ static void IconAt(int x, int y, int size, short icon)
 
     if (icon < 0 || icon >= ART_ICONS) return;
     if (Blit(SHEET_ICONS, icon, 0, x, y, size, size)) return;
-    if (icon < ART_COLOURS) c = kUiColour[UI_P0 + icon];
+    if (icon < ART_COLOURS) c = kBodyColour[icon];
     else if (icon == ART_ICON_TROPHY) c = kUiColour[UI_ACCENT];
     Disc(x + size / 2, y + size / 2, size * 7 / 16, &dark);
     Disc(x + size / 2, y + size / 2, size * 3 / 8, &c);
@@ -1159,15 +1353,15 @@ static void PaintPanel(void)
         }
         PowerupAt(cx + 4, y + 100, 44, ART_POWER_BOMB, 0);
         Num(buf, "", s->bombs);
-        Renderer_DrawText((short)(cx + 52), (short)(y + 102), buf, UI_NORMAL,
+        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         PowerupAt(cx + 94, y + 100, 44, ART_POWER_FLAME, 0);
         Num(buf, "", s->range);
-        Renderer_DrawText((short)(cx + 142), (short)(y + 102), buf, UI_NORMAL,
+        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         PowerupAt(cx + 184, y + 100, 44, ART_POWER_SPEED, 0);
         Num(buf, "", s->speed);
-        Renderer_DrawText((short)(cx + 232), (short)(y + 102), buf, UI_NORMAL,
+        Renderer_DrawText((short)(cx + 232), (short)(y + 102 - s->lift[2]), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         if (!s->alive) {
             Fill(x + 15, y + 3, w - 26, 152, 0, 0, 0, 90);
@@ -1209,6 +1403,8 @@ static void Present(void)
 {
     gShakeX = gShakeY = 0;
     SDL_RenderSetClipRect(gSDL, NULL);
+    PaintIris();
+    gIris = RENDERER_IRIS_STEPS;
     if (gGame.showFPS && gFps >= 0) {
         char buf[24];
         Num(buf, "fps ", gFps);
@@ -1228,11 +1424,6 @@ void Renderer_EndFrame(void)
     if (gSDL == NULL) return;
     FlushActors();
     gSpriteBracket = 0;
-    if (gFlames > gPrevFlames) {
-        gShaking = 1;
-        gShakeStart = SDL_GetTicks();
-    }
-    gPrevFlames = gFlames;
     gShakeX = gShakeY = 0;
     PaintPanel();
     Present();
@@ -1249,8 +1440,6 @@ void Renderer_BeginScreenDraw(void)
     if (gSDL == NULL) return;
     UpdateLayout();
     gHudValid = 0;
-    gShaking = 0;
-    gPrevFlames = 0;
     gShakeX = gShakeY = 0;
     gQueued = 0;
     Clear();

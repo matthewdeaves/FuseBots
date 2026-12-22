@@ -1,0 +1,579 @@
+/*
+ * anim.c -- See anim.h. Everything here is for show: it reads the game state
+ * and keeps its own clocks, and nothing flows back.
+ *
+ * Effects and bounces come from comparing the state with last frame's, not
+ * from the event bits (which say what happened, not where).
+ */
+#include "anim.h"
+#include "artdefs.h"
+#include <string.h>
+
+#define STRIDE          320     /* units walked in one six frame cycle */
+#define STOP_TICKS      5       /* this long without moving is standing */
+#define IDLE_AFTER      180     /* three seconds */
+#define IDLE_STEP       12
+#define IDLE_LOOP       (8 * IDLE_STEP)
+#define LOOP            3072    /* every shared loop's period divides this */
+#define SPAWN_STEP      6
+#define SPAWN_STAGGER   6
+#define SPAWN_END       (ART_SPAWN_FRAMES * SPAWN_STEP + \
+                         (MAX_PLAYERS - 1) * SPAWN_STAGGER)
+#define BOMB_HOT_TICKS  40
+#define BOMB_FLASH      10      /* three flashes a second at most */
+#define BOMB_SLOW_END   90
+#define FLAME_BURST     3       /* ticks per burst frame */
+#define FLAME_DIE       4       /* ticks per smoke frame */
+#define FX_STEP         4
+#define FX_LIFE         (ART_FX_FRAMES * FX_STEP)
+#define LIFT_TICKS      24
+#define SHAKE_TICKS     14
+#define IRIS_TICKS      32
+#define CLOSE_TICKS_A   24      /* the iris closing before the card */
+#define GO_TICKS        40
+#define COUNT_AT        40      /* card: the score ticks up */
+#define TROPHY_TICKS    48
+#define TICKS_MAX       16000   /* every one-shot clock stops here */
+
+typedef struct {
+    short x, y, age;
+    unsigned char on, kind;
+} Fx;
+
+typedef struct {
+    short x, y;                 /* last seen */
+    short still;                /* ticks since it last moved */
+    short walked;               /* units into the stride */
+    short sinceDust;
+    short lift[3];              /* ticks left of each HUD bounce */
+    unsigned char bombs, range, speed, moved;
+} Track;
+
+static struct {
+    short          tier, fxMax;
+    short          loop;
+    unsigned short round;
+    unsigned char  inRound, phase, card;
+    short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
+    short          count, countT;       /* the start count and its age */
+    short          ix, iy;              /* iris centre */
+    short          closeLeft;           /* ticks until the card */
+    Fx             fx[ANIM_FX_MAX];
+    Track          p[MAX_PLAYERS];
+    short          seatT[ANIM_SEATS];
+    unsigned char  seatOn[ANIM_SEATS];
+    unsigned char  flame[MAP_ROWS][MAP_COLS];
+    unsigned char  crumble[MAP_ROWS][MAP_COLS];
+    unsigned char  bomb[MAX_BOMBS];
+    unsigned char  taken[MASK_BYTES];
+} g;
+
+/* ---- Easing ---- */
+
+static int Clamp(int t, int dur)
+{
+    return t < 0 ? 0 : t > dur ? dur : t;
+}
+
+int Anim_EaseIn(int t, int dur, int range)
+{
+    if (dur <= 0) return range;
+    t = Clamp(t, dur);
+    return (int)((long)range * t / dur * t / dur);
+}
+
+int Anim_Arc(int t, int dur, int height)
+{
+    if (dur <= 0) return 0;
+    t = Clamp(t, dur);
+    return (int)((long)height * 4 * t / dur * (dur - t) / dur);
+}
+
+int Anim_Settle(int t, int dur, int height)
+{
+    int fall = dur / 2, first = dur * 3 / 10;
+
+    if (t >= dur) return 0;
+    if (t < 0) t = 0;
+    if (t < fall) return height - Anim_EaseIn(t, fall, height);
+    if (t < fall + first) return Anim_Arc(t - fall, first, height / 5);
+    return Anim_Arc(t - fall - first, dur - fall - first, height / 16);
+}
+
+static void Advance(short *t, short dt)
+{
+    long v = (long)*t + dt;
+
+    *t = (short)(v > TICKS_MAX ? TICKS_MAX : v);
+}
+
+/* ---- Effects ---- */
+
+/* Which may push which out of a full pool. */
+static int Weight(int kind)
+{
+    return kind == ART_FX_PICKUP ? 3 : kind == ART_FX_CHIPS ? 2 : 1;
+}
+
+static void Spawn(int kind, int x, int y)
+{
+    int i, pick = -1;
+
+    /* the SE keeps only what says something happened */
+    if (g.tier == ANIM_TIER_SE && kind != ART_FX_PICKUP &&
+        kind != ART_FX_CHIPS)
+        return;
+    for (i = 0; i < g.fxMax; i++) {
+        if (!g.fx[i].on) {
+            pick = i;
+            break;
+        }
+        if (Weight(g.fx[i].kind) <= Weight(kind) &&
+            (pick < 0 || Weight(g.fx[i].kind) < Weight(g.fx[pick].kind) ||
+             (Weight(g.fx[i].kind) == Weight(g.fx[pick].kind) &&
+              g.fx[i].age > g.fx[pick].age)))
+            pick = i;
+    }
+    if (pick < 0) return;
+    g.fx[pick].on = 1;
+    g.fx[pick].kind = (unsigned char)kind;
+    g.fx[pick].x = (short)x;
+    g.fx[pick].y = (short)y;
+    g.fx[pick].age = 0;
+}
+
+int Anim_Effect(int i, AnimFx *out)
+{
+    const Fx *f;
+
+    if (i < 0 || i >= g.fxMax) return 0;
+    f = &g.fx[i];
+    if (!f->on) return 0;
+    out->x = f->x;
+    out->y = f->y;
+    out->kind = f->kind;
+    out->frame = (short)(f->age / FX_STEP);
+    return 1;
+}
+
+/* ---- Following the state ---- */
+
+void Anim_Init(int tier)
+{
+    memset(&g, 0, sizeof(g));
+    g.tier = (short)tier;
+    g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
+                      tier == ANIM_TIER_COLOUR ? 16 : ANIM_FX_MAX);
+    g.irisT = g.openT = g.goT = g.shakeT = g.cardT = g.trophyT = TICKS_MAX;
+}
+
+void Anim_OpenScreen(void)
+{
+    g.openT = 0;
+}
+
+/* Take the state as it is, with nothing to animate from before. */
+static void Snapshot(const Core *c)
+{
+    int i;
+
+    memcpy(g.flame, c->flameT, sizeof(g.flame));
+    memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
+    memcpy(g.taken, c->taken, sizeof(g.taken));
+    for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = c->bombs[i].on;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &c->a[i];
+        Track *p = &g.p[i];
+        memset(p, 0, sizeof(*p));
+        p->x = a->x;
+        p->y = a->y;
+        p->still = STOP_TICKS;
+        p->bombs = a->bombsMax;
+        p->range = a->range;
+        p->speed = a->speed;
+    }
+}
+
+static void NewRound(const Core *c)
+{
+    int i;
+
+    memset(g.fx, 0, sizeof(g.fx));
+    Snapshot(c);
+    g.round = c->round;
+    g.roundT = 0;
+    g.irisT = 0;
+    g.goT = TICKS_MAX;
+    g.shakeT = TICKS_MAX;
+    g.cardT = g.trophyT = TICKS_MAX;
+    g.card = 0;
+    g.count = 0;
+    g.ix = (short)(MAP_COLS * UNIT / 2);
+    g.iy = (short)(MAP_ROWS * UNIT / 2);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (c->a[i].kind != KIND_NONE && c->a[i].ip == c->myIp &&
+            c->a[i].localIdx == 0) {
+            g.ix = (short)(c->a[i].x + UNIT / 2);
+            g.iy = (short)(c->a[i].y + UNIT / 2);
+        }
+    }
+}
+
+static void TrackPlayer(const Core *c, int i, short dt)
+{
+    const Actor *a = &c->a[i];
+    Track *p = &g.p[i];
+    int dx = a->x - p->x, dy = a->y - p->y, d, k;
+    unsigned char now[3], *seen[3];
+
+    d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+    p->x = a->x;
+    p->y = a->y;
+    /* a jump (a remote machine catching up) is not a step */
+    if (a->alive && d > 0 && d <= UNIT) {
+        p->still = 0;
+        p->moved = 1;
+        p->walked = (short)((p->walked + d) % STRIDE);
+        p->sinceDust = (short)(p->sinceDust + d);
+        if (p->sinceDust >= STRIDE * 2) {
+            p->sinceDust = 0;
+            Spawn(ART_FX_DUST, a->x, a->y + UNIT / 8);
+        }
+    } else {
+        long s = (long)p->still + dt;
+        if (s >= IDLE_AFTER + IDLE_LOOP)
+            s = IDLE_AFTER + (s - IDLE_AFTER) % IDLE_LOOP;
+        p->still = (short)s;
+        if (p->still >= STOP_TICKS) p->walked = 0;
+    }
+    now[0] = a->bombsMax;
+    now[1] = a->range;
+    now[2] = a->speed;
+    seen[0] = &p->bombs;
+    seen[1] = &p->range;
+    seen[2] = &p->speed;
+    for (k = 0; k < 3; k++) {
+        p->lift[k] = (short)(p->lift[k] > dt ? p->lift[k] - dt : 0);
+        if (now[k] > *seen[k]) p->lift[k] = LIFT_TICKS;
+        *seen[k] = now[k];
+    }
+}
+
+static void TrackField(const Core *c)
+{
+    int col, row, i, blast = 0;
+
+    for (row = 0; row < MAP_ROWS; row++) {
+        for (col = 0; col < MAP_COLS; col++) {
+            unsigned char f = c->flameT[row][col];
+            unsigned char k = c->crumbleT[row][col];
+            int cell = row * MAP_COLS + col;
+
+            if (f > g.flame[row][col]) blast = 1;
+            /* smoke where flame was, never over a bomb */
+            if (!f && g.flame[row][col] && !c->bombGrid[row][col])
+                Spawn(ART_FX_SMOKE, col * UNIT, row * UNIT);
+            if (k > g.crumble[row][col])
+                Spawn(ART_FX_CHIPS, col * UNIT, row * UNIT);
+            if (MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
+                Spawn(ART_FX_PICKUP, col * UNIT, row * UNIT);
+            g.flame[row][col] = f;
+            g.crumble[row][col] = k;
+        }
+    }
+    memcpy(g.taken, c->taken, sizeof(g.taken));
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &c->bombs[i];
+        if (b->on && !g.bomb[i])
+            Spawn(ART_FX_DUST, b->col * UNIT, b->row * UNIT + UNIT / 8);
+        g.bomb[i] = b->on;
+    }
+    if (blast && g.tier != ANIM_TIER_SE) g.shakeT = 0;
+}
+
+/* The same moment screen_game.c swaps the field for the card. */
+static long CardDue(const Core *c)
+{
+    return ROUND_SETTLE_TICKS -
+           (long)((unsigned long)c->now - (unsigned long)c->phaseStart);
+}
+
+void Anim_Tick(const Core *c, short dt)
+{
+    int i, playing, card;
+
+    if (dt < 0) dt = 0;
+    if (dt > TICKS_MAX) dt = TICKS_MAX;
+    g.loop = (short)(((long)g.loop + dt) % LOOP);
+    Advance(&g.openT, dt);
+    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+    for (i = 0; i < g.fxMax; i++) {
+        if (!g.fx[i].on) continue;
+        Advance(&g.fx[i].age, dt);
+        if (g.fx[i].age >= FX_LIFE) g.fx[i].on = 0;
+    }
+
+    playing = c != NULL && c->phase >= PHASE_WAIT;
+    if (!playing) {
+        g.inRound = 0;
+        g.card = 0;
+        g.phase = c != NULL ? c->phase : PHASE_OFF;
+        g.goT = g.shakeT = g.irisT = TICKS_MAX;
+        memset(g.fx, 0, sizeof(g.fx));
+        return;
+    }
+
+    if (!g.inRound || c->round != g.round) {
+        g.inRound = 1;
+        g.phase = c->phase;
+        NewRound(c);
+    } else {
+        Advance(&g.roundT, dt);
+        Advance(&g.irisT, dt);
+        Advance(&g.goT, dt);
+        Advance(&g.shakeT, dt);
+        Advance(&g.cardT, dt);
+        Advance(&g.trophyT, dt);
+        Advance(&g.countT, dt);
+    }
+    if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
+    if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
+    g.phase = c->phase;
+    g.closeLeft = TICKS_MAX;
+
+    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
+    TrackField(c);
+
+    card = c->phase == PHASE_MATCH ||
+           (c->phase == PHASE_SCORE && CardDue(c) <= 0);
+    if (card && !g.card) {
+        g.cardT = 0;
+        g.openT = 0;
+    }
+    g.card = (unsigned char)card;
+
+    if (c->phase == PHASE_SCORE && !card && CardDue(c) <= CLOSE_TICKS_A) {
+        g.closeLeft = (short)CardDue(c);
+        if (c->winner < MAX_PLAYERS) {
+            g.ix = (short)(c->a[c->winner].x + UNIT / 2);
+            g.iy = (short)(c->a[c->winner].y + UNIT / 2);
+        } else {
+            g.ix = (short)(MAP_COLS * UNIT / 2);
+            g.iy = (short)(MAP_ROWS * UNIT / 2);
+        }
+    }
+}
+
+/* ---- Frames ---- */
+
+static int Idle(int slot, int still)
+{
+    static const unsigned char kIdle[8] = { 0, 0, 1, 1, 0, 0, 2, 3 };
+
+    /* each player starts somewhere else in the loop */
+    return ART_POSE_IDLE + kIdle[((still / IDLE_STEP) + slot * 2 +
+                                  (slot >> 1)) & 7];
+}
+
+int Anim_PlayerPose(const Core *c, int slot)
+{
+    const Actor *a;
+    const Track *p;
+    int t, f;
+
+    if (slot < 0 || slot >= MAX_PLAYERS) return -1;
+    a = &c->a[slot];
+    p = &g.p[slot];
+    if (a->kind == KIND_NONE || a->left || (!a->alive && a->deathT <= 0))
+        return -1;
+    if (!a->alive) {
+        t = DEATH_TICKS - a->deathT;
+        f = Clamp(t * ART_DEATH_FRAMES / DEATH_TICKS, ART_DEATH_FRAMES - 1);
+        return ART_POSE_DEATH + f;
+    }
+    if (c->phase >= PHASE_SCORE && c->winner == slot)
+        return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
+    if (p->still < STOP_TICKS) {
+        f = (int)((long)p->walked * ART_WALK_FRAMES / STRIDE);
+        return ART_POSE_WALK(a->facing, f);
+    }
+    /* pop in at the start, unless already off and walking */
+    if (!p->moved && g.roundT < SPAWN_END) {
+        t = g.roundT - slot * SPAWN_STAGGER;
+        if (t < ART_SPAWN_FRAMES * SPAWN_STEP)
+            return ART_POSE_SPAWN + (t < 0 ? 0 : t / SPAWN_STEP);
+    }
+    if (p->still >= IDLE_AFTER) return Idle(slot, p->still - IDLE_AFTER);
+    return ART_POSE_STAND(a->facing);
+}
+
+int Anim_BombFrame(const CBomb *b)
+{
+    int age;
+
+    if (b->fuse <= BOMB_HOT_TICKS)
+        return ART_BOMB_HOT +
+               (b->fuse > 0 ? (b->fuse / BOMB_FLASH) & 1 : 0);
+    age = Clamp(FUSE_TICKS - b->fuse, FUSE_TICKS);
+    /* the spark runs faster for the second half */
+    age = age < BOMB_SLOW_END ? age / 8
+                              : BOMB_SLOW_END / 8 + (age - BOMB_SLOW_END) / 5;
+    return ART_BOMB_TICK + age % ART_BOMB_TICK_FRAMES;
+}
+
+int Anim_FlameFrame(const Core *c, int col, int row)
+{
+    int left = c->flameT[row][col], age;
+
+    if (!left) return -1;
+    if (left <= (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE)
+        return ART_FLAME_FRAMES - 1 - (left - 1) / FLAME_DIE;
+    age = Clamp(FLAME_TICKS - left, FLAME_TICKS);
+    if (age < ART_FLAME_BURN * FLAME_BURST) return age / FLAME_BURST;
+    return ART_FLAME_BURN +
+           ((age - ART_FLAME_BURN * FLAME_BURST) / 4) %
+           (ART_FLAME_DIE - ART_FLAME_BURN);
+}
+
+int Anim_CrumbleFrame(const Core *c, int col, int row)
+{
+    int left = c->crumbleT[row][col];
+
+    if (!left) return -1;
+    return Clamp((CRUMBLE_TICKS - left) * ART_CRUMBLE_FRAMES / CRUMBLE_TICKS,
+                 ART_CRUMBLE_FRAMES - 1);
+}
+
+int Anim_PowerFrame(int col, int row)
+{
+    return (g.loop / 8 + col * 2 + row) % ART_POWER_FRAMES;
+}
+
+/* ---- Shake, HUD, banner ---- */
+
+void Anim_Shake(short *dx, short *dy)
+{
+    int amp;
+
+    *dx = *dy = 0;
+    if (g.shakeT >= SHAKE_TICKS) return;
+    amp = 16 * (SHAKE_TICKS - g.shakeT) / SHAKE_TICKS;
+    *dx = (short)((g.shakeT / 2) & 1 ? amp : -amp);
+    *dy = (short)((g.shakeT / 3) & 1 ? amp / 2 : -(amp / 2));
+}
+
+int Anim_HudLift(int slot, int stat)
+{
+    if (slot < 0 || slot >= MAX_PLAYERS || stat < 0 || stat > 2) return 0;
+    return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
+}
+
+int Anim_Count(int count)
+{
+    if (!g.inRound || count < 0 || count > ANIM_COUNT_MAX) count = 0;
+    if (count == g.count) return 0;
+    /* the count ran out with the round under way */
+    if (!count && g.count && g.phase == PHASE_PLAY) g.goT = 0;
+    g.count = (short)count;
+    g.countT = 0;
+    return count != 0;
+}
+
+int Anim_Banner(short *lift)
+{
+    *lift = 0;
+    if (!g.inRound) return ANIM_BANNER_NONE;
+    if (g.count) {
+        *lift = (short)Anim_Settle(g.countT, 24, UNIT);
+        return ANIM_BANNER_ONE + g.count - 1;
+    }
+    if (g.phase == PHASE_WAIT) {
+        *lift = (short)Anim_Settle(g.roundT, 30, UNIT * 2);
+        return ANIM_BANNER_READY;
+    }
+    if (g.phase == PHASE_PLAY && g.goT < GO_TICKS) {
+        *lift = (short)Anim_Arc(g.goT, 16, UNIT / 2);
+        return ANIM_BANNER_GO;
+    }
+    return ANIM_BANNER_NONE;
+}
+
+/* ---- Iris ---- */
+
+/* The SE takes a few large steps, a small colour Mac half as many. */
+static short Step(int step)
+{
+    int grain = g.tier == ANIM_TIER_SE ? 4 : g.tier == ANIM_TIER_COLOUR ? 2 : 1;
+
+    return (short)(Clamp(step, 16) / grain * grain);
+}
+
+int Anim_Iris(short *x, short *y, short *step)
+{
+    *x = g.ix;
+    *y = g.iy;
+    *step = 16;
+    if (g.inRound && g.irisT < IRIS_TICKS && !g.card) {
+        *step = Step(g.irisT * 16 / IRIS_TICKS);
+        return ANIM_IRIS_AT;
+    }
+    /* closing on the winner: the screen is black when the card arrives */
+    if (g.inRound && g.phase == PHASE_SCORE && !g.card &&
+        g.closeLeft <= CLOSE_TICKS_A) {
+        *step = Step(g.closeLeft * 16 / CLOSE_TICKS_A);
+        return ANIM_IRIS_AT;
+    }
+    if (g.openT < IRIS_TICKS) {
+        *step = Step(g.openT * 16 / IRIS_TICKS);
+        return ANIM_IRIS_CENTRE;
+    }
+    return ANIM_IRIS_NONE;
+}
+
+/* ---- Cards ---- */
+
+int Anim_DancePose(void)
+{
+    return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
+}
+
+int Anim_TrophyLift(void)
+{
+    return Anim_Settle(g.trophyT, TROPHY_TICKS, UNIT * 3);
+}
+
+int Anim_Score(const Core *c, int slot, short *lift)
+{
+    int score = c->scores[slot];
+
+    *lift = 0;
+    if (c->winner != slot || !score) return score;
+    if (g.cardT < COUNT_AT) return score - 1;
+    *lift = (short)Anim_Arc(g.cardT - COUNT_AT, LIFT_TICKS, UNIT / 4);
+    return score;
+}
+
+/* ---- Menu and lobby ---- */
+
+int Anim_SeatPose(int seat, int present, int ready, short *lift)
+{
+    int t;
+
+    *lift = 0;
+    if (seat < 0 || seat >= ANIM_SEATS) return -1;
+    if (!present) {
+        g.seatOn[seat] = 0;
+        return -1;
+    }
+    if (!g.seatOn[seat]) {
+        g.seatOn[seat] = 1;
+        g.seatT[seat] = 0;
+    }
+    t = g.seatT[seat];
+    if (t < 30) {
+        *lift = (short)Anim_Settle(t, 30, UNIT);
+        return ART_POSE_STAND(DIR_DOWN);
+    }
+    if (ready) return ART_POSE_WIN + (g.loop / 8 + seat * 2) % ART_WIN_FRAMES;
+    return Idle(seat, g.loop % IDLE_LOOP);
+}

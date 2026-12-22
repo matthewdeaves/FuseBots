@@ -53,7 +53,8 @@ static const unsigned char kPriority[SND_COUNT] = {
     8,  /* round start */
     9,  /* round win */
     9,  /* draw */
-    6   /* hurry */
+    6,  /* hurry */
+    6   /* countdown */
 };
 
 static Sample gSample[SND_COUNT];
@@ -184,6 +185,7 @@ void Sound_Init(void)
     }
     CLOG_INFO("Sound: %d channels, %d of %d effects", (int)gVoices,
               (int)loaded, (int)SND_COUNT);
+    (void)loaded;   /* only logged: unused in a release build */
 }
 
 /* Safe to call twice, and when Sound_Init did nothing. */

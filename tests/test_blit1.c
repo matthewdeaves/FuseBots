@@ -29,16 +29,17 @@ static void SetPixel(unsigned short *base, int rowWords, int x, int y, int v)
 }
 
 /* One pixel at a time: the meaning Blit1_Cell has to match. */
-static void Reference(unsigned short *dst, int clipWords, int height,
+static void Reference(unsigned short *dst, int width, int height,
                       int x, int y, const unsigned short *src,
-                      const unsigned short *mask, int h)
+                      const unsigned short *mask, int w, int h)
 {
     int i, j;
 
     for (j = 0; j < h; j++) {
-        for (i = 0; i < 16; i++) {
+        for (i = 0; i < w; i++) {
             int dx = x + i, dy = y + j;
-            if (dx < 0 || dy < 0 || dx >= clipWords * 16 || dy >= height) {
+            if (dx < 0 || dy < 0 || dx >= width || dy >= height
+                || dx >= W_WORDS * 16) {
                 continue;
             }
             if (mask != NULL && !Pixel(mask + j * SRC_ROW, SRC_ROW, i, 0)) {
@@ -54,20 +55,22 @@ static void TestBlit(void)
 {
     static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
     static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short src[24 * SRC_ROW], mask[24 * SRC_ROW];
+    static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
+    static const short widths[4] = { 16, 24, 32, 7 };
     Blit1Surf s;
     int n, i;
 
     srand(1);
-    for (n = 0; n < 20000; n++) {
-        int clip = 1 + rand() % (W_WORDS - 1);
+    for (n = 0; n < 40000; n++) {
+        int width = 1 + rand() % (W_WORDS * 16);
         int height = 1 + rand() % ROWS;
-        int x = rand() % 130 - 24;
-        int y = rand() % 80 - 30;
-        int h = (rand() & 1) ? 16 : 24;
+        int x = rand() % 150 - 40;
+        int y = rand() % 80 - 36;
+        int w = widths[rand() % 4];
+        int h = (rand() & 1) ? 24 : 36;
         int masked = rand() % 4 != 0;
 
-        for (i = 0; i < 24 * SRC_ROW; i++) {
+        for (i = 0; i < 36 * SRC_ROW; i++) {
             src[i] = (unsigned short)rand();
             mask[i] = (unsigned short)(rand() % 5 == 0 ? 0 : rand());
         }
@@ -76,17 +79,54 @@ static void TestBlit(void)
         }
         s.base = got + GUARD * W_WORDS;
         s.rowWords = W_WORDS;
-        s.clipWords = (short)clip;
+        s.width = (short)width;
         s.height = (short)height;
         Blit1_Cell(&s, (short)x, (short)y, src, masked ? mask : NULL,
-                   SRC_ROW, (short)h);
-        Reference(want + GUARD * W_WORDS, clip, height, x, y, src,
-                  masked ? mask : NULL, h);
+                   SRC_ROW, (short)w, (short)h);
+        Reference(want + GUARD * W_WORDS, width, height, x, y, src,
+                  masked ? mask : NULL, w, h);
         CHECK(memcmp(got, want, sizeof(got)) == 0);
         if (memcmp(got, want, sizeof(got)) != 0) {
-            printf("  x=%d y=%d h=%d clip=%d height=%d masked=%d\n",
-                   x, y, h, clip, height, masked);
+            printf("  x=%d y=%d w=%d h=%d width=%d height=%d masked=%d\n",
+                   x, y, w, h, width, height, masked);
             return;
+        }
+    }
+}
+
+static void TestCopyBytes(void)
+{
+    static unsigned short a[24], b[24], c[24];
+    int first, end, i;
+
+    for (first = 0; first < 20; first++) {
+        for (end = first; end < 40; end++) {
+            unsigned char *got = (unsigned char *)a;
+            const unsigned char *from = (const unsigned char *)b;
+            for (i = 0; i < 24; i++) {
+                a[i] = c[i] = (unsigned short)(i * 257);
+                b[i] = (unsigned short)(i * 1031 + 7);
+            }
+            Copy_Bytes(got, from, (short)first, (short)end);
+            for (i = 0; i < 48; i++) {
+                unsigned char want = (i >= first && i < end)
+                    ? from[i] : ((const unsigned char *)c)[i];
+                CHECK(got[i] == want);
+            }
+        }
+    }
+}
+
+static void TestIris(void)
+{
+    int radius, dy;
+
+    for (radius = 0; radius <= 700; radius += 7) {
+        for (dy = -720; dy <= 720; dy += 5) {
+            long w = Iris_Half((short)radius, (short)dy);
+            long rest = (long)radius * radius - (long)dy * dy;
+            if (rest <= 0) CHECK(w == 0);
+            else CHECK(w * w <= rest && (w + 1) * (w + 1) > rest);
         }
     }
 }
@@ -126,7 +166,7 @@ static void TestClipAndLayout(void)
     CHECK(Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 416));
     CHECK(dy == 0 && sy == 16 && h == 32);
 
-    for (tile = 16; tile <= 32; tile = (short)(tile + 16)) {
+    for (tile = 24; tile <= 32; tile = (short)(tile + 8)) {
         Hud_Layout(tile, 13, &head, &slot);
         CHECK(head + 4 * slot == 13 * tile);
         CHECK(head >= tile && slot >= 2 * tile + 4);
@@ -188,6 +228,8 @@ static void TestSnd(void)
 int main(void)
 {
     TestBlit();
+    TestCopyBytes();
+    TestIris();
     TestRuns();
     TestClipAndLayout();
     TestSum();

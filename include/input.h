@@ -11,6 +11,7 @@
 void Input_Init(void);
 void Input_Poll(void);
 void Input_ConsumeFrame(void);
+void Input_KeyDown(unsigned char keyCode);    /* classic: from the event queue */
 int  Input_IsKeyDown(unsigned char keyCode);
 int  Input_WasKeyPressed(unsigned char keyCode);
 

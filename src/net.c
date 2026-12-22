@@ -30,6 +30,7 @@ static void OnUp(PT_Peer *peer, void *user)
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
 {
     (void)user;
+    (void)reason;   /* only logged */
     CLOG_INFO("Disconnected: %s (%d)", PT_PeerAddress(peer), (int)reason);
     Session_PeerDown(PeerIp(peer));
 }
@@ -110,7 +111,7 @@ void Net_Init(const char *playerName)
                            type == MSG_LOBBY || type == MSG_POS ? PT_FAST
                                                                 : PT_RELIABLE);
         PT_OnMessage(gPTCtx, (unsigned char)type, OnMessage,
-                     (void *)(long)type);
+                     (void *)(long)type);   /* NOLINT(performance-no-int-to-ptr) */
     }
     PT_OnConnected(gPTCtx, OnUp, NULL);
     PT_OnDisconnected(gPTCtx, OnDown, NULL);

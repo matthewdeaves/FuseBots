@@ -2,39 +2,49 @@
  * screen_game.c -- The field during a round, and the score / match screens
  * between rounds. Reads the game state (core.h); decides nothing.
  *
- * Dirty tiles: every frame each cell gets a signature of everything drawn on
- * it (an actor also covers the row above its feet). A cell whose signature
- * changed is marked dirty, and whatever touches a dirty cell is drawn again.
+ * Every sprite is drawn every frame: the renderers restore whatever had one.
+ * anim.c says which picture; nothing here keeps time.
  */
 #include "screens.h"
 #include "core.h"
 #include "tilemap.h"
 #include "renderer.h"
 #include "artdefs.h"
+#include "anim.h"
 #include "input.h"
 #include <stdio.h>
 #include <string.h>
 
 typedef struct {
     short on, colour, pose, px, py;
-    short c0, c1, r0, r1;        /* cells covered */
 } Sprite;
 
-static unsigned short gSig[MAP_ROWS][MAP_COLS], gOldSig[MAP_ROWS][MAP_COLS];
-static unsigned char gDirtyCell[MAP_ROWS][MAP_COLS];
+/* what the card on screen shows, to redraw it only when that changes */
+typedef struct {
+    short round, over, matchOver, referee, dance, trophy, iris;
+    short score[MAX_PLAYERS], lift[MAX_PLAYERS];
+} Card;
+
 static unsigned char gBack[MAP_ROWS][MAP_COLS];
 static Sprite gSprite[MAX_PLAYERS];
-static HudState gHud;
 static short gTheme;
 static int gFull;                /* redraw the whole field */
-static long gCardShown;          /* signature of the score card on screen */
+static int gCovered;             /* last frame had a banner or an iris */
+static Card gCard;
+static int gCardShown;
 
 void Game_Init(void)
 {
     gFull = TRUE;
-    gCardShown = -1;
-    memset(&gHud, 0, sizeof(gHud));
+    gCardShown = 0;
+    gCovered = FALSE;
     Input_SetLocalPlayers(gC->nlocal);
+}
+
+void Game_Redraw(void)
+{
+    gFull = TRUE;
+    gCardShown = 0;
 }
 
 void Game_Update(void)
@@ -66,121 +76,31 @@ static short Pixels(short units)
     return (short)((long)units * gGame.tileSize / UNIT);
 }
 
-static short BombFrame(const CBomb *b)
-{
-    static const short kPulse[4] = { 0, 1, 2, 1 };
-
-    /* the last second ends on the lit frame */
-    if (b->fuse < 30) return 3;
-    return kPulse[(b->fuse / (b->fuse < 60 ? 5 : 12)) & 3];
-}
-
-static short FlameFrame(int c, int r)
-{
-    short f = (short)((FLAME_TICKS - gC->flameT[r][c]) * ART_FLAME_FRAMES /
-                      FLAME_TICKS);
-
-    return f >= ART_FLAME_FRAMES ? ART_FLAME_FRAMES - 1 : f;
-}
-
-static short CrumbleFrame(int c, int r)
-{
-    short f = (short)((CRUMBLE_TICKS - gC->crumbleT[r][c]) *
-                      ART_CRUMBLE_FRAMES / CRUMBLE_TICKS);
-
-    return f >= ART_CRUMBLE_FRAMES ? ART_CRUMBLE_FRAMES - 1 : f;
-}
-
-static short PowerFrame(void)
-{
-    return (short)((gC->now / 20) & 1);
-}
-
 static void SetSprite(int i)
 {
-    static const short kStep[4] = { 0, 1, 0, 2 };
     const Actor *a = &gC->a[i];
     Sprite *s = &gSprite[i];
+    int pose = Anim_PlayerPose(gC, i);
 
-    s->on = 0;
-    if (a->kind == KIND_NONE || a->left || (!a->alive && a->deathT == 0))
-        return;
-    s->on = 1;
+    s->on = pose >= 0;
+    if (!s->on) return;
     s->colour = a->colour;
-    if (!a->alive) {
-        s->pose = (short)(ART_POSE_DEATH +
-                          (DEATH_TICKS - a->deathT) * ART_DEATH_FRAMES /
-                          DEATH_TICKS);
-        if (s->pose >= ART_POSE_DEATH + ART_DEATH_FRAMES)
-            s->pose = ART_POSE_DEATH + ART_DEATH_FRAMES - 1;
-    } else if (gC->phase >= PHASE_SCORE && gC->winner == i) {
-        s->pose = (short)(ART_POSE_WIN + ((gC->now / 12) & 1));
-    } else {
-        s->pose = (short)ART_POSE_WALK(a->facing,
-                                       a->moving ? kStep[(a->animT / 6) & 3]
-                                                 : 0);
-    }
+    s->pose = (short)pose;
     s->px = Pixels(a->x);
     s->py = Pixels(a->y);
-    s->c0 = (short)(a->x / UNIT);
-    s->c1 = (short)((a->x + UNIT - 1) / UNIT);
-    /* the sprite is one and a half tiles tall */
-    s->r0 = (short)(a->y < UNIT / 2 ? 0 : (a->y - UNIT / 2) / UNIT);
-    s->r1 = (short)((a->y + UNIT - 1) / UNIT);
-    if (s->c1 >= MAP_COLS) s->c1 = MAP_COLS - 1;
-    if (s->r1 >= MAP_ROWS) s->r1 = MAP_ROWS - 1;
 }
 
-static void Mix(int c, int r, unsigned short v)
+/* Dust lies under the players' feet, everything else flies above them. */
+static void DrawEffects(int under)
 {
-    gSig[r][c] = (unsigned short)(gSig[r][c] * 31 + v);
-}
+    AnimFx fx;
+    int i;
 
-static void Signatures(void)
-{
-    int c, r, i, p;
-
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            unsigned short v = 0;
-            if (gC->flameT[r][c])
-                v = (unsigned short)(0x100 | (gC->flamePiece[r][c] << 4) |
-                                     FlameFrame(c, r));
-            if (gC->crumbleT[r][c])
-                v ^= (unsigned short)(0x200 | (CrumbleFrame(c, r) << 10));
-            p = Round_Powerup(c, r);
-            if (p != PW_NONE)
-                v ^= (unsigned short)(0x1000 | (p << 13) | PowerFrame());
-            gSig[r][c] = v;
-        }
+    for (i = 0; i < ANIM_FX_MAX; i++) {
+        if (!Anim_Effect(i, &fx) || (fx.kind == ART_FX_DUST) != under)
+            continue;
+        Renderer_DrawEffect(Pixels(fx.x), Pixels(fx.y), fx.kind, fx.frame);
     }
-    for (i = 0; i < MAX_BOMBS; i++) {
-        const CBomb *b = &gC->bombs[i];
-        if (b->on) Mix(b->col, b->row, (unsigned short)(0x40 + BombFrame(b)));
-    }
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        const Sprite *s = &gSprite[i];
-        SetSprite(i);
-        if (!s->on) continue;
-        for (r = s->r0; r <= s->r1; r++) {
-            for (c = s->c0; c <= s->c1; c++) {
-                Mix(c, r, (unsigned short)(s->px * 67 + s->py));
-                Mix(c, r, (unsigned short)(s->pose * 8 + s->colour + 1));
-            }
-        }
-    }
-}
-
-static int Touches(const Sprite *s)
-{
-    int c, r;
-
-    for (r = s->r0; r <= s->r1; r++) {
-        for (c = s->c0; c <= s->c1; c++) {
-            if (gDirtyCell[r][c]) return 1;
-        }
-    }
-    return 0;
 }
 
 static void UpdateHud(void)
@@ -202,6 +122,9 @@ static void UpdateHud(void)
         s->bombs = a->bombsMax;
         s->range = a->range;
         s->speed = a->speed;
+        s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
+        s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
+        s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
         if (a->kind == KIND_BOT) strcpy(s->name, "CPU");
         else if (a->ip == gC->myIp)
             strcpy(s->name, a->localIdx ? "You 2" : "You");
@@ -213,16 +136,31 @@ static void UpdateHud(void)
                ? SUDDEN_DEATH_TICKS - (gC->now - gC->playStart)
                : SUDDEN_DEATH_TICKS;
     h.secondsLeft = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
-    if (gFull || memcmp(&h, &gHud, sizeof(h)) != 0) {
-        gHud = h;
-        Renderer_DrawHud(&gHud);
-    }
+    /* the renderer works out what of it changed */
+    Renderer_DrawHud(&h);
+}
+
+/* "READY" while the machines get together, the count, "GO!" as the round
+ * starts. */
+static void DrawBanner(int banner, short lift)
+{
+    static const char *const kText[] = { "", "READY", "GO!", "1", "2", "3" };
+
+    if (banner == ANIM_BANNER_NONE) return;
+    Renderer_DrawText((short)(gGame.playWidth / 2),
+                      (short)((gGame.playHeight -
+                               Renderer_LineHeight(UI_BIG)) / 2 -
+                              Pixels(lift)),
+                      kText[banner], UI_BIG, UI_CENTRE, UI_ACCENT);
 }
 
 static void DrawField(void)
 {
-    int c, r, i, j, p, order[MAX_PLAYERS], n = 0;
+    int c, r, i, j, p, n = 0;
+    int order[MAX_PLAYERS] = { 0 };
+    int covered, banner;
     short theme = Map_Theme(gC->mMap);
+    short lift, dx, dy;
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
@@ -237,44 +175,51 @@ static void DrawField(void)
     }
     if (gFull) Renderer_RequestRebuildBackground();
 
-    Signatures();
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            gDirtyCell[r][c] = (unsigned char)
-                (gFull || gSig[r][c] != gOldSig[r][c]);
-            gOldSig[r][c] = gSig[r][c];
-            if (gDirtyCell[r][c]) Renderer_MarkDirty((short)c, (short)r);
+    /* text or an iris lies over tiles: restore them all while it is there
+     * and once more when it has gone */
+    banner = Anim_Banner(&lift);
+    covered = banner != ANIM_BANNER_NONE ||
+              Screens_Iris() < RENDERER_IRIS_STEPS;
+    if (gFull || covered || gCovered) {
+        for (r = 0; r < MAP_ROWS; r++) {
+            for (c = 0; c < MAP_COLS; c++)
+                Renderer_MarkDirty((short)c, (short)r);
         }
     }
+    gCovered = covered;
 
+    Anim_Shake(&dx, &dy);
+    Renderer_SetShake(Pixels(dx), Pixels(dy));
     Renderer_BeginFrame();
     Renderer_BeginSpriteDraw();
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (!gDirtyCell[r][c]) continue;
             p = Round_Powerup(c, r);
             if (p != PW_NONE)
                 Renderer_DrawPowerup((short)c, (short)r, (short)(p - 1),
-                                     PowerFrame());
+                                     (short)Anim_PowerFrame(c, r));
             if (gC->crumbleT[r][c])
-                Renderer_DrawCrumble((short)c, (short)r, CrumbleFrame(c, r));
+                Renderer_DrawCrumble((short)c, (short)r,
+                                     (short)Anim_CrumbleFrame(gC, c, r));
         }
     }
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
-        if (b->on && gDirtyCell[b->row][b->col])
-            Renderer_DrawBombFrame(b->col, b->row, BombFrame(b));
+        if (b->on)
+            Renderer_DrawBombFrame(b->col, b->row, (short)Anim_BombFrame(b));
     }
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (gC->flameT[r][c] && gDirtyCell[r][c])
+            if (gC->flameT[r][c])
                 Renderer_DrawFlame((short)c, (short)r, gC->flamePiece[r][c],
-                                   FlameFrame(c, r));
+                                   (short)Anim_FlameFrame(gC, c, r));
         }
     }
+    DrawEffects(TRUE);
     /* back to front */
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (!gSprite[i].on || !Touches(&gSprite[i])) continue;
+        SetSprite(i);
+        if (!gSprite[i].on) continue;
         for (j = n; j > 0 && gSprite[order[j - 1]].py > gSprite[i].py; j--)
             order[j] = order[j - 1];
         order[j] = i;
@@ -284,8 +229,11 @@ static void DrawField(void)
         const Sprite *s = &gSprite[order[i]];
         Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
     }
+    DrawEffects(FALSE);
     Renderer_EndSpriteDraw();
+    DrawBanner(banner, lift);
     UpdateHud();
+    Screens_DrawIris();
     Renderer_EndFrame();
     gFull = FALSE;
 }
@@ -306,21 +254,33 @@ static void SlotName(int i, char *out)
 static void DrawCard(void)
 {
     int over = gC->phase == PHASE_MATCH;
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short line = (short)(Renderer_LineHeight(UI_NORMAL) + h / 52);
-    short y, i, best = 0, leaders = 0, winner;
+    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
+    short lh = Renderer_LineHeight(UI_NORMAL);
+    short small = Renderer_LineHeight(UI_SMALL);
+    short room = (short)(ts * 3 / 2);       /* a character's height */
+    short line = (short)(room + ts / 8);
+    short row, top, y, i, n = 0, best = 0, leaders = 0, winner;
     char text[48], name[24], score[8];
-    long sig;
+    Card now;
 
-    sig = ((long)gC->round << 8) + over * 4 + gC->matchOver * 2 +
-          Session_IsReferee() + gC->scores[0] * 16 + gC->scores[1] * 32 +
-          gC->scores[2] * 64 + gC->scores[3] * 128;
-    if (sig == gCardShown) return;
-    gCardShown = sig;
+    memset(&now, 0, sizeof(now));
+    now.round = (short)gC->round;
+    now.over = (short)over;
+    now.matchOver = gC->matchOver;
+    now.referee = (short)Session_IsReferee();
+    now.dance = (short)Anim_DancePose();
+    now.trophy = over ? (short)Anim_TrophyLift() : 0;
+    now.iris = Screens_Iris();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        now.score[i] = (short)Anim_Score(gC, i, &now.lift[i]);
+    if (gCardShown && memcmp(&now, &gCard, sizeof(now)) == 0) return;
+    gCard = now;
+    gCardShown = 1;
 
     winner = gC->winner;
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
+        n++;
         if (gC->scores[i] > best) {
             best = gC->scores[i];
             leaders = 1;
@@ -331,6 +291,7 @@ static void DrawCard(void)
     }
     if (over && (leaders != 1 || !best)) winner = WINNER_DRAW;
 
+    Renderer_SetShake(0, 0);
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     if (winner < MAX_PLAYERS) {
@@ -339,38 +300,54 @@ static void DrawCard(void)
     } else {
         strcpy(text, over ? "The match is drawn" : "Draw");
     }
+    Renderer_DrawPanelBox((short)(w / 8), (short)(h / 16),
+                          (short)(w * 3 / 4),
+                          (short)(Renderer_LineHeight(UI_BIG) + small +
+                                  h / 26));
     Renderer_DrawText((short)(w / 2), (short)(h / 12), text, UI_BIG,
                       UI_CENTRE, UI_ACCENT);
     sprintf(text, "Round %d, best of %d", gC->matchRound, gC->mBestOf);
     Renderer_DrawText((short)(w / 2),
                       (short)(h / 12 + Renderer_LineHeight(UI_BIG)), text,
                       UI_SMALL, UI_CENTRE, UI_DIM);
-    Renderer_DrawPanelBox((short)(w / 6), (short)(h / 3 - h / 40),
-                          (short)(w * 2 / 3), (short)(line * 4 + h / 30));
-    y = (short)(h / 3);
+
+    /* a row each, as tall as a character, so that none overlaps another */
+    top = (short)(h * 3 / 10);
+    Renderer_DrawPanelBox((short)(w / 6), (short)(top - ts / 8),
+                          (short)(w * 2 / 3), (short)(line * n + ts / 8));
+    row = top;
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
         SlotName(i, name);
+        y = (short)(row + (room - lh) / 2);
+        Renderer_DrawActor(gC->a[i].colour, (short)(w / 4 - ts * 5 / 4),
+                           (short)(row + ts / 2),
+                           winner == i ? now.dance
+                                       : (short)ART_POSE_STAND(DIR_DOWN));
         Renderer_DrawText((short)(w / 4), y, name, UI_NORMAL, UI_LEFT,
                           (short)(UI_P0 + (gC->a[i].colour & 3)));
-        sprintf(score, "%d", gC->scores[i]);
-        Renderer_DrawText((short)(w * 3 / 4), y, score, UI_NORMAL, UI_RIGHT,
-                          UI_WHITE);
+        sprintf(score, "%d", now.score[i]);
+        Renderer_DrawText((short)(w * 3 / 4),
+                          (short)(y - Pixels(now.lift[i])), score, UI_NORMAL,
+                          UI_RIGHT, UI_WHITE);
         if (winner == i && over)
-            Renderer_DrawIcon((short)(w / 4 - gGame.tileSize * 3 / 2), y,
+            Renderer_DrawIcon((short)(w * 5 / 8),
+                              (short)(row + (room - ts) / 2 -
+                                      Pixels(now.trophy)),
                               ART_ICON_TROPHY);
-        y = (short)(y + line);
+        row = (short)(row + line);
     }
-    Renderer_DrawText((short)(w / 2),
-                      (short)(h - Renderer_LineHeight(UI_SMALL) * 3),
+    Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
+                          (short)(w * 2 / 3), (short)(small * 5 / 2));
+    Renderer_DrawText((short)(w / 2), (short)(h - small * 3),
                       over ? "Return: back to the lobby" :
                       gC->matchOver ? "" :
                       Session_IsReferee() ? "Return: next round"
                                           : "Next round in a moment",
                       UI_SMALL, UI_CENTRE, UI_WHITE);
-    Renderer_DrawText((short)(w / 2),
-                      (short)(h - Renderer_LineHeight(UI_SMALL) * 2),
+    Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
                       "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
+    Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
 
@@ -383,7 +360,7 @@ void Game_Draw(void)
         DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {
-        gCardShown = -1;
+        gCardShown = 0;
         DrawField();
     }
 }
