@@ -40,8 +40,17 @@ static void Frame(PlanSprite *s, int n, int *drawn)
 
     Plan_Begin(&plan);
     for (i = 0; i < n; i++)
-        Plan_Add(&plan, s[i].which, s[i].col, s[i].row, s[i].x, s[i].y,
-                 s[i].w, s[i].h);
+        {
+            PlanSprite p;
+            p.x = s[i].x;
+            p.y = s[i].y;
+            p.w = (unsigned char)s[i].w;
+            p.h = (unsigned char)s[i].h;
+            p.which = (unsigned char)s[i].which;
+            p.col = (unsigned char)s[i].col;
+            p.row = (unsigned char)s[i].row;
+            Plan_Add(&plan, &p);
+        }
     Plan_Resolve(&plan);
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)

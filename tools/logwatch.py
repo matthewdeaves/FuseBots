@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-logwatch.py -- Listen for BomberTalk UDP broadcast logs
+logwatch.py -- Listen for FuseBots UDP broadcast logs
 
 Listens on port 7355 for UDP broadcast log messages from all
-Classic Mac machines running BomberTalk. Each log line is prefixed
+Classic Mac machines running FuseBots. Each log line is prefixed
 with the sender's IP address.
 
 Usage:
@@ -18,7 +18,7 @@ from datetime import datetime
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BomberTalk log listener")
+    parser = argparse.ArgumentParser(description="FuseBots log listener")
     parser.add_argument("--port", type=int, default=7355,
                         help="UDP port to listen on (default: 7355)")
     args = parser.parse_args()
@@ -28,7 +28,7 @@ def main():
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("", args.port))
 
-    print(f"Listening for BomberTalk logs on UDP port {args.port}...")
+    print(f"Listening for FuseBots logs on UDP port {args.port}...")
     print(f"{'='*60}")
 
     try:

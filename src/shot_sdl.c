@@ -1,7 +1,7 @@
 /*
  * shot_sdl.c -- Headless screenshots of the SDL build.
  *
- *   SDL_VIDEODRIVER=dummy BT_SCREENSHOT=out.bmp ./BomberTalk
+ *   SDL_VIDEODRIVER=dummy BT_SCREENSHOT=out.bmp ./FuseBots
  *
  *   BT_SCREEN       menu (default), loading, lobby: the real screens
  *                   (lobby alone has three bots);
@@ -123,7 +123,7 @@ static void DrawUi(void)
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_TITLE);
     Renderer_DrawPanelBox((short)(mid - 400), 200, 800, 520);
-    Renderer_DrawText(mid, 230, "BomberTalk 0123", UI_BIG, UI_CENTRE,
+    Renderer_DrawText(mid, 230, "FuseBots 0123", UI_BIG, UI_CENTRE,
                       UI_ACCENT);
     Renderer_DrawText(mid, 330, "The quick brown fox jumps over the lazy dog",
                       UI_NORMAL, UI_CENTRE, UI_WHITE);
@@ -174,7 +174,7 @@ static int Number(const char *name, int fallback)
 static void Pretend(int count, int ready)
 {
     static const char *const kName[3] = {
-        "Bartholomew", "WWWWWWWWWWW", "BomberTalk"
+        "Bartholomew", "WWWWWWWWWWW", "FuseBots"
     };
     int i;
 

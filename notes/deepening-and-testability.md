@@ -1,6 +1,6 @@
 # Deepening & Testability Roadmap
 
-Deeper modules → a testable core. This is the todo list for turning BomberTalk's
+Deeper modules → a testable core. This is the todo list for turning FuseBots's
 platform-coupled tree into a small **portable core** that can be unit-tested on the
 host (Linux/POSIX) — which is the *same* carve the SDL2 / Apple-Silicon track needs.
 Generated 2026-07-05 from an `improve-codebase-architecture` review on branch

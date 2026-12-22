@@ -1,4 +1,4 @@
-# Council: how BomberTalk, PeerTalk and clog get better in rounds
+# Council: how FuseBots, PeerTalk and clog get better in rounds
 
 A bounded review-and-fix loop in two modes. **Design** judges what a player sees, hears and does. **Engineering** judges structure,
 correctness, tests and speed in all three repos. Checks: [design.md](design.md), [engineering.md](engineering.md). Scores: `score.py`. History: [ledger.md](ledger.md).
@@ -27,7 +27,7 @@ invariants:
   - PeerTalk's public API stays source compatible; no allocation after PT_Init; clog stays tiny
   - original characters, art, names and music; free licences recorded
   - no host names, addresses or personal details in these public repos
-off-limits: the name BomberTalk; history and tags already released; books/
+off-limits: the name FuseBots; history and tags already released; books/
 areas, design: menu+lobby, play-sdl, play-colour, play-se, scores, sound
 areas, engineering: rules, network, screens, backend-sdl, backend-classic, art-tools, peertalk-core, peertalk-backends, clog, build+release
 ```

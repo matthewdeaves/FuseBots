@@ -1,12 +1,12 @@
 """
 resources.py -- write the classic Mac resources and icons from the reduced art.
 
-  resources/bombertalk_art_colour.r   'clut' 300, PICT 300-307 (8-bit, one palette)
-  resources/bombertalk_art_se.r       PICT 400-407 and masks 410-415 (1-bit, version 1)
-  resources/bombertalk_snd.r          'snd ' 1000-1010 (22 kHz) and 1020 (title loop)
-  resources/bombertalk_snd_se.r       'snd ' 1100-1110 (11 kHz)
-  resources/bombertalk_icons.r        ICN#, icl8, ics#, ics8 128
-  resources/gfx/icons/BomberTalk.icns
+  resources/fusebots_art_colour.r   'clut' 300, PICT 300-307 (8-bit, one palette)
+  resources/fusebots_art_se.r       PICT 400-407 and masks 410-415 (1-bit, version 1)
+  resources/fusebots_snd.r          'snd ' 1000-1010 (22 kHz) and 1020 (title loop)
+  resources/fusebots_snd_se.r       'snd ' 1100-1110 (11 kHz)
+  resources/fusebots_icons.r        ICN#, icl8, ics#, ics8 128
+  resources/gfx/icons/FuseBots.icns
 """
 import io
 import os
@@ -75,7 +75,7 @@ def colour_resources():
         pict = png2pict.picture(img.width, img.height,
                                 png2pict.bits_pixmap8(img.width, img.height, idx, palette))
         blocks.append(rez_data("PICT", rid, name, pict))
-    write_r("bombertalk_art_colour.r", "colour classic art, 32 pixel tiles", blocks)
+    write_r("fusebots_art_colour.r", "colour classic art, 32 pixel tiles", blocks)
 
 
 def pict_1bit(rgba):
@@ -97,7 +97,7 @@ def se_resources():
             m[..., :3] = np.where(alpha > 127, 0, 255)[..., None]
             m[..., 3] = 255
             blocks.append(rez_data("PICT", mask_id, name + " mask", pict_1bit(Image.fromarray(m, "RGBA"))))
-    write_r("bombertalk_art_se.r", "Mac SE art, 24 pixel tiles, one bit", blocks)
+    write_r("fusebots_art_se.r", "Mac SE art, 24 pixel tiles, one bit", blocks)
 
 
 # ---------------------------------------------------------------- sounds
@@ -119,7 +119,7 @@ def wav_bytes(path):
 
 
 def sound_resources():
-    for filename, sub, base in (("bombertalk_snd.r", "22k", 1000), ("bombertalk_snd_se.r", "11k", 1100)):
+    for filename, sub, base in (("fusebots_snd.r", "22k", 1000), ("fusebots_snd_se.r", "11k", 1100)):
         blocks = []
         for i, name in enumerate(SOUNDS):
             data, rate = wav_bytes(os.path.join(SFX, "classic", sub, name + ".wav"))
@@ -254,13 +254,13 @@ def icon_resources(master):
     blocks = []
     for size, one, eight in ((32, "ICN#", "icl8"), (16, "ics#", "ics8")):
         black, mask = mono_icon(size)
-        blocks.append(rez_data(one, 128, "BomberTalk", bits(black) + bits(mask)))
+        blocks.append(rez_data(one, 128, "FuseBots", bits(black) + bits(mask)))
         im = np.asarray(resize(master, (size, size))).astype(np.float32)
         d = ((im[..., None, :3] - pal[None, None]) ** 2).sum(-1)
         idx = d.argmin(-1).astype(np.uint8)
         idx[im[..., 3] < 128] = 0
-        blocks.append(rez_data(eight, 128, "BomberTalk", idx.tobytes()))
-    write_r("bombertalk_icons.r", "Finder icons (the BNDL belongs to bombertalk.r)", blocks)
+        blocks.append(rez_data(eight, 128, "FuseBots", idx.tobytes()))
+    write_r("fusebots_icons.r", "Finder icons (the BNDL belongs to fusebots.r)", blocks)
 
 
 def main():
@@ -269,8 +269,8 @@ def main():
     sound_resources()
     master = app_icon()
     os.makedirs(os.path.join(GFX, "icons"), exist_ok=True)
-    resize(master, (512, 512)).save(os.path.join(GFX, "icons", "BomberTalk-512.png"), optimize=True)
-    with open(os.path.join(GFX, "icons", "BomberTalk.icns"), "wb") as f:
+    resize(master, (512, 512)).save(os.path.join(GFX, "icons", "FuseBots-512.png"), optimize=True)
+    with open(os.path.join(GFX, "icons", "FuseBots.icns"), "wb") as f:
         f.write(icns(master))
     icon_resources(master)
 

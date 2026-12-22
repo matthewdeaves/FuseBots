@@ -1,7 +1,7 @@
-# BomberTalk 2.0 plan
+# FuseBots 2.0 plan
 
 Supersedes `finishing-plan.md`. Written 2026-12-22 after a full read-only review of
-BomberTalk, PeerTalk and clog. Findings marked (S) are suspected from reading and are
+FuseBots, PeerTalk and clog. Findings marked (S) are suspected from reading and are
 confirmed by a test before being fixed.
 
 **Goal:** a finished Bomberman-style game that 68k, PowerPC and modern Macs play together
@@ -106,7 +106,8 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 4. VMs: 68k in maxivmac, PPC and OS X in QemuMac, playing against the SDL client.
 5. Real Macs, SE frame rate, memory. Tune.
    Alongside 3-5, council rounds (`council/README.md`) judge design and engineering and drive the fixes.
-6. Packages, README, screenshots, release.
+6. Performance review and fixes on every machine and build: `performance.md`.
+7. Packages, README, screenshots, release.
 
 ## Known limits
 

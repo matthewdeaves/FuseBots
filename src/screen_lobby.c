@@ -113,7 +113,7 @@ void Lobby_Update(void)
 /* The name they chose; most leave the game's own, which tells nothing. */
 static const char *PeerName(const Peer *p, const char *otherwise)
 {
-    return p->name[0] && strcmp(p->name, "BomberTalk") != 0 ? p->name
+    return p->name[0] && strcmp(p->name, "FuseBots") != 0 ? p->name
                                                            : otherwise;
 }
 
@@ -198,7 +198,7 @@ static int Others(View *v)
         if (!v->note[0]) Aside(v, p);
     }
     if (!others)
-        strcpy(v->note, "Start BomberTalk on another computer to play them");
+        strcpy(v->note, "Start FuseBots on another computer to play them");
     return others;
 }
 

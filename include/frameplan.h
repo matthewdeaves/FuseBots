@@ -42,8 +42,7 @@ void Plan_MarkArea(FramePlan *p, short l, short t, short r, short b);
 void Plan_Cover(FramePlan *p);
 
 void Plan_Begin(FramePlan *p);
-void Plan_Add(FramePlan *p, short which, short col, short row, short x,
-              short y, short w, short h);
+void Plan_Add(FramePlan *p, const PlanSprite *sprite);
 
 /* Sets dirty[][] (tiles to restore, then show) and draw[] (sprites of this
  * frame to draw, in the order they were added). */

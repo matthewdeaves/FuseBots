@@ -1,5 +1,5 @@
 /*
- * renderer_sdl.c -- SDL2 renderer for BomberTalk 2.0.
+ * renderer_sdl.c -- SDL2 renderer for FuseBots 2.0.
  *
  * Everything is drawn with SDL_Renderer from textures, in "game pixels"
  * (gGame.tileSize per tile, a 20 x 13 tile window) mapped to the output with a
@@ -277,14 +277,18 @@ static SDL_Surface *LoadBmp(const char *name)
     return s;
 }
 
+/* The colour sums of a resample reach sw * sh * 255 * 255 >> shift: a whole
+ * picture needs the larger shift to stay inside 32 bits. */
+static int SumShift(int sw, int sh)
+{
+    return (Uint32)sw * (Uint32)sh > 0x100000u ? 8 : 4;
+}
+
 /* Area resample of one rectangle, weighting colour by alpha. */
 static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                      SDL_Surface *dst, int dx, int dy, int dw, int dh)
 {
-    int x, y, i, j;
-    /* the colour sums reach sw * sh * 255 * 255 >> shift: a whole picture
-     * needs the larger shift to stay inside 32 bits */
-    int shift = (Uint32)sw * (Uint32)sh > 0x100000u ? 8 : 4;
+    int x, y, i, j, shift = SumShift(sw, sh);
 
     for (y = 0; y < dh; y++) {
         Uint32 *out = (Uint32 *)((Uint8 *)dst->pixels +
@@ -525,7 +529,7 @@ void Renderer_Init(void *window)
         if (s < 24) s = 24;
     }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-    gWindow = SDL_CreateWindow("BomberTalk", SDL_WINDOWPOS_CENTERED,
+    gWindow = SDL_CreateWindow("FuseBots", SDL_WINDOWPOS_CENTERED,
                                SDL_WINDOWPOS_CENTERED, cols * s, rows * s,
                                SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
                                SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1454,7 +1458,7 @@ static void PaintPanel(void)
     Fill(x, 0, w, gGame.winHeight, 22, 28, 48, 255);
     Fill(x, 0, 4, gGame.winHeight, 92, 108, 150, 255);
     if (!gHudValid) {
-        Renderer_DrawText((short)(x + w / 2), 24, "BomberTalk", UI_NORMAL,
+        Renderer_DrawText((short)(x + w / 2), 24, "FuseBots", UI_NORMAL,
                           UI_CENTRE, UI_ACCENT);
         return;
     }

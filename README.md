@@ -1,4 +1,4 @@
-# BomberTalk
+# FuseBots
 
 A networked Bomberman clone that plays across four generations of Mac — from a
 1987 Mac SE to a modern Apple Silicon laptop — **all in the same match at the
@@ -8,17 +8,18 @@ same time**. It's the reference application for the
 blocks, and kills all staying in sync, PeerTalk works.
 
 Read the full write-up: [BomberTalk Alpha](https://matthewdeaves.com/blog/2026-04-06-bombertalk-alpha/)
+(FuseBots was called BomberTalk up to version 1.12)
 
 <p align="center">
-  <img src="docs/images/6400-game-closeup.webp" alt="BomberTalk gameplay on Performa 6400" width="360">
-  <img src="docs/images/mac-se-game.webp" alt="BomberTalk gameplay on Mac SE in monochrome" width="360">
+  <img src="docs/images/6400-game-closeup.webp" alt="FuseBots gameplay on Performa 6400" width="360">
+  <img src="docs/images/mac-se-game.webp" alt="FuseBots gameplay on Mac SE in monochrome" width="360">
 </p>
 <p align="center">
   <em>Performa 6400 (colour, 32×32 tiles) and Mac SE (monochrome, 16×16 tiles) running the same game</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/6400-lobby.webp" alt="BomberTalk lobby on Performa 6400 showing two discovered peers" width="360">
+  <img src="docs/images/6400-lobby.webp" alt="FuseBots lobby on Performa 6400 showing two discovered peers" width="360">
 </p>
 <p align="center">
   <em>Lobby — peers are discovered automatically via UDP broadcast</em>
@@ -96,13 +97,13 @@ cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/ret
 ### Modern desktop (SDL2 — Linux & Apple Silicon macOS)
 
 ```bash
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/build-sdl.sh   # -> build-sdl/BomberTalk
+PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/build-sdl.sh   # -> build-sdl/FuseBots
 ```
 
 ### Mac OS X (Carbon fat `.app`, PPC + Intel)
 
 Built on a vintage OS X 10.4–10.7 host with `tools/build-macosx.sh` — produces
-`build-macosx/BomberTalk.app` (a universal ppc+i386 bundle that runs on
+`build-macosx/FuseBots.app` (a universal ppc+i386 bundle that runs on
 10.3–10.7).
 
 ## Remote Log Monitoring
@@ -155,4 +156,4 @@ See [docs/asset-pipeline.md](docs/asset-pipeline.md).
 
 ## Dependencies
 
-[Retro68](https://github.com/matthewdeaves/Retro68) (setup.sh) → [clog](https://github.com/matthewdeaves/clog) + [PeerTalk](https://github.com/matthewdeaves/peertalk) (auto-fetched) → BomberTalk
+[Retro68](https://github.com/matthewdeaves/Retro68) (setup.sh) → [clog](https://github.com/matthewdeaves/clog) + [PeerTalk](https://github.com/matthewdeaves/peertalk) (auto-fetched) → FuseBots

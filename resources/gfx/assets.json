@@ -13,7 +13,7 @@
     "-> BMP sprite atlas for the modern SDL client. Resource ids must match the",
     "rPict* defines in include/game.h.",
     "",
-    "lowmem: keep this resource in bombertalk_gfx_lowmem.r (the 68k MacTCP / Mac SE",
+    "lowmem: keep this resource in fusebots_gfx_lowmem.r (the 68k MacTCP / Mac SE",
     "build). Colour-only resources set it false to stay out of that resource fork."
   ],
   "assets": [

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# build-all.sh -- Build BomberTalk for all Classic Mac targets
+# build-all.sh -- Build FuseBots for all Classic Mac targets
 #
 # Dependencies (clog, peertalk) are built automatically via CMake
 # FetchContent. To use local checkouts instead of fetching from GitHub,
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 RETRO68_TOOLCHAIN="${RETRO68_TOOLCHAIN:-$HOME/Retro68-build/toolchain}"
-BOMBERTALK_DIR="$(cd "$(dirname "$0")" && pwd)"
+FUSEBOTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 TARGET="${1:-all}"
@@ -32,13 +32,13 @@ verify_file() {
 build_target() {
     local dir="$1" tc="$2"
     shift 2
-    echo "  bombertalk ($dir)..."
-    mkdir -p "$BOMBERTALK_DIR/$dir"
-    cd "$BOMBERTALK_DIR/$dir"
+    echo "  fusebots ($dir)..."
+    mkdir -p "$FUSEBOTS_DIR/$dir"
+    cd "$FUSEBOTS_DIR/$dir"
     cmake .. -DCMAKE_TOOLCHAIN_FILE="$tc" "${CMAKE_EXTRA_ARGS[@]}" "$@" \
         || die "cmake failed"
     make -j"$JOBS" || die "make failed"
-    verify_file "$BOMBERTALK_DIR/$dir/BomberTalk.bin"
+    verify_file "$FUSEBOTS_DIR/$dir/FuseBots.bin"
 }
 
 build_68k() {

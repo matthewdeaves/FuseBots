@@ -1,5 +1,5 @@
 /*
- * bombertalk_size.r -- SIZE resource (memory partition)
+ * fusebots_size.r -- SIZE resource (memory partition)
  *
  * The colour tier needs about 1.5 MB for its 8-bit buffers, sheets and
  * sounds before PeerTalk takes its share; the Mac SE tier needs far less, and

@@ -368,7 +368,7 @@ int main(int argc, char *argv[])
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-    Net_Init("BomberTalk");
+    Net_Init("FuseBots");
     Screens_Init();
 
     gWin = SDL_GetWindowFromID(1);

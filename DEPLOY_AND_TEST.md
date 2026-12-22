@@ -1,10 +1,10 @@
-# Deploy and Test BomberTalk (004-smooth-movement)
+# Deploy and Test FuseBots (004-smooth-movement)
 
 ## Context
 
-BomberTalk is a networked Bomberman clone for Classic Macs. The 004-smooth-movement branch adds pixel-by-pixel movement. We've been debugging a MacTCP shutdown crash that freezes the 6200 and Mac SE when quitting after gameplay. The fix (in PeerTalk) skips UDPRelease when a UDPRead is still pending — MacTCP PPC has a bug where UDPRelease crashes with pending async reads.
+FuseBots is a networked Bomberman clone for Classic Macs. The 004-smooth-movement branch adds pixel-by-pixel movement. We've been debugging a MacTCP shutdown crash that freezes the 6200 and Mac SE when quitting after gameplay. The fix (in PeerTalk) skips UDPRelease when a UDPRead is still pending — MacTCP PPC has a bug where UDPRelease crashes with pending async reads.
 
-All three binaries are freshly built via `./build-all.sh all` with the full dependency chain (clog -> PeerTalk -> BomberTalk).
+All three binaries are freshly built via `./build-all.sh all` with the full dependency chain (clog -> PeerTalk -> FuseBots).
 
 ## Deploy
 
@@ -12,15 +12,15 @@ Deploy to all 3 Macs using the classic-mac-hardware MCP server's `execute_binary
 
 1. **Mac SE (68k MacTCP):**
    - machine: `macse`, platform: `mactcp`
-   - binary: `/home/matt/BomberTalk/build-68k/BomberTalk.bin`
+   - binary: `/home/matt/FuseBots/build-68k/FuseBots.bin`
 
 2. **Performa 6200 (PPC MacTCP):**
    - machine: `performa6200`, platform: `mactcp`
-   - binary: `/home/matt/BomberTalk/build-ppc-mactcp/BomberTalk.bin`
+   - binary: `/home/matt/FuseBots/build-ppc-mactcp/FuseBots.bin`
 
 3. **Performa 6400 (PPC Open Transport):**
    - machine: `performa6400`, platform: `opentransport`
-   - binary: `/home/matt/BomberTalk/build-ppc-ot/BomberTalk.bin`
+   - binary: `/home/matt/FuseBots/build-ppc-ot/FuseBots.bin`
 
 ## Test Plan
 
@@ -47,7 +47,7 @@ Have the user run `socat UDP-RECV:7356 -` on the Linux machine to capture UDP de
 
 Download logs from the machine that crashed:
 ```
-download_file(machine="performa6200", remote_path="BomberTalk Log")
+download_file(machine="performa6200", remote_path="FuseBots Log")
 ```
 
 The socat output will show exactly which shutdown phase was reached before the crash. Report the last few lines.
@@ -66,6 +66,6 @@ Dependencies (clog, PeerTalk) are built from source automatically via CMake Fetc
 
 ## Git State
 
-- **BomberTalk:** branch `004-smooth-movement`, all changes committed
+- **FuseBots:** branch `004-smooth-movement`, all changes committed
 - **PeerTalk:** branch `main`, all changes committed (UDPRelease workaround + diagnostic logging)
 - **clog:** branch `main`, clean

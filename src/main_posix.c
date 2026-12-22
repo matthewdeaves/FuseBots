@@ -1,5 +1,5 @@
 /*
- * main_posix.c -- BomberTalk entry point for the SDL2 / POSIX build.
+ * main_posix.c -- FuseBots entry point for the SDL2 / POSIX build.
  *
  * The classic/Carbon entry point (main.c) drives a WaitNextEvent loop over the
  * Mac Toolbox. This is its SDL2 counterpart (011-macosx-sdl2): SDL owns the
@@ -143,7 +143,7 @@ static void MainLoop(void)
 #ifndef CLOG_STRIP
 static void OpenLog(void)
 {
-    const char *file = "BomberTalk Log";
+    const char *file = "FuseBots Log";
 #ifdef __APPLE__
     /* Started from the Finder the working directory is "/". */
     static char path[1024];
@@ -155,7 +155,7 @@ static void OpenLog(void)
 #endif
     clog_set_file(file);
     clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("BomberTalk", CLOG_LVL_DBG);
+    clog_init("FuseBots", CLOG_LVL_DBG);
 }
 #endif
 
@@ -182,7 +182,7 @@ int main(int argc, char *argv[])
     OpenLog();
 #endif
 
-    CLOG_INFO("BomberTalk starting (SDL2)");
+    CLOG_INFO("FuseBots starting (SDL2)");
 
     /* SDL is always a colour target using the 64 px art. */
     gGame.isMacSE = FALSE;
@@ -194,7 +194,7 @@ int main(int argc, char *argv[])
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-    Net_Init("BomberTalk");
+    Net_Init("FuseBots");
     Screens_Init();
 
     CLOG_INFO("Entering main loop");

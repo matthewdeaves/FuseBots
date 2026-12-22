@@ -1,5 +1,5 @@
 /*
- * core.h -- BomberTalk 2.0 game core: lobby, roster, referee, rounds.
+ * core.h -- FuseBots 2.0 game core: lobby, roster, referee, rounds.
  *
  * No Toolbox, no drawing, no sockets: all state is in one Core struct so the
  * host simulator (tests/test_sim.c) can run several complete machines in one

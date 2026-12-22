@@ -1,6 +1,6 @@
 /*
- * bombertalk_icon_placeholder.r -- a plain bomb icon family (id 128), used
- * only while the generated resources/bombertalk_icons.r is absent.
+ * fusebots_icon_placeholder.r -- a plain bomb icon family (id 128), used
+ * only while the generated resources/fusebots_icons.r is absent.
  */
 
 data 'ICN#' (128, purgeable) {

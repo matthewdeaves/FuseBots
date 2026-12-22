@@ -299,16 +299,24 @@ static long CardDue(const Core *c)
            (long)((unsigned long)c->now - (unsigned long)c->phaseStart);
 }
 
+/* The timers that run whether or not a round is on. */
+static void Clocks(short dt)
+{
+    int i;
+
+    g.loop = (short)(((long)g.loop + dt) % LOOP);
+    g.confetti = (unsigned short)(g.confetti + dt);
+    Advance(&g.openT, dt);
+    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+}
+
 void Anim_Tick(const Core *c, short dt)
 {
     int i, playing, card;
 
     if (dt < 0) dt = 0;
     if (dt > TICKS_MAX) dt = TICKS_MAX;
-    g.loop = (short)(((long)g.loop + dt) % LOOP);
-    g.confetti = (unsigned short)(g.confetti + dt);
-    Advance(&g.openT, dt);
-    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+    Clocks(dt);
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) continue;
         Advance(&g.fx[i].age, dt);

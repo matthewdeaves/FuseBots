@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-macos.sh -- universal (arm64 + x86_64) BomberTalk.app, run on a modern
+# build-macos.sh -- universal (arm64 + x86_64) FuseBots.app, run on a modern
 # Mac with the command line tools. Not used for PowerPC (build-osx-ppc.sh).
 #
 # SDL2 comes from the official universal SDL2.framework (libsdl.org, placed in
@@ -40,13 +40,13 @@ clang $ARCHFLAGS -mmacosx-version-min="$MIN" -O2 -std=gnu89 -Wall -Wextra \
   -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" $SDL_CFLAGS \
   $SOURCES "$PEERTALK_DIR"/src/core/pt_{core,memory,discovery,messaging}.c \
   "$PEERTALK_DIR/src/platform/posix/pt_posix.c" "$CLOG_DIR/src/clog_posix.c" \
-  $SDL_LIBS -o "$OUT/BomberTalk"
+  $SDL_LIBS -o "$OUT/FuseBots"
 
-MIN="$MIN" bash tools/make-app.sh "$OUT/BomberTalk" "$OUT"
-APP="$OUT/BomberTalk.app"
+MIN="$MIN" bash tools/make-app.sh "$OUT/FuseBots" "$OUT"
+APP="$OUT/FuseBots.app"
 if [ -n "$FRAMEWORK" ]; then
   mkdir -p "$APP/Contents/Frameworks"
   cp -R "$FRAMEWORK" "$APP/Contents/Frameworks/"
 fi
 codesign --force --deep --sign - "$APP"      # ad hoc; arm64 will not run unsigned
-lipo -info "$APP/Contents/MacOS/BomberTalk"
+lipo -info "$APP/Contents/MacOS/FuseBots"
