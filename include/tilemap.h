@@ -10,8 +10,6 @@
 
 void TileMap_Init(void);              /* load map 0 (startup) */
 void TileMap_Load(int mapId);
-unsigned char TileMap_GetTile(short col, short row);
-void TileMap_SetTile(short col, short row, unsigned char type);
 short TileMap_GetCols(void);
 short TileMap_GetRows(void);
 short TileMap_GetSpawnCol(short idx);

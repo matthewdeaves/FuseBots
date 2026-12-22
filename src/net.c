@@ -111,7 +111,7 @@ void Net_Init(const char *playerName)
                            type == MSG_LOBBY || type == MSG_POS ? PT_FAST
                                                                 : PT_RELIABLE);
         PT_OnMessage(gPTCtx, (unsigned char)type, OnMessage,
-                     (void *)(long)type);
+                     (void *)(long)type);   /* NOLINT(performance-no-int-to-ptr) */
     }
     PT_OnConnected(gPTCtx, OnUp, NULL);
     PT_OnDisconnected(gPTCtx, OnDown, NULL);

@@ -156,7 +156,8 @@ static void DrawBanner(int banner, short lift)
 
 static void DrawField(void)
 {
-    int c, r, i, j, p, order[MAX_PLAYERS], n = 0;
+    int c, r, i, j, p, n = 0;
+    int order[MAX_PLAYERS] = { 0 };
     int covered, banner;
     short theme = Map_Theme(gC->mMap);
     short lift, dx, dy;

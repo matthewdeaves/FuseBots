@@ -89,11 +89,6 @@ static Peer *AddPeer(unsigned long ip)
     return 0;
 }
 
-const Peer *Session_Peer(unsigned long ip)
-{
-    return FindPeer(ip);
-}
-
 static int OrderIndex(unsigned long ip)
 {
     int i;
@@ -493,7 +488,8 @@ static int HasSeat(const Seat *s, unsigned long ip)
 static unsigned short NextRound(void)
 {
     unsigned short r = HighRound();
-    r++;
+    r++;    /* 65535 wraps to 0, which means "no round" */
+    /* cppcheck-suppress knownConditionTrueFalse */
     return (unsigned short)(r ? r : 1);
 }
 

@@ -99,19 +99,6 @@ TileMap *TileMap_Get(void)
 short TileMap_GetCols(void) { return MAP_COLS; }
 short TileMap_GetRows(void) { return MAP_ROWS; }
 
-unsigned char TileMap_GetTile(short col, short row)
-{
-    if (col < 0 || col >= MAP_COLS || row < 0 || row >= MAP_ROWS)
-        return TILE_WALL;
-    return gC->map.tiles[row][col];
-}
-
-void TileMap_SetTile(short col, short row, unsigned char type)
-{
-    if (col < 0 || col >= MAP_COLS || row < 0 || row >= MAP_ROWS) return;
-    gC->map.tiles[row][col] = type;
-}
-
 short TileMap_GetSpawnCol(short idx)
 {
     return kSpawnCol[idx & (MAX_PLAYERS - 1)];

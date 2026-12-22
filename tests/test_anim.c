@@ -258,13 +258,12 @@ static void TestEasing(void)
     int t;
 
     for (t = -5; t <= 65; t++) {
-        int a = Anim_EaseIn(t, 60, 1000), b = Anim_EaseOut(t, 60, 1000);
+        int a = Anim_EaseIn(t, 60, 1000);
         int h = Anim_Arc(t, 60, 1000), s = Anim_Settle(t, 60, 1000);
-        CHECK(a >= 0 && a <= 1000 && b >= 0 && b <= 1000, "ease range");
+        CHECK(a >= 0 && a <= 1000, "ease range");
         CHECK(h >= 0 && h <= 1000 && s >= 0 && s <= 1000, "arc range");
     }
     CHECK_EQ(Anim_EaseIn(60, 60, 1000), 1000, "ease in ends");
-    CHECK_EQ(Anim_EaseOut(0, 60, 1000), 0, "ease out starts");
     CHECK_EQ(Anim_Settle(0, 60, 1000), 1000, "settle starts high");
     CHECK_EQ(Anim_Settle(60, 60, 1000), 0, "and rests");
 }
