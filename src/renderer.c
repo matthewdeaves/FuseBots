@@ -2131,8 +2131,11 @@ static void InitColour(void)
     for (i = 0; i < SHEET_COUNT; i++) LoadSheetColour(i);
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
+    /* explicit as well as tolerant puts entry i at screen index i, so that
+     * presenting copies the indices; tolerant alone places them anywhere
+     * and every copy translates */
     gPalette = NewPalette((short)((**gColours).ctSize + 1), gColours,
-                          pmTolerant, 0);
+                          pmTolerant + pmExplicit, 0);
 }
 
 #ifndef BT_CARBON
