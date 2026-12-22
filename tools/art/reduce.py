@@ -198,9 +198,9 @@ def rendered_powerups(t):
     s = blank_sheet("powerups", t)
     n = A["ART_POWER_FRAMES"]
     for k in range(A["ART_POWER_TYPES"]):
-        src = load_render("power_%d_0" % k)
-        w, h = src.size
         for f in range(n):
+            src = load_render("power_%d_%d" % (k, f))
+            w, h = src.size
             bob = 0.5 - 0.5 * np.cos(2 * np.pi * f / n)
             big = Image.new("RGBA", (w, h), (0, 0, 0, 0))
             big.paste(src, (0, int(round((0.025 - 0.07 * bob) * h))))
@@ -214,6 +214,25 @@ def rendered_powerups(t):
                 big = Image.fromarray((a + 0.5).astype(np.uint8), "RGBA")
             im = finish(resize(big, (t, t)), t)
             put(s, "powerups", t, k, f, on_shadow(t, im, 0.05 * bob) if t >= 64 else im)
+    return s
+
+
+def rendered_shield(t):
+    """SDL keeps the soft glass. Colour classic has no translucency: only what
+    is bright or dense in the render stays, as a thin solid rim and glint."""
+    s = blank_sheet("shield", t)
+    size = (t, t * 3 // 2)
+    for f in range(A["ART_SHIELD_FRAMES"]):
+        im = resize(load_render("shield_%d" % f), size)
+        if t < 64:
+            a = np.asarray(im).astype(np.float32)
+            solid = a[..., 3] >= 92
+            bright = a[..., 0] > 190
+            out = np.zeros(a.shape, np.uint8)
+            out[solid] = (64, 190, 240, 255)
+            out[solid & bright] = (236, 252, 255, 255)
+            im = Image.fromarray(out, "RGBA")
+        put(s, "shield", t, f, 0, im)
     return s
 
 
@@ -299,6 +318,7 @@ def rendered_sheets(t):
         "powerups": rendered_powerups(t),
         "icons": rendered_icons(t),
         "fx": rendered_fx(t),
+        "shield": rendered_shield(t),
     }
 
 

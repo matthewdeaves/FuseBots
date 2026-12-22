@@ -33,7 +33,7 @@ class Tier:
         self.t = t
         self.sub = sub
         self.sheets = {}
-        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons", "fx"):
+        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"):
             if sub == "sdl":
                 im = Image.open(os.path.join(GFX, "sdl", n + ".bmp")).convert("RGBA")
             else:
@@ -83,8 +83,8 @@ def screen(tier, theme):
         put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + 2 * k, theme), c * t, r * t)
     put(tier.cell("bombs", 0, 0), 8 * t, 9 * t)
     put(tier.cell("bombs", d["ART_BOMB_HOT"], 0), 11 * t, 7 * t)
-    for k in range(3):
-        put(tier.cell("powerups", k, k % 2 * 3), (7 + k) * t, 9 * t if k else 3 * t + 0)
+    for k in range(d["ART_POWER_TYPES"]):
+        put(tier.cell("powerups", k, k % 2 * 3), (6 + k) * t, 11 * t)
     put(tier.cell("fx", 2, d["ART_FX_DUST"]), 13 * t, 11 * t)
     put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
     # bombers: (colour, pose, x, y)
@@ -93,6 +93,9 @@ def screen(tier, theme):
     ch = t * 3 // 2
     for colour, pose, c, r in sorted(actors, key=lambda a: a[3]):
         put(player_cell(tier.sheets["players"], t, colour, pose), c * t, r * t - (ch - t))
+    # two shielded bombers: one steady, one as it breaks
+    for c, r, f in ((1.4, 11, 0), (13, 11, d["ART_SHIELD_BREAK"] + 1), (9, 3, 2)):
+        put(tier.cell("shield", f, 0, ch), c * t, r * t - (ch - t))
     panel(tier, img, 15 * t)
     return img
 
@@ -119,8 +122,9 @@ def panel(tier, img, x0):
             img.alpha_composite(tier.cell("icons", 4, 0), (x0 + t * 7 // 2 + k * t * 3 // 8, y))
     for k, icon in enumerate((5, 6, 7)):
         img.alpha_composite(tier.cell("icons", icon, 0), (x0 + t // 2 + k * t * 3 // 2, int(8.2 * t)))
-    for k in range(3):
-        img.alpha_composite(tier.cell("powerups", k, 0), (x0 + t // 2 + k * t * 3 // 2, int(10 * t)))
+    for k in range(6):
+        img.alpha_composite(tier.cell("powerups", k, 0), (x0 + t // 4 + (k % 3) * t * 3 // 2,
+                                                          int((10 + k // 3 * 1.2) * t)))
 
 
 def main():
