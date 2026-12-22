@@ -8,6 +8,8 @@ reduce.py -- turn the supersampled renders into the three tiers.
 import os
 import struct
 
+import random
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
@@ -556,11 +558,38 @@ def write_bmp(path, img):
         f.write(head + data)
 
 
+def dusk(field):
+    """The sky behind the title's garden: deep blue to a warm horizon, stars,
+    and a soft light behind the logo."""
+    w, h = field.size
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    at = yy / h
+    stops = ((0.0, (14, 16, 48)), (0.11, (40, 34, 96)), (0.19, (110, 62, 128)), (0.245, (236, 128, 100)),
+             (1.0, (236, 128, 100)))
+    sky = np.zeros((h, w, 3), np.float32)
+    for k in range(3):
+        sky[..., k] = np.interp(at, [s[0] for s in stops], [s[1][k] for s in stops])
+    glow = np.exp(-(((xx - 0.45 * w) / (0.36 * w)) ** 2 + ((yy - 0.14 * h) / (0.13 * h)) ** 2))
+    sky += glow[..., None] * (np.array((150, 100, 90), np.float32) * 0.75)
+    img = Image.fromarray(np.clip(sky, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img, "RGBA")
+    rnd = random.Random(9)
+    u = w / 640.0
+    for _ in range(90):
+        x, y = rnd.uniform(0, w), rnd.uniform(0, 0.17 * h) ** 1.0
+        r = u * rnd.choice((0.5, 0.7, 0.7, 1.0, 1.5))
+        a = int(255 * max(0.25, 1.0 - y / (0.2 * h)))
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 244, 220, a))
+    img = img.convert("RGBA")
+    img.alpha_composite(field)
+    return img
+
+
 def main():
     for sub in ("sdl", "colour", "se"):
         os.makedirs(os.path.join(GFX, sub), exist_ok=True)
 
-    title = load_render("title")
+    title = dusk(load_render("title"))
     for i, (x, y, r) in enumerate(sparks.load("title")):
         sparks.soft(title, x * title.width, y * title.height, r * title.width, 5 + i)
     back = load_render("backdrop")
