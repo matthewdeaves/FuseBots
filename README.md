@@ -87,5 +87,7 @@ Want to build it or look inside? Start with
 [on the blog](https://matthewdeaves.com/blog/2026-04-06-bombertalk-alpha/), from
 when the game was called BomberTalk.
 
-Sounds are [CC0](resources/sfx/CREDITS.md) and the lettering is
-[Lato](resources/font/LICENSE.txt).
+The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
+[CC0](resources/sfx/CREDITS.md), and the lettering is
+[Lato](resources/font/LICENSE.txt) under its own open licence. The texts in
+`books/` belong to their authors and publishers.
