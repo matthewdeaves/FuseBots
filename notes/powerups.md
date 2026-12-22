@@ -1,0 +1,62 @@
+# Power-ups
+
+Every power-up is a shared rule. What lies under a crate comes from the round
+seed, the referee grants each pickup, and the owner of a bot's hit is the
+referee, so a Mac SE and a modern Mac always agree. Nothing here may depend on
+frame rate, tile size, colour or sound.
+
+| # | PW_ / ART_POWER_ | Effect | Limit |
+|---|---|---|---|
+| 1 / 0 | FLAME  | blast reaches one tile further | RANGE_MAX |
+| 2 / 1 | BOMB   | one more bomb at a time | BOMBS_MAX |
+| 3 / 2 | SPEED  | walk faster | SPEED_MAX |
+| 4 / 3 | SHIELD | takes one hit for you, then breaks | one at a time |
+| 5 / 4 | PIERCE | your blasts go through crates, breaking each, and stop at walls | on or off |
+| 6 / 5 | GHOST  | walk through bombs, yours and others' | on or off |
+
+There is no animal to ride: the shield does that job, and is simpler.
+
+## Rules
+- All last until the end of the round. A pickup you already have at its limit
+  still disappears and still plays its sound.
+- **Shield.** A hit breaks it instead of killing. For SHIELD_SAFE_TICKS (90)
+  afterwards that player cannot be hurt by flame, so the same blast or a chain
+  cannot kill straight after. A sudden-death wall kills through a shield.
+  One machine decides each hit, as for deaths, and tells the rest; a lost or
+  late message must never leave machines disagreeing for longer than a SYNC.
+- **Pierce.** Belongs to the bomb when it is placed, not to the player when it
+  goes off. BLAST has to carry every broken crate, or enough to work them out.
+- **Ghost.** Standing on a bomb must stay safe to leave after a late joiner's
+  SYNC. Bots must know that they may pass.
+- Carried in SYNC, so a late joiner and a new referee know them.
+- Bots want them, value a shield most when they have none, and don't waste one.
+- Drop rates, of 100 crates: flame 12, bomb 12, speed 7, shield 5, pierce 3,
+  ghost 3. Tune by simulation: shields must not make rounds drag.
+
+## Events
+`EV_SHIELD_HIT`: a shield broke. Sound `SND_SHIELD`, a short glassy break; the
+other three new pickups use the pickup sound.
+
+## Art contract (artdefs.h)
+    ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_GHOST 5, ART_POWER_TYPES 6
+
+A new sheet `shield`: one row, cells T wide x 3T/2 tall like a player, masked,
+drawn over the player who has one.
+
+    ART_SHIELD_LOOP 0, ART_SHIELD_LOOP_FRAMES 6    a bubble with a moving glint
+    ART_SHIELD_BREAK 6, ART_SHIELD_BREAK_FRAMES 5  cracks, then shards fly out
+    ART_SHIELD_FRAMES 11
+
+- The robot must stay readable through the bubble. Colour classic and Mac SE
+  have no transparency: draw a rim, glint and sparse sparkles, not a fill.
+- Mac SE: 1-bit, 24 px. The six pickups must differ by outline alone.
+- While safe after a break, the player blinks (renderer, no new art).
+- A ghosting player over a bomb is drawn above it.
+- Player panel: the three counts as now, then small lit or unlit marks for
+  shield, pierce and ghost.
+
+## Look of FuseBots
+Each robot carries a fuse on its head: a short cord with a spark that burns and
+sways with the walk, in every pose. It keeps the four silhouettes (antenna,
+ears, headphones, hat) recognisable. The logo reads FUSEBOTS, with a lit fuse
+running out of the last letter to a bomb. No speech bubbles.
