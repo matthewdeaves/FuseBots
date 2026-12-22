@@ -124,26 +124,24 @@ src/           # Shared C89 game core + swappable backends
                #   renderer/input/main/time for Classic, Carbon (BT_CARBON),
                #   and SDL2/POSIX (BT_POSIX)
 tests/         # Native host unit tests for the portable core (no Mac needed)
-maps/          # Level data
-resources/     # Rez files (MENU, SIZE, sprites) + gfx/ PICTs and assets.json
-tools/         # Build scripts and the asset pipeline (build-asset.sh, png2pict.py)
+resources/     # Rez files (MENU, SIZE, sprites) + gfx/ sheets and sfx/
+tools/         # Build scripts and the art and sound pipeline (art/)
 books/         # Classic Mac game programming reference books
 specs/         # Design artifacts (spec, plan, tasks, data model, contracts)
 ```
 
 ## Assets
 
-Generated PNG frames become shippable assets in one command:
+All art is modelled in Blender or drawn by script, and all sound is built from
+CC0 sources. One command makes everything, for all three sizes:
 
 ```sh
-tools/build-asset.sh <frames-dir> <asset-name>
+tools/art/build.sh
 ```
 
-It grid-trues the frames (via [pixeltrue](https://github.com/matthewdeaves/pixeltrue)),
-rejects generations too sloppy to true cleanly, then derives all three tiers —
-32x32 indexed PICT for colour Macs, 16x16 1-bit BitMap PICT for the Mac SE,
-64x64 BMP atlas for SDL — and regenerates the Rez data blocks.
-See [docs/asset-pipeline.md](docs/asset-pipeline.md).
+It writes the 64 px BMP sheets for SDL, the 32 px indexed PICTs for colour Macs,
+the 24 px 1-bit PICTs for the Mac SE, the icons and the sounds, with their Rez
+files. See [docs/asset-pipeline.md](docs/asset-pipeline.md).
 
 ## Design Principles
 
