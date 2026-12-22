@@ -22,7 +22,7 @@ Usage:
   png2pict.py in.png out.pict --mode 1bit --threshold 128
 
   --no-header   omit the 512-byte file header (resource-fork form; this is
-                what scripts/embed-gfx.py would otherwise strip)
+                the header a Rez data block leaves out)
   --key RRGGBB  colour-tier transparency key (default FF00FF magenta).
                 Applies only when the image HAS transparency: those pixels
                 are flattened onto the key, the key takes palette slot 0,
@@ -221,7 +221,7 @@ def bits_indexed(width, height, pixels, key):
             palette.append(c)
     if len(palette) > 256:
         sys.exit(f'error: {len(palette)} colours; PICT indexed mode holds 256. '
-                 'Quantize first (pixeltrue --palette).')
+                 'Quantize first.')
 
     if transparent and flat[0] != key:
         print(f'warning: top-left pixel is {flat[0]}, not the transparency key '
