@@ -1085,6 +1085,27 @@ int Session_MatchElsewhere(void)
     return 0;
 }
 
+void Session_NetStarted(int ok, long now)
+{
+    gC->netPending = (unsigned char)!ok;
+    gC->netRetryAt = now + NET_RETRY_TICKS;
+}
+
+/* Trying again drops every stream, so never under a match, nor while some
+ * machine is connected to us. */
+int Session_NetRetryDue(long now)
+{
+    int i;
+
+    if (!gC->netPending || gC->phase >= PHASE_WAIT ||
+        now - gC->netRetryAt < 0)
+        return 0;
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used) return 0;
+    }
+    return 1;
+}
+
 int Session_OtherVersion(void)
 {
     int i;

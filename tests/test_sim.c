@@ -872,6 +872,32 @@ static void Fuzz(long count)
     }
 }
 
+/* The retry rule net.c follows. */
+static void TestDiscoveryRetry(void)
+{
+    static Core c;
+    Core *was = gC;
+
+    gC = &c;
+    Session_Init(0x0A000002UL, "n", 1, 1);
+    Session_NetStarted(1, 100);
+    CHECK(!gC->netPending && !Session_NetRetryDue(10000), "up: no retry");
+    Session_NetStarted(0, 100);
+    CHECK(gC->netPending && !Session_NetRetryDue(100 + NET_RETRY_TICKS - 1),
+          "waits before retrying");
+    CHECK(Session_NetRetryDue(100 + NET_RETRY_TICKS), "retries when due");
+    gC->phase = PHASE_PLAY;
+    CHECK(!Session_NetRetryDue(100000), "never under a match");
+    gC->phase = PHASE_LOBBY;
+    Session_PeerUp(0x0A000003UL, "m", 200);
+    CHECK(!Session_NetRetryDue(100000), "never while connected");
+    Session_PeerDown(0x0A000003UL);
+    CHECK(Session_NetRetryDue(100000), "again once alone");
+    Session_NetStarted(1, 1000);
+    CHECK(!gC->netPending, "cleared once it works");
+    gC = was;
+}
+
 int main(void)
 {
     const char *e;
@@ -881,6 +907,7 @@ int main(void)
     if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
     if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
     tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
+    TestDiscoveryRetry();
     printf("test_sim\n");
     for (i = 0; i < seeds && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));

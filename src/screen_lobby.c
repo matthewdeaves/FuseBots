@@ -172,6 +172,24 @@ static void Seats(View *v)
     }
 }
 
+/* The one line under the lists. */
+static const char *Status(int others)
+{
+    if (gC->startAt)
+        return "Here we go!";
+    else if (gC->netPending)
+        return "Network busy, retrying";
+    else if (Session_OtherVersion())
+        return "Someone runs another version";
+    else if (Session_MatchElsewhere())
+        return gC->ready ? "You join at the next round"
+                         : "Match running: ready to join";
+    else if (!others)
+        return "Alone: ready plays the bots";
+    else
+        return "Starts when all are ready";
+}
+
 static void Gather(View *v)
 {
     const Peer *lead = Session_LeaderPeer();
@@ -223,17 +241,7 @@ static void Gather(View *v)
     }
     Seats(v);
     v->iris = Screens_Iris();
-    if (gC->startAt)
-        v->status = "Here we go!";
-    else if (Session_OtherVersion())
-        v->status = "Someone runs another version";
-    else if (Session_MatchElsewhere())
-        v->status = gC->ready ? "You join at the next round"
-                              : "Match running: ready to join";
-    else if (!others)
-        v->status = "Alone: ready plays the bots";
-    else
-        v->status = "Starts when all are ready";
+    v->status = Status(others);
 }
 
 /* Cut a name from the end until it is no wider than `width`. */
