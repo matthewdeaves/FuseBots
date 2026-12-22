@@ -196,6 +196,16 @@ def check_fit():
     assert not bad, '%d cells cut off: %s' % (len(bad), bad[:12])
 
 
+def check_se_shield():
+    """On the SE the shield stays in the corners of the cell: nothing black
+    over a bomber's head or body, where a ring merged with its outline."""
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'shield.png')) as im:
+        rgba = im.convert('RGBA')
+    dark = ImageChops.multiply(rgba.getchannel('A'), rgba.convert('L').point(lambda v: 255 if v < 128 else 0))
+    for f in range(artdefs()['ART_SHIELD_BREAK']):
+        assert dark.crop((f * 24 + 6, 8, f * 24 + 18, 28)).getbbox() is None, 'frame %d' % f
+
+
 def check_sdl():
     want = dict(shapes(64), title=(1280, 832), backdrop=(1280, 832))
     for name, size in want.items():
@@ -246,6 +256,7 @@ def main():
                          ('sheets have the shapes of artdefs.h', check_tiers),
                          ('SDL sheets and waves have the agreed shapes', check_sdl),
                          ('no bomber is cut off by its cell', check_fit),
+                         ('the SE shield leaves the bomber clear', check_se_shield),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

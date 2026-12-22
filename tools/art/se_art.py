@@ -553,10 +553,40 @@ def powerups():
     return s
 
 
-# ---- the shield: a marching rim and a glint, no fill; then it shatters
+# ---- the shield: four heavy corner arcs and a glint, then it shatters.
+# A closed ring is as narrow as a bomber and merges with its outline, so the
+# corners of the cell, which no standing bomber reaches, carry the shield.
 
 SH = 36
-RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii in the cell
+RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii the shards fly out from
+
+ARC_HEAD = ("..####",              # the top left arc ...
+            ".#####",
+            "##....",
+            "##....",
+            "##....",
+            "##....")
+ARC_HEEL = (".###",                # ... and the shorter bottom left one, upside
+            "##..",                # down here: the feet leave it less room
+            "##..",
+            "##..",
+            "##..",
+            "##..")
+ARC_TOP, ARC_FOOT = 1, 29
+# where the glint sits, clockwise from the top left
+GLINT = ((2, 3), (21, 3), (22, 8), (21, 32), (2, 32), (1, 8))
+
+
+def arcs():
+    """The black pixels of the four arcs, 2 pixels wide, at the cell's edges."""
+    m = np.zeros((SH, T), bool)
+    for rows, y, flip_y in ((ARC_HEAD, ARC_TOP, False), (ARC_HEEL, ARC_FOOT, True)):
+        a = np.array([[ch == "#" for ch in row] for row in rows])
+        h, w = a.shape
+        b = a[::-1] if flip_y else a
+        m[y:y + h, :w] |= b
+        m[y:y + h, T - w:] |= b[:, ::-1]
+    return m
 
 
 def _ring(k=1.0, width=1.0):
@@ -567,10 +597,6 @@ def _ring(k=1.0, width=1.0):
     r = np.hypot(dx / (rx * k), dy / (ry * k))
     dist = np.abs(r - 1.0) * (np.hypot(dx, dy) / np.maximum(r, 1e-3))
     return dist <= width / 2.0, np.arctan2(-dy / ry, dx / rx)
-
-
-def _near(ang, centre):
-    return np.abs((ang - centre + np.pi) % (2 * np.pi) - np.pi)
 
 
 def _twinkle(a, x, y, r):
@@ -596,36 +622,19 @@ def shield_cell(frame):
         a[m] = BK
 
     if frame < A["ART_SHIELD_BREAK"]:
-        # an unbroken black ring with white on both sides: the inner white is
-        # the gap that keeps it apart from the robot, on any floor or block
-        rim, ang = _ring(1.0, 2.0)
-        stroke(rim, True)
-        # the glint: a white bead circling on the rim, with flare points
-        at = np.radians(135) - frame * 2 * np.pi / 6
-        x = int(round(min(T - 4.0, max(3.0, cx - 0.5 + rx * np.cos(at)))))
-        y = int(round(min(SH - 4.0, max(3.0, cy - 0.5 - ry * np.sin(at)))))
-        # a swelling of the rim lit white, trailing behind the bead
-        tail = _near(ang, at + 0.55)
-        a[_ring(1.0, 4.6)[0] & (tail < 0.62)] = BK
-        a[_ring(1.0, 2.2)[0] & (tail < 0.50)] = WH
+        m = arcs()
+        stroke(m, True)
+        x, y = GLINT[frame % len(GLINT)]
         d = np.abs(xx - 0.5 - x) + np.abs(yy - 0.5 - y)
-        flare = 3 if frame % 2 == 0 else 2
-        star = (d <= 2) | (((xx - 0.5 == x) | (yy - 0.5 == y)) & (d <= flare + 1))
+        star = (d <= 2) | (((xx - 0.5 == x) | (yy - 0.5 == y)) & (d <= 3))
         a[dilate(star) & ~star] = BK
         a[star] = WH
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
-    if k == 0:                       # the rim thickens and cracks run across
-        rim, ang = _ring(1.0, 2.6)
-        stroke(rim, True)
-        m = Image.new("L", (T, SH), 0)
-        d = ImageDraw.Draw(m)
-        hit = (7, 13)
-        for path in ([hit, (10, 9), (9, 6)], [hit, (3, 16), (2, 19)], [hit, (12, 16), (11, 21), (16, 24)],
-                     [hit, (13, 10), (19, 11)], [hit, (5, 20), (7, 26)]):
-            d.line(path, fill=255, width=1)
-        stroke(np.asarray(m) > 127, True)
-        _twinkle(a, 7, 13, 3)
+    if k == 0:                       # the arcs flare and burst
+        stroke(dilate(arcs()), True)
+        for x, y in GLINT[:2] + GLINT[3:5]:
+            _twinkle(a, x, y, 3)
         return Image.fromarray(a, "RGBA")
     grow = [1.0, 1.04, 1.07, 1.09, 1.10][k]
     half = [0.0, 0.30, 0.20, 0.10, 0.0][k]
@@ -717,31 +726,67 @@ def fx():
 
 # ---- icons
 
-def icons(players):
-    """players is the finished player sheet: the portraits are its heads."""
-    from common import player_cell
+# The panel portraits and the trophy, pixel by pixel. Each row is the left half
+# of a 24 pixel line, mirrored: "#" black, "o" white, "." nothing. A white rim
+# is added round them. Faces first, no fuse: the four differ by head shape and
+# by how the eyes are drawn.
+PORTRAITS = [
+    # Pip: round white head, ball antenna, black visor, white eyes
+    ("............", "..........oo", ".........ooo", ".........ooo", "..........oo",
+     "...........o", "...........o", "......######", "....##oooooo", "...#oooooooo",
+     "..#ooooooooo", ".##oo#######", "#o#o########", "#o#o##ooo###", "#o#o##ooo###",
+     "#o#o##ooo###", "#o#o########", ".##oo#######", "..#ooooooooo", "..#ooooooooo",
+     "...#oooooooo", "....##oooooo", "......######", "............"),
+    # Rusty: black square head, big ears, white visor, black eyes
+    ("............", ".##.........", ".###........", ".####.......", ".#o###......",
+     ".#oo###.....", ".#ooo###....", ".###########", ".###########", ".###########",
+     ".###oooooooo", ".##ooooooooo", ".##ooo###ooo", ".##ooo###ooo", ".##ooo###ooo",
+     ".##ooooooooo", ".###oooooooo", ".###########", ".###########", ".#####o#o#o#",
+     ".###########", "..##########", "............", "............"),
+    # Bolt: big white headphones round a white head, black visor, square eyes
+    ("............", "......oooooo", "....oooooooo", "...ooo######", "..ooo##ooooo",
+     "..oo##oooooo", "..oo#ooooooo", ".oooo#oooooo", ".oooo#oooooo", ".oooo#######",
+     ".oooo#######", ".oooo#oo####", ".oooo#oo####", ".oooo#######", ".oooo#######",
+     ".oooo#oooooo", ".oooo#oooooo", "..ooo#oooooo", "....#oooo###", ".....#oooooo",
+     "......######", "............", "............", "............"),
+    # Zig: tall striped cone with a brim, bare white face, tall black eyes
+    ("...........o", "..........oo", "..........oo", "..........oo", ".........#oo",
+     ".........###", "........#ooo", ".......#oooo", ".......#####", "......#ooooo",
+     ".....#oooooo", "....#ooooooo", ".###########", "..#ooooooooo", "..#ooooooooo",
+     "..#ooo##oooo", "..#ooo##oooo", "..#ooo##oooo", "..#ooooooooo", "..#ooooooo##",
+     "...#oooooooo", "....########", "............", "............"),
+]
+
+TROPHY = (                            # a solid white cup, two handles, a base
+    "............", "............", "....########", "....#ooooooo", ".####ooooooo",
+    "#oo##ooooooo", "#o###ooooooo", "#o#.#ooooooo", "#oo##ooooooo", ".#oo#ooooooo",
+    "..###ooooooo", ".....#oooooo", "......#ooooo", ".......##ooo", ".........#oo",
+    ".........#oo", ".........#oo", ".......###oo", "......#ooooo", "......######",
+    ".....#oooooo", ".....#######", "............", "............")
+
+
+def pixels(rows):
+    """A mirrored pixel drawing as an image with its white rim."""
+    g = np.array([list(r + r[::-1]) for r in rows])
+    a = np.zeros((T, T, 4), np.uint8)
+    ink = g != "."
+    a[dilate(dilate(ink))] = BK       # unseen on the black panel, an edge on white
+    a[dilate(ink)] = WH
+    a[g == "#"] = BK
+    a[g == "o"] = WH
+    return Image.fromarray(a, "RGBA")
+
+
+def icons():
     s = blank_sheet("icons", T)
     for c in range(4):
-        head = player_cell(players, T, c, 7)
-        top = head.getchannel("A").getbbox()[1]
-        put(s, "icons", T, c, 0, head.crop((0, top, T, top + T)))
+        put(s, "icons", T, c, 0, pixels(PORTRAITS[c]))
+    put(s, "icons", T, A["ART_ICON_TROPHY"], 0, pixels(TROPHY))
 
     def obj(i, draw):
         o = Obj()
         draw(o.d)
         put(s, "icons", T, i, 0, o.done())
-
-    def trophy(d):                    # wide lip, two ring handles, thin stem, plinth
-        d.arc([1, 3, 9, 11], 80, 280, fill=BK, width=2)
-        d.arc([15, 3, 23, 11], 260, 100, fill=BK, width=2)
-        d.polygon([(6, 3), (17, 3), (16, 8), (13, 12), (10, 12), (7, 8)], fill=BK)
-        d.rectangle([4, 1, 19, 3], fill=BK)
-        d.line([7, 2, 16, 2], fill=WH)
-        d.line([8, 5, 9, 9], fill=WH, width=2)
-        d.rectangle([11, 12, 12, 16], fill=BK)
-        d.rectangle([8, 17, 15, 18], fill=BK)
-        d.rectangle([5, 19, 18, 22], fill=BK)
-        d.line([9, 20, 14, 20], fill=WH)
 
     def bot(d):                       # a robot head: antenna, ears, two big eyes
         d.ellipse([9, 1, 14, 6], fill=BK)
@@ -764,7 +809,6 @@ def icons(players):
         for x, y in pts:
             d.rectangle([x - 4, y - 3, x + 4, y + 3], fill=WH, outline=BK, width=2)
 
-    obj(A["ART_ICON_TROPHY"], trophy)
     obj(A["ART_ICON_BOT"], bot)
     obj(A["ART_ICON_READY"], tick)
     obj(A["ART_ICON_NET"], net)
@@ -775,5 +819,5 @@ def sheets():
     import se_actors
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
-            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield(),
+            "powerups": powerups(), "icons": icons(), "fx": fx(), "shield": shield(),
             "bigbots": bigbots()}
