@@ -7,11 +7,13 @@ One world unit is one tile. Renders are RGBA PNGs at N pixels per tile (supersam
 reduce.py makes the three tiers). The light comes from the top left of the screen.
 """
 import bpy
+import json
 import math
 import os
 import random
 import sys
 from mathutils import Vector, Matrix
+from bpy_extras.object_utils import world_to_camera_view
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 OUT = ARGS[0]
@@ -232,12 +234,29 @@ def stage(w_units, h_units, look, tilt, res_w, res_h, transparent=True, exposure
 def render(name):
     bpy.context.scene.render.filepath = os.path.join(OUT, name + ".png")
     bpy.ops.render.render(write_still=True)
+    note_sparks(os.path.join(OUT, name + ".json"))
+
+
+def note_sparks(path):
+    """[x, y, r] of every fuse tip, as fractions of the picture (r of its width)."""
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    right = scene.camera.matrix_world.to_3x3() @ Vector((1, 0, 0))
+    out = []
+    for parent, point, radius in SPARKS:
+        at = parent.matrix_world @ Vector(point)
+        co = world_to_camera_view(scene, scene.camera, at)
+        edge = world_to_camera_view(scene, scene.camera, at + right * radius * parent.matrix_world.median_scale)
+        out.append([co.x, 1.0 - co.y, abs(edge.x - co.x)])
+    with open(path, "w") as f:
+        json.dump(out, f)
 
 
 def job(name, fn):
     if ONLY and not any(name.startswith(p) for p in ONLY.split(",")):
         return
     reset()
+    del SPARKS[:]
     fn()
     render(name)
 
@@ -276,29 +295,17 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
             sphere(1.0, (x, y + 0.012, fz), glow, (0.043, 0.024, 0.072), head, seg=16)
 
 
-FLICKER = [0]          # which way the fuse sparks in this picture
-
-
-def spark(at, parent, size):
-    """A spark that reads from any side: a white-hot core and short rays."""
-    k = FLICKER[0] % 3
-    sphere(size * (0.50, 0.42, 0.56)[k], at, mat("fff2a0", 0.4, emit=2.0), parent=parent, seg=12)
-    rays = 6
-    for i in range(rays):
-        a = 2 * math.pi * i / rays + k * 0.45
-        n = size * ((1.5, 1.1)[(i + k) % 2])
-        d = Vector((math.cos(a), 0.45 * math.sin(2 * a + k), math.sin(a))).normalized() * n
-        tip = (at[0] + d.x, at[1] + d.y, at[2] + d.z)
-        rod(at, tip, size * 0.22, mat("ff6a00" if i % 2 else "ffc000", 0.5, emit=1.1), parent)
+SPARKS = []             # (parent, point, radius): where this picture's fuses burn
 
 
 def fuse(points, parent, size=0.16):
-    """A short cord through `points` with a spark at its end."""
-    cord, twist = mat("8a5a20", 0.8), mat("2a1a0c", 0.8)
+    """A short brown cord through `points`. The flame at its end is not
+    modelled: render() notes where it lands and sparks.py draws it."""
+    cord, twist = mat("b06c22", 0.8), mat("5c3210", 0.8)
     for i, (a, b) in enumerate(zip(points, points[1:])):
-        rod(a, b, 0.048, cord if i % 2 == 0 else twist, parent)
-        sphere(0.05, b, cord, parent=parent, seg=10)
-    spark(points[-1], parent, size)
+        rod(a, b, 0.052, cord if i % 2 == 0 else twist, parent)
+        sphere(0.054, b, cord, parent=parent, seg=10)
+    SPARKS.append((parent, points[-1], size * 0.95))
 
 
 def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
@@ -320,7 +327,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         sphere(0.095, (tip[0], tip[1], tip[2] + 0.03), accent, parent=head)
         for s in (-1, 1):
             cyl(0.085, 0.07, (s * 0.355, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0))
-        fuse([(0.16, -0.02, 0.60), (0.29 + ls, lb * 0.5, 0.82 + lz), (0.42 + ls * 2.0, lb, 0.87 + lz * 1.5)], head)
+        fuse([(0.16, -0.02, 0.60), (0.24 + ls, lb * 0.5, 0.85 + lz), (0.28 + ls * 1.6, lb, 1.04 + lz * 1.5)], head)
     elif c == 1:
         box((0.68, 0.56, 0.56), (0, 0, 0.32), shell, 0.16, head)
         face(head, c, mood, -0.265, 0.30, 0.16, 0)
@@ -331,7 +338,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
             lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
                   4, head, False, (1, 0.3, 1), (-lb * 2.5, splay, 0))
         box((0.16, 0.05, 0.05), (0, -0.265, 0.09), trim, 0.015, head)
-        fuse([(0.0, 0.0, 0.58), (-0.04 + ls, lb * 0.5, 0.82 + lz), (0.05 + ls * 2.2, lb, 0.98 + lz * 1.5)], head)
+        fuse([(0.0, 0.0, 0.58), (-0.05 + ls, lb * 0.5, 0.92 + lz), (0.05 + ls * 1.6, lb, 1.18 + lz * 1.5)], head)
     elif c == 2:
         cyl(0.33, 0.42, (0, 0, 0.27), shell, head, bevel=0.11)
         face(head, c, mood, -0.29, 0.27, 0.15, 0)
@@ -342,7 +349,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
             cyl(0.185, 0.14, (cx, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
             cyl(0.10, 0.05, (cx + s * 0.075, lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
         cyl(0.055, 0.06, (ls * 0.3, lb * 0.3, 0.64 + lz * 0.5), accent, head)
-        fuse([(0.0, 0.0, 0.64), (0.05 + ls, lb * 0.5, 0.86 + lz), (0.22 + ls * 2.2, lb, 0.96 + lz * 1.5)], head)
+        fuse([(0.0, 0.0, 0.64), (0.05 + ls, lb * 0.5, 0.90 + lz), (0.19 + ls * 1.6, lb, 1.09 + lz * 1.5)], head)
     else:
         sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
         face(head, c, mood, -0.29, 0.27, 0.148, 0)
@@ -355,7 +362,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         for i in range(3):
             lathe(prof[i:i + 2], (0, 0, 0.02), cols[i], 28, hat)
         sphere(0.082, (0, 0, 0.55), accent, parent=hat)
-        fuse([(0.04, 0, 0.57), (0.20 + ls, lb * 0.5, 0.66 + lz), (0.36 + ls * 2.0, lb, 0.58 + lz * 1.2)], hat, 0.14)
+        fuse([(0.04, 0, 0.57), (0.19 + ls, lb * 0.5, 0.70 + lz), (0.29 + ls * 1.6, lb, 0.76 + lz * 1.2)], hat, 0.14)
     return head
 
 
@@ -385,9 +392,9 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
     sphere(0.055, (0, -0.185, 0.30), mat(ACCENT[c], 0.3, emit=0.8), (1, 0.6, 1), body)
     for s in (-1, 1):
         if arms == "up":
-            hand = (s * 0.43, -0.02, 0.66)
+            hand = (s * 0.35, -0.02, 0.70)
         elif arms == "out":
-            hand = (s * 0.46, -0.02, 0.38)
+            hand = (s * 0.37, -0.02, 0.36)
         else:
             sw = 0.0
             if step:
@@ -407,14 +414,14 @@ FACING = {1: math.pi, 2: 0.0, 3: -0.88, 4: 0.88}   # up down left right; 3/4 pro
 
 ACTOR_W = 1.0
 ACTOR_H = 1.5
-# actors are rendered with a margin, so that a wide or low pose is never cut off;
+# actors are rendered with a wide margin, so that no pose is cut off in the render;
 # reduce.py fits each one back into the cell
-ACTOR_MARGIN = 0.125        # tiles, left, right and below
+ACTOR_MARGIN = 0.35         # tiles, all round (reduce.py has the same number)
 
 
 def actor_stage():
     # bottom of the cell is just in front of the feet (ground point y = -0.22)
-    w, h = ACTOR_W + 2 * ACTOR_MARGIN, ACTOR_H + ACTOR_MARGIN
+    w, h = ACTOR_W + 2 * ACTOR_MARGIN, ACTOR_H + 2 * ACTOR_MARGIN
     v_bottom = -0.235 * math.cos(ACTOR_TILT) - ACTOR_MARGIN
     look_v = v_bottom + h / 2.0
     look = (0, look_v * math.cos(ACTOR_TILT), look_v * math.sin(ACTOR_TILT))
@@ -431,6 +438,8 @@ def puffs(seed, n, spread, z, r):
 
 # one walk cycle: (left foot y, lift), (right foot y, lift), body bob, squash, arm swing, lag up
 ART_POSE_IDLE = 28
+# reduce.py's BIG_POSES: idle 0..2, then the jump of the win dance
+BIG_POSES = (28, 29, 30, 40, 41, 42, 43)
 WALK = [
     ((-0.13, 0.00), (0.13, 0.02), 0.000, 1.00, 0.15, 0.000),     # contact
     ((-0.07, 0.00), (0.10, 0.09), -0.030, 0.92, 0.09, 0.050),    # down: squash
@@ -445,7 +454,6 @@ WALK_SWAY = [0.030, 0.055, 0.020, -0.030, -0.055, -0.020]
 
 def actor(c, pose):
     def build():
-        FLICKER[0] = pose
         actor_stage()
         if pose < ART_POSE_IDLE:
             d, f = pose // 7 + 1, pose % 7
@@ -467,7 +475,7 @@ def actor(c, pose):
                 make_bot(c, 0.0, 0, headrot=(0, 0.10, 0.55), lag=(-0.05, 0, 0))
         elif pose < 40:
             fit = empty()
-            fit.scale = (0.86, 0.86, 0.86)
+            fit.scale = (0.94, 0.94, 0.94)
             before = set(bpy.context.scene.collection.objects)
             death(c, pose - 32)
             for ob in set(bpy.context.scene.collection.objects) - before:
@@ -490,12 +498,23 @@ def actor(c, pose):
                 r.scale = (0.42, 0.42, 0.55)
             elif k == 1:
                 make_bot(c, 0.0, 0, "open", "up", squash=1.22, lift=0.08, lag=(0, 0, -0.09))
-                puffs(4, 6, 0.33, 0.06, 0.055)
+                puffs(4, 6, 0.28, 0.06, 0.055)
             elif k == 2:
                 make_bot(c, 0.0, 0, "blink", "out", squash=0.76, lag=(0, 0, 0.10))
             else:
                 make_bot(c, 0.0, 0, "happy", "out", squash=1.05, lag=(0, 0, -0.04))
     return build
+
+
+def finer(build):
+    def run():
+        global PPT
+        PPT *= 2
+        try:
+            build()
+        finally:
+            PPT //= 2
+    return run
 
 
 def death(c, k):
@@ -519,13 +538,13 @@ def death(c, k):
         holder.scale = (sc * (2 - squash), sc * (2 - squash), sc * squash)
         make_head(c, "dead", holder, lag=(0.0, 0, [-0.06, -0.08, 0.11, -0.04, 0.0][t]))
         rnd = random.Random(40 + c)
-        spread = [0.17, 0.24, 0.31, 0.33, 0.33][t]
+        spread = [0.16, 0.20, 0.25, 0.26, 0.26][t]
         for i, col in enumerate([SHELL[c], "2a3044", TRIM[c], "2a3044", "9aa3b5"]):
             a = 2 * math.pi * i / 5 + 0.5
             z = [0.34, 0.30, 0.10, 0.09, 0.06][t] + rnd.uniform(0, [0.22, 0.16, 0.03, 0.08, 0.02][t])
             box((0.11, 0.09, 0.08), (spread * math.cos(a) * 1.15, spread * math.sin(a) * 0.55, z),
                 mat(col, 0.4), 0.025, rot=(rnd.random() * 3, rnd.random() * 3, rnd.random() * 3))
-        puffs(7 + t, [7, 7, 7, 5, 3][t], [0.24, 0.30, 0.35, 0.37, 0.38][t],
+        puffs(7 + t, [7, 7, 7, 5, 3][t], [0.22, 0.25, 0.28, 0.29, 0.30][t],
               [0.30, 0.24, 0.14, 0.11, 0.08][t], [0.13, 0.11, 0.10, 0.07, 0.045][t])
 
 
@@ -1022,9 +1041,11 @@ def shield_job(frame):
 
 def portrait_job(c):
     def build():
-        look_z = [0.82, 0.74, 0.68, 0.80][c]
-        width = [1.0, 0.98, 1.06, 1.06][c]
-        stage(width, width, (0, 0, look_z), math.radians(68), PPT, PPT, ambient=0.65)
+        look_z = [0.86, 0.80, 0.74, 0.84][c]
+        width = [1.14, 1.12, 1.18, 1.20][c]
+        # room to spare all round: reduce.py crops to the head and its flame
+        stage(width * 1.6, width * 1.6, (0, 0, look_z + 0.12), math.radians(68),
+              PPT * 3 // 2, PPT * 3 // 2, ambient=0.65)
         root = empty((0, 0, 0.38))
         make_head(c, "open", root)
     return build
@@ -1032,29 +1053,7 @@ def portrait_job(c):
 
 def icon_job(i):
     def build():
-        if i == 4:        # trophy
-            obj_stage(1.0, 0.40)
-            gold = mat("ffc02a", 0.25, 0.85)
-            lathe([(0.001, 0.0), (0.22, 0.0), (0.22, 0.08), (0.07, 0.11), (0.055, 0.28), (0.15, 0.36),
-                   (0.27, 0.55), (0.30, 0.78), (0.25, 0.78), (0.001, 0.68)], (0, 0, 0), gold, 36)
-            for s in (-1, 1):
-                pts = [(s * 0.27, 0, 0.72), (s * 0.43, 0, 0.67), (s * 0.40, 0, 0.50), (s * 0.20, 0, 0.42)]
-                for a, b in zip(pts, pts[1:]):
-                    rod(a, b, 0.038, gold)
-        elif i == 5:      # bot (computer player): a gear-headed chip
-            obj_stage(1.0, 0.40)
-            body = mat("9aa6bc", 0.3, 0.7)
-            g = empty((0, 0, 0.42))
-            box((0.60, 0.34, 0.50), (0, 0, 0), body, 0.09, g)
-            for x in (-0.14, 0.14):
-                sphere(0.085, (x, -0.18, 0.05), mat("ff5040", 0.4, emit=1.8), (1, 0.5, 1), g)
-            box((0.34, 0.04, 0.07), (0, -0.175, -0.13), mat("161c30", 0.5), 0.012, g)
-            for s in (-1, 1):
-                for k in (-1, 0, 1):
-                    box((0.13, 0.09, 0.07), (s * 0.36, 0, k * 0.15), mat("e0b040", 0.3, 0.8), 0.015, g)
-            rod((0, 0, 0.25), (0, 0, 0.38), 0.03, body, g)
-            sphere(0.06, (0, 0, 0.40), mat("ff5040", 0.4, emit=1.2), parent=g)
-        elif i == 6:      # ready: tick
+        if i == 6:      # ready: tick
             obj_stage(1.0, 0.40)
             g = empty((0, 0, 0.40))
             g.rotation_euler = (ACTOR_TILT, 0, 0)
@@ -1169,7 +1168,7 @@ def logo():
     Y, mid, z = Y_LOGO, -0.72, 3.22
     face_a = mat("ffc414", 0.3)
     face_b = mat("fff6e0", 0.3)
-    obs = text3d("FUSEBOTS", 1.3, (mid, Y, z), face_a, mat("8c1d12", 0.5), offset=0.02, spacing=1.05)
+    obs = text3d("FUSEBOTS", 1.3, (mid, Y, z), face_a, mat("8c1d12", 0.5), offset=0.0, spacing=1.05)
     bpy.context.view_layer.update()
     k = 7.0 / obs[1].dimensions.x
     for ob in obs:
@@ -1239,6 +1238,9 @@ def main():
     for c in range(4):
         for p in range(50):
             job("actor_%d_%02d" % (c, p), actor(c, p))
+    for c in range(4):            # the lobby and score screens: the same poses, twice as fine
+        for p in BIG_POSES:
+            job("big_%d_%02d" % (c, p), finer(actor(c, p)))
     for f in range(8):
         job("bomb_%d" % f, bomb_job(f))
     for k in range(6):
@@ -1248,7 +1250,7 @@ def main():
         job("shield_%d" % f, shield_job(f))
     for c in range(4):
         job("icon_%d" % c, portrait_job(c))
-    for i in range(4, 8):
+    for i in (6, 7):            # the trophy and the computer player are drawn in 2D
         job("icon_%d" % i, icon_job(i))
     job("appicon", appicon)
     job("title", title)

@@ -69,75 +69,141 @@ def stars(d, w, h, seed, n):
             d.point((x, y), fill=WH)
 
 
-def logo(img, w):
-    d = ImageDraw.Draw(img)
-    big = ImageFont.truetype(FONT, 66)
-    mid = ImageFont.truetype(FONT, 46)
+BAYER = (np.array([[0, 32, 8, 40, 2, 34, 10, 42], [48, 16, 56, 24, 50, 18, 58, 26],
+                   [12, 44, 4, 36, 14, 46, 6, 38], [60, 28, 52, 20, 62, 30, 54, 22],
+                   [3, 35, 11, 43, 1, 33, 9, 41], [51, 19, 59, 27, 49, 17, 57, 25],
+                   [15, 47, 7, 39, 13, 45, 5, 37], [63, 31, 55, 23, 61, 29, 53, 21]]) + 0.5) / 64.0
 
-    def mask(text, font, at, grow=0):
+
+def dither(img, light):
+    """Light the black stage: white dots where `light` (0..1) passes the matrix."""
+    a = np.asarray(img).copy()
+    h, w = light.shape
+    a[light > np.tile(BAYER, (h // 8 + 1, w // 8 + 1))[:h, :w]] = WH
+    return Image.fromarray(a, "RGBA")
+
+
+def glow(img, cx, cy, rx, ry, peak):
+    w, h = img.size
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot((xx - cx) / float(rx), (yy - cy) / float(ry))
+    return dither(img, peak * np.clip(1.0 - r, 0, 1))
+
+
+def curve(points, n=24):
+    """A smooth line through the points (Catmull-Rom)."""
+    p = [points[0]] + list(points) + [points[-1]]
+    out = []
+    for i in range(1, len(p) - 2):
+        p0, p1, p2, p3 = [np.array(q, float) for q in p[i - 1:i + 3]]
+        for t in np.linspace(0, 1, n, endpoint=False):
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                              + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    out.append(np.array(points[-1], float))
+    return out
+
+
+def cord(d, points, width):
+    """A twisted cord: white with slanted black strands, black edged."""
+    pts = [(float(x), float(y)) for x, y in curve(points)]
+    for colour, wid in ((BK, width + 4), (WH, width)):
+        for x, y in pts:
+            r = wid / 2.0
+            d.ellipse([x - r, y - r, x + r, y + r], fill=colour)
+    run = 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        step = np.hypot(x1 - x0, y1 - y0)
+        before, run = run, run + step
+        if width >= 4 and int(run / 6.0) != int(before / 6.0) and step > 0:
+            ux, uy = (x1 - x0) / step, (y1 - y0) / step
+            r = width / 2.0
+            d.line([x1 - (ux - uy) * r * 0.8, y1 - (uy + ux) * r * 0.8,
+                    x1 + (ux - uy) * r * 0.8, y1 + (uy + ux) * r * 0.8], fill=BK)
+
+
+def sparkle(d, x, y, r, rays=8):
+    """A burning point: long and short rays, black edged."""
+    pts = []
+    for k in range(rays * 2):
+        a = k * np.pi / rays
+        rr = r * (0.28 if k % 2 else (1.0 if k % 4 == 0 else 0.62))
+        pts.append((x + rr * np.cos(a), y + rr * np.sin(a)))
+    d.polygon(pts, fill=WH, outline=BK)
+    d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=WH, outline=BK)
+
+
+def logo(img):
+    """FUSEBOTS, with a lit fuse from the last letter to a bomb."""
+    word, font = "FUSEBOTS", ImageFont.truetype(FONT, 60)
+    yy, xx = np.mgrid[0:img.size[1], 0:img.size[0]]
+
+    def mask(at, grow=0):
         m = Image.new("L", img.size, 0)
         md = ImageDraw.Draw(m)
         md.fontmode = "1"
-        md.text(at, text, font=font, fill=255, anchor="mm", stroke_width=grow, stroke_fill=255)
+        md.text(at, word, font=font, fill=255, anchor="mm", stroke_width=grow, stroke_fill=255)
         return np.asarray(m) > 127
 
+    img = glow(img, 466, 78, 62, 62, 0.75)
     a = np.asarray(img).copy()
-    at = (w // 2, 40)
+    at = (214, 50)
     for dy in range(8, 0, -1):               # a solid block shadow, dotted
-        a[mask("BOMBER", big, (at[0] + dy, at[1] + dy), 4)] = BK
+        a[mask((at[0] + dy, at[1] + dy), 4)] = BK
         if dy == 8:
-            yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
-            a[mask("BOMBER", big, (at[0] + dy, at[1] + dy), 3) & ((xx + yy) % 2 == 0)] = WH
-    a[mask("BOMBER", big, at, 5)] = WH       # white rim, black gap, white face
-    a[mask("BOMBER", big, at, 3)] = BK
-    face = mask("BOMBER", big, at)
+            a[mask((at[0] + dy, at[1] + dy), 3) & ((xx + yy) % 2 == 0)] = WH
+    a[mask(at, 5)] = WH                      # white rim, black gap, white face
+    a[mask(at, 3)] = BK
+    face = mask(at)
     a[face] = WH
-    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
-    a[face & (yy > at[1] + 9) & (xx % 2 == 0) & (yy % 2 == 0)] = BK
-    img.paste(Image.fromarray(a, "RGBA"))
+    shade = np.clip((yy - at[1] - 2) / 26.0, 0, 0.55)
+    a[face & (shade > np.tile(BAYER, (img.size[1] // 8 + 1, img.size[0] // 8 + 1))[:img.size[1], :img.size[0]])] = BK
+    img = Image.fromarray(a, "RGBA")
 
+    bomb = scale3(se_art.bombs().crop((0, 0, 24, 24)))
+    paste(img, bomb, 430, 42)
     d = ImageDraw.Draw(img)
     d.fontmode = "1"
-    d.rounded_rectangle([w // 2 - 86, 68, w // 2 + 106, 118], 14, fill=WH, outline=BK, width=3)
-    d.polygon([(w // 2 - 62, 114), (w // 2 - 34, 114), (w // 2 - 78, 130)], fill=WH)
-    d.text((w // 2 + 10, 94), "TALK", font=mid, fill=BK, anchor="mm")
+    # from the top of the S, over in two loops, down to the bomb's own fuse
+    cord(d, [(384, 30), (400, 9), (423, 22), (446, 9), (474, 15), (484, 48)], 5)
+    sparkle(d, 484, 50, 19)
+    for x, y in ((503, 33), (506, 66), (466, 27)):
+        sparkle(d, x, y, 5, 4)
+    return img
+
+
+def floor(img):
+    """A pool of light under each pair, with the arena's tile seams in it; the
+    middle, where the menu is, stays black."""
+    w, h = img.size
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    light = np.zeros((h, w))
+    for cx in (68, 444):
+        r = np.hypot((xx - cx) / 104.0, (yy - 284) / 50.0)
+        light = np.maximum(light, np.clip(1.25 * (1.0 - r * r), 0, 0.8))
+    depth = 3200.0 / (yy - 150.0).clip(20, None)          # floor distance
+    across = (xx - 256.0) * depth / 620.0
+    check = (np.floor(depth / 3.4) + np.floor(across / 1.45)).astype(int) % 2
+    light *= np.where(check == 0, 1.0, 0.45)
+    # fading out well before the menu, so the pools have no straight edges
+    near = np.clip(np.maximum(150.0 - xx, xx - 362.0) / 72.0, 0, 1)
+    light *= np.where(yy >= 124, near * near * (3 - 2 * near), 1.0)
+    light[132:, 152:360] = 0
+    return dither(img, light)
 
 
 def title(size):
     w, h = size
     img = Image.new("RGBA", size, BK)
+    stars(ImageDraw.Draw(img), w, h, 12, 150)
+    img = floor(logo(img))
     d = ImageDraw.Draw(img)
-    stars(d, w, h, 12, 150)
-    logo(img, w)
-    # the black outlines of the sprites need a light ground, as in the game:
-    # a patch of the garden arena each side, edged with its hedge
-    tiles = se_art.tiles()
-    for x0 in (0, 368):
-        for x in range(x0, x0 + 144, 24):
-            for y in range(h - 144, h - 24, 24):
-                col = A["ART_TILE_FLOOR_A"] if (x // 24 + y // 24) % 2 else A["ART_TILE_FLOOR_B"]
-                paste(img, tiles.crop((col * 24, 0, col * 24 + 24, 24)), x, y)
-            paste(img, tiles.crop((A["ART_TILE_BORDER"] * 24, 0, A["ART_TILE_BORDER"] * 24 + 24, 24)), x, h - 24)
-    d = ImageDraw.Draw(img)
-    for x0, x1 in ((0, 143), (368, 511)):
-        d.line([x0, h - 146, x1, h - 146], fill=WH, width=2)
     down = 7                                      # standing, facing down
-    cast = ((1, 0, 172, down), (0, 68, 190, A["ART_POSE_WIN"] + 1),
-            (2, 372, 190, down), (3, 440, 172, A["ART_POSE_WIN"] + 3))
+    cast = ((1, 6, 182, down), (0, 74, 196, A["ART_POSE_WIN"] + 1),
+            (2, 366, 196, down), (3, 434, 182, A["ART_POSE_WIN"] + 3))
+    for colour, x, y, pose in cast:
+        d.ellipse([x + 8, y + 96, x + 64, y + 111], fill=BK)     # their shadows
     for colour, x, y, pose in cast:
         paste(img, scale3(se_actors.pose_image(colour, pose)), x, y)
-    # each bomb sits in a comic burst, or its outline would vanish into the sky
-    bombs = se_art.bombs()
-    d = ImageDraw.Draw(img)
-    for frame, x, y in ((0, 14, 34), (3, 426, 34)):
-        cx, cy = x + 36, y + 38
-        pts = []
-        for k in range(24):
-            r = 46 if k % 2 == 0 else 37
-            a = k * np.pi / 12 + 0.13
-            pts.append((cx + r * np.cos(a), cy + r * np.sin(a)))
-        d.polygon(pts, fill=WH)
-        paste(img, scale3(bombs.crop((frame * 24, 0, frame * 24 + 24, 24))), x, y)
     return img
 
 
@@ -150,15 +216,13 @@ def backdrop(size):
     for y in range(12, h, 24):
         for x in range(12, w, 24):
             d.point((x, y), fill=WH)
-    for x, y, s, flip in ((10, 10, 52, False), (456, 14, 40, True), (14, 262, 40, False), (442, 252, 56, True)):
-        bh = s * 3 // 5
-        d.rounded_rectangle([x, y, x + s, y + bh], 8, fill=BK, outline=WH, width=2)
-        tx = x + s - 14 if flip else x + 8
-        d.polygon([(tx, y + bh - 1), (tx + 7, y + bh - 1), (tx + (9 if flip else -2), y + bh + 9)], fill=WH)
-        for k in range(3):
-            cx = x + s * (k + 1) // 4
-            d.rectangle([cx - 2, y + bh // 2 - 2, cx + 1, y + bh // 2 + 1], fill=WH)
     bomb = se_art.bombs().crop((0, 0, 24, 24))
-    for x, y in ((74, 8), (414, 280), (8, 140), (482, 148)):
-        paste(img, bomb, x, y)
+    for pts in (((0, 58), (22, 46), (16, 20), (44, 24), (56, 8)),
+                ((511, 66), (482, 56), (492, 30), (462, 18), (444, 26)),
+                ((0, 250), (30, 262), (20, 290), (52, 282), (70, 296)),
+                ((511, 244), (490, 270), (466, 258), (458, 292), (436, 284))):
+        cord(d, pts, 3)
+        sparkle(d, pts[2][0], pts[2][1], 8)
+        x, y = pts[-1]
+        paste(img, bomb, int(x) - 12, int(y) - 8)
     return img

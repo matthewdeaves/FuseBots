@@ -12,12 +12,23 @@ from PIL import Image
 
 from common import A, blank_sheet, dilate, put
 
-W, H = 24, 36
-PAD = 8                     # working margin, cut off at the end
-CW, CH = W + 2 * PAD, H + 2 * PAD
-YY, XX = np.mgrid[0:CH, 0:CW]
-X = XX - PAD + 0.5          # cell coordinates of pixel centres
-Y = YY - PAD + 0.5
+W, H = 24, 36               # the cell in design units, whatever the scale
+MARGIN = 8                  # working margin, cut off at the end
+
+
+def set_scale(s):
+    """Pixels per design unit: 1 for the game sheet, 2 for the big robots.
+    Shapes are given in design units, so they are drawn smooth at either size."""
+    global S, PAD, CW, CH, YY, XX, X, Y
+    S = s
+    PAD = MARGIN * s
+    CW, CH = W * s + 2 * PAD, H * s + 2 * PAD
+    YY, XX = np.mgrid[0:CH, 0:CW]
+    X = (XX - PAD + 0.5) / float(s)     # cell coordinates of pixel centres
+    Y = (YY - PAD + 0.5) / float(s)
+
+
+set_scale(1)
 
 PIP, RUSTY, BOLT, ZIG = range(4)
 
@@ -78,10 +89,14 @@ class Layers:
 
     def part(self, mask, fill="white", origin=(12, 18), light=True):
         inner = erode(mask)
+        if S > 1:
+            inner = erode(inner)
         self.paint(mask, True)
-        ox, oy = int(round(origin[0])) + PAD, int(round(origin[1])) + PAD
+        ox, oy = int(round(origin[0] * S)) + PAD, int(round(origin[1] * S)) + PAD
         lx, ly = XX - ox, YY - oy         # pattern travels with the part
-        if fill == "white":
+        if S > 1:
+            self.shaded(inner, fill, lx, ly, light)
+        elif fill == "white":
             self.paint(inner, False)
             if light:                     # weight under and to the right
                 self.paint(inner & ~(shift(inner, -1, -1)), True)
@@ -102,7 +117,59 @@ class Layers:
             if light:
                 self.paint(inner & ~(shift(inner, -1, -1)), True)
 
+    def shaded(self, inner, fill, lx, ly, light):
+        """The big robots: light from the top left, three steps of dither."""
+        half = (XX + YY) % 2 == 0
+        quarter = (XX % 2 == 0) & (YY % 2 == 0)
+        rows, cols = np.nonzero(inner)
+        deep = 1 + (len(rows) > 0 and min(np.ptp(rows), np.ptp(cols)) > 12)
+
+        def side(n):                  # the band along the lower right edge
+            return inner & ~shift(inner, -n, -n)
+
+        def lit(n):                   # and along the upper left one
+            return inner & ~shift(inner, n, n)
+
+        if fill == "black":
+            self.paint(inner, True)
+            if light:
+                self.paint(lit(3 * deep) & ~lit(1), False)
+                self.paint(lit(5 * deep) & ~lit(3 * deep) & half & (lx + ly < 0), False)
+                self.paint(side(2) & ~side(1) & quarter, False)
+            return
+        self.paint(inner, False)
+        if fill == "dots":
+            self.paint(inner & (XX % 3 == 0) & (YY % 3 == 0), True)
+            self.paint(inner & (XX % 3 == 1) & (YY % 3 == 1), True)
+        elif fill == "stripes":
+            self.paint(inner & (ly % 12 >= 6), True)
+            self.paint(inner & (ly % 12 == 8) & lit(5) & ~lit(2), False)
+        if not light:
+            return
+        if fill == "dots":
+            self.paint(side(4 * deep) & half, True)
+            self.paint(side(2), True)
+            self.paint(lit(3 * deep), False)
+        else:
+            self.paint(side(5 * deep) & quarter, True)
+            self.paint(side(3 * deep) & half, True)
+            self.paint(side(1), True)
+
+    def fit(self):
+        """Move a pose that pokes out of the cell back in, one pixel clear of
+        the sides and the top (the white halo may be cut, the ink may not)."""
+        ys, xs = np.nonzero(self.p == 1)
+        if not len(xs):
+            return
+        low, high = PAD + 1, PAD + W * S - 2
+        dx = max(0, low - xs.min()) - max(0, xs.max() - high)
+        dy = max(0, low - ys.min())
+        if dx or dy:
+            self.p = np.roll(np.roll(self.p, int(dy), 0), int(dx), 1)
+
     def image(self, invert=False, halo=True):
+        if not invert:
+            self.fit()
         ink = self.p > 0
         a = np.zeros((CH, CW, 4), np.uint8)
         black, white = self.p == 1, self.p == 2
@@ -111,11 +178,14 @@ class Layers:
         a[black] = (0, 0, 0, 255)
         a[white] = (255, 255, 255, 255)
         if halo:
-            ring = dilate(ink) & ~ink
+            ring = (dilate(dilate(ink)) if S > 1 else dilate(ink)) & ~ink
             if invert:                    # the flash of the hit: a fat black rim
                 ring = dilate(dilate(ink)) & ~ink
             a[ring] = (0, 0, 0, 255) if invert else (255, 255, 255, 255)
-        return Image.fromarray(a[PAD:PAD + H, PAD:PAD + W], "RGBA")
+        out = a[PAD:PAD + H * S, PAD:PAD + W * S].copy()
+        if invert:                        # the flash is rim too: trim it at the edges
+            out[:S, :] = out[:, :S] = out[:, -S:] = 0
+        return Image.fromarray(out, "RGBA")
 
 
 FILL = ["white", "black", "dots", "stripes"]
@@ -195,9 +265,16 @@ def visor(cv, c, cx, cy, p, head):
     if c in (RUSTY, BOLT, ZIG):           # a white bezel against a busy fill
         cv.paint(rect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 2) & inside, False)
     cv.paint(glass & inside, True)
+    if S > 1:                             # a reflection across the top of the glass
+        glint = line(x0 + 1.2, y0 + 3.2, x0 + 3.4, y0 + 1.1, 0.6) | line(x0 + 1.4, y0 + 4.8, x0 + 1.9, y0 + 4.3, 0.6)
+        cv.paint(glint & glass & inside, False)
     ey = cy - 2
     for ex, ew in eyes:
-        if p.mood == "open":
+        if p.mood == "open" and S > 1:
+            cv.paint(superellipse(ex + ew / 2.0, ey + 2.5, ew / 2.0 + 0.2, 2.7, 3.0) & inside, False)
+            cv.paint(superellipse(ex + ew / 2.0 + 0.5, ey + 3.2, 0.8, 1.1, 2.0) & inside, True)
+            cv.paint(rect(ex + ew / 2.0 + 0.5, ey + 2.5, ex + ew / 2.0 + 1.0, ey + 3.0) & inside, False)
+        elif p.mood == "open":
             cv.paint(rect(ex, ey, ex + ew, ey + 5) & inside, False)
             cv.paint(rect(ex + ew - 1, ey + 3, ex + ew, ey + 5) & inside, True)
         elif p.mood == "blink":
@@ -222,12 +299,9 @@ def loose_behind(cv, c, cx, cy, a, b, p):
                 tip = (base - 2 + lx, top - 8 + ly)
             else:
                 base = cx + s * 6
-                tip = (cx + s * 10.5 + lx, top - 8 + ly - (lx * s > 1))
-            ear = polygon([(base - 4.2, top + 4), tip, (base + 4.2, top + 4)])
-            cv.part(ear, "black")
-            if p.view != "back":
-                cv.paint(polygon([(base - 1.6, top + 2), ((tip[0] + base) / 2.0, top - 4 + ly / 2.0),
-                                  (base + 1.6, top + 2)]), False)
+                tip = (cx + s * 9.0 + lx * 0.3, top - 6 + ly)
+            ear = polygon([(base - 4.0, top + 4), tip, (base + 4.0, top + 4)])
+            cv.part(ear, "black", light=False)
     elif c == PIP:
         tip = (cx + lx * 1.5, top - 6 + ly)
         stalk = line(cx, top + 1, cx + lx * 0.4, top - 3 + ly * 0.5, 2.0) | \
@@ -251,8 +325,8 @@ def loose_front(cv, c, cx, cy, a, b, p):
     if c == BOLT:
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
-            px = cx + s * (a - 0.5) if p.view != "side" else cx - 6
-            cup = rect(px - 3, cy - 5 + ly, px + 3, cy + 5 + ly, 2)
+            px = cx + s * (a - 1.3) if p.view != "side" else cx - 6
+            cup = rect(px - 2.6, cy - 5 + ly, px + 2.6, cy + 5 + ly, 2)
             cv.part(cup, "white", (px, cy))
             cv.part(rect(px - 1.5, cy - 2 + ly, px + 1.5, cy + 2 + ly), "black", light=False)
     elif c == ZIG:
@@ -268,12 +342,12 @@ def loose_front(cv, c, cx, cy, a, b, p):
     elif c == PIP:
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
-            px = cx + s * (a - 0.2) if p.view != "side" else cx - 5
+            px = cx + s * (a - 0.9) if p.view != "side" else cx - 5
             cv.part(rect(px - 2, cy - 3, px + 2, cy + 3, 1), "white", (px, cy))
 
 
 def head(cv, c, cx, cy, p):
-    a, b = 9.6 + p.sq * 0.5, 7.6 - p.sq * 0.5
+    a, b = min(9.6, 9.0 + p.sq * 0.4), 7.6 - p.sq * 0.5
     loose_behind(cv, c, cx, cy, a, b, p)
     m = head_mask(c, cx, cy, a, b)
     cv.part(m, FILL[c], (cx, cy))
@@ -286,14 +360,14 @@ def fuse(cv, c, cx, top, p):
     """A cord out of the top of the head and a spark that flickers and sways."""
     lx, ly = p.lag
     if c == PIP:
-        pts = [(cx + 4, top + 1), (cx + 6.5, top - 3), (cx + 8 + lx * 0.5, top - 4.5 + ly * 0.5)]
+        pts = [(cx + 4, top + 1), (cx + 6, top - 3), (cx + 7.5 + lx * 0.5, top - 6 + ly * 0.5)]
     elif c == RUSTY:
-        pts = [(cx, top + 1), (cx - 1, top - 3), (cx + lx, top - 6 + ly * 0.5)]
+        pts = [(cx, top + 1), (cx - 1, top - 3), (cx + lx * 0.5, top - 7 + ly * 0.5)]
     elif c == BOLT:
-        pts = [(cx + 1, top - 3), (cx + 2, top - 6), (cx + 5 + lx, top - 7 + ly * 0.5)]
+        pts = [(cx + 1, top - 3), (cx + 3, top - 6.5), (cx + 6 + lx, top - 8 + ly * 0.5)]
     else:
         tx, ty = cx + lx * 1.6, top - 9 + ly
-        pts = [(tx + 1.5, ty), (tx + 4, ty - 1), (tx + 6 + lx * 0.5, ty + 1.5)]
+        pts = [(tx + 1.5, ty), (tx + 4.5, ty - 1), (tx + 7 + lx * 0.5, ty + 1.5)]
     sx = min(max(pts[-1][0], 3.0), W - 4.0)
     sy = max(pts[-1][1], 3.5)
     pts[-1] = (sx, sy)
@@ -301,23 +375,24 @@ def fuse(cv, c, cx, top, p):
         cv.paint(line(x0, y0, x1, y1, 3.6), False)
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         cv.paint(line(x0, y0, x1, y1, 1.8), True)
-    spark(cv, int(sx) + 0.5, int(sy) + 0.5, p.flick % 3)
+    spark(cv, int(sx) + 0.5, int(sy) + 0.5, p.flick % 2)
 
 
-SPARKS = [                     # '#' black, 'o' white, '.' as it is
-    ["...#...", "..#o#..", "###o###", "#ooooo#", "###o###", "..#o#..", "...#..."],
-    ["##...##", "#o#.#o#", ".#o#o#.", "..#o#..", ".#o#o#.", "#o#.#o#", "##...##"],
-    ["..###..", ".#ooo#.", "#oo#oo#", "#o###o#", "#oo#oo#", ".#ooo#.", "..###.."],
+SPARKS = [                     # '#' black: a plus, then an x
+    ["..#..", "..#..", "#####", "..#..", "..#.."],
+    ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
 ]
 
 
 def spark(cv, x, y, k):
-    """A solid star on a white patch, so it never turns to noise."""
-    cv.paint(superellipse(x, y, 3.2, 3.2, 1.3), False)
+    """A hard black shape with a clear white gap round it, never dithered."""
+    ink = np.zeros((CH, CW), bool)
     for j, row in enumerate(SPARKS[k]):
         for i, ch in enumerate(row):
-            if ch != ".":
-                cv.paint(rect(x - 3.5 + i, y - 3.5 + j, x - 2.5 + i, y - 2.5 + j), ch == "#")
+            if ch == "#":
+                ink |= rect(x - 2.5 + i, y - 2.5 + j, x - 1.5 + i, y - 1.5 + j)
+    cv.paint(dilate(dilate(ink)) if S > 1 else dilate(ink), False)
+    cv.paint(ink, True)
 
 
 def figure(c, p):
@@ -334,9 +409,9 @@ def figure(c, p):
     torso(cv, c, cx, bottom - 9 + p.sq * 0.5, p)
     hy = bottom - 6
     if p.hands == "up":
-        hands = [(3, cy - 4), (21, cy - 4)]
+        hands = [(4.2, cy - 4), (19.8, cy - 4)]
     elif p.hands == "out":
-        hands = [(2.5, hy - 2), (21.5, hy - 2)]
+        hands = [(4.0, hy - 2), (20.0, hy - 2)]
     elif side:
         hands = [(12 + p.swing * 1.5, hy + 0.5)]
     else:
@@ -391,8 +466,8 @@ WIN = [
     Pose(mood="happy", sq=-3, dy=-3, hands="up", lag=(0, 2), feet=((1, 2), (-1, 2))),
     Pose(mood="happy", dy=-4, hands="up", lag=(1, 0), feet=((-2, 5), (2, 5))),
     Pose(mood="happy", sq=2, hands="up", lag=(0, -3)),
-    Pose(mood="happy", hx=-2, hands="up", lag=(3, 0), feet=((0, 0), (3, 5))),
-    Pose(mood="happy", hx=2, hands="up", lag=(-3, 0), feet=((-3, 5), (0, 0))),
+    Pose(mood="happy", hx=-1, hands="up", lag=(3, 0), feet=((0, 0), (3, 5))),
+    Pose(mood="happy", hx=1, hands="up", lag=(-3, 0), feet=((-3, 5), (0, 0))),
 ]
 
 
@@ -427,7 +502,7 @@ def heap(c, k):
     """Death frames 3..7: the head tumbles down into a heap of parts."""
     cv = Layers()
     t = k - 3
-    spread = [4, 6, 8, 9, 9][t]
+    spread = [4, 6, 7, 8, 8][t]
     fall = [-6, -1, 6, 7, 7][t]
     pieces = [(12 - spread, 33 - [8, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [10, 7, 1, 0, 0][t], "hand"),
               (12 - spread + 2, 34 - [2, 1, 0, 0, 0][t], "foot"), (12 + spread - 2, 34 - [3, 1, 0, 0, 0][t], "foot")]
@@ -455,9 +530,9 @@ def heap(c, k):
     for x, y, what in pieces[:2]:
         hand(cv, x, y - 1, c)
     if t < 4:
-        for i, (x, y) in enumerate(((3, 30), (21, 29), (7, 12), (18, 11))):
+        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))):
             r = [4.2, 4.0, 3.6, 3.0][t] - (i > 1) * 0.6
-            poof(cv, x - t * (x < 12) * 0.5, y - t, r)
+            poof(cv, x, y - t, r)
     return cv
 
 
@@ -483,6 +558,15 @@ def _unsquare(s):
 def flicked(p, pose):
     p.flick = pose
     return p
+
+
+def big_image(c, pose):
+    """A pose twice as fine, for the lobby and score screens."""
+    set_scale(2)
+    try:
+        return pose_image(c, pose)
+    finally:
+        set_scale(1)
 
 
 def pose_image(c, pose):
@@ -514,7 +598,7 @@ def pose_image(c, pose):
         return cv.image()
     if k == 1:
         cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
-        for x, y in ((2.5, 32), (21.5, 32)):
+        for x, y in ((4.0, 32), (20.0, 32)):
             poof(cv, x, y, 2.8)
         return cv.image()
     if k == 2:
