@@ -4,8 +4,9 @@
  * No Toolbox, host tested (tests/test_blit1.c).
  *
  * A 1-bit surface is an array of 16-bit words in QuickDraw order: bit 15 is
- * the leftmost pixel, 1 is black. Sprite cells are 16 pixels wide and start
- * on a word boundary in their sheet.
+ * the leftmost pixel, 1 is black. Sprite cells are up to 32 pixels wide and
+ * sit 32 pixels (two words) apart in their sheet, so a 24 px cell is padded:
+ * the source is always word aligned, the destination may be any x.
  */
 #ifndef BLIT1_H
 #define BLIT1_H
@@ -13,15 +14,23 @@
 typedef struct {
     unsigned short *base;
     short rowWords;     /* words from one row to the next */
-    short clipWords;    /* nothing is drawn at or right of this word */
+    short width;        /* nothing is drawn at or right of this pixel */
     short height;       /* rows */
 } Blit1Surf;
 
-/* dst = (dst & ~mask) | (src & mask) for a 16 x h cell at any pixel x, y.
- * A NULL mask copies the cell opaque. Clipped on all four sides. */
+#define BLIT1_PITCH 32      /* pixels from one sheet cell to the next */
+
+/* dst = (dst & ~mask) | (src & mask) for a w x h cell (w <= 32) at any pixel
+ * x, y. A NULL mask copies the cell opaque. Clipped on all four sides. */
 void Blit1_Cell(const Blit1Surf *dst, short x, short y,
                 const unsigned short *src, const unsigned short *mask,
-                short srcRowWords, short h);
+                short srcRowWords, short w, short h);
+
+/* Copy bytes [first, end) of a row, from the same offsets in src. Both rows
+ * start on even addresses; words are only touched at even offsets, so a
+ * 68000 never sees an odd word access. */
+void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
+                short end);
 
 /* Next run of set cells in row[0..cols). Start with *pos = 0. */
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
