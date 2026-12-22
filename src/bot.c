@@ -30,6 +30,7 @@
 
 static const short kDC[4] = { 0, 0, -1, 1 };
 static const short kDR[4] = { -1, 1, 0, 0 };
+#define RASH 12          /* a Danger() mark: under 44 ticks to go */
 static const short kReact[3] = { 27, 18, 5 };
 
 /* Column and row of a cell, looked up: a 68000 has no 32-bit divide, and
@@ -152,7 +153,7 @@ static void MarkClosing(unsigned char *d)
 /* The blasts to come.  Nothing but a new bomb changes them while the actors
  * move, so they are worked out once a frame for everyone who asks
  * (Round_Tick clears dangerOk). */
-static void BuildDanger(unsigned char *d)
+static const unsigned char *Danger(void)
 {
     unsigned char *all = gC->danger;
 
@@ -164,7 +165,12 @@ static void BuildDanger(unsigned char *d)
         gC->dangerOk = 1;
         gC->dangerSeq = gC->bombSeq;
     }
-    memcpy(d, all, MAP_CELLS);
+    return all;
+}
+
+static void BuildDanger(unsigned char *d)
+{
+    memcpy(d, Danger(), MAP_CELLS);
 }
 
 /* Can a walker be in this tile `ticks` from now and get out again? */
@@ -666,6 +672,20 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
     Bot_Steer(slot, dt, dx, dy, bomb);
 }
 
+/* A slow Mac's path is old by the time it is walked.  Should the step from
+ * `at` to `cell` be refused: into a blast that is nearly due, or one due
+ * sooner than the one stood in?  Not in sudden death, where standing still
+ * is no safer. */
+static int Rash(int at, int cell)
+{
+    const unsigned char *d;
+
+    if (!Slow() || at == cell || gC->closed) return 0;
+    d = Danger();
+    if (!d[cell] || d[cell] >= RASH) return 0;
+    return !d[at] || d[cell] < d[at];
+}
+
 /* Follow the path: the cheap half of thinking. */
 void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
@@ -679,6 +699,10 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
 
     if (b->pos >= b->len) return;
     cell = b->path[b->pos];
+    if (Rash(Cell(a), cell)) {
+        b->len = b->pos = 0;
+        return;
+    }
     ex = sCol[cell] * UNIT - a->x;
     ey = sRow[cell] * UNIT - a->y;
     if ((unsigned short)dt < 128)     /* a hardware divide will do */
