@@ -130,8 +130,7 @@ static void UpdateHud(void)
         s->range = a->range;
         s->speed = a->speed;
         s->marks = Marks(i);
-        /* only the 64 px panel draws it: spare the others the redraw */
-        if (gGame.tileSize == 64) s->pop = Pixels((short)Anim_HudPop(i));
+        s->pop = Pixels((short)Anim_HudPop(i));
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));

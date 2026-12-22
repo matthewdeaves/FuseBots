@@ -976,6 +976,56 @@ static void LoadSheetColour(short which)
 #define INTO_WINDOW     1   /* sprite anywhere in the window */
 #define INTO_BACKGROUND 2   /* tile into the background buffer, opaque */
 
+/* Added to a sheet number: draw every other pixel of the cell, so a player
+ * who is safe for a moment stays in sight. It is part of the sprite's look,
+ * so the frame plan redraws when it comes and goes. */
+#define SPRITE_FAINT   0x80
+#define FAINT_ROWS     48           /* the tallest actor cell */
+#define FAINT_BYTES    4            /* a row of up to 32 pixels */
+
+#ifndef BT_CARBON
+/* Swap a 1-bit cell for a copy of it with a checkered mask. */
+static void FaintCell1(Blit1Src *cell)
+{
+    static unsigned short bits[FAINT_ROWS * 2], mask[FAINT_ROWS * 2];
+    short words = (short)((cell->w + 15) / 16);
+    short r, i;
+
+    for (r = 0; r < cell->h; r++) {
+        unsigned short odd = (unsigned short)((r & 1) ? 0x5555 : 0xAAAA);
+        for (i = 0; i < words; i++) {
+            long at = (long)r * cell->rowWords + i;
+            bits[r * 2 + i] = cell->bits[at];
+            mask[r * 2 + i] = (unsigned short)(cell->mask[at] & odd);
+        }
+    }
+    cell->bits = bits;
+    cell->mask = mask;
+    cell->rowWords = 2;
+}
+#endif
+
+/* The colour tiers' checkered mask for one cell, its origin at 0, 0. */
+static void FaintMask(const Sheet *s, short col, short row, BitMap *half)
+{
+    static unsigned char mask[FAINT_ROWS * FAINT_BYTES];
+    const unsigned char *src = (const unsigned char *)s->maskBM.baseAddr
+                               + (long)row * s->cellH * s->maskBM.rowBytes
+                               + ((col * s->cellW) >> 3);
+    short bytes = (short)(s->cellW >> 3);
+    short r, i;
+
+    for (r = 0; r < s->cellH; r++) {
+        unsigned char odd = (unsigned char)((r & 1) ? 0x55 : 0xAA);
+        for (i = 0; i < bytes; i++)
+            mask[r * FAINT_BYTES + i] = (unsigned char)(src[i] & odd);
+        src += s->maskBM.rowBytes;
+    }
+    half->baseAddr = (Ptr)mask;
+    half->rowBytes = FAINT_BYTES;
+    SetRect(&half->bounds, 0, 0, s->cellW, s->cellH);
+}
+
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
@@ -983,8 +1033,11 @@ static void DrawCell(short which, short col, short row, short x, short y,
     int masked = !background;
     short boundW = (into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
     short boundH = (into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
-    Sheet *s = &gSheet[which];
+    int faint = (which & SPRITE_FAINT) != 0;
+    Sheet *s;
 
+    which = (short)(which & ~SPRITE_FAINT);
+    s = &gSheet[which];
     if (!s->ok) return;
     if (col < 0 || col >= kSheetCols[which]) col = 0;
     if (row < 0 || row >= kSheetRows[which]) row = 0;
@@ -1006,6 +1059,10 @@ static void DrawCell(short which, short col, short row, short x, short y,
         cell.rowWords = s->rowWords;
         cell.w = s->cellW;
         cell.h = s->cellH;
+        if (faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
+            && cell.h <= FAINT_ROWS) {
+            FaintCell1(&cell);
+        }
         Blit1_Cell(&surf, x, y, &cell);
         return;
     }
@@ -1024,7 +1081,16 @@ static void DrawCell(short which, short col, short row, short x, short y,
         if (!Clip_Cell(&c, boundW, boundH)) return;
         SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
         SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
-        if (masked) {
+        if (masked && faint && (s->cellW & 7) == 0
+            && s->cellW <= FAINT_BYTES * 8 && s->cellH <= FAINT_ROWS) {
+            BitMap half;
+            Rect part = from;
+
+            FaintMask(s, col, row, &half);
+            OffsetRect(&part, (short)(-col * s->cellW),
+                       (short)(-row * s->cellH));
+            CopyMask(WorldBits(s->gw), &half, dstBits, &from, &part, &to);
+        } else if (masked) {
             CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
         } else {
             CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
@@ -1038,13 +1104,15 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
 
-    if (!gReady || !gSheet[which].ok) return;
+    const Sheet *s = &gSheet[which & ~SPRITE_FAINT];
+
+    if (!gReady || !s->ok) return;
     if (!gScreenInWork) {
         PlanSprite sprite;
         sprite.x = x;
         sprite.y = y;
-        sprite.w = (unsigned char)gSheet[which].cellW;
-        sprite.h = (unsigned char)gSheet[which].cellH;
+        sprite.w = (unsigned char)s->cellW;
+        sprite.h = (unsigned char)s->cellH;
         sprite.which = (unsigned char)which;
         sprite.col = (unsigned char)col;
         sprite.row = (unsigned char)row;
@@ -1260,11 +1328,13 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
                (short)(row * gGame.tileSize));
 }
 
-/* The classic blink is a gap: anim.c never leaves two slow frames empty. */
+/* Faint rather than gone, so the player can still be followed. */
 void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
                              short pose)
 {
-    (void)colour; (void)pixelX; (void)pixelY; (void)pose;
+    DrawSprite(SHEET_PLAYERS | SPRITE_FAINT, ART_PLAYER_COL(pose),
+               ART_PLAYER_ROW(colour & 3, pose), pixelX,
+               (short)(pixelY - gGame.tileSize / 2));
 }
 
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
@@ -1880,8 +1950,9 @@ static void DrawWins(short score, short top)
              (short)(top + 2), INTO_WINDOW);
 }
 
-/* What the player holds, under the name: lit is the glyph, unlit a dot. */
-static void DrawMarks(short marks, short x, short y)
+/* What the player holds, under the name: lit is the glyph, unlit a dot.
+ * pop: the shield was just won or lost, so its mark is shown inverted. */
+static void DrawMarks(short marks, int pop, short x, short y)
 {
     static const unsigned long kInk[3] = { 0x66CCFFUL, 0xFF9933UL, 0xFFFFFFUL };
     short unit = (short)(gGame.tileSize >= 32 ? 2 : 1);
@@ -1889,11 +1960,18 @@ static void DrawMarks(short marks, short x, short y)
 
     for (i = 0; i < 3; i++) {
         short gx = (short)(x + i * 10 * unit);
-        if (marks & (HUD_MARK_SHIELD << i)) {
+        int inverted = pop && i == 0;
+
+        if (inverted) {
             Ink(kInk[i], 0);
+            FillBox((short)(gx - unit), (short)(y - unit),
+                    (short)(gx + 8 * unit), (short)(y + 8 * unit));
+        }
+        if (marks & (HUD_MARK_SHIELD << i)) {
+            Ink(inverted ? 0x000000UL : kInk[i], inverted);
             DrawGlyph(i, gx, y, unit);
         } else {
-            Ink(0x666666UL, 0);
+            Ink(inverted ? 0x000000UL : 0x666666UL, inverted);
             FillBox((short)(gx + 3 * unit), (short)(y + 3 * unit),
                     (short)(gx + 4 * unit), (short)(y + 4 * unit));
         }
@@ -1938,7 +2016,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         NormalColours();
     }
     DrawWins(slot->score, top);
-    DrawMarks(slot->marks, (short)(x + t + 4), (short)(top + 3 + small));
+    DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4), (short)(top + 3 + small));
 
     stat[ART_POWER_BOMB] = slot->bombs;
     stat[ART_POWER_FLAME] = slot->range;
@@ -1959,7 +2037,7 @@ static int SlotSame(const HudSlot *a, const HudSlot *b)
         && a->colour == b->colour && a->isBot == b->isBot
         && a->score == b->score && a->bombs == b->bombs
         && a->range == b->range && a->speed == b->speed
-        && a->marks == b->marks
+        && a->marks == b->marks && (a->pop > 0) == (b->pop > 0)
         && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
         && a->lift[2] == b->lift[2]
         && strncmp(a->name, b->name, sizeof(a->name)) == 0;
