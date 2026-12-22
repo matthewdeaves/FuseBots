@@ -6,7 +6,7 @@
  * each time something is sent to it.
  */
 #include "net.h"
-#include "game.h"
+#include "app.h"
 #include "core.h"
 #include "net_wire.h"
 #include <peertalk.h>
@@ -24,7 +24,7 @@ static void OnUp(PT_Peer *peer, void *user)
 {
     (void)user;
     CLOG_INFO("Connected: %s", PT_PeerAddress(peer));
-    Session_PeerUp(PeerIp(peer), PT_PeerName(peer), (long)TickCount());
+    Session_PeerUp(PeerIp(peer), PT_PeerName(peer), App_Ticks());
 }
 
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
@@ -44,7 +44,7 @@ static void OnLost(PT_Peer *peer, void *user)
 static void OnMessage(PT_Peer *peer, const void *data, size_t len, void *user)
 {
     Session_Message(PeerIp(peer), (unsigned char)(long)user, data, (long)len,
-                    (long)TickCount());
+                    App_Ticks());
 }
 
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
@@ -91,7 +91,7 @@ void Net_Init(const char *playerName)
         /* no network: the game still plays against bots */
         CLOG_ERR("PT_Init failed: %d", (int)status);
         gPTCtx = NULL;
-        Session_Init(0, playerName, SpeedClass(), (unsigned long)TickCount());
+        Session_Init(0, playerName, SpeedClass(), (unsigned long)App_Ticks());
         return;
     }
 
@@ -101,7 +101,7 @@ void Net_Init(const char *playerName)
 #endif
 
     Session_Init(NetWire_ParseIp(PT_LocalAddress(gPTCtx)), playerName,
-                 SpeedClass(), (unsigned long)TickCount());
+                 SpeedClass(), (unsigned long)App_Ticks());
 
     /* 1..8 were protocol 6: heard only so an old version can be named */
     for (type = 1; type <= MSG_LAST; type++) {

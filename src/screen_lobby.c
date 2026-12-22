@@ -6,6 +6,7 @@
 #include "core.h"
 #include "tilemap.h"
 #include "input.h"
+#include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
 #include <stdio.h>
@@ -69,7 +70,7 @@ static void Change(int step)
     default:
         return;
     }
-    SOUND(SND_MENU_MOVE);
+    Sound_Post(SND_MENU_MOVE);
     Session_Changed();
 }
 
@@ -82,17 +83,17 @@ void Lobby_Update(void)
     }
     if (Input_WasKeyPressed(KEY_UP_ARROW)) {
         gRow = (short)((gRow + ROWS - 1) % ROWS);
-        SOUND(SND_MENU_MOVE);
+        Sound_Post(SND_MENU_MOVE);
     }
     if (Input_WasKeyPressed(KEY_DOWN_ARROW)) {
         gRow = (short)((gRow + 1) % ROWS);
-        SOUND(SND_MENU_MOVE);
+        Sound_Post(SND_MENU_MOVE);
     }
     if (Input_WasKeyPressed(KEY_LEFT_ARROW)) Change(-1);
     if (Input_WasKeyPressed(KEY_RIGHT_ARROW)) Change(1);
     if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE)) {
         gC->ready = (unsigned char)!gC->ready;
-        SOUND(SND_MENU_OK);
+        Sound_Post(SND_MENU_OK);
         Session_Changed();
     }
 }
@@ -165,7 +166,7 @@ static void Value(const View *v, int row, char *out)
     }
 }
 
-void Lobby_Draw(WindowPtr window)
+void Lobby_Draw(void)
 {
     View v;
     char value[24];
@@ -215,5 +216,5 @@ void Lobby_Draw(WindowPtr window)
                       v.soundOn ? "Return: ready  Esc: back  M: mute"
                                 : "Return: ready  Esc: back  M: sound",
                       UI_SMALL, UI_CENTRE, UI_DIM);
-    Renderer_EndScreenDraw(window);
+    Renderer_EndScreenDraw();
 }

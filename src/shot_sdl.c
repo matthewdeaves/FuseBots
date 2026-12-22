@@ -89,7 +89,7 @@ static void DrawStage(void)
 
     Renderer_EndSpriteDraw();
     StageHud();
-    Renderer_EndFrame(gGame.window);
+    Renderer_EndFrame();
 }
 
 static void DrawUi(void)
@@ -117,7 +117,7 @@ static void DrawUi(void)
         Renderer_DrawIcon((short)(mid - 200 + (i - ART_ICON_TROPHY) * 110),
                           630, i);
     }
-    Renderer_EndScreenDraw(gGame.window);
+    Renderer_EndScreenDraw();
 }
 
 int Shot_Frame(int *done)
@@ -144,7 +144,7 @@ int Shot_Frame(int *done)
 
     if (strcmp(screen, "loading") == 0) {
         Renderer_SaveScreenshot(path);
-        Screens_Draw(gGame.window);
+        Screens_Draw();
         *done = TRUE;
         return TRUE;
     }
@@ -167,7 +167,7 @@ int Shot_Frame(int *done)
     }
     /* wait for the round to start before counting frames */
     if (gC->ready && gC->phase < PHASE_PLAY) {
-        Screens_Draw(gGame.window);
+        Screens_Draw();
         return TRUE;
     }
     if (gC->phase == PHASE_PLAY && strcmp(screen, "game") != 0) {
@@ -180,7 +180,7 @@ int Shot_Frame(int *done)
         Screens_TransitionTo(gGame.currentScreen);
         Renderer_SaveScreenshot(path);
     }
-    Screens_Draw(gGame.window);
+    Screens_Draw();
     *done = last;
     return TRUE;
 }

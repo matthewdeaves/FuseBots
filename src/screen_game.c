@@ -219,7 +219,7 @@ static void UpdateHud(void)
     }
 }
 
-static void DrawField(WindowPtr window)
+static void DrawField(void)
 {
     int c, r, i, j, p, order[MAX_PLAYERS], n = 0;
     short theme = Map_Theme(gC->mMap);
@@ -286,7 +286,7 @@ static void DrawField(WindowPtr window)
     }
     Renderer_EndSpriteDraw();
     UpdateHud();
-    Renderer_EndFrame(window);
+    Renderer_EndFrame();
     gFull = FALSE;
 }
 
@@ -303,7 +303,7 @@ static void SlotName(int i, char *out)
             a->ip != gC->myIp ? "" : a->localIdx ? " (you 2)" : " (you)");
 }
 
-static void DrawCard(WindowPtr window)
+static void DrawCard(void)
 {
     int over = gC->phase == PHASE_MATCH;
     short w = gGame.winWidth, h = gGame.winHeight;
@@ -371,19 +371,19 @@ static void DrawCard(WindowPtr window)
     Renderer_DrawText((short)(w / 2),
                       (short)(h - Renderer_LineHeight(UI_SMALL) * 2),
                       "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
-    Renderer_EndScreenDraw(window);
+    Renderer_EndScreenDraw();
 }
 
-void Game_Draw(WindowPtr window)
+void Game_Draw(void)
 {
     /* the field stays up for the winner's pose, then the card */
     if (gC->phase == PHASE_MATCH ||
         (gC->phase == PHASE_SCORE &&
          gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)) {
-        DrawCard(window);
+        DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {
         gCardShown = -1;
-        DrawField(window);
+        DrawField();
     }
 }

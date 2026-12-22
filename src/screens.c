@@ -5,12 +5,10 @@
 #include "screens.h"
 #include "core.h"
 #include "input.h"
+#include "sound.h"
 #include <clog.h>
-#ifdef BT_POSIX
 #include <stdlib.h>
-#include <stdio.h>
 #include <string.h>
-#endif
 
 static short gMusic = -1;
 static unsigned short gLoggedRound = 0;
@@ -63,7 +61,6 @@ static void LogResult(void)
               gC->a[2].kind, gC->a[3].kind);
 }
 
-#ifdef BT_POSIX
 /* BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1": play one
  * match unattended with the bot brain at the controls, then quit. */
 static int AutoValue(const char *env, const char *key, int fallback)
@@ -82,7 +79,7 @@ static void Autoplay(void)
     int i, n = 1;
 
     if (!looked) {
-        env = getenv("BT_AUTOPLAY");
+        env = App_Autoplay();
         looked = 1;
     }
     if (!env || gGame.currentScreen == SCREEN_LOADING) return;
@@ -95,14 +92,14 @@ static void Autoplay(void)
         gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
         Session_EnterLobby();
         Screens_TransitionTo(SCREEN_LOBBY);
-        lobbyAt = TickCount();
+        lobbyAt = App_Ticks();
     }
     if (gC->phase == PHASE_LOBBY && !played && !gC->ready) {
         for (i = 0; i < MAX_PEERS; i++) {
             if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
         }
         if (n >= AutoValue(env, "machines", 1) &&
-            TickCount() - lobbyAt >= 120) {
+            App_Ticks() - lobbyAt >= 120) {
             gC->ready = 1;
             Session_Changed();
         }
@@ -110,13 +107,12 @@ static void Autoplay(void)
     if (gC->phase >= PHASE_WAIT) played = 1;
     if (played && (gC->phase == PHASE_MATCH || gC->phase == PHASE_LOBBY) &&
         !doneAt)
-        doneAt = TickCount();
-    if (doneAt && TickCount() - doneAt >= 180) {
+        doneAt = App_Ticks();
+    if (doneAt && App_Ticks() - doneAt >= 180) {
         CLOG_INFO("AUTOPLAY done");
         Game_RequestQuit();
     }
 }
-#endif
 
 /* The session decides which of lobby and field we are looking at. */
 static void FollowSession(void)
@@ -132,12 +128,14 @@ static void FollowSession(void)
 
 static void Sounds(void)
 {
+    static const short kSound[EV_COUNT] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
+        SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY };
     short i, track;
 
-    for (i = 0; i < SND_COUNT; i++) {
-        if (gC->sounds & (1 << i)) Sound_Post(i);
+    for (i = 0; i < EV_COUNT; i++) {
+        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
     }
-    gC->sounds = 0;
+    gC->events = 0;
     track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
                     gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
                         ? MUS_GAME : MUS_TITLE);
@@ -156,21 +154,19 @@ void Screens_Update(void)
     case SCREEN_GAME:    Game_Update();    break;
     }
 
-#ifdef BT_POSIX
     Autoplay();
-#endif
-    Session_Tick((long)TickCount(), gGame.deltaTicks);
+    Session_Tick(App_Ticks(), gGame.deltaTicks);
     LogResult();
     FollowSession();
     Sounds();
 }
 
-void Screens_Draw(WindowPtr window)
+void Screens_Draw(void)
 {
     switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Draw(window); break;
-    case SCREEN_MENU:    Menu_Draw(window);    break;
-    case SCREEN_LOBBY:   Lobby_Draw(window);   break;
-    case SCREEN_GAME:    Game_Draw(window);    break;
+    case SCREEN_LOADING: Loading_Draw(); break;
+    case SCREEN_MENU:    Menu_Draw();    break;
+    case SCREEN_LOBBY:   Lobby_Draw();   break;
+    case SCREEN_GAME:    Game_Draw();    break;
     }
 }

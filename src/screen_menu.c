@@ -4,6 +4,7 @@
 #include "screens.h"
 #include "core.h"
 #include "input.h"
+#include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
 
@@ -23,10 +24,10 @@ void Menu_Update(void)
         Input_WasKeyPressed(KEY_DOWN_ARROW)) {
         gSelection = (short)(1 - gSelection);
         gDirty = TRUE;
-        SOUND(SND_MENU_MOVE);
+        Sound_Post(SND_MENU_MOVE);
     }
     if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE)) {
-        SOUND(SND_MENU_OK);
+        Sound_Post(SND_MENU_OK);
         if (gSelection == 0) {
             Session_EnterLobby();
             Screens_TransitionTo(SCREEN_LOBBY);
@@ -36,7 +37,7 @@ void Menu_Update(void)
     }
 }
 
-void Menu_Draw(WindowPtr window)
+void Menu_Draw(void)
 {
     short cx = (short)(gGame.winWidth / 2);
     short h = gGame.winHeight;
@@ -60,5 +61,5 @@ void Menu_Draw(WindowPtr window)
                       (short)(h - Renderer_LineHeight(UI_SMALL) * 2),
                       Sound_IsEnabled() ? "M: sound on" : "M: sound off",
                       UI_SMALL, UI_CENTRE, UI_DIM);
-    Renderer_EndScreenDraw(window);
+    Renderer_EndScreenDraw();
 }

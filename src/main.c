@@ -285,7 +285,7 @@ static void HandleEvent(EventRecord *event)
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
         BeginUpdate(whichWindow);
-        Renderer_BlitToWindow(gGame.window);
+        Renderer_BlitToWindow();
         EndUpdate(whichWindow);
         break;
     }
@@ -340,7 +340,7 @@ static void MainLoop(void)
             }
 
             Screens_Update();
-            Screens_Draw(gGame.window);
+            Screens_Draw();
 
             /* FPS counting: update every second (60 ticks) */
             gFPSFrameCount++;
@@ -383,37 +383,21 @@ static void MainLoop(void)
  */
 static void InitGameState(void)
 {
-    short i;
-
     gGame.currentScreen = SCREEN_LOADING;
-    gGame.numPlayers = 0;
-    gGame.localPlayerID = -1;
-    gGame.numActiveBombs = 0;
-    gGame.gameRunning = FALSE;
-    gGame.roundStartTick = 0;
-    gGame.gameStartReceived = FALSE;
     gGame.deltaTicks = FRAME_TICKS;
     gGame.showFPS = FALSE;
     gGame.fpsValue = 0;
-    Win_RoundEndClear(&gGame.roundEnd);
-    gGame.disconnectGraceStart = 0;
     gGame.heapCheckTimer = 0;
+}
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        gGame.players[i].active = FALSE;
-        gGame.players[i].alive = FALSE;
-        gGame.players[i].playerID = (unsigned char)i;
-        gGame.players[i].bombsAvailable = 1;
-        gGame.players[i].stats.bombsMax = 1;
-        gGame.players[i].stats.bombRange = 1;
-        gGame.players[i].stats.speedTicks = 12;
-        gGame.players[i].peer = NULL;
-        gGame.players[i].passThroughBombIdx = -1;
-    }
+long App_Ticks(void)
+{
+    return (long)TickCount();
+}
 
-    for (i = 0; i < MAX_BOMBS; i++) {
-        gGame.bombs[i].active = FALSE;
-    }
+const char *App_Autoplay(void)
+{
+    return NULL;    /* no environment on a classic Mac */
 }
 
 /* ---- Entry Point ---- */

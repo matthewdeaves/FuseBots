@@ -322,7 +322,7 @@ static void EnterResult(void)
     gC->haveResult = 1;
     gC->phase = PHASE_SCORE;
     gC->phaseStart = gC->now;
-    SOUND(gC->winner == WINNER_DRAW ? SND_DRAW : SND_ROUND_WIN);
+    EVENT(gC->winner == WINNER_DRAW ? EV_DRAW : EV_ROUND_WIN);
 }
 
 static int ActorsStaying(void)
@@ -1083,7 +1083,7 @@ void Session_Tick(long now, short dt)
         if (AllReady() || now - gC->phaseStart >= READY_TIMEOUT_TICKS) {
             gC->phase = PHASE_PLAY;
             gC->playStart = gC->closeAt = now;
-            SOUND(SND_ROUND_START);
+            EVENT(EV_ROUND_START);
         }
         Round_Tick(dt);
         break;

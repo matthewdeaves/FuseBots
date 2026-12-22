@@ -13,7 +13,6 @@
 #define CORE_H
 
 #include "coredefs.h"
-#include "sound.h"
 
 #define BT_PROTOCOL_VERSION 7
 
@@ -59,6 +58,10 @@ enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
 enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED };
 
 #define WINNER_DRAW 0xFF
+
+/* What happened, for the screens to turn into sound and animation. */
+enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
+       EV_ROUND_WIN, EV_DRAW, EV_HURRY, EV_COUNT };
 
 /* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
@@ -179,7 +182,7 @@ typedef struct {
     signed char   inDx[2], inDy[2];
     unsigned char inBomb[2];
 
-    unsigned short sounds;       /* bit per SND_*, drained by the screens */
+    unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 
     Bot           bot[MAX_PLAYERS];
@@ -241,6 +244,6 @@ void Bot_Plan(void);             /* one slice of the current search */
 
 #define MASK_GET(m, i) (((m)[(i) >> 3] >> ((i) & 7)) & 1)
 #define MASK_SET(m, i) ((m)[(i) >> 3] |= (unsigned char)(1 << ((i) & 7)))
-#define SOUND(s)       (gC->sounds |= (unsigned short)(1 << (s)))
+#define EVENT(e)       (gC->events |= (unsigned short)(1 << (e)))
 
 #endif /* CORE_H */

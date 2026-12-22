@@ -89,7 +89,6 @@ set(GAME_SOURCES
     src/input.c
     src/net.c
     src/net_wire.c
-    src/wincond.c
     src/sound_mac.c
 )
 

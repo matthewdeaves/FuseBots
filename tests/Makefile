@@ -40,6 +40,11 @@ check: $(BINS)
 	for t in $(BINS); do \
 	  ./$$t || fail=1; \
 	done; \
+	if command -v python3 >/dev/null 2>&1; then \
+	  python3 check_layers.py || fail=1; \
+	else \
+	  echo "skipping check_layers.py (needs python3)"; \
+	fi; \
 	if command -v python3 >/dev/null 2>&1 && command -v magick >/dev/null 2>&1; then \
 	  python3 test_png2pict.py || fail=1; \
 	else \

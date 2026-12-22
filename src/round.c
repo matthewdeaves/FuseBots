@@ -199,7 +199,7 @@ void Round_Kill(int slot)
     a->alive = 0;
     a->moving = 0;
     a->deathT = DEATH_TICKS;
-    SOUND(SND_DEATH);
+    EVENT(EV_DEATH);
 }
 
 void Round_SlotGone(int slot)
@@ -293,7 +293,7 @@ void Round_AddBomb(int id, int col, int row, int range)
         if (gC->a[i].kind != KIND_NONE && Overlaps(&gC->a[i], col, row, 0))
             gC->a[i].passMask |= 1UL << id;
     }
-    SOUND(SND_PLACE);
+    EVENT(EV_PLACE);
 }
 
 static void TryPlaceBomb(int slot)
@@ -386,7 +386,7 @@ void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
     }
     for (i = 0; i < nblocks && i < 4; i++)
         Round_Destroy(blocks[i * 2], blocks[i * 2 + 1]);
-    SOUND(SND_EXPLODE);
+    EVENT(EV_EXPLODE);
 }
 
 /* Referee: blow up every bomb whose fuse ran out, and every bomb those
@@ -485,7 +485,7 @@ void Round_Grant(int slot, int col, int row)
     if (type == PW_FLAME && a->range < RANGE_MAX) a->range++;
     else if (type == PW_BOMB && a->bombsMax < BOMBS_MAX) a->bombsMax++;
     else if (type == PW_SPEED && a->speed < SPEED_MAX) a->speed++;
-    if (type != PW_NONE) SOUND(SND_PICKUP);
+    if (type != PW_NONE) EVENT(EV_PICKUP);
 }
 
 int Round_RefGrant(int slot, int col, int row)
@@ -616,7 +616,7 @@ static void RefereeClose(void)
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
         gC->closed >= Map_CloseCount() || gC->now - gC->closeAt < CLOSE_TICKS)
         return;
-    if (gC->closed == 0) SOUND(SND_HURRY);
+    if (gC->closed == 0) EVENT(EV_HURRY);
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
     Session_SendSync(0);

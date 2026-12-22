@@ -1,0 +1,65 @@
+/*
+ * app.h -- What the screens may know about the application: the screen they
+ * are on, the window's measurements, key codes and the clock. Plain C, no
+ * Toolbox. The platform main file defines gGame and the App_ functions.
+ */
+#ifndef APP_H
+#define APP_H
+
+#include "coredefs.h"
+
+#ifndef TRUE
+#define TRUE    1
+#define FALSE   0
+#endif
+
+/* ---- Key Codes (hardware scan codes for GetKeys) ---- */
+/* Source: Black Art of Macintosh Game Programming, p.87 */
+#define KEY_UP_ARROW    0x7E
+#define KEY_DOWN_ARROW  0x7D
+#define KEY_LEFT_ARROW  0x7B
+#define KEY_RIGHT_ARROW 0x7C
+#define KEY_SPACE       0x31
+#define KEY_RETURN      0x24
+#define KEY_ESCAPE      0x35
+#define KEY_Q           0x0C
+#define KEY_F           0x03
+#define KEY_W           0x0D
+#define KEY_A           0x00
+#define KEY_S           0x01
+#define KEY_D           0x02
+#define KEY_TAB         0x30
+#define KEY_M           0x2E    /* sound on/off */
+
+typedef enum {
+    SCREEN_LOADING,
+    SCREEN_MENU,
+    SCREEN_LOBBY,
+    SCREEN_GAME
+} ScreenState;
+
+typedef struct {
+    ScreenState     currentScreen;
+    short           tileSize;
+    short           playWidth;
+    short           playHeight;
+    short           winWidth;       /* field plus side panel, game pixels */
+    short           winHeight;
+    int             isMacSE;
+    short           deltaTicks;     /* actual elapsed ticks since last frame */
+    int             showFPS;
+    short           fpsValue;
+    long            heapCheckTimer; /* ticks since last periodic heap check */
+    void            *window;        /* the platform's window */
+} GameState;
+
+extern GameState gGame;
+
+/* Request clean quit (sets main loop flag; do NOT call ExitToShell directly) */
+void Game_RequestQuit(void);
+
+long App_Ticks(void);               /* 60ths of a second */
+/* The unattended-play description (BT_AUTOPLAY), or NULL. */
+const char *App_Autoplay(void);
+
+#endif /* APP_H */
