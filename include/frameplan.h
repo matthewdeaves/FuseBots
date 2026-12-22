@@ -19,6 +19,11 @@ typedef struct {
     unsigned char which, col, row;  /* sheet and cell: what it looks like */
 } PlanSprite;
 
+/* The tiles a sprite touches; r0 > r1 or c0 > c1 when none. */
+typedef struct {
+    unsigned char c0, r0, c1, r1;
+} PlanSpan;
+
 typedef struct {
     short cols, rows, tile;
     unsigned char dirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* restore and show */
@@ -28,6 +33,7 @@ typedef struct {
     short count, prevCount;
     short now;                      /* which list is this frame's */
     PlanSprite list[2][PLAN_SPRITES];
+    PlanSpan span[2][PLAN_SPRITES];     /* of list, worked out once */
     unsigned char draw[PLAN_SPRITES];   /* after Plan_Resolve */
 } FramePlan;
 

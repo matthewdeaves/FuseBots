@@ -327,7 +327,7 @@ static int SendReport(void)
 #ifndef BT_CARBON
     short ref;
 
-    if (FSOpen("\pout", 0, &ref) != noErr) return 0;
+    if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return 0;
     return WriteReport(ref);
 #else
     return 0;

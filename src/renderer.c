@@ -2588,7 +2588,7 @@ void Renderer_Init(void *window)
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
-    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 13 KB */
+    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 17 KB */
     if (gPlan == NULL) Fatal("no memory for the frame plan");
 
     freeBefore = FreeMem();

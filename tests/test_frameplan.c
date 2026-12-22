@@ -34,6 +34,87 @@ static void Paint(unsigned short pic[H][W], const PlanSprite *q)
         }
 }
 
+/* Plan_Resolve as it was first written, dividing and searching: the answer
+ * the faster one must give. */
+typedef struct { int c0, r0, c1, r1; } RefSpan;
+
+static int RefTiles(const PlanSprite *q, RefSpan *s)
+{
+    int l = q->x, t = q->y, r = q->x + q->w, b = q->y + q->h;
+
+    if (r <= 0 || b <= 0 || r <= l || b <= t) return 0;
+    s->c0 = l > 0 ? l / plan.tile : 0;
+    s->r0 = t > 0 ? t / plan.tile : 0;
+    s->c1 = (r - 1) / plan.tile;
+    s->r1 = (b - 1) / plan.tile;
+    if (s->c1 >= plan.cols) s->c1 = plan.cols - 1;
+    if (s->r1 >= plan.rows) s->r1 = plan.rows - 1;
+    return s->c0 <= s->c1 && s->r0 <= s->r1;
+}
+
+static void RefMark(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
+                    const PlanSprite *q)
+{
+    RefSpan s;
+    int c, r;
+
+    if (!RefTiles(q, &s)) return;
+    for (r = s.r0; r <= s.r1; r++)
+        for (c = s.c0; c <= s.c1; c++) d[r][c] = 1;
+}
+
+static void RefResolve(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
+                       unsigned char *draw)
+{
+    const PlanSprite *cur = plan.list[plan.now];
+    const PlanSprite *prev = plan.list[plan.now ^ 1];
+    int i, j, c, r, again, dirty, next = 0;
+    RefSpan s;
+
+    for (i = 0; i < plan.count; i++) {
+        j = next;
+        while (j < plan.prevCount
+               && !(cur[i].x == prev[j].x && cur[i].y == prev[j].y
+                    && cur[i].col == prev[j].col && cur[i].row == prev[j].row
+                    && cur[i].which == prev[j].which
+                    && cur[i].w == prev[j].w && cur[i].h == prev[j].h)) j++;
+        if (j < plan.prevCount) {
+            while (next < j) RefMark(d, &prev[next++]);
+            next++;
+            draw[i] = 0;
+        } else {
+            RefMark(d, &cur[i]);
+            draw[i] = 1;
+        }
+    }
+    while (next < plan.prevCount) RefMark(d, &prev[next++]);
+    do {
+        again = 0;
+        for (i = 0; i < plan.count; i++) {
+            if (draw[i] || !RefTiles(&cur[i], &s)) continue;
+            dirty = 0;
+            for (r = s.r0; r <= s.r1; r++)
+                for (c = s.c0; c <= s.c1; c++) dirty |= d[r][c];
+            if (!dirty) continue;
+            draw[i] = 1;
+            RefMark(d, &cur[i]);
+            again = 1;
+        }
+    } while (again);
+}
+
+static void Resolve(void)
+{
+    static unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS];
+    static unsigned char draw[PLAN_SPRITES];
+
+    memcpy(d, plan.dirty, sizeof(d));
+    RefResolve(d, draw);
+    Plan_Resolve(&plan);
+    CHECK(memcmp(d, plan.dirty, sizeof(d)) == 0);
+    CHECK(memcmp(draw, plan.draw, (size_t)plan.count) == 0);
+}
+
 /* A frame up to the moment it is shown. */
 static void Draw(PlanSprite *s, int n, int *drawn)
 {
@@ -52,7 +133,7 @@ static void Draw(PlanSprite *s, int n, int *drawn)
             p.row = (unsigned char)s[i].row;
             Plan_Add(&plan, &p);
         }
-    Plan_Resolve(&plan);
+    Resolve();
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
             if (plan.dirty[y / TILE][x / TILE]) work[y][x] = 0;
@@ -235,6 +316,44 @@ static void TestBubble(void)
     CHECK(drawn == 0);
 }
 
+/* Long lists, many alike, some off the field or empty, at each tile size. */
+static void TestCrowd(int tile)
+{
+    static PlanSprite s[PLAN_SPRITES];
+    int n = 0, f, i, k;
+    PlanSprite p;
+
+    memset(&plan, 0, sizeof(plan));
+    plan.cols = COLS;
+    plan.rows = ROWS;
+    plan.tile = (short)tile;
+    Plan_Reset(&plan);
+    for (f = 0; f < 3000; f++) {
+        int most = f % 500 < 50 ? PLAN_SPRITES : 60;
+        for (k = rand() % 8; k >= 0; k--) {
+            i = n ? rand() % n : 0;
+            memset(&p, 0, sizeof(p));
+            p.x = (short)(rand() % (COLS * tile + 80) - 40);
+            p.y = (short)(rand() % (ROWS * tile + 80) - 40);
+            p.w = (unsigned char)(rand() % 20 ? tile : 0);
+            p.h = (unsigned char)(rand() % 20 ? tile * 3 / 2 : 0);
+            p.col = (unsigned char)(rand() % 3);
+            switch (rand() % 5) {
+            case 0: if (n < most) s[n++] = p; break;
+            case 1: if (n) s[n] = s[i], n += n < most - 1; break;
+            case 2: if (n) s[i] = s[--n]; break;
+            case 3: if (n) s[i] = p; break;
+            default: if (n) s[i].col = p.col; break;
+            }
+        }
+        if (n > most) n = most;
+        Plan_Begin(&plan);
+        for (i = 0; i < n; i++) Plan_Add(&plan, &s[i]);
+        Resolve();
+        Plan_End(&plan);
+    }
+}
+
 static void TestCover(void)
 {
     int r, c;
@@ -269,6 +388,9 @@ int main(void)
     TestBanner();
     TestBubble();
     TestCover();
+    TestCrowd(16);
+    TestCrowd(TILE);
+    TestCrowd(32);
     printf("test_frameplan: %ld checks, %ld failures\n", checks, failed);
     return failed != 0;
 }
