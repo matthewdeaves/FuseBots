@@ -322,6 +322,7 @@ static void TestShield(void)
     for (k = 0; k < 3; k++) {
         Setup(ANIM_TIER_FULL);
         c.a[0].shields = c.a[0].broken = 1;
+        c.round++;      /* broken before we were watching */
         Anim_Tick(&c, 1);
         CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "an old break is not replayed");
         c.a[0].shields = c.a[0].broken = 2;
