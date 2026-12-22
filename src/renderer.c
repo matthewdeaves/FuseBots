@@ -1096,83 +1096,104 @@ static int LogSprite(short x, short y, short w, short h)
     return TRUE;
 }
 
+/* One cell of a sheet, resolved: what DrawCell hands to either tier. */
+typedef struct {
+    Sheet *s;
+    short col, row, skip, h, into, faint;
+} CellPick;
+
+#ifndef BT_CARBON
+/* 1-bit: the blitter, into one of the two buffers. */
+static void DrawCell1(const CellPick *p, short x, short y)
+{
+    const Sheet *s = p->s;
+    int background = (p->into == INTO_BACKGROUND);
+    Blit1Surf surf;
+    Blit1Src cell;
+    BitMap *bm = background ? &gBgBits : &gWorkBits;
+    long offset = (long)p->row * s->cellH * s->rowWords
+                  + p->col * (BLIT1_PITCH / 16)
+                  + (long)p->skip * s->rowWords;
+
+    surf.base = (unsigned short *)bm->baseAddr;
+    surf.rowWords = (short)(bm->rowBytes / 2);
+    surf.width = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
+    surf.height = (p->into == INTO_WINDOW) ? gGame.winHeight
+                                           : gGame.playHeight;
+    cell.bits = s->bits + offset;
+    cell.mask = background ? NULL : s->mask + offset;
+    cell.rowWords = s->rowWords;
+    cell.w = s->cellW;
+    cell.h = p->h;
+    if (p->faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
+        && cell.h <= FAINT_ROWS) {
+        FaintCell1(&cell);
+    }
+    Blit1_Cell(&surf, x, y, &cell);
+}
+#endif
+
+/* Colour: CopyBits and CopyMask from the sheet's world. */
+static void DrawCellColour(const CellPick *p, short x, short y)
+{
+    Sheet *s = p->s;
+    int masked = (p->into != INTO_BACKGROUND);
+    CellClip c;
+    Rect from, to;
+    BitMap *dstBits = WorldBits(masked ? gWorkWorld : gBgWorld);
+
+    c.dx = x;
+    c.dy = y;
+    c.sx = (short)(p->col * s->cellW);
+    c.sy = (short)(p->row * s->cellH + p->skip);
+    c.w = s->cellW;
+    c.h = p->h;
+    if (!Clip_Cell(&c,
+                   (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth,
+                   (p->into == INTO_WINDOW) ? gGame.winHeight
+                                            : gGame.playHeight)) return;
+    SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
+    SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
+    if (masked && p->faint && (s->cellW & 7) == 0
+        && s->cellW <= FAINT_BYTES * 8 && s->cellH <= FAINT_ROWS) {
+        BitMap half;
+        Rect part = from;
+
+        FaintMask(s, p->col, p->row, &half);
+        OffsetRect(&part, (short)(-p->col * s->cellW),
+                   (short)(-p->row * s->cellH));
+        CopyMask(WorldBits(s->gw), &half, dstBits, &from, &part, &to);
+    } else if (masked) {
+        CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
+    } else {
+        CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
+    }
+}
+
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
-    int background = (into == INTO_BACKGROUND);
-    int masked = !background;
-    short boundW = (into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
-    short boundH = (into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
-    int faint = (which & SPRITE_FAINT) != 0;
+    CellPick p;
     int low = (which & SPRITE_LOW) != 0;
-    short skip, h;
-    Sheet *s;
 
+    p.into = into;
+    p.faint = (which & SPRITE_FAINT) != 0;
     which = (short)(which & ~SPRITE_FLAGS);
-    s = &gSheet[which];
-    if (!s->ok) return;
-    skip = (short)(low ? LOW_SKIP(s->cellH) : 0);
-    h = (short)(s->cellH - skip);      /* y is the top of what is drawn */
-    if (col < 0 || col >= kSheetCols[which]) col = 0;
-    if (row < 0 || row >= kSheetRows[which]) row = 0;
+    p.s = &gSheet[which];
+    if (!p.s->ok) return;
+    p.skip = (short)(low ? LOW_SKIP(p.s->cellH) : 0);
+    p.h = (short)(p.s->cellH - p.skip);    /* y is the top of what is drawn */
+    p.col = (col < 0 || col >= kSheetCols[which]) ? 0 : col;
+    p.row = (row < 0 || row >= kSheetRows[which]) ? 0 : row;
     if (into == INTO_WINDOW && gScreenInWork
-        && !LogSprite(x, y, s->cellW, h)) return;
-
+        && !LogSprite(x, y, p.s->cellW, p.h)) return;
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        Blit1Surf surf;
-        Blit1Src cell;
-        BitMap *bm = background ? &gBgBits : &gWorkBits;
-        long offset = (long)row * s->cellH * s->rowWords
-                      + col * (BLIT1_PITCH / 16)
-                      + (long)skip * s->rowWords;
-
-        surf.base = (unsigned short *)bm->baseAddr;
-        surf.rowWords = (short)(bm->rowBytes / 2);
-        surf.width = boundW;
-        surf.height = boundH;
-        cell.bits = s->bits + offset;
-        cell.mask = masked ? s->mask + offset : NULL;
-        cell.rowWords = s->rowWords;
-        cell.w = s->cellW;
-        cell.h = h;
-        if (faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
-            && cell.h <= FAINT_ROWS) {
-            FaintCell1(&cell);
-        }
-        Blit1_Cell(&surf, x, y, &cell);
+        DrawCell1(&p, x, y);
         return;
     }
 #endif
-    {
-        CellClip c;
-        Rect from, to;
-        BitMap *dstBits = WorldBits(background ? gBgWorld : gWorkWorld);
-
-        c.dx = x;
-        c.dy = y;
-        c.sx = (short)(col * s->cellW);
-        c.sy = (short)(row * s->cellH + skip);
-        c.w = s->cellW;
-        c.h = h;
-        if (!Clip_Cell(&c, boundW, boundH)) return;
-        SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
-        SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
-        if (masked && faint && (s->cellW & 7) == 0
-            && s->cellW <= FAINT_BYTES * 8 && s->cellH <= FAINT_ROWS) {
-            BitMap half;
-            Rect part = from;
-
-            FaintMask(s, col, row, &half);
-            OffsetRect(&part, (short)(-col * s->cellW),
-                       (short)(-row * s->cellH));
-            CopyMask(WorldBits(s->gw), &half, dstBits, &from, &part, &to);
-        } else if (masked) {
-            CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
-        } else {
-            CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
-        }
-    }
+    DrawCellColour(&p, x, y);
 }
 
 /* A sprite over the field, collected until Plan_Resolve, or anywhere on a
@@ -1366,22 +1387,6 @@ static int LoadBig(void)
     return s->ok;
 }
 
-/* The big sheet's column for a player pose, or -1: it has idle and winning
- * poses only. */
-static short BigColumn(short pose)
-{
-    /* the dance has six poses, the big jump four */
-    static const unsigned char kJump[ART_WIN_FRAMES] = { 0, 1, 2, 2, 3, 0 };
-
-    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES) {
-        short f = (short)(pose - ART_POSE_IDLE);
-        return (short)(ART_BIG_IDLE + (f < ART_BIG_IDLE_FRAMES ? f : 0));
-    }
-    if (pose >= ART_POSE_WIN && pose < ART_POSE_WIN + ART_WIN_FRAMES)
-        return (short)(ART_BIG_WIN + kJump[pose - ART_POSE_WIN]);
-    return (short)(pose == ART_POSE_STAND(DIR_DOWN) ? ART_BIG_IDLE : -1);
-}
-
 /* The work buffer holds a menu or nothing: make it a game frame again. */
 static void EnterGameFrame(void)
 {
@@ -1462,7 +1467,8 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times)
 {
     short t = gGame.tileSize;
-    short col = (short)(Renderer_ActorScale(times) > 1 ? BigColumn(pose) : -1);
+    short col = (short)(Renderer_ActorScale(times) > 1
+                        ? Renderer_BigColumn(pose) : -1);
 
     if (col < 0) {
         Renderer_DrawActor(colour, (short)(cx - t / 2), (short)(bottom - t),
@@ -1481,9 +1487,7 @@ short Renderer_ActorScale(short times)
                    ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
-/* To fill in: draw Renderer_BigColumn(pose) of PICT 310 (SE: 419, mask 418)
- * in Renderer_DrawActorBig, and have Renderer_ActorScale answer
- * ART_BIG_SCALE_CLASSIC there. No spotlight on this tier. */
+/* No spotlight on the classic tiers. */
 void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
 {
     (void)cx;

@@ -511,16 +511,17 @@ static void CardFooter(int over)
 /* Where the confetti is now; -1 if there is too much to track. */
 static short PieceRects(UiRect *out)
 {
-    short x, y, i, h = Renderer_LineHeight(UI_NORMAL);
+    short x, y, turn, i, unit = (short)(gGame.tileSize / 8);
 
-    for (i = 0; Anim_Confetti(i, &x, &y); i++) {
+    for (i = 0; Anim_Confetti(i, &x, &y, &turn); i++) {
         if (i == PIECES_MAX) return -1;
         x = (short)((long)x * gGame.winWidth / 1000);
         y = (short)((long)y * gGame.winHeight / 1000);
-        out[i].left = (short)(x - h / 2);
-        out[i].right = (short)(x + h / 2);
-        out[i].top = (short)(y - 2);
-        out[i].bottom = (short)(y + h + 2);
+        /* the largest slip CardConfetti draws there */
+        out[i].left = (short)(x - unit - 1);
+        out[i].right = (short)(x + unit + 1);
+        out[i].top = y;
+        out[i].bottom = (short)(y + unit * 3);
     }
     return i;
 }
@@ -538,6 +539,28 @@ static void ColumnRect(short i, short players, UiRect *out)
     out->right = (short)(left + column);
     out->top = (short)(gGame.winHeight / 4);
     out->bottom = gGame.winHeight;
+}
+
+/* The players' columns that differ from the card shown, as rects. */
+static short ColumnChanges(const Card *now, short players, short winner,
+                           UiRect *out)
+{
+    short i, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        int mine = winner == i && (now->dance != gCard.dance ||
+                                   now->trophy != gCard.trophy);
+
+        if (gC->a[i].kind == KIND_NONE) continue;
+        if (mine || now->score[i] != gCard.score[i] ||
+            now->lift[i] != gCard.lift[i]) {
+            ColumnRect(i, players, &out[n]);
+            if (mine && now->trophy != gCard.trophy)
+                out[n].top = 0;         /* it drops from the very top */
+            n++;
+        }
+    }
+    return n;
 }
 
 /*
@@ -566,20 +589,7 @@ static short CardChanges(const Card *now, short players, short winner,
     }
     if (!gCardShown || pieces < 0 || wasCount < 0 ||
         memcmp(&same, &gCard, sizeof(same)) != 0) return 0;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        int mine = winner == i && (now->dance != gCard.dance ||
-                                   now->trophy != gCard.trophy);
-
-        if (gC->a[i].kind == KIND_NONE) continue;
-        if (mine || now->score[i] != gCard.score[i] ||
-            now->lift[i] != gCard.lift[i]) {
-            ColumnRect(i, players, &out[n]);
-            if (mine && now->trophy != gCard.trophy)
-                out[n].top = 0;         /* it drops from the very top */
-            n++;
-        }
-    }
-    return n;
+    return (short)(n + ColumnChanges(now, players, winner, &out[n]));
 }
 
 static void DrawCard(void)

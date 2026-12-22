@@ -15,6 +15,9 @@
 #include "sound.h"
 #include "artdefs.h"
 #include "bt_profile.h"
+#ifdef BT_PROFILE
+#include "core.h"
+#endif
 #include <clog.h>
 #ifndef BT_CARBON
 #include <Gestalt.h>
@@ -476,9 +479,11 @@ static void MainLoop(void)
     gLastFrameTick = TickCount();
 
     while (!gQuitting) {
+        PROF_BEGIN(PROF_EVENTS);
         if (WaitNextEvent(everyEvent, &event, kEventSleep, NULL)) {
             HandleEvent(&event);
         }
+        PROF_END(PROF_EVENTS);
 
         PROF_BEGIN(PROF_NET);
         Net_Poll();
@@ -618,7 +623,12 @@ int main(void)
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
+#ifdef BT_PROFILE
+    /* the benchmark is offline, and the same on every machine */
+    Session_Init(0, "FuseBots", 0, BENCH_SEED);
+#else
     Net_Init("FuseBots");
+#endif
 
     Screens_Init();
 

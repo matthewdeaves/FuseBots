@@ -2,11 +2,14 @@
  * bt_profile.h -- Per-phase frame timing (notes/performance.md). Build with
  * -DFUSEBOTS_PROFILE=ON, or PROFILE=1 for the SDL scripts. Such a build plays
  * one fixed four-player round by itself, logs the figures as warnings and
- * quits. Compiles to nothing otherwise. Code is in profile.c; each platform
- * supplies only Prof_Clock.
+ * quits. Compiles to nothing otherwise. Code is in profile.c, or in bench.c on
+ * the classic Macs (report on screen and in a file); each platform supplies
+ * only Prof_Clock.
  */
 #ifndef BT_PROFILE_H
 #define BT_PROFILE_H
+
+#define BENCH_SEED   12345UL   /* the classic build's session seed */
 
 #define PROF_NET      0   /* Net_Poll */
 #define PROF_INPUT    1   /* Input_Poll, Sound_Idle */
@@ -17,7 +20,8 @@
 #define PROF_RESTORE  6   /* background to work buffer (classic) */
 #define PROF_SPRITES  7   /* (classic) */
 #define PROF_HUD      8   /* (classic) */
-#define PROF_PHASES   9
+#define PROF_EVENTS   9   /* WaitNextEvent and what it brings (classic) */
+#define PROF_PHASES   10
 
 #ifdef BT_PROFILE
 void Prof_Begin(short phase);
