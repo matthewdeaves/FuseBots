@@ -1443,20 +1443,7 @@ void Renderer_EndFrame(void)
 
 #define IRIS_BAND 8     /* rows painted at a time on the colour tier */
 
-/* A square on the 1-bit tier (four fills), a circle in bands on colour. */
-/* The 68000 gets four rectangles, the colour Macs a circle in bands. */
-static void IrisSquare(short cx, short cy, short radius)
-{
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short l = (short)(cx - radius), r = (short)(cx + radius);
-    short t = (short)(cy - radius), b = (short)(cy + radius);
-
-    if (t > 0) FillBox(0, 0, w, t);
-    if (b < h) FillBox(0, b, w, h);
-    if (l > 0) FillBox(0, t, l, b);
-    if (r < w) FillBox(r, t, w, b);
-}
-
+/* A circle in bands. The 1-bit tier has no iris: see Renderer_DrawIris. */
 static void IrisCircle(short cx, short cy, short radius)
 {
     short w = gGame.winWidth, h = gGame.winHeight;
@@ -1480,23 +1467,19 @@ void Renderer_DrawIris(short cx, short cy, short step)
     short w = gGame.winWidth, h = gGame.winHeight;
     short farX, farY, radius;
 
-    if (!gReady || step >= RENDERER_IRIS_STEPS) return;
+    /* an 8 MHz 68000 takes too long over each step: screens change in one */
+    if (!gReady || gGame.isMacSE || step >= RENDERER_IRIS_STEPS) return;
     if (step < 0) step = 0;
     farX = (short)(cx > w - cx ? cx : w - cx);
     farY = (short)(cy > h - cy ? cy : h - cy);
     /* reaches the far corner when fully open */
-    radius = (short)(gGame.isMacSE ? (farX > farY ? farX : farY)
-                     : farX + farY);
+    radius = (short)(farX + farY);
     radius = (short)((long)radius * step / RENDERER_IRIS_STEPS);
 
     if (!gScreenInWork) FinishSprites();
     EnterBuffer(&save, FALSE);
     ForeColor(blackColor);
-    if (gGame.isMacSE) {
-        IrisSquare(cx, cy, radius);
-    } else {
-        IrisCircle(cx, cy, radius);
-    }
+    IrisCircle(cx, cy, radius);
     RestorePort(&save);
 
     if (!gScreenInWork) Plan_Cover(gPlan);
@@ -1785,17 +1768,20 @@ static void DrawHudHeader(const HudState *hud, short headerH)
     char line[24];
     short x = gGame.playWidth;
     short mid = (short)(x + (gGame.winWidth - x) / 2);
+    short small = Renderer_LineHeight(UI_SMALL);
     short n;
 
     ForeColor(blackColor);
     FillBox(x, 0, gGame.winWidth, headerH);
 
+    /* drawn rounds are replayed, so the round can pass bestOf: two
+     * statements rather than "4 of 3" */
     strcpy(line, "Round ");
     NumberText(hud->round, line + 6);
-    n = (short)strlen(line);
-    line[n++] = '/';
-    NumberText(hud->bestOf, line + n);
-    TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_DIM);
+    TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
+    strcpy(line, "best of ");
+    NumberText(hud->bestOf, line + 8);
+    TextInPort(mid, (short)(1 + small), line, UI_SMALL, UI_CENTRE, UI_DIM);
 
     if (hud->secondsLeft >= 0) {
         NumberText((short)(hud->secondsLeft / 60), line);
@@ -1804,10 +1790,26 @@ static void DrawHudHeader(const HudState *hud, short headerH)
         line[n++] = (char)('0' + (hud->secondsLeft % 60) / 10);
         line[n++] = (char)('0' + hud->secondsLeft % 10);
         line[n] = 0;
-        TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
+        TextInPort(mid, (short)(1 + 2 * small), line,
                    UI_NORMAL, UI_CENTRE,
                    (short)(hud->secondsLeft <= 30 ? UI_WARN : UI_WHITE));
     }
+}
+
+/* Rounds won: the count at the panel's edge, a trophy before it. */
+static void DrawWins(short score, short top)
+{
+    char num[8];
+    short t = gGame.tileSize;
+    short small = Renderer_LineHeight(UI_SMALL);
+    short edge = (short)(gGame.winWidth - 3);
+
+    NumberText(score, num);
+    TextInPort(edge, (short)(top + 2 + (t - small) / 2), num, UI_SMALL,
+               UI_RIGHT, UI_ACCENT);
+    DrawCell(SHEET_ICONS, ART_ICON_TROPHY, 0,
+             (short)(edge - Renderer_TextWidth(num, UI_SMALL) - t - 2),
+             (short)(top + 2), INTO_WINDOW);
 }
 
 static void DrawHudSlot(const HudSlot *slot, short top, short height)
@@ -1846,11 +1848,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         PenSize(1, 1);
         NormalColours();
     }
-    NumberText(slot->score, num);
-    TextInPort((short)(right - 3), (short)(top + 2 + small), num, UI_SMALL,
-               UI_RIGHT, UI_ACCENT);
-    TextInPort((short)(x + t + 4), (short)(top + 2 + small),
-               slot->isBot ? "bot  wins" : "wins", UI_SMALL, UI_LEFT, UI_DIM);
+    DrawWins(slot->score, top);
 
     stat[ART_POWER_BOMB] = slot->bombs;
     stat[ART_POWER_FLAME] = slot->range;

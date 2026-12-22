@@ -13,14 +13,17 @@
  *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, slot, facing, x16, y16                               8
- *   BOMB   round16, id, slot, col, row, range                            7
- *   BLAST  round16, id, col, row, range, len[4], n, 4 x {col,row}       19
- *   CLAIM  round16, slot, col, row          GRANT  same                  5
+ *   BOMB   round16, id, slot, col, row, range, pierce                    8
+ *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break) 10
+ *   CLAIM  round16, slot, col, row                                       5
+ *   GRANT  round16, slot, col, row, shields taken                        6
+ *   HIT    round16, slot, shields broken                                 4
  *   KILLED round16, slot, killer                                         4
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
  *   SYNC   round16, destroyed[25], taken[25], dead, closed16,
- *          4 x {range, bombs, speed}, n, n x {id,col,row,range,fuse}
+ *          4 x {range, bombs, speed, pierce|ghost<<1, shields, broken}, n,
+ *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
  */
 #include "core.h"
 #include "tilemap.h"
@@ -30,7 +33,8 @@
 #define LOBBY_LEN   16
 #define START_LEN   50
 #define END_LEN     35
-#define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 2 + MAX_PLAYERS * 3 + 1)
+#define SYNC_ACTOR  6
+#define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 2 + MAX_PLAYERS * SYNC_ACTOR + 1)
 #define WATCH_FLAG  0x80
 
 static Core sCore;
@@ -284,6 +288,17 @@ static void CurrentSeats(Seat *s)
     }
 }
 
+static unsigned char *PutPowers(unsigned char *p, const Actor *a)
+{
+    *p++ = a->range;
+    *p++ = a->bombsMax;
+    *p++ = a->speed;
+    *p++ = (unsigned char)(a->pierce | a->ghost << 1);
+    *p++ = a->shields;
+    *p++ = a->broken;
+    return p;
+}
+
 void Session_SendSync(unsigned long ip)
 {
     unsigned char m[SYNC_HEAD + MAX_BOMBS * 5];
@@ -298,11 +313,7 @@ void Session_SendSync(unsigned long ip)
     *p++ = DeadMask();
     NetWire_PutU16(p, (unsigned short)gC->closed);
     p += 2;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        *p++ = gC->a[i].range;
-        *p++ = gC->a[i].bombsMax;
-        *p++ = gC->a[i].speed;
-    }
+    for (i = 0; i < MAX_PLAYERS; i++) p = PutPowers(p, &gC->a[i]);
     p++;
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
@@ -310,7 +321,7 @@ void Session_SendSync(unsigned long ip)
         *p++ = (unsigned char)i;
         *p++ = b->col;
         *p++ = b->row;
-        *p++ = b->range;
+        *p++ = (unsigned char)(b->range | b->pierce << 7);
         *p++ = (unsigned char)(b->fuse > 0 ? b->fuse : 0);
         n++;
     }
@@ -789,11 +800,16 @@ static void SyncPowers(const unsigned char *p)
 {
     int i;
 
-    for (i = 0; i < MAX_PLAYERS; i++, p += 3) {
+    for (i = 0; i < MAX_PLAYERS; i++, p += SYNC_ACTOR) {
         Actor *a = &gC->a[i];
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
         if (p[2] > a->speed && p[2] <= SPEED_MAX) a->speed = p[2];
+        a->pierce |= (unsigned char)(p[3] & 1);
+        a->ghost |= (unsigned char)((p[3] >> 1) & 1);
+        if (p[4] > a->shields) a->shields = p[4];
+        /* a watcher is only catching up: no noise */
+        Round_ShieldBroke(i, p[5], !gC->watching);
     }
 }
 
@@ -803,7 +819,7 @@ static void SyncBombs(const unsigned char *p, int n)
 
     for (i = 0; i < n; i++, p += 5) {
         if (p[0] >= MAX_BOMBS || gC->bombs[p[0]].on) continue;
-        Round_AddBomb(p[0], p[1], p[2], p[3]);
+        Round_AddBomb(p[0], p[1], p[2], p[3] & 0x7F, p[3] >> 7);
         if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
             gC->bombs[p[0]].fuse = p[4];
     }
@@ -823,7 +839,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
     closed = NetWire_GetU16(p);
     p += 2;
     SyncPowers(p);
-    p += MAX_PLAYERS * 3 + 1;
+    p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);
     ApplyDead(dead);
     /* only a watcher lacks bombs: members hear of them from their owners */
@@ -877,26 +893,18 @@ static void OnBomb(unsigned long ip, const unsigned char *m)
         m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
         return;
     if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
-    Round_AddBomb(m[2], m[4], m[5], m[6]);
+    Round_AddBomb(m[2], m[4], m[5], m[6], m[7]);
 }
 
 static int ValidBlast(const unsigned char *m)
 {
-    int i;
-
-    if (m[2] >= MAX_BOMBS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
-        m[10] > 4)
-        return 0;
-    for (i = 0; i < m[10]; i++) {
-        if (m[11 + i * 2] >= MAP_COLS || m[12 + i * 2] >= MAP_ROWS) return 0;
-    }
-    return 1;
+    return m[2] < MAX_BOMBS && m[3] < MAP_COLS && m[4] < MAP_ROWS;
 }
 
 static void OnBlast(unsigned long ip, const unsigned char *m)
 {
     if (!ValidBlast(m) || !FromReferee(ip)) return;
-    Round_Blast(m[2], m[3], m[4], m[5], m + 6, m[10], m + 11);
+    Round_Blast(m[2], m[3], m[4], m[5], m + 6);
 }
 
 static void OnClaim(unsigned long ip, const unsigned char *m)
@@ -912,7 +920,15 @@ static void OnGrant(unsigned long ip, const unsigned char *m)
     if (m[2] >= MAX_PLAYERS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
         !FromReferee(ip))
         return;
-    Round_Grant(m[2], m[3], m[4]);
+    Round_Grant(m[2], m[3], m[4], m[5]);
+}
+
+static void OnHit(unsigned long ip, const unsigned char *m)
+{
+    if (m[2] >= MAX_PLAYERS || gC->phase > PHASE_SCORE ||
+        SlotOwner(m[2]) != ip)
+        return;
+    Round_ShieldBroke(m[2], m[3], 1);
 }
 
 static void OnKilled(unsigned long ip, const unsigned char *m)
@@ -923,7 +939,7 @@ static void OnKilled(unsigned long ip, const unsigned char *m)
 
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
 static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
-    LOBBY_LEN, START_LEN, 2, 8, 7, 19, 5, 5, 4, END_LEN, 2, 2
+    LOBBY_LEN, START_LEN, 2, 8, 8, 10, 5, 6, 4, END_LEN, 2, 2, 4
 };
 
 /* A message of the round in progress, from a machine in the match. */
@@ -942,6 +958,7 @@ static void OnRound(unsigned long ip, unsigned char type,
     case MSG_CLAIM:  OnClaim(ip, m);          break;
     case MSG_GRANT:  OnGrant(ip, m);          break;
     case MSG_KILLED: OnKilled(ip, m);         break;
+    case MSG_HIT:    OnHit(ip, m);            break;
     case MSG_END:    OnEnd(m, fromRef);       break;
     case MSG_SYNC:   OnSync(m, len, fromRef); break;
     default:         break;

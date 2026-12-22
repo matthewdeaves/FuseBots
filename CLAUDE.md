@@ -135,6 +135,9 @@ runs with the host tests. Rules (`session.c`, `round.c`, `bot.c`, `tilemap.c`, `
 - A member silent for 5 s leaves the round. A machine that hears nothing from the referee for
   `STALL_TICKS` gives the round up and returns to the lobby. A late joiner watches, then plays.
 - **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`, with a sudden-death spiral.
+- **Power-ups** (`notes/powerups.md`): only the referee grants. A shield is two counters, `shields` taken
+  (set by `GRANT`) and `broken` (set by the actor's own machine, sent in `HIT`); both only go up and `SYNC`
+  merges them by maximum, so crossing or lost messages converge. Pierce travels with the bomb.
 - **Bots** run on the referee, one breadth-first search at a time, a slice per tick (`bot.c`).
 - **Events** (`EV_*`) are how rules tell the screens what to play or animate.
 
