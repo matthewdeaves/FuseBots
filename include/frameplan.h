@@ -32,6 +32,9 @@ typedef struct {
     short fullPresent;              /* show the whole window */
     short count, prevCount;
     short now;                      /* which list is this frame's */
+    PlanSprite *next;               /* where this frame's next sprite goes */
+    PlanSpan *nextSpan;
+    short wide, high;               /* cols and rows in pixels */
     PlanSprite list[2][PLAN_SPRITES];
     PlanSpan span[2][PLAN_SPRITES];     /* of list, worked out once */
     unsigned char draw[PLAN_SPRITES];   /* after Plan_Resolve */
@@ -48,7 +51,9 @@ void Plan_MarkArea(FramePlan *p, short l, short t, short r, short b);
 void Plan_Cover(FramePlan *p);
 
 void Plan_Begin(FramePlan *p);
-void Plan_Add(FramePlan *p, const PlanSprite *sprite);
+/* To add a sprite, fill in *p->next (there is always room for one), then
+ * call this. It is not copied: a frame has a hundred of them. */
+void Plan_Added(FramePlan *p);
 
 /* Sets dirty[][] (tiles to restore, then show) and draw[] (sprites of this
  * frame to draw, in the order they were added). */

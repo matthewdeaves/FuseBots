@@ -46,9 +46,10 @@ static Clip  gClip[SND_COUNT];
 static Clip  gMusicClip[3];         /* indexed by MUS_* */
 static Voice gVoice[VOICES];
 static int   gEnabled = 1;
+static short gVolume = SND_VOLUME_DEFAULT;
 
 /* Owned by the callback; changed only with the device locked. */
-static int gMaster = UNITY;
+static int gMaster = UNITY * SND_VOLUME_DEFAULT / SND_VOLUME_MAX;
 static int gMusicTrack = MUS_NONE, gMusicWanted = MUS_NONE;
 static int gMusicPos, gMusicFade;
 static int gTail;                   /* decays to zero after a cut voice */
@@ -74,6 +75,7 @@ static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
     Sint16 *out = (Sint16 *)stream;
     int n = bytes / 2;
     int i, v;
+    int target = gEnabled ? UNITY * gVolume / SND_VOLUME_MAX : 0;
 
     (void)userdata;
     for (i = 0; i < n; i++) {
@@ -114,8 +116,8 @@ static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
         sum += gTail;
         gTail -= gTail / 32 + (gTail > 0) - (gTail < 0);
 
-        if (gEnabled && gMaster < UNITY) gMaster++;
-        else if (!gEnabled && gMaster > 0) gMaster--;
+        if (gMaster < target) gMaster++;
+        else if (gMaster > target) gMaster--;
         out[i] = Limit((int)((Sint64)sum * gMaster / UNITY));
     }
 }
@@ -267,3 +269,14 @@ void Sound_SetEnabled(int on)
 }
 
 int Sound_IsEnabled(void) { return gEnabled; }
+
+void Sound_SetVolume(short level)
+{
+    if (level < 0) level = 0;
+    if (level > SND_VOLUME_MAX) level = SND_VOLUME_MAX;
+    if (gDevice != 0) SDL_LockAudioDevice(gDevice);
+    gVolume = level;
+    if (gDevice != 0) SDL_UnlockAudioDevice(gDevice);
+}
+
+short Sound_Volume(void) { return gVolume; }

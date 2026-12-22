@@ -257,6 +257,7 @@ static void Stage(const char *screen, int frame, int frames)
         /* out of the way of the ring that has already closed */
         for (i = 0; i < MAX_PLAYERS; i++) {
             gC->map.tiles[kAt[i][1]][kAt[i][0]] = TILE_FLOOR;
+            gC->tileSeq++;
             gC->a[i].x = gC->a[i].tx = (short)(kAt[i][0] * UNIT);
             gC->a[i].y = gC->a[i].ty = (short)(kAt[i][1] * UNIT);
         }
@@ -296,6 +297,7 @@ static void StageBurn(const char *screen, int frame)
             if (frame == 2) {
                 if (gC->map.tiles[row][col] != TILE_BLOCK) continue;
                 gC->map.tiles[row][col] = TILE_FLOOR;
+                gC->tileSeq++;
                 if (Round_Powerup(col, row) == PW_NONE) continue;
                 Renderer_RequestRebuildBackground();
             } else {

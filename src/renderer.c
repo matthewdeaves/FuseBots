@@ -79,6 +79,9 @@ typedef struct {
     unsigned short *bits;       /* 1-bit tier */
     unsigned short *mask;       /* 1-bit tier */
     short           rowWords;   /* 1-bit tier */
+    Blit1Packed    *packed;     /* 1-bit tier: the cells for the field, or
+                                 * NULL */
+    long            half;       /* see Blit1Packed */
     short           cellW;
     short           cellH;
     short           pitch;      /* from one cell to the next, across */
@@ -802,7 +805,9 @@ static void FreeSheet(short which)
         if (s->ok) {
             DisposePtr((Ptr)s->bits);
             DisposePtr((Ptr)s->mask);
+            if (s->packed != NULL) DisposePtr((Ptr)s->packed);
         }
+        s->packed = NULL;
         s->ok = FALSE;
         return;
     }
@@ -899,6 +904,40 @@ static int LoadPacked(BitMap *dst, PicHandle pic, short which)
     return TRUE;
 }
 
+/* Lays out the cells of a sheet the field is drawn from for speed. Short of
+ * memory, it goes without. */
+static void PackSheet(short which)
+{
+    Sheet *s = &gSheet[which];
+    short cells = (short)(kSheetCols[which] * kSheetRows[which]);
+    long longs = (long)cells * s->cellH * 2;
+    unsigned int *pairs;
+    Blit1Src cell;
+    short c, r, i = 0;
+
+    s->packed = NULL;
+    if (which == SHEET_BIG || which == SHEET_ICONS
+        || s->cellW > BLIT1_PACK_W) return;
+    s->packed = (Blit1Packed *)NewPtr((long)cells * sizeof(Blit1Packed)
+                                      + longs * 2 * sizeof(unsigned int));
+    if (s->packed == NULL) return;
+    s->half = longs;
+    pairs = (unsigned int *)(s->packed + cells);
+    cell.rowWords = s->rowWords;
+    cell.w = s->cellW;
+    cell.h = s->cellH;
+    for (r = 0; r < kSheetRows[which]; r++) {
+        for (c = 0; c < kSheetCols[which]; c++) {
+            long at = (long)r * s->cellH * s->rowWords
+                      + c * (BLIT1_PITCH / 16);
+            cell.bits = s->bits + at;
+            cell.mask = s->mask + at;
+            Blit1_Pack(&cell, pairs, longs, &s->packed[i++]);
+            pairs += s->cellH * 2;
+        }
+    }
+}
+
 static void LoadSheetMono(short which)
 {
     Sheet *s = &gSheet[which];
@@ -936,6 +975,7 @@ static void LoadSheetMono(short which)
     s->mask = (unsigned short *)mask.baseAddr;
     s->rowWords = (short)(bits.rowBytes / 2);
     s->ok = TRUE;
+    PackSheet(which);
     CLOG_INFO("Sheet %d: %s", (int)which, art ? "PICT" : "shapes");
 }
 #endif /* !BT_CARBON */
@@ -1206,15 +1246,15 @@ static void DrawSprite(short which, short col, short row, short x, short y)
         y = (short)(y + LOW_SKIP(s->cellH));
     }
     if (!gScreenInWork) {
-        PlanSprite sprite;
-        sprite.x = x;
-        sprite.y = y;
-        sprite.w = (unsigned char)s->cellW;
-        sprite.h = (unsigned char)h;
-        sprite.which = (unsigned char)which;
-        sprite.col = (unsigned char)col;
-        sprite.row = (unsigned char)row;
-        Plan_Add(gPlan, &sprite);
+        PlanSprite *q = gPlan->next;
+        q->x = x;
+        q->y = y;
+        q->w = (unsigned char)s->cellW;
+        q->h = (unsigned char)h;
+        q->which = (unsigned char)which;
+        q->col = (unsigned char)col;
+        q->row = (unsigned char)row;
+        Plan_Added(gPlan);
         return;
     }
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
@@ -1299,11 +1339,12 @@ static void RestoreRun(short row, short start, short len)
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         /* byte exact: the field ends in the middle of a word; a tile is
-         * three bytes wide */
+         * three bytes wide.  Both products fit 16 bits. */
+        unsigned short down = (unsigned short)(row * ts);
         const unsigned char *src = (const unsigned char *)gBgBits.baseAddr
-                                   + (long)row * ts * gBgBits.rowBytes;
+            + (unsigned short)(down * (unsigned short)gBgBits.rowBytes);
         unsigned char *dst = (unsigned char *)gWorkBits.baseAddr
-                             + (long)row * ts * gWorkBits.rowBytes;
+            + (unsigned short)(down * (unsigned short)gWorkBits.rowBytes);
         short first = (short)((start * ts) >> 3);
         short end = (short)(((start + len) * ts) >> 3);
 
@@ -1402,11 +1443,51 @@ static void EnterGameFrame(void)
 }
 
 /* Restore what has to be, then draw the sprites that stand on it. */
+#ifndef BT_CARBON
+/* The SE's short cut for a sprite over the field. FALSE when it takes the
+ * long way: no packed cells, half off the field, or faint. */
+static int DrawPackedCell(const Blit1Surf *field, const PlanSprite *q)
+{
+    short which = (short)(q->which & ~SPRITE_FLAGS), skip = 0;
+    const Sheet *s = &gSheet[which];
+
+    if (s->packed == NULL || (q->which & SPRITE_FAINT)
+        || q->col >= kSheetCols[which] || q->row >= kSheetRows[which])
+        return FALSE;
+    if (q->which & SPRITE_LOW) skip = (short)(s->cellH - q->h);
+    return Blit1_DrawPacked(field, q->x, (short)(q->y - skip),
+                            &s->packed[(short)(q->row * kSheetCols[which])
+                                       + q->col],
+                            s->half, s->cellW, skip);
+}
+#endif
+
+static void DrawPlanned(void)
+{
+    const PlanSprite *q = Plan_Sprites(gPlan);
+    const unsigned char *draw = gPlan->draw;
+    short i;
+#ifndef BT_CARBON
+    Blit1Surf field;
+
+    field.base = (unsigned short *)gWorkBits.baseAddr;
+    field.rowWords = (short)(gWorkBits.rowBytes / 2);
+    field.width = gGame.playWidth;
+    field.height = gGame.playHeight;
+#endif
+    for (i = gPlan->count; i > 0; i--, q++) {
+        if (!*draw++) continue;
+#ifndef BT_CARBON
+        if (gGame.isMacSE && DrawPackedCell(&field, q)) continue;
+#endif
+        DrawCell(q->which, q->col, q->row, q->x, q->y, INTO_FIELD);
+    }
+}
+
 static void FinishSprites(void)
 {
     PortSave save;
-    const PlanSprite *q;
-    short r, i, pos, start, len;
+    short r, pos, start, len;
 
     if (gPlanned) return;
     gPlanned = TRUE;
@@ -1423,12 +1504,7 @@ static void FinishSprites(void)
     PROF_END(PROF_RESTORE);
 
     PROF_BEGIN(PROF_SPRITES);
-    q = Plan_Sprites(gPlan);
-    for (i = 0; i < gPlan->count; i++) {
-        if (!gPlan->draw[i]) continue;
-        DrawCell(q[i].which, q[i].col, q[i].row, q[i].x, q[i].y,
-                 INTO_FIELD);
-    }
+    DrawPlanned();
     if (!gGame.isMacSE) RestorePort(&save);
     PROF_END(PROF_SPRITES);
 }
@@ -2210,6 +2286,42 @@ void Renderer_ReleaseSplash(void)
 
 /* ==== Side panel ==== */
 
+/* What the panel is written on: black for the 1-bit tier. */
+static void PanelInk(void)
+{
+    if (gGame.isMacSE) ForeColor(blackColor);
+    else Ink(0x111144UL, 1);
+}
+
+/* Clears part of the panel, all but the outermost line, which on a colour
+ * Mac is a card's frame. */
+static void PanelClear(Rect rc)
+{
+    if (!gGame.isMacSE) {
+        if (rc.left == gGame.playWidth) rc.left++;
+        if (rc.right == gGame.winWidth) rc.right--;
+        rc.bottom--;
+    }
+    PanelInk();
+    PaintRect(&rc);
+    NormalColours();
+}
+
+/* A player's share of the panel, cleared from `top` to `bottom` of its
+ * `height`. On a colour Mac each is a framed card. */
+static void PanelCard(short top, short bottom, short height, int active)
+{
+    short x = gGame.playWidth, right = gGame.winWidth;
+
+    PanelInk();
+    FillBox(x, top, right, bottom);
+    if (!gGame.isMacSE) {
+        Ink(active ? 0x6666CCUL : 0x333366UL, 0);
+        FrameBox(x, top, right, (short)(top + height));
+    }
+    NormalColours();
+}
+
 static void NumberText(short value, char *out)
 {
     char tmp[8];
@@ -2250,9 +2362,8 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
     short mid = (short)(x + (gGame.winWidth - x) / 2);
     Rect rc;
 
-    ForeColor(blackColor);
     if (parts & PANEL_ALL) {
-        FillBox(x, 0, gGame.winWidth, headerH);
+        PanelCard(0, headerH, headerH, TRUE);
         /* drawn rounds are replayed, so the round can pass bestOf: two
          * statements rather than "4 of 3" */
         strcpy(line, "Round ");
@@ -2264,7 +2375,7 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
                    UI_SMALL, UI_CENTRE, UI_DIM);
     } else {
         ClockRect(headerH, &rc);
-        PaintRect(&rc);
+        PanelClear(rc);
     }
     DrawClock(hud->secondsLeft);
 }
@@ -2321,10 +2432,11 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     short right = gGame.winWidth;
     short t = gGame.tileSize;
 
-    Ink(0x444477UL, 0);
-    FillBox((short)(x + 2), top, (short)(right - 2), (short)(top + 1));
-    NormalColours();
-
+    if (gGame.isMacSE) {    /* no card to set the players apart */
+        Ink(0x444477UL, 0);
+        FillBox((short)(x + 2), top, (short)(right - 2), (short)(top + 1));
+        NormalColours();
+    }
     DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, (short)(x + 2),
              (short)(top + 2), INTO_WINDOW);
     TextInPort((short)(x + t + 4), (short)(top + 2), slot->name, UI_SMALL,
@@ -2370,15 +2482,13 @@ static void DrawCount(const HudSlot *slot, short i, short top, short height)
 static void DrawHudSlot(const HudSlot *slot, int parts, short top,
                         short height)
 {
-    short right = gGame.winWidth;
     Rect rc;
     short i;
 
-    ForeColor(blackColor);
     if (parts & PANEL_ALL)
-        FillBox(gGame.playWidth, top, right, (short)(top + height));
+        PanelCard(top, (short)(top + height), height, slot->active);
     else if (parts & PANEL_TOP)
-        FillBox(gGame.playWidth, top, right, CountsTop(top, height));
+        PanelCard(top, CountsTop(top, height), height, slot->active);
     if (!slot->active) return;
 
     if (parts & (PANEL_ALL | PANEL_TOP)) DrawSlotTop(slot, top);
@@ -2388,8 +2498,7 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
             DrawCell(SHEET_POWER, i, 0, (short)(rc.left - gGame.tileSize),
                      rc.top, INTO_WINDOW);
         } else if (parts & PANEL_COUNT(i)) {
-            ForeColor(blackColor);
-            PaintRect(&rc);
+            PanelClear(rc);
         } else {
             continue;
         }
@@ -2403,6 +2512,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
     int parts = 0;
     short i;
 
+    /* nearly every slot of every frame */
+    if (memcmp(a, b, sizeof(*a)) == 0) return 0;
     if (a->active != b->active) return PANEL_ALL;
     if (a->alive != b->alive || a->colour != b->colour
         || a->score != b->score || a->marks != b->marks

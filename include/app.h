@@ -30,6 +30,8 @@
 #define KEY_D           0x02
 #define KEY_TAB         0x30
 #define KEY_M           0x2E    /* sound on/off */
+#define KEY_MINUS       0x1B    /* quieter */
+#define KEY_EQUAL       0x18    /* louder */
 
 typedef enum {
     SCREEN_LOADING,

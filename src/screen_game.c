@@ -38,10 +38,7 @@ typedef struct {
     unsigned char taken[MASK_BYTES];
 } FloorKey;
 
-static unsigned char gBack[MAP_ROWS][MAX_GRID_COLS];
-/* Compared and copied whole, so its rows must be as long as the map's. */
-typedef char BackRowFits[sizeof(gBack[0]) ==
-                         sizeof(((TileMap *)0)->tiles[0]) ? 1 : -1];
+static unsigned short gTileSeq;  /* gC->tileSeq the field was drawn from */
 static FloorCell gFloor[MAP_ROWS * MAP_COLS];
 static short gFloorCount;
 static FloorKey gFloorKey;
@@ -189,10 +186,13 @@ static void UpdateHud(void)
         s->range = a->range;
         s->speed = a->speed;
         s->marks = Marks(i);
-        s->pop = Pixels((short)Anim_HudPop(i));
-        s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
-        s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
-        s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
+        s->pop = s->lift[0] = s->lift[1] = s->lift[2] = 0;
+        if (Anim_HudMoves(i)) {
+            s->pop = Pixels((short)Anim_HudPop(i));
+            s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
+            s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
+            s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
+        }
         PanelName(i, s->name);
     }
     h.round = gC->matchRound;
@@ -245,31 +245,17 @@ static void ListFloor(void)
     memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
 }
 
-/* The cells in play only: the grids are far wider, and comparing all of
- * gBack cost a slow Mac milliseconds every frame. */
-static int TilesChanged(void)
-{
-    int r, c;
-
-    for (r = 0; r < MAP_ROWS; r++) {
-        const unsigned char *was = gBack[r], *is = gC->map.tiles[r];
-        for (c = 0; c < MAP_COLS; c++)
-            if (was[c] != is[c]) return TRUE;
-    }
-    return FALSE;
-}
-
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
-    int tiles = TilesChanged();
+    int tiles = gC->tileSeq != gTileSeq;
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
         Renderer_SetTheme(theme);
         gFull = TRUE;
     }
-    if (tiles) memcpy(gBack, gC->map.tiles, sizeof(gBack));
+    gTileSeq = gC->tileSeq;
     /* the renderer finds the tiles that changed and marks them itself */
     if (tiles || gFull) Renderer_RequestRebuildBackground();
     if (tiles || gFull || gFloorKey.seed != gC->seed
@@ -304,17 +290,43 @@ static void DrawFloor(void)
     }
 }
 
+/* This frame's bombs, listed once: they are drawn, and then every player is
+ * held against them. */
+typedef struct {
+    short px, py, frame;
+    unsigned char col, row;
+} BombSeen;
+
+static BombSeen gBomb[MAX_BOMBS];
+static short gBombCount;
+
+static void DrawBombs(void)
+{
+    const CBomb *b = gC->bombs;
+    BombSeen *s = gBomb;
+    short i, ts = gGame.tileSize;
+
+    for (i = MAX_BOMBS; i > 0; i--, b++) {
+        if (!b->on) continue;
+        s->col = b->col;
+        s->row = b->row;
+        s->px = (short)(b->col * ts);
+        s->py = (short)(b->row * ts);
+        s->frame = (short)Anim_BombFrame(b);
+        Renderer_DrawBombFrame(s->col, s->row, s->frame);
+        s++;
+    }
+    gBombCount = (short)(s - gBomb);
+}
+
 /* What stands on it: bombs, then the flames over them. */
 static void DrawThings(void)
 {
     const unsigned char *left = gC->flameT[0];
-    int c, r, i;
+    int c, r;
 
-    for (i = 0; i < MAX_BOMBS; i++) {
-        const CBomb *b = &gC->bombs[i];
-        if (b->on)
-            Renderer_DrawBombFrame(b->col, b->row, (short)Anim_BombFrame(b));
-    }
+    DrawBombs();
+    if (!gC->lit) return;
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++, left++) {
             if (*left)
@@ -327,17 +339,15 @@ static void DrawThings(void)
 /* A player hides the bomb underfoot: put its lower part back in front. */
 static void DrawBombUnder(const Sprite *s)
 {
-    short ts = gGame.tileSize;
-    int i;
+    const BombSeen *b = gBomb;
+    short half = (short)(gGame.tileSize / 2), i, d;
 
-    for (i = 0; i < MAX_BOMBS; i++) {
-        const CBomb *b = &gC->bombs[i];
-        short dx = (short)(s->px - b->col * ts);
-        short dy = (short)(s->py - b->row * ts);
-
-        if (b->on && dx < ts / 2 && dx > -ts / 2 && dy < ts / 2 &&
-            dy > -ts / 2)
-            Renderer_DrawBombOver(b->col, b->row, (short)Anim_BombFrame(b));
+    for (i = gBombCount; i > 0; i--, b++) {
+        d = (short)(s->px - b->px);
+        if (d >= half || d <= -half) continue;
+        d = (short)(s->py - b->py);
+        if (d >= half || d <= -half) continue;
+        Renderer_DrawBombOver(b->col, b->row, b->frame);
     }
 }
 

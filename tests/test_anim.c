@@ -263,6 +263,8 @@ static void TestMoments(void)
     for (n = 0; n < 8; n++) Anim_Tick(&c, 1);
     CHECK(Anim_HudLift(0, 1) > 0, "a count that went up bounces");
     CHECK_EQ(Anim_HudLift(0, 0), 0, "the others rest");
+    CHECK(Anim_HudMoves(0), "the slot moves");
+    CHECK(!Anim_HudMoves(1), "the next one does not");
 
     /* round over: close on the winner, then count up on the card */
     c.phase = PHASE_SCORE;

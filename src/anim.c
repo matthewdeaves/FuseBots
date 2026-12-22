@@ -113,9 +113,7 @@ int Anim_Settle(int t, int dur, int height)
 
 static void Advance(short *t, short dt)
 {
-    long v = (long)*t + dt;
-
-    *t = (short)(v > TICKS_MAX ? TICKS_MAX : v);
+    *t = (short)(*t > TICKS_MAX - dt ? TICKS_MAX : *t + dt);
 }
 
 /* ---- Effects ---- */
@@ -277,12 +275,21 @@ static void TrackShield(const Actor *a, Track *p, short dt)
     p->rest = dt >= BLINK_TICKS && !p->rest;
 }
 
+/* A number on the side panel: lifts for a moment when it has gone up. */
+static void TrackStat(short *lift, unsigned char *seen, unsigned char now,
+                      short dt)
+{
+    if (*lift) *lift = (short)(*lift > dt ? *lift - dt : 0);
+    if (now == *seen) return;
+    if (now > *seen) *lift = LIFT_TICKS;
+    *seen = now;
+}
+
 static void TrackPlayer(const Core *c, int i, short dt)
 {
     const Actor *a = &c->a[i];
     Track *p = &g.p[i];
     int dx = a->x - p->x, dy = a->y - p->y, d, k;
-    unsigned char now[3], *seen[3];
 
     TrackShield(a, p, dt);
     d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
@@ -307,17 +314,9 @@ static void TrackPlayer(const Core *c, int i, short dt)
         p->still = (short)s;
         if (p->still >= STOP_TICKS) p->walked = 0;
     }
-    now[0] = a->bombsMax;
-    now[1] = a->range;
-    now[2] = a->speed;
-    seen[0] = &p->bombs;
-    seen[1] = &p->range;
-    seen[2] = &p->speed;
-    for (k = 0; k < 3; k++) {
-        p->lift[k] = (short)(p->lift[k] > dt ? p->lift[k] - dt : 0);
-        if (now[k] > *seen[k]) p->lift[k] = LIFT_TICKS;
-        *seen[k] = now[k];
-    }
+    TrackStat(&p->lift[0], &p->bombs, a->bombsMax, dt);
+    TrackStat(&p->lift[1], &p->range, a->range, dt);
+    TrackStat(&p->lift[2], &p->speed, a->speed, dt);
 }
 
 /* A pickup has gone from a tile: taken, or burnt by a blast. */
@@ -471,12 +470,18 @@ void Anim_Tick(const Core *c, short dt)
 
 /* ---- Frames ---- */
 
+/* Asked for every sprite in every frame: both sides fit 16 bits and are not
+ * negative, so these are one hardware divide each on a 68000 and not a call
+ * to the 32-bit routine. */
+#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
+#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
+
 static int Idle(int slot, int still)
 {
     static const unsigned char kIdle[8] = { 0, 0, 1, 1, 0, 0, 2, 3 };
 
     /* each player starts somewhere else in the loop */
-    return ART_POSE_IDLE + kIdle[((still / IDLE_STEP) + slot * 2 +
+    return ART_POSE_IDLE + kIdle[(DIV16(still, IDLE_STEP) + slot * 2 +
                                   (slot >> 1)) & 7];
 }
 
@@ -497,9 +502,9 @@ int Anim_PlayerPose(const Core *c, int slot)
         return ART_POSE_DEATH + f;
     }
     if (c->phase >= PHASE_SCORE && c->winner == slot)
-        return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
+        return ART_POSE_WIN + MOD16(DIV16(g.loop, 8), ART_WIN_FRAMES);
     if (p->still < STOP_TICKS) {
-        f = (int)((long)p->walked * ART_WALK_FRAMES / STRIDE);
+        f = DIV16(p->walked * ART_WALK_FRAMES, STRIDE);
         return ART_POSE_WALK(a->facing, f);
     }
     /* pop in at the start, unless already off and walking */
@@ -542,12 +547,13 @@ int Anim_BombFrame(const CBomb *b)
 
     if (b->fuse <= BOMB_HOT_TICKS)
         return ART_BOMB_HOT +
-               (b->fuse > 0 ? (b->fuse / BOMB_FLASH) & 1 : 0);
+               (b->fuse > 0 ? DIV16(b->fuse, BOMB_FLASH) & 1 : 0);
     age = Clamp(FUSE_TICKS - b->fuse, FUSE_TICKS);
     /* the spark runs faster for the second half */
-    age = age < BOMB_SLOW_END ? age / 8
-                              : BOMB_SLOW_END / 8 + (age - BOMB_SLOW_END) / 5;
-    return ART_BOMB_TICK + age % ART_BOMB_TICK_FRAMES;
+    age = age < BOMB_SLOW_END
+              ? DIV16(age, 8)
+              : BOMB_SLOW_END / 8 + DIV16(age - BOMB_SLOW_END, 5);
+    return ART_BOMB_TICK + MOD16(age, ART_BOMB_TICK_FRAMES);
 }
 
 int Anim_FlameFrame(int left)
@@ -567,7 +573,7 @@ int Anim_CrumbleFrame(const Core *c, int col, int row)
 
 int Anim_PowerFrame(int col, int row)
 {
-    return (g.loop / 8 + col * 2 + row) % ART_POWER_FRAMES;
+    return MOD16(DIV16(g.loop, 8) + col * 2 + row, ART_POWER_FRAMES);
 }
 
 /* ---- Shake, HUD, banner ---- */
@@ -581,6 +587,15 @@ void Anim_Shake(short *dx, short *dy)
     amp = 16 * (SHAKE_TICKS - g.shakeT) / SHAKE_TICKS;
     *dx = (short)((g.shakeT / 2) & 1 ? amp : -amp);
     *dy = (short)((g.shakeT / 3) & 1 ? amp / 2 : -(amp / 2));
+}
+
+int Anim_HudMoves(int slot)
+{
+    const Track *p;
+
+    if (slot < 0 || slot >= MAX_PLAYERS) return 0;
+    p = &g.p[slot];
+    return (p->lift[0] | p->lift[1] | p->lift[2] | p->markT) != 0;
 }
 
 int Anim_HudLift(int slot, int stat)

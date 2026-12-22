@@ -64,6 +64,8 @@ void Anim_Shake(short *dx, short *dy);
 
 /* How high the HUD draws a slot's number: stat 0 bombs, 1 range, 2 speed. */
 int Anim_HudLift(int slot, int stat);
+/* Whether any of a slot's counts or its mark is moving: nearly never. */
+int Anim_HudMoves(int slot);
 /* UNIT fractions the shield mark swells by, just after it is won or lost */
 int Anim_HudPop(int slot);
 

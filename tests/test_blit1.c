@@ -51,6 +51,59 @@ static void Reference(unsigned short *dst, int width, int height,
     }
 }
 
+/* A packed cell has to draw what the plain one does, wherever it takes it. */
+static void TestPacked(void)
+{
+    static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
+    static unsigned int pairs[36 * 2 * 2];
+    Blit1Surf s;
+    Blit1Src cell;
+    Blit1Packed packed;
+    int n, i, drawn = 0;
+
+    for (n = 0; n < 40000; n++) {
+        int height = 1 + rand() % ROWS;
+        int width = 40 + rand() % (W_WORDS * 16 - 39);
+        int x = rand() % 130 - 20, y = rand() % 80 - 36;
+        int h = (rand() & 1) ? 24 : 36, w = (rand() & 3) ? 24 : 16;
+        int top = rand() % h, end = top + rand() % (h - top + 1);
+        int skip = (rand() & 1) ? rand() % h : 0;
+
+        for (i = 0; i < 36 * SRC_ROW; i++) {
+            int row = i / SRC_ROW;
+            src[i] = (unsigned short)rand();
+            mask[i] = (unsigned short)(row >= top && row < end ? rand() : 0);
+        }
+        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++) {
+            got[i] = want[i] = (unsigned short)rand();
+        }
+        s.base = got + GUARD * W_WORDS;
+        s.rowWords = W_WORDS;
+        s.width = (short)width;
+        s.height = (short)height;
+        cell.bits = src;
+        cell.mask = mask;
+        cell.rowWords = SRC_ROW;
+        cell.w = (short)w;
+        cell.h = (short)h;
+        Blit1_Pack(&cell, pairs, 72, &packed);
+        CHECK(packed.rows >= 0 && packed.first + packed.rows <= h);
+        if (Blit1_DrawPacked(&s, (short)x, (short)y, &packed, 72, (short)w,
+                             (short)skip)) {
+            drawn++;
+            Reference(want + GUARD * W_WORDS, width, height, x, y + skip,
+                      src + skip * SRC_ROW, mask + skip * SRC_ROW, w,
+                      h - skip);
+        } else {
+            CHECK(x < 0 || x + w > width || x / 16 + 3 > W_WORDS);
+        }
+        CHECK(memcmp(got, want, sizeof(got)) == 0);
+    }
+    CHECK(drawn > 10000);
+}
+
 static void TestBlit(void)
 {
     static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
@@ -290,6 +343,7 @@ static void TestSnd(void)
 int main(void)
 {
     TestBlit();
+    TestPacked();
     TestCopyRect();
     TestIris();
     TestRuns();

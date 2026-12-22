@@ -22,10 +22,12 @@
 #include "sound.h"
 #include "sndres.h"
 #include <clog.h>
+#include <string.h>
 
 #ifndef BT_CARBON
 #include <Devices.h>
 #include <Gestalt.h>
+#include <LowMem.h>
 #include <Patches.h>
 #endif
 
@@ -35,6 +37,7 @@
 #define MAX_EFFECT_CH   3
 #define RETRIGGER_TICKS 4       /* same sound again this soon is dropped */
 #define SOUND_REFNUM    (-4)    /* the .Sound driver */
+#define SOUND_SET_LEVEL 2       /* its Control code for the speaker level */
 #define FF_OFFSET       16      /* free-form record, over the header's tail */
 #define FF_RATE         22255   /* Hz at which the free-form step is 1.0 */
 
@@ -76,9 +79,12 @@ static SndChannelPtr gMusicChan = NULL;
 static unsigned long gMusicEnd = 0;
 static short  gTrack = MUS_NONE;
 static int    gEnabled = TRUE;
+static short  gVolume = SND_VOLUME_DEFAULT;
 #ifndef BT_CARBON
 static int    gDriver = FALSE;  /* play through the Sound Driver */
 static ParamBlockRec gWrite;    /* its one outstanding request */
+static short  gMacLevel;        /* the speaker level the Mac was set to */
+static short  gOurLevel = -1;   /* the one in force, -1 = the Mac's own */
 #endif
 
 static int LoadSample(Sample *s, short id)
@@ -191,6 +197,71 @@ static void DriverPlay(const Sample *s)
     PBWriteAsync(&gWrite);
 }
 #endif
+
+#ifndef BT_CARBON
+/*
+ * The Sound Driver has no volume of its own, only the speaker level, 0 to 7,
+ * which belongs to the whole Mac. So the game takes its share of the level
+ * it finds and gives that back when it is muted, suspended or quits, unless
+ * somebody has changed it since.
+ */
+static short SpeakerLevel(void)
+{
+    return (short)(LMGetSdVolume() & 7);
+}
+
+/* Immediate: an ordinary Control call would wait for the sound to end. */
+static void SetSpeakerLevel(short level)
+{
+    ParamBlockRec pb;
+
+    memset(&pb, 0, sizeof(pb));
+    pb.cntrlParam.ioCRefNum = SOUND_REFNUM;
+    pb.cntrlParam.csCode = SOUND_SET_LEVEL;
+    pb.cntrlParam.csParam[0] = level;
+    PBControlImmed((ParmBlkPtr)&pb);
+}
+
+static void DriverLevelBack(void)
+{
+    if (gOurLevel >= 0 && SpeakerLevel() == gOurLevel)
+        SetSpeakerLevel(gMacLevel);
+    gOurLevel = -1;
+}
+
+static void DriverLevel(void)
+{
+    short level;
+
+    DriverLevelBack();
+    gMacLevel = SpeakerLevel();
+    level = (short)((gMacLevel * gVolume + SND_VOLUME_MAX / 2)
+                    / SND_VOLUME_MAX);
+    if (level == 0 && gVolume > 0 && gMacLevel > 0) level = 1;
+    SetSpeakerLevel(level);
+    gOurLevel = level;
+    CLOG_INFO("Sound: speaker level %d of the Mac's %d, now %d",
+              (int)level, (int)gMacLevel, (int)SpeakerLevel());
+}
+#endif
+
+/* volumeCmd (Sound Manager 3) takes right and left, 0x0100 being full. It
+ * holds for the channel until changed. */
+static void ApplyVolume(void)
+{
+    long side = 0x0100L * gVolume / SND_VOLUME_MAX;
+    Ptr both = (Ptr)((side << 16) | side);
+    short i;
+
+#ifndef BT_CARBON
+    if (gDriver) {
+        if (gVoices > 0 && gEnabled) DriverLevel();
+        return;
+    }
+#endif
+    for (i = 0; i < gVoices; i++) Command(gVoice[i].chan, volumeCmd, both);
+    if (gMusicChan != NULL) Command(gMusicChan, volumeCmd, both);
+}
 
 static void StopVoice(const Voice *v)
 {
@@ -319,6 +390,7 @@ void Sound_Init(void)
     if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
         gMusicChan = OpenChannel();
     }
+    ApplyVolume();
     CLOG_WARN("Sound: %d voices, %d of %d effects", (int)gVoices,
               (int)loaded, (int)SND_COUNT);
     (void)loaded;   /* only logged: unused in a release build */
@@ -331,7 +403,10 @@ void Sound_Shutdown(void)
 
     /* output first: it is reading the sample data */
 #ifndef BT_CARBON
-    if (gDriver) DriverDrain();
+    if (gDriver) {
+        DriverDrain();
+        DriverLevelBack();
+    }
 #endif
     for (i = 0; i < gVoices; i++) {
         if (gVoice[i].chan == NULL) continue;       /* Sound Driver voice */
@@ -432,6 +507,7 @@ void Sound_SetEnabled(int on)
     if (on == gEnabled) return;
     gEnabled = on;
     if (on) {
+        ApplyVolume();
         StartMusic();
         return;
     }
@@ -440,9 +516,26 @@ void Sound_SetEnabled(int on)
         gVoice[i].end = 0;
     }
     if (gMusicChan != NULL) Silence(gMusicChan);
+#ifndef BT_CARBON
+    if (gDriver) DriverLevelBack();
+#endif
 }
 
 int Sound_IsEnabled(void)
 {
     return gEnabled;
+}
+
+void Sound_SetVolume(short level)
+{
+    if (level < 0) level = 0;
+    if (level > SND_VOLUME_MAX) level = SND_VOLUME_MAX;
+    if (level == gVolume) return;
+    gVolume = level;
+    ApplyVolume();
+}
+
+short Sound_Volume(void)
+{
+    return gVolume;
 }

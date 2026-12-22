@@ -208,6 +208,7 @@ typedef struct {
     Actor         a[MAX_PLAYERS];
     CBomb         bombs[MAX_BOMBS];
     TileMap       map;
+    unsigned short tileSeq;      /* bumps whenever a tile of map changes */
     unsigned char bombGrid[MAP_ROWS][MAP_COLS];
     unsigned char flameT[MAP_ROWS][MAP_COLS];
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
@@ -239,6 +240,8 @@ typedef struct {
     unsigned char pressing;      /* this round's bots have turned hunters */
     unsigned char dangerOk;      /* danger is this frame's ... */
     unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
+    unsigned char arm[MAX_BOMBS][4];    /* how far each bomb's blast goes, */
+    unsigned short armBombs, armTiles;  /* at this bombSeq and tileSeq */
     unsigned char danger[MAP_CELLS];  /* blasts to come (bot.c) */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;

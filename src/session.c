@@ -179,6 +179,7 @@ static void ApplyDestroyed(const unsigned char *mask, int authority)
             } else if (authority && Map_HasBlock(gC->mMap, c, r) &&
                        gC->map.tiles[r][c] == TILE_FLOOR) {
                 gC->map.tiles[r][c] = TILE_BLOCK;
+                gC->tileSeq++;
                 gC->crumbleT[r][c] = 0;
                 gC->bombSeq++;
             }

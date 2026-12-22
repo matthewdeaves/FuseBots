@@ -24,6 +24,15 @@ typedef unsigned int Pixels32;
                        (p)[1] = (unsigned short)(v))
 #endif
 
+#ifdef __GNUC__
+typedef unsigned short __attribute__((may_alias)) Pixels16;
+#else
+typedef unsigned short Pixels16;
+#endif
+
+/* Copies up to this many bytes a row go down the columns. */
+#define NARROW 9
+
 /* Takes off what lies above, below or right of the surface. FALSE when
  * nothing of the cell is on it. */
 static int ClipToSurf(const Blit1Surf *dst, short x, short *y, Blit1Src *c)
@@ -242,6 +251,253 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
     }
 }
 
+/* ---- Packed cells ---- */
+
+void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
+                Blit1Packed *out)
+{
+    const unsigned short *bits = cell->bits, *mask = cell->mask;
+    unsigned int wide = 0xFFFFFFFFU << (32 - cell->w);
+    short r, last = -1;
+
+    out->first = 0;
+    for (r = 0; r < cell->h; r++) {
+        unsigned int m = LOAD32(mask) & wide, s = LOAD32(bits) & m;
+
+        if (m != 0) {
+            if (last < 0) out->first = r;
+            last = r;
+        }
+        pairs[r * 2] = ~m;
+        pairs[r * 2 + 1] = s;
+        pairs[half + r * 2] = ~(m >> 8);
+        pairs[half + r * 2 + 1] = s >> 8;
+        bits += cell->rowWords;
+        mask += cell->rowWords;
+    }
+    out->pair = pairs + out->first * 2;
+    out->rows = (short)(last < 0 ? 0 : last - out->first + 1);
+}
+
+/* n rows, n > 0; step is the bytes from one to the next. */
+#if defined(__GNUC__) && defined(__mc68000__)
+static void PairsStraight(const unsigned int *pair, unsigned short *d,
+                          long step, short n)
+{
+    unsigned int m;
+
+    n--;
+    __asm__ volatile(
+        "1: move.l (%[pair])+,%[m]\n\t"
+        "and.l (%[d]),%[m]\n\t"
+        "or.l (%[pair])+,%[m]\n\t"
+        "move.l %[m],(%[d])\n\t"
+        "adda.l %[step],%[d]\n\t"
+        "dbra %[n],1b"
+        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (n), [m] "=&d" (m)
+        : [step] "r" (step)
+        : "cc", "memory");
+}
+
+static void PairsRight(const unsigned int *pair, unsigned short *d, long step,
+                       short n, short shift)
+{
+    unsigned int m, s;
+
+    n--;
+    __asm__ volatile(
+        "1: move.l (%[pair])+,%[m]\n\t"
+        "ror.l %[shift],%[m]\n\t"
+        "and.l (%[d]),%[m]\n\t"
+        "move.l (%[pair])+,%[s]\n\t"
+        "lsr.l %[shift],%[s]\n\t"
+        "or.l %[s],%[m]\n\t"
+        "move.l %[m],(%[d])\n\t"
+        "adda.l %[step],%[d]\n\t"
+        "dbra %[n],1b"
+        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (n), [m] "=&d" (m),
+          [s] "=&d" (s)
+        : [step] "r" (step), [shift] "d" (shift)
+        : "cc", "memory");
+}
+
+static void PairsLeft(const unsigned int *pair, unsigned short *d, long step,
+                      short n, short left)
+{
+    unsigned int m, s, t, u;
+    short low = (short)((1 << left) - 1);
+
+    n--;
+    __asm__ volatile(
+        "1: move.l (%[pair])+,%[m]\n\t"
+        "rol.l %[left],%[m]\n\t"
+        "move.l (%[pair])+,%[s]\n\t"
+        "rol.l %[left],%[s]\n\t"
+        "move.b %[low],%[t]\n\t"        /* the byte before the long */
+        "not.b %[t]\n\t"
+        "or.b %[m],%[t]\n\t"
+        "and.b 1(%[d]),%[t]\n\t"
+        "move.b %[s],%[u]\n\t"
+        "and.b %[low],%[u]\n\t"
+        "or.b %[u],%[t]\n\t"
+        "move.b %[t],1(%[d])\n\t"
+        "eor.b %[u],%[s]\n\t"           /* and the long */
+        "or.b %[low],%[m]\n\t"
+        "and.l 2(%[d]),%[m]\n\t"
+        "or.l %[s],%[m]\n\t"
+        "move.l %[m],2(%[d])\n\t"
+        "adda.l %[step],%[d]\n\t"
+        "dbra %[n],1b"
+        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (n), [m] "=&d" (m),
+          [s] "=&d" (s), [t] "=&d" (t), [u] "=&d" (u)
+        : [step] "a" (step), [left] "d" (left), [low] "d" (low)
+        : "cc", "memory");
+}
+#else
+static void PairsStraight(const unsigned int *pair, unsigned short *d,
+                          long step, short n)
+{
+    for (; n > 0; n--, pair += 2, d += step / 2) {
+        unsigned int v = (LOAD32(d) & pair[0]) | pair[1];
+
+        STORE32(d, v);
+    }
+}
+
+/* 1 to 7 pixels right: the cell's last 8 columns are empty, so ones come
+ * round into the mask. */
+static void PairsRight(const unsigned int *pair, unsigned short *d, long step,
+                       short n, short shift)
+{
+    for (; n > 0; n--, pair += 2, d += step / 2) {
+        unsigned int m = (pair[0] >> shift) | (pair[0] << (32 - shift));
+        unsigned int v = (LOAD32(d) & m) | (pair[1] >> shift);
+
+        STORE32(d, v);
+    }
+}
+
+/* It starts in the last `left` pixels of the first word, 1 to 7 of them, and
+ * the rest is in the long after it. */
+static void PairsLeft(const unsigned int *pair, unsigned short *d, long step,
+                      short n, short left)
+{
+    unsigned int low = (1U << left) - 1;
+
+    for (; n > 0; n--, pair += 2, d += step / 2) {
+        unsigned int m = (pair[0] << left) | (pair[0] >> (32 - left));
+        unsigned int s = (pair[1] << left) | (pair[1] >> (32 - left));
+        unsigned int v = (LOAD32(d + 1) & (m | low)) | (s & ~low);
+
+        d[0] = (unsigned short)((d[0] & (m | ~low)) | (s & low));
+        STORE32(d + 1, v);
+    }
+}
+#endif
+
+int Blit1_DrawPacked(const Blit1Surf *dst, short x, short y,
+                     const Blit1Packed *cell, long half, short w, short skip)
+{
+    const unsigned int *pair = cell->pair;
+    short first = cell->first, rows = cell->rows, word, shift, cut;
+    unsigned short *d;
+    long step;
+
+    if (x < 0 || x + w > dst->width) return 0;
+    word = (short)(x >> 4);
+    shift = (short)(x & 15);
+    if (word + (shift > 8 ? 3 : 2) > dst->rowWords) return 0;
+
+    /* rows left out at the top: asked for, or above the surface */
+    cut = (short)(skip - first);
+    if (cut < -y - first) cut = (short)(-y - first);
+    if (cut > 0) {
+        pair += cut * 2;
+        first = (short)(first + cut);
+        rows = (short)(rows - cut);
+    }
+    y = (short)(y + first);
+    if (y + rows > dst->height) rows = (short)(dst->height - y);
+    if (rows <= 0) return 1;
+
+    d = dst->base + (long)y * dst->rowWords + word;
+    step = (long)dst->rowWords * 2;
+    if (shift == 0) PairsStraight(pair, d, step, rows);
+    else if (shift < 8) PairsRight(pair, d, step, rows, shift);
+    else if (shift == 8) PairsStraight(pair + half, d, step, rows);
+    else PairsLeft(pair, d, step, rows, (short)(16 - shift));
+    return 1;
+}
+
+/* One Mac SE tile, three bytes a row: a word and a byte, whichever has the
+ * even address first. Going along each row once beats going down it twice. */
+static void CopyThree(unsigned char *d, short dstRowBytes,
+                      const unsigned char *s, short srcRowBytes,
+                      short odd, short rows)
+{
+    long dstSkip = dstRowBytes - 3, srcSkip = srcRowBytes - 3;
+#if defined(__GNUC__) && defined(__mc68000__)
+    short n = (short)(rows - 1);            /* dbra counts down to -1 */
+
+#define THREE(first, second) \
+    __asm__ volatile( \
+        "1: " first " (%[s])+,(%[d])+\n\t" \
+        second " (%[s])+,(%[d])+\n\t" \
+        "adda.l %[srcSkip],%[s]\n\t" \
+        "adda.l %[dstSkip],%[d]\n\t" \
+        "dbra %[n],1b" \
+        : [s] "+a" (s), [d] "+a" (d), [n] "+d" (n) \
+        : [srcSkip] "r" (srcSkip), [dstSkip] "r" (dstSkip) \
+        : "cc", "memory")
+
+    if (odd) THREE("move.b", "move.w");
+    else THREE("move.w", "move.b");
+#undef THREE
+#else
+    do {
+        if (odd) *d++ = *s++;
+        *(Pixels16 *)d = *(const Pixels16 *)s;
+        d += 2;
+        s += 2;
+        if (!odd) *d++ = *s++;
+        d += dstSkip;
+        s += srcSkip;
+    } while (--rows > 0);
+#endif
+}
+
+/* A few bytes a row, as two Mac SE tiles are (six): each unit in a loop of
+ * its own down the rows, so that no row asks again what shape it is. Copies
+ * exactly the bytes from first; a long needs only an even address here. */
+static void CopyNarrow(unsigned char *dst, short dstRowBytes,
+                       const unsigned char *src, short srcRowBytes,
+                       short n, short odd, short rows)
+{
+    unsigned char *d;
+    const unsigned char *s;
+    short k;
+
+#define STRIP(type, bytes) \
+    do { \
+        d = dst; \
+        s = src; \
+        for (k = rows; k > 0; k--) { \
+            *(type *)d = *(const type *)s; \
+            d += dstRowBytes; \
+            s += srcRowBytes; \
+        } \
+        dst += (bytes); \
+        src += (bytes); \
+        n = (short)(n - (bytes)); \
+    } while (0)
+
+    if (odd) STRIP(unsigned char, 1);
+    while (n >= 4) STRIP(Pixels32, 4);
+    if (n >= 2) STRIP(Pixels16, 2);
+    if (n > 0) STRIP(unsigned char, 1);
+#undef STRIP
+}
+
 void Copy_Rect(unsigned char *dst, short dstRowBytes,
                const unsigned char *src, short srcRowBytes,
                short first, short end, short rows)
@@ -260,10 +516,18 @@ void Copy_Rect(unsigned char *dst, short dstRowBytes,
     tail = (short)(rest & 3);
     fours = (short)(rest >> 4);
     ones = (short)((rest >> 2) & 3);
-    dstSkip = (short)(dstRowBytes - n);
-    srcSkip = (short)(srcRowBytes - n);
     dst += first;
     src += first;
+    if (n == 3) {
+        CopyThree(dst, dstRowBytes, src, srcRowBytes, odd, rows);
+        return;
+    }
+    if (n <= NARROW) {
+        CopyNarrow(dst, dstRowBytes, src, srcRowBytes, n, odd, rows);
+        return;
+    }
+    dstSkip = (short)(dstRowBytes - n);
+    srcSkip = (short)(srcRowBytes - n);
     for (; rows > 0; rows--) {
         if (odd) *dst++ = *src++;
         if (pair) {
@@ -319,17 +583,19 @@ short Iris_Half(short radius, short dy)
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
                   short *start, short *len)
 {
-    short c = *pos;
+    const unsigned char *at = row + *pos, *end = row + cols, *first;
 
-    while (c < cols && !row[c]) c++;
-    if (c >= cols) {
-        *pos = c;
+    /* by pointer: most rows are all clear, and this is asked of every one */
+    while (at < end && !*at) at++;
+    if (at >= end) {
+        *pos = cols;
         return 0;
     }
-    *start = c;
-    while (c < cols && row[c]) c++;
-    *len = (short)(c - *start);
-    *pos = c;
+    first = at;
+    do at++; while (at < end && *at);
+    *start = (short)(first - row);
+    *len = (short)(at - first);
+    *pos = (short)(at - row);
     return 1;
 }
 

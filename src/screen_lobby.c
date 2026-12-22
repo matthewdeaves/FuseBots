@@ -350,7 +350,7 @@ static void DrawFooter(const View *v, short y)
 {
     short small = Renderer_LineHeight(UI_SMALL);
     short mid = (short)(gGame.winWidth / 2);
-    const char *hint = v->soundOn ? "Return: ready  Esc: back  M: mute"
+    const char *hint = v->soundOn ? "Return: ready  Esc: back  M: mute  -/+: volume"
                                   : "Return: ready  Esc: back  M: sound";
     const char *line[3];
     short widest = 0, i, n = 0;

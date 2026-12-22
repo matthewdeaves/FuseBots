@@ -24,6 +24,9 @@ static const char *const kName[ROWS] = {
     "present", "restore", "sprites", "hud"
 };
 
+/* Every timed frame plays the same length of game, whatever the machine. */
+#define STEP_TICKS 2
+
 static unsigned long sStart[PROF_PHASES], sNow[PROF_PHASES];
 static unsigned long sSample[ROWS][FRAMES];
 static unsigned long sCheck = 0;
@@ -44,7 +47,7 @@ void Prof_End(short phase)
 long Prof_Ticks(long ticks)
 {
     if (!sRunning) return ticks;
-    sTicks += FRAME_TICKS;
+    sTicks += STEP_TICKS;
     return sTicks;
 }
 
@@ -80,7 +83,7 @@ void Prof_Scene(void)
         gC->ready = 1;
         Session_Changed();
     }
-    gGame.deltaTicks = FRAME_TICKS;
+    gGame.deltaTicks = STEP_TICKS;
     if (gC->phase == PHASE_PLAY && gC->round != sArmed) Arm();
 }
 

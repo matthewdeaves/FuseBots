@@ -18,7 +18,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/FuseBots"
 chmod 755 "$APP/Contents/MacOS/FuseBots"
-cp "$ROOT/resources/osx/FuseBots.icns" "$APP/Contents/Resources/"
+cp "$ROOT/resources/gfx/icons/FuseBots.icns" "$APP/Contents/Resources/"
 
 # Game data, laid out as assets_sdl.c looks it up.
 for dir in gfx/sdl sfx/sdl font; do

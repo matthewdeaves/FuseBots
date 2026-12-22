@@ -11,6 +11,9 @@
 
 void Fullscreen_Enter(int colour);      /* before the first window; the
                                            1-bit tier keeps its menu bar */
+void Fullscreen_Keep(void);             /* on a new screen: a game opened as
+                                           the Mac starts is there before the
+                                           Control Strip */
 void Fullscreen_Leave(void);            /* after the last one */
 void Fullscreen_ShowMenuBar(int show);
 

@@ -23,6 +23,9 @@
 #define MUS_TITLE       1
 #define MUS_GAME        2
 
+#define SND_VOLUME_MAX     10   /* steps of 10%, on top of the Mac's own */
+#define SND_VOLUME_DEFAULT 5
+
 void Sound_Init(void);
 void Sound_Shutdown(void);
 void Sound_Idle(void);              /* once per main loop pass */
@@ -30,5 +33,7 @@ void Sound_Post(short id);          /* louder/more important ids may interrupt *
 void Sound_Music(short track);      /* no-op where music is not supported */
 void Sound_SetEnabled(int on);
 int  Sound_IsEnabled(void);
+void Sound_SetVolume(short level);  /* 0..SND_VOLUME_MAX, clamped */
+short Sound_Volume(void);
 
 #endif /* SOUND_H */

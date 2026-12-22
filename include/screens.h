@@ -24,6 +24,12 @@ void Screens_Redraw(void);
 short Screens_Iris(void);
 void Screens_DrawIris(void);
 
+/* M: sound on or off; - and +: volume. Called once a frame, any screen. */
+void Screens_SoundKeys(void);
+/* Louder (+1) or quieter (-1), with a sound to judge it by. Turns muted
+ * sound back on. */
+void Screens_StepVolume(short step);
+
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
 

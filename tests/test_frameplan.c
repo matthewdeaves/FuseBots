@@ -131,7 +131,7 @@ static void Draw(PlanSprite *s, int n, int *drawn)
             p.which = (unsigned char)s[i].which;
             p.col = (unsigned char)s[i].col;
             p.row = (unsigned char)s[i].row;
-            Plan_Add(&plan, &p);
+            *plan.next = p; Plan_Added(&plan);
         }
     Resolve();
     for (y = 0; y < H; y++)
@@ -348,7 +348,10 @@ static void TestCrowd(int tile)
         }
         if (n > most) n = most;
         Plan_Begin(&plan);
-        for (i = 0; i < n; i++) Plan_Add(&plan, &s[i]);
+        for (i = 0; i < n; i++) {
+            *plan.next = s[i];
+            Plan_Added(&plan);
+        }
         Resolve();
         Plan_End(&plan);
     }

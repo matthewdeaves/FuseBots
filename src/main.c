@@ -395,11 +395,14 @@ static void LogHeapZone(long obtainable)
     (void)obtainable;
 }
 
+#define STALE_KEY_TICKS 20    /* a tap older than this is let go */
+
 static void HandleKey(const EventRecord *event)
 {
     if (event->modifiers & cmdKey) {
         HandleMenuChoice(MenuKey((char)(event->message & charCodeMask)));
-    } else if (event->what == keyDown) {
+    } else if (event->what == keyDown &&
+               TickCount() - event->when < STALE_KEY_TICKS) {
         Input_KeyDown((unsigned char)((event->message & keyCodeMask) >> 8));
     }
 }
@@ -470,11 +473,26 @@ static void HandleEvent(EventRecord *event)
 
 #define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
 
+#ifndef BT_CARBON
+/* Is a key press waiting? Only reads the system's queue: no time is given away. */
+static int KeyWaiting(void)
+{
+    const EvQEl *e = (const EvQEl *)GetEvQHdr()->qHead;
+    short n;
+
+    for (n = 0; e != NULL && n < 32; n++) {
+        if (e->evtQWhat == keyDown) return TRUE;
+        e = (const EvQEl *)e->qLink;
+    }
+    return FALSE;
+}
+#endif
+
 /*
- * On the SE under MultiFinder every WaitNextEvent hands time to other programs: some
- * 20 ms a pass on a real SE. In a round the keys come from GetKeys(), so the
+ * Every WaitNextEvent hands time to other programs: some 20 ms a pass on a real
+ * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from GetKeys(), so the
  * queue is only looked at twice a second, and then emptied, which is soon
- * enough for Cmd-Q, update and suspend events. Auto-key events are left out:
+ * enough for update and suspend events, or at once when a key press waits. Auto-key events are left out:
  * a held key would never let the queue run dry.
  */
 static void PumpEvents(long sleep)
@@ -484,8 +502,10 @@ static void PumpEvents(long sleep)
     static long lastLook;
     short n;
 
-    if (gGame.isMacSE && gGame.currentScreen == SCREEN_GAME && !gSuspended) {
-        if (TickCount() - lastLook < ROUND_EVENT_TICKS) return;
+    if (gGame.currentScreen == SCREEN_GAME && !gSuspended) {
+        if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
+            return;
+        }
         lastLook = TickCount();
         for (n = 0; n < 8; n++) {
             if (!WaitNextEvent(everyEvent & ~autoKeyMask, &event, 0L, NULL)) {
@@ -508,14 +528,14 @@ static void PumpEvents(long sleep)
  */
 static void MainLoop(void)
 {
+    int shown = -1;     /* the screen Fullscreen_Keep last saw to */
     long currentTick;
     long elapsed;
     /* WaitNextEvent sleep. KI-007: on OS X the loop runs on a preemptive
      * kernel, so a sleep=0 WaitNextEvent pins a CPU core (the G5's fans
-     * spin up). Yield ~1 tick per iteration there. FRAME_TICKS is 2, so the
-     * 30 fps cap is unchanged -- the frame gate still fires on the 2-tick
-     * boundary and deltaTicks absorbs the <=1 tick jitter -- and Net_Poll
-     * still runs ~60x/sec, ample for this game. The Classic Macs keep
+     * spin up). Yield ~1 tick per iteration there: a frame is a tick at
+     * the least, deltaTicks absorbs the jitter, and Net_Poll still runs
+     * ~60x/sec, ample for this game. The Classic Macs keep
      * sleep=0 (Constitution VII): those CPUs have nothing to yield to and
      * need every cycle. */
 #ifdef BT_CARBON
@@ -554,13 +574,14 @@ static void MainLoop(void)
                 gGame.showFPS = !gGame.showFPS;
             }
 
-            /* Sound on/off with M key */
-            if (Input_WasKeyPressed(KEY_M)) {
-                Sound_SetEnabled(!Sound_IsEnabled());
-            }
+            Screens_SoundKeys();
 
             PROF_BEGIN(PROF_UPDATE);
             Screens_Update();
+            if ((int)gGame.currentScreen != shown) {
+                shown = gGame.currentScreen;
+                Fullscreen_Keep();
+            }
             PROF_END(PROF_UPDATE);
             PROF_BEGIN(PROF_DRAW);
             Screens_Draw();

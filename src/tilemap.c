@@ -84,6 +84,7 @@ void TileMap_Load(int mapId)
         m->spawnRows[c] = kSpawnRow[c];
     }
     m->spawnCount = MAX_PLAYERS;
+    gC->tileSeq++;
 }
 
 void TileMap_Init(void)

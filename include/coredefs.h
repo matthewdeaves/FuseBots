@@ -37,7 +37,7 @@
 #define DIR_RIGHT       4
 
 /* ---- Timing ---- */
-#define FRAME_TICKS     2   /* Game updates every 2 ticks (~30 fps) */
+#define FRAME_TICKS     1   /* At most one update a tick (~60 fps) */
 #define EVENT_TICKS     0   /* WaitNextEvent sleep (0 = don't yield) */
 
 /* ---- Player / Bomb Limits ---- */

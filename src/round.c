@@ -187,8 +187,9 @@ static void Interpolate(Actor *a, short dt, short pace)
         a->x = a->tx;
         a->y = a->ty;
     } else {
-        sx = dx * dt / pace;
-        sy = dy * dt / pace;
+        /* at most 2 * UNIT * 30: 16 bits, one hardware divide on a 68000 */
+        sx = (short)(dx * dt) / (short)pace;
+        sy = (short)(dy * dt) / (short)pace;
         if (!sx && dx) sx = dx > 0 ? 1 : -1;
         if (!sy && dy) sy = dy > 0 ? 1 : -1;
         a->x = (short)(a->x + sx);
@@ -428,6 +429,7 @@ void Round_Destroy(int col, int row)
 {
     if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
     gC->map.tiles[row][col] = TILE_FLOOR;
+    gC->tileSeq++;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
     gC->lit = 1;
     gC->bombSeq++;
@@ -436,14 +438,12 @@ void Round_Destroy(int col, int row)
 
 int Round_Reach(int col, int row, int d, int range, int pierce)
 {
-    int n = 0, hit;
+    static const short kStep[4] = { -MAX_GRID_COLS, MAX_GRID_COLS, -1, 1 };
+    int room = d == 0 ? row : d == 1 ? MAP_ROWS - 1 - row :
+               d == 2 ? col : MAP_COLS - 1 - col;
 
-    for (;;) {
-        n += Ray_Reach((short)(col + kDC[d] * n), (short)(row + kDR[d] * n),
-                       kDC[d], kDR[d], (short)(range - n), MAP_COLS, MAP_ROWS,
-                       &gC->map.tiles[0][0], &hit);
-        if (!hit || !pierce || n >= range) return n;
-    }
+    return Ray_Reach(&gC->map.tiles[row][col], kStep[d],
+                     (short)(range < room ? range : room), pierce);
 }
 
 /* One of the four arms of a blast, `len` tiles long: flame on each tile, and
@@ -730,6 +730,7 @@ void Round_SetClosed(int n)
         Map_CloseCell(gC->closed, &col, &row);
         gC->closed++;
         gC->map.tiles[row][col] = TILE_WALL;
+        gC->tileSeq++;
         for (i = 0; i < MAX_BOMBS; i++) {
             if (gC->bombs[i].on && gC->bombs[i].col == col &&
                 gC->bombs[i].row == row)

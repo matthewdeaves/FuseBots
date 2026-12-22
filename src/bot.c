@@ -88,18 +88,45 @@ static void Mark(unsigned char *d, int cell, int t)
     if (!d[cell] || t < d[cell]) d[cell] = (unsigned char)t;
 }
 
-static void MarkBlast(unsigned char *d, const CBomb *b, int t)
+static void Arms(const CBomb *b, unsigned char *arm)
 {
-    int dir, i, reach, cell, origin = b->row * MAP_COLS + b->col;
+    int dir;
 
-    Mark(d, origin, t);
+    for (dir = 0; dir < 4; dir++)
+        arm[dir] = (unsigned char)Round_Reach(b->col, b->row, dir, b->range,
+                                              b->pierce);
+}
+
+/* arm: from Arms(). */
+static void MarkBlast(unsigned char *d, const CBomb *b,
+                      const unsigned char *arm, int t)
+{
+    unsigned char *at, *origin = d + (short)(b->row * MAP_COLS) + b->col;
+    short dir, i, step, when = (short)t;
+
+    if (!*origin || when < *origin) *origin = (unsigned char)when;
     for (dir = 0; dir < 4; dir++) {
-        reach = Round_Reach(b->col, b->row, dir, b->range, b->pierce);
-        for (i = 0, cell = origin; i < reach; i++) {
-            cell += kStep[dir];
-            Mark(d, cell, t);
+        step = kStep[dir];
+        at = origin;
+        for (i = arm[dir]; i > 0; i--) {
+            at += step;
+            if (!*at || when < *at) *at = (unsigned char)when;
         }
     }
+}
+
+/* Where the blasts reach changes only with the bombs and the tiles, their
+ * timing every frame: the first is kept. */
+static void KeepArms(void)
+{
+    int i;
+
+    if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return;
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (gC->bombs[i].on) Arms(&gC->bombs[i], gC->arm[i]);
+    }
+    gC->armBombs = gC->bombSeq;
+    gC->armTiles = gC->tileSeq;
 }
 
 /* Flames already there, and every bomb at its own fuse. */
@@ -108,13 +135,15 @@ static void MarkFlamesAndBombs(unsigned char *d)
     const unsigned char *flame = &gC->flameT[0][0];
     int i;
 
-    for (i = 0; i < MAP_CELLS; i++) {
-        if (flame[i]) d[i] = 1;
+    if (gC->lit) {
+        for (i = 0; i < MAP_CELLS; i++) {
+            if (flame[i]) d[i] = 1;
+        }
     }
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
         if (!b->on) continue;
-        MarkBlast(d, b,
+        MarkBlast(d, b, gC->arm[i],
                   (b->fuse > 0 ? b->fuse : 0) / 4 + 1);
     }
 }
@@ -132,7 +161,7 @@ static void MarkChains(unsigned char *d)
             cell = b->row * MAP_COLS + b->col;
             t = (b->fuse > 0 ? b->fuse : 0) / 4 + 1;
             if (d[cell] < t) {
-                MarkBlast(d, b, d[cell]);
+                MarkBlast(d, b, gC->arm[i], d[cell]);
                 changed = 1;
             }
         }
@@ -159,6 +188,7 @@ static const unsigned char *Danger(void)
 
     if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
         memset(all, 0, MAP_CELLS);
+        KeepArms();
         MarkFlamesAndBombs(all);
         if (Level() > 0) MarkChains(all);      /* easy bots forget */
         if (gC->closed) MarkClosing(all);
@@ -201,6 +231,7 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
     static unsigned char d[MAP_CELLS], dist[MAP_CELLS], queue[MAP_CELLS];
     int head = 0, tail = 1, dir, c, n;
     int speed = Round_SpeedTicks(a->speed);
+    unsigned char arm[4];
     CBomb mine;
 
     mine.col = sCol[bombAt];
@@ -209,7 +240,8 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
     mine.pierce = owner->pierce;
     BuildDanger(d);
     /* dropped in the path of another blast, it goes off with that one */
-    MarkBlast(d, &mine, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
+    Arms(&mine, arm);
+    MarkBlast(d, &mine, arm, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
     memset(dist, NO_CELL, MAP_CELLS);
     dist[from] = 0;
     queue[0] = (unsigned char)from;

@@ -16,6 +16,7 @@
 #ifdef BT_CARBON
 
 void Fullscreen_Enter(int colour) { (void)colour; }
+void Fullscreen_Keep(void) { }
 void Fullscreen_Leave(void) { }
 void Fullscreen_ShowMenuBar(int show) { (void)show; }
 
@@ -274,6 +275,11 @@ void Fullscreen_ShowMenuBar(int show)
     }
     Expose();
     if (show) DrawMenuBar();
+}
+
+void Fullscreen_Keep(void)
+{
+    if (gHidden && !gStripAway) ShowControlStrip(FALSE);
 }
 
 void Fullscreen_Enter(int colour)

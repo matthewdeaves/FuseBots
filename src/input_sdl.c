@@ -51,7 +51,9 @@ static const KeyMapEntry kKeyMap[] = {
     { KEY_Q,           SDL_SCANCODE_Q },
     { KEY_F,           SDL_SCANCODE_F },
     { KEY_TAB,         SDL_SCANCODE_TAB },
-    { KEY_M,           SDL_SCANCODE_M }
+    { KEY_M,           SDL_SCANCODE_M },
+    { KEY_MINUS,       SDL_SCANCODE_MINUS },
+    { KEY_EQUAL,       SDL_SCANCODE_EQUALS }
 };
 #define KEYMAP_COUNT ((int)(sizeof(kKeyMap) / sizeof(kKeyMap[0])))
 

@@ -33,6 +33,29 @@ typedef struct {
  * sides. */
 void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src);
 
+/*
+ * A masked cell made ready for the field, where a 68000 draws most of its
+ * sprites: per row a long to AND the screen with and a long to OR into it.
+ * pair is at the first row with anything in it, `first` rows down the cell.
+ * As many longs further on (the caller's `half`) lie the same rows moved 8
+ * pixels right, which is how a 24 px cell falls on every other tile.
+ */
+typedef struct {
+    const unsigned int *pair;
+    short first, rows;
+} Blit1Packed;
+
+#define BLIT1_PACK_W    24      /* the widest cell that can be packed */
+
+/* Lays out a masked cell at pairs and pairs + half, cell->h * 2 longs each. */
+void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
+                Blit1Packed *out);
+
+/* Draws rows skip and down of a packed cell w pixels wide, whose top left is
+ * x, y. FALSE, and nothing drawn, unless it lies between the sides. */
+int Blit1_DrawPacked(const Blit1Surf *dst, short x, short y,
+                     const Blit1Packed *cell, long half, short w, short skip);
+
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its
  * frame), each a multiple of 4, and both start on even addresses; words and

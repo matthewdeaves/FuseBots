@@ -271,6 +271,20 @@ static void Sounds(void)
     }
 }
 
+void Screens_StepVolume(short step)
+{
+    Sound_SetVolume((short)(Sound_Volume() + step));
+    if (!Sound_IsEnabled()) Sound_SetEnabled(TRUE);
+    Sound_Post(SND_MENU_MOVE);
+}
+
+void Screens_SoundKeys(void)
+{
+    if (Input_WasKeyPressed(KEY_M)) Sound_SetEnabled(!Sound_IsEnabled());
+    if (Input_WasKeyPressed(KEY_MINUS)) Screens_StepVolume(-1);
+    if (Input_WasKeyPressed(KEY_EQUAL)) Screens_StepVolume(1);
+}
+
 void Screens_Update(void)
 {
     switch (gGame.currentScreen) {
