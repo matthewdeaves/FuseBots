@@ -9,7 +9,7 @@
 #
 # RUN THIS ON THE OS X BUILD HOST (mini-intel: 10.7, gcc-4.0, 10.4u SDK).
 # From the Linux dev box: rsync the repo + ~/peertalk + ~/clog over, then
-# run this over ssh. See specs/011-macosx-sdl2/quickstart.md.
+# run this over ssh.
 #
 # env:
 #   PEERTALK_DIR  peertalk checkout (default: ../peertalk)

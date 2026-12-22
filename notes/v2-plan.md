@@ -1,6 +1,6 @@
 # FuseBots 2.0 plan
 
-Supersedes `finishing-plan.md`. Written 2026-12-22 after a full read-only review of
+Written 2026-12-22 after a full read-only review of
 FuseBots, PeerTalk and clog. Findings marked (S) are suspected from reading and are
 confirmed by a test before being fixed.
 
