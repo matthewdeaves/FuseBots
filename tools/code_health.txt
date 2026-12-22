@@ -1,23 +1,10 @@
 # Functions over the limits in tools/code_health.py: complexity, lines, parameters.
 # May shrink, not grow. Rewrite with --update.
 src/anim.c:Anim_PlayerPose 16 29 2
-src/anim.c:Anim_Tick 25 59 2
+src/anim.c:Anim_Tick 24 57 2
 src/input_sdl.c:PollPads 21 31 1
-src/raycast.c:Blast_Plan 4 26 9
 src/raycast.c:Ray_Reach 8 24 9
-src/renderer_sdl.c:BuildFont 17 36 0
-src/renderer_sdl.c:ComposeBackground 20 38 0
 src/renderer_sdl.c:Fill 2 8 8
-src/renderer_sdl.c:LoadBmp 27 63 1
-src/renderer_sdl.c:Renderer_DrawFlame 31 40 4
-src/renderer_sdl.c:Renderer_Shutdown 18 32 0
 src/renderer_sdl.c:Resample 10 45 10
-src/renderer_sdl.c:ShapeActor 25 61 6
-src/screen_game.c:DrawCard 24 94 0
-src/screen_game.c:DrawField 27 77 0
-src/screen_lobby.c:Gather 24 59 1
-src/screen_lobby.c:Lobby_Draw 16 81 0
-src/screens.c:Autoplay 22 41 0
-src/shot_sdl.c:Shot_Frame 25 53 1
 src/sound_sdl.c:Mix 18 44 3
 src/sound_sdl.c:Sound_Post 19 35 1

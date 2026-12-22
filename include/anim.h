@@ -56,14 +56,13 @@ void Anim_Shake(short *dx, short *dy);
 int Anim_HudLift(int slot, int stat);
 
 /* The start count. Anim_Count is told Session_Countdown() once a frame
- * (3, 2, 1 while counting, 0 otherwise) and returns 1 when a new number has
- * appeared, for a sound. Anim_Banner returns ANIM_BANNER_* (ANIM_BANNER_ONE
+ * (3, 2, 1 while counting, 0 otherwise). Anim_Banner returns ANIM_BANNER_* (ANIM_BANNER_ONE
  * + count - 1 for a number) and how far above its resting place to draw it.
  * It never holds anything up. */
 #define ANIM_COUNT_MAX  3
 enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO,
        ANIM_BANNER_ONE, ANIM_BANNER_TWO, ANIM_BANNER_THREE };
-int Anim_Count(int count);
+void Anim_Count(int count);
 int Anim_Banner(short *lift);
 
 /* ---- Transitions ---- */
@@ -85,6 +84,12 @@ int Anim_TrophyLift(void);              /* the trophy drops in and settles */
 /* The score to print: the winner's counts up a moment after the card
  * appears, and *lift bounces when it does. */
 int Anim_Score(const Core *c, int slot, short *lift);
+
+/* Confetti over a winner's card. Piece i (0 on) is at (*x, *y), each in
+ * thousandths of the window; returns 0 past the last piece this machine
+ * affords. Anim_ConfettiStep changes when any piece has moved. */
+int Anim_Confetti(int i, short *x, short *y);
+int Anim_ConfettiStep(void);
 
 /* ---- Menu and lobby ---- */
 

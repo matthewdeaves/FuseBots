@@ -33,5 +33,8 @@ void Input_Shutdown(void);
  * the frame in place of Screens_Update/Draw and returns TRUE; *done is set
  * once the image has been written. */
 int Shot_Frame(int *done);
+/* The tile size and window the game runs at: 64 px, or for a capture the
+ * classic builds' layout (BT_TILE 32 or 24). Sets gGame's sizes. */
+void Shot_Sizes(void);
 
 #endif /* SDL_BACKEND_H */

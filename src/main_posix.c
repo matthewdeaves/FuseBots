@@ -186,13 +186,8 @@ int main(int argc, char *argv[])
 
     /* SDL is always a colour target using the 64 px art. */
     gGame.isMacSE = FALSE;
-    gGame.tileSize = 64;
-
     TileMap_Init();
-    gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
-    gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
-    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
-    gGame.winHeight = gGame.playHeight;
+    Shot_Sizes();
 
     InitGameState();
 

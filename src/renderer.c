@@ -1232,6 +1232,20 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
                (short)(pixelY - gGame.tileSize / 2));
 }
 
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times)
+{
+    (void)times;    /* no scaled sprites here */
+    Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
+                       (short)(bottom - gGame.tileSize), pose);
+}
+
+short Renderer_ActorScale(short times)
+{
+    (void)times;
+    return 1;
+}
+
 void Renderer_DrawBombFrame(short col, short row, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
