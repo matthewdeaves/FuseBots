@@ -1,0 +1,32 @@
+/*
+ * sound.h -- Fire-and-forget sound. Never blocks, never required: every call
+ * is safe when sound is missing, off, or failed to start.
+ */
+#ifndef SOUND_H
+#define SOUND_H
+
+#define SND_PLACE       0
+#define SND_EXPLODE     1
+#define SND_DEATH       2
+#define SND_PICKUP      3
+#define SND_MENU_MOVE   4
+#define SND_MENU_OK     5
+#define SND_ROUND_START 6
+#define SND_ROUND_WIN   7
+#define SND_DRAW        8
+#define SND_HURRY       9
+#define SND_COUNT       10
+
+#define MUS_NONE        0
+#define MUS_TITLE       1
+#define MUS_GAME        2
+
+void Sound_Init(void);
+void Sound_Shutdown(void);
+void Sound_Idle(void);              /* once per main loop pass */
+void Sound_Post(short id);          /* louder/more important ids may interrupt */
+void Sound_Music(short track);      /* no-op where music is not supported */
+void Sound_SetEnabled(int on);
+int  Sound_IsEnabled(void);
+
+#endif /* SOUND_H */

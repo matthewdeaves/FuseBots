@@ -52,7 +52,7 @@ GAME_SOURCES="
   src/collision.c src/bomb.c src/raycast.c src/movement.c src/wincond.c
   src/net.c src/netcoord.c src/net_wire.c src/net_auth.c src/net_handlers.c src/net_send.c
   src/renderer_sdl.c src/input_sdl.c src/main_posix.c
-  src/mac_shim.c src/platform_posix.c
+  src/mac_shim.c src/platform_posix.c src/sound_sdl.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c

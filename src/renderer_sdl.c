@@ -343,3 +343,83 @@ void Renderer_DrawFPS(short fps)
     MacShim_SetTarget(NULL);
     PresentWork();
 }
+
+/* ==== 2.0 drawing interface: stubs until the art lands (notes/v2-plan.md) ==== */
+
+void Renderer_SetTheme(short theme) { (void)theme; }
+void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
+{
+    Renderer_DrawPlayer(colour, pixelX, pixelY, DIR_DOWN);
+    (void)pose;
+}
+void Renderer_DrawBombFrame(short col, short row, short frame)
+{
+    Renderer_DrawBomb(col, row, (short)(frame % BOMB_ANIM_FRAMES));
+}
+void Renderer_DrawFlame(short col, short row, short piece, short frame)
+{
+    Renderer_DrawExplosion(col, row);
+    (void)piece; (void)frame;
+}
+void Renderer_DrawPowerup(short col, short row, short type, short frame)
+{
+    (void)col; (void)row; (void)type; (void)frame;
+}
+void Renderer_DrawCrumble(short col, short row, short frame)
+{
+    (void)col; (void)row; (void)frame;
+}
+void Renderer_DrawHud(const HudState *hud) { (void)hud; }
+void Renderer_DrawPicture(short pic) { (void)pic; }
+void Renderer_DrawIcon(short x, short y, short icon)
+{
+    (void)x; (void)y; (void)icon;
+}
+
+static short UiPoints(short size)
+{
+    if (size == UI_BIG) return 24;
+    return (short)(size == UI_NORMAL ? 14 : 10);
+}
+
+static void UiPascal(const char *text, Str255 out)
+{
+    short n = 0;
+    while (text[n] != 0 && n < 255) {
+        out[n + 1] = (unsigned char)text[n];
+        n++;
+    }
+    out[0] = (unsigned char)n;
+}
+
+short Renderer_TextWidth(const char *text, short size)
+{
+    Str255 s;
+    UiPascal(text, s);
+    TextSize(UiPoints(size));
+    return StringWidth((ConstStr255Param)s);
+}
+
+short Renderer_LineHeight(short size)
+{
+    return (short)(UiPoints(size) + 4);
+}
+
+void Renderer_DrawText(short x, short y, const char *text, short size,
+                       short align, short colour)
+{
+    Str255 s;
+    short w = Renderer_TextWidth(text, size);
+    (void)colour;
+    if (align == UI_CENTRE) x = (short)(x - w / 2);
+    else if (align == UI_RIGHT) x = (short)(x - w);
+    UiPascal(text, s);
+    ForeColor(whiteColor);
+    MoveTo(x, (short)(y + UiPoints(size)));
+    DrawString((ConstStr255Param)s);
+}
+
+void Renderer_DrawPanelBox(short x, short y, short w, short h)
+{
+    (void)x; (void)y; (void)w; (void)h;
+}

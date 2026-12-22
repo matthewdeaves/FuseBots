@@ -178,6 +178,8 @@ int main(int argc, char *argv[])
     TileMap_Init();
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
     gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
+    gGame.winWidth = gGame.playWidth;   /* the panel widens this in 2.0 */
+    gGame.winHeight = gGame.playHeight;
 
     InitGameState();
 

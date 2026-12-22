@@ -51,4 +51,67 @@ void Renderer_EndScreenDraw(WindowPtr window);
 /* FPS overlay -- draws directly on window */
 void Renderer_DrawFPS(short fps);
 
+/*
+ * ---- 2.0 drawing interface (see artdefs.h for the numbers) ----
+ *
+ * Coordinates are game pixels: gGame.tileSize per tile, origin at the top left
+ * of the field. The panel starts at x == gGame.playWidth and is
+ * ART_PANEL_TILES tiles wide. Every call falls back to simple shapes when its
+ * art is missing. Actor/bomb/flame/powerup/crumble calls belong between
+ * Renderer_BeginSpriteDraw and Renderer_EndSpriteDraw. The caller marks dirty
+ * tiles; an actor also covers the tile row above its feet.
+ */
+void Renderer_SetTheme(short theme);
+void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose);
+void Renderer_DrawBombFrame(short col, short row, short frame);
+void Renderer_DrawFlame(short col, short row, short piece, short frame);
+void Renderer_DrawPowerup(short col, short row, short type, short frame);
+void Renderer_DrawCrumble(short col, short row, short frame);
+
+/* Side panel during play. The renderer copies what it needs and redraws the
+ * panel only when the contents differ from the last call. */
+typedef struct {
+    short active;       /* slot is in this match */
+    short alive;
+    short colour;
+    short isBot;
+    short score;        /* rounds won */
+    short bombs;
+    short range;
+    short speed;        /* 0..3 steps above the start */
+    char  name[12];     /* C string, already shortened */
+} HudSlot;
+
+typedef struct {
+    HudSlot slot[MAX_PLAYERS];
+    short   round;      /* 1-based */
+    short   bestOf;
+    short   secondsLeft; /* -1 = no clock */
+} HudState;
+
+void Renderer_DrawHud(const HudState *hud);
+
+/* Whole-window screens (menu, lobby, scores): use between
+ * Renderer_BeginScreenDraw and Renderer_EndScreenDraw. x and y are game
+ * pixels over the full window, gGame.winWidth x gGame.winHeight. */
+#define UI_SMALL        0
+#define UI_NORMAL       1
+#define UI_BIG          2
+#define UI_LEFT         0
+#define UI_CENTRE       1
+#define UI_RIGHT        2
+#define UI_WHITE        0
+#define UI_DIM          1
+#define UI_ACCENT       2   /* highlight: selection, titles */
+#define UI_WARN         3
+#define UI_P0           4   /* UI_P0 + colour: a player's colour */
+
+void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
+void  Renderer_DrawIcon(short x, short y, short icon); /* top left */
+void  Renderer_DrawText(short x, short y, const char *text, short size,
+                        short align, short colour);    /* y = top of line */
+short Renderer_TextWidth(const char *text, short size);
+short Renderer_LineHeight(short size);
+void  Renderer_DrawPanelBox(short x, short y, short w, short h);
+
 #endif /* RENDERER_H */

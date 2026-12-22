@@ -135,6 +135,12 @@
 #define KEY_ESCAPE      0x35
 #define KEY_Q           0x0C
 #define KEY_F           0x03
+#define KEY_W           0x0D
+#define KEY_A           0x00
+#define KEY_S           0x01
+#define KEY_D           0x02
+#define KEY_TAB         0x30
+#define KEY_M           0x2E    /* sound on/off */
 
 /* ---- Network Message Types ---- */
 #define MSG_POSITION        0x01
@@ -281,6 +287,8 @@ typedef struct {
     short           tileSize;
     short           playWidth;
     short           playHeight;
+    short           winWidth;       /* field plus side panel, game pixels */
+    short           winHeight;
     int             isMacSE;
     short           deltaTicks;     /* actual elapsed ticks since last frame */
     int             showFPS;

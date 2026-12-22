@@ -95,6 +95,7 @@ set(GAME_SOURCES
     src/net_handlers.c
     src/net_send.c
     src/wincond.c
+    src/sound_mac.c
 )
 
 # Resource files. The 68k MacTCP target (Mac SE with 4 MB RAM) uses a

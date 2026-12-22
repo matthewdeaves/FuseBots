@@ -14,4 +14,19 @@ void Input_ConsumeFrame(void);
 int  Input_IsKeyDown(unsigned char keyCode);
 int  Input_WasKeyPressed(unsigned char keyCode);
 
+/*
+ * What one local human wants this frame. localIdx 0 is the main player
+ * (arrows + Space; with one local human WASD works too), 1 is the second
+ * (WASD + Tab). Backends may also map gamepads. bomb is an edge: TRUE once per
+ * press, consumed by Input_ConsumeFrame. dx/dy: -1, 0 or 1, never both set.
+ */
+typedef struct {
+    short dx;
+    short dy;
+    int   bomb;
+} InputIntent;
+
+void Input_SetLocalPlayers(short count);    /* 1 or 2 */
+void Input_GetIntent(short localIdx, InputIntent *out);
+
 #endif /* INPUT_H */

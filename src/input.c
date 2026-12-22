@@ -123,3 +123,44 @@ int Input_WasKeyPressed(unsigned char keyCode)
 
     return (accum[byteIdx] & bitMask) != 0;
 }
+
+/* ==== Local player intents ==== */
+
+static short gLocalPlayers = 1;
+
+void Input_SetLocalPlayers(short count)
+{
+    gLocalPlayers = count;
+}
+
+static int KeyActive(unsigned char keyCode)
+{
+    /* The edge catches a tap shorter than one frame on a slow Mac. */
+    return Input_IsKeyDown(keyCode) || Input_WasKeyPressed(keyCode);
+}
+
+static void ReadPad(InputIntent *out, unsigned char up, unsigned char down,
+                    unsigned char left, unsigned char right)
+{
+    if (out->dx != 0 || out->dy != 0) return;
+    if (KeyActive(up)) out->dy = -1;
+    else if (KeyActive(down)) out->dy = 1;
+    else if (KeyActive(left)) out->dx = -1;
+    else if (KeyActive(right)) out->dx = 1;
+}
+
+void Input_GetIntent(short localIdx, InputIntent *out)
+{
+    out->dx = 0;
+    out->dy = 0;
+    out->bomb = 0;
+    if (localIdx == 0) {
+        ReadPad(out, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
+                KEY_RIGHT_ARROW);
+        if (gLocalPlayers < 2) ReadPad(out, KEY_W, KEY_S, KEY_A, KEY_D);
+        out->bomb = Input_WasKeyPressed(KEY_SPACE);
+    } else if (localIdx == 1) {
+        ReadPad(out, KEY_W, KEY_S, KEY_A, KEY_D);
+        out->bomb = Input_WasKeyPressed(KEY_TAB);
+    }
+}
