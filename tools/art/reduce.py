@@ -291,13 +291,80 @@ def rendered_shield(t):
     return s
 
 
+def portrait(c, t):
+    """The head and its flame, cropped so that all of both fills the square."""
+    src = load_render("icon_%d" % c)
+    flames = [(x * src.width, y * src.height, r * src.width) for x, y, r in sparks.load("icon_%d" % c)]
+    box = list(src.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox())
+    for x, y, r in flames:
+        reach = 1.45 * r
+        box = [min(box[0], x - reach), min(box[1], y - reach), max(box[2], x + reach), max(box[3], y + reach)]
+    side = max(box[2] - box[0], box[3] - box[1]) * (1.08 if t >= 64 else 1.12)
+    left = int(round((box[0] + box[2] - side) / 2.0))
+    top = int(round((box[1] + box[3] - side) / 2.0))
+    n = int(round(side))
+    fitted = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    fitted.paste(src, (-left, -top))
+    im = finish(resize(fitted, (t, t)), t)
+    return burn(im, [(x - left, y - top, r) for x, y, r in flames], fitted, 11 + c, t >= 64)
+
+
+def flat_icon(kind, t):
+    """The trophy and the computer player: flat, bold shapes on a 24-unit grid,
+    which stay readable at the size the panels draw them."""
+    n = t * 8
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    u = n / 24.0
+    ink = (24, 18, 40, 255)
+
+    def q(*v):
+        return [c * u for c in v]
+
+    def rect(x0, y0, x1, y1, col, r=0.6):
+        d.rounded_rectangle(q(x0, y0, x1, y1), radius=r * u, fill=col)
+
+    def poly(pts, col):
+        d.polygon([(x * u, y * u) for x, y in pts], fill=col)
+
+    if kind == "trophy":
+        gold, light, dark = (248, 184, 32, 255), (255, 232, 130, 255), (188, 116, 16, 255)
+        for x0, a0, a1 in ((1.5, 60, 290), (14.0, 250, 120)):
+            d.arc(q(x0, 3.0, x0 + 8.5, 11.5), a0, a1, fill=gold, width=int(2.2 * u))
+        poly([(5.5, 3), (18.5, 3), (17.6, 9), (15, 12.6), (13, 13.6), (11, 13.6), (9, 12.6), (6.4, 9)], gold)
+        poly([(14.5, 4), (18.3, 4), (17.4, 9), (14.6, 12.4)], dark)
+        rect(4.5, 1.5, 19.5, 4.2, light, 1.0)
+        rect(7.6, 5.0, 9.6, 10.4, light, 1.0)
+        rect(10.4, 13, 13.6, 17.4, dark, 0.2)
+        rect(10.4, 13, 12.0, 17.4, gold, 0.2)
+        rect(7.0, 16.8, 17.0, 19.2, gold)
+        rect(5.0, 18.8, 19.0, 22.6, (120, 66, 30, 255), 0.8)
+        rect(9.0, 20.0, 15.0, 21.4, light, 0.3)
+    else:                       # a robot head with an antenna
+        shell, shade = (232, 240, 255, 255), (150, 168, 210, 255)
+        rect(10.9, 3.5, 13.1, 8, shade, 0.2)
+        d.ellipse(q(9.2, 0.8, 14.8, 6.4), fill=(255, 92, 60, 255))
+        for x in (1.2, 19.3):
+            rect(x, 11, x + 3.5, 17.5, (255, 196, 48, 255), 1.0)
+        rect(3.6, 7, 20.4, 22.4, shell, 3.5)
+        rect(3.6, 19, 20.4, 22.4, shade, 2.0)
+        for x in (6.0, 13.2):
+            d.ellipse(q(x, 10.2, x + 4.8, 15.4), fill=ink)
+            d.ellipse(q(x + 1.0, 11.0, x + 2.6, 12.6), fill=(90, 230, 255, 255))
+        rect(8, 17, 16, 18.8, ink, 0.6)
+    im = resize(im, (t, t))
+    return outline(im, 1.4) if t >= 64 else hard_outline(im)
+
+
 def rendered_icons(t):
     s = blank_sheet("icons", t)
     for i in range(A["ART_ICONS"]):
-        src = load_render("icon_%d" % i)
-        im = finish(resize(src, (t, t)), t)
-        flames = [(x * src.width, y * src.height, r * src.width) for x, y, r in sparks.load("icon_%d" % i)]
-        burn(im, flames, src, 11 + i, t >= 64)
+        if i < A["ART_COLOURS"]:
+            im = portrait(i, t)
+        elif i in (A["ART_ICON_TROPHY"], A["ART_ICON_BOT"]):
+            im = flat_icon("trophy" if i == A["ART_ICON_TROPHY"] else "bot", t)
+        else:
+            im = finish(resize(load_render("icon_%d" % i), (t, t)), t)
         put(s, "icons", t, i, 0, im)
     return s
 

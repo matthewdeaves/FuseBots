@@ -1043,7 +1043,9 @@ def portrait_job(c):
     def build():
         look_z = [0.86, 0.80, 0.74, 0.84][c]
         width = [1.14, 1.12, 1.18, 1.20][c]
-        stage(width, width, (0, 0, look_z), math.radians(68), PPT, PPT, ambient=0.65)
+        # room to spare all round: reduce.py crops to the head and its flame
+        stage(width * 1.6, width * 1.6, (0, 0, look_z + 0.12), math.radians(68),
+              PPT * 3 // 2, PPT * 3 // 2, ambient=0.65)
         root = empty((0, 0, 0.38))
         make_head(c, "open", root)
     return build
@@ -1051,39 +1053,7 @@ def portrait_job(c):
 
 def icon_job(i):
     def build():
-        if i == 4:        # trophy: a wide-lipped cup, a thin stem, a dark plinth
-            obj_stage(1.06, 0.47)
-            gold, lip = mat("f7b51c", 0.35, 0.6), mat("ffe27a", 0.35, 0.4)
-            wood = mat("5a2e14", 0.6)
-            box((0.56, 0.40, 0.13), (0, 0, 0.065), wood, 0.02)
-            box((0.38, 0.30, 0.07), (0, 0, 0.165), gold, 0.015)
-            box((0.20, 0.03, 0.055), (0, -0.21, 0.065), lip, 0.008)
-            lathe([(0.001, 0.19), (0.13, 0.19), (0.05, 0.23), (0.045, 0.36), (0.09, 0.38), (0.06, 0.41),
-                   (0.16, 0.45), (0.25, 0.56), (0.29, 0.72), (0.33, 0.92), (0.30, 0.92), (0.001, 0.88)],
-                  (0, 0, 0), gold, 36)
-            lathe([(0.001, 0.905), (0.29, 0.915)], (0, 0, 0), mat("8a4e08", 0.6), 36)
-            lathe([(0.29, 0.915), (0.345, 0.915), (0.345, 0.95), (0.29, 0.95), (0.29, 0.915)],
-                  (0, 0, 0), lip, 36)
-            for s in (-1, 1):
-                pts = [(s * 0.30, 0, 0.85), (s * 0.47, 0, 0.84), (s * 0.48, 0, 0.67), (s * 0.38, 0, 0.56),
-                       (s * 0.23, 0, 0.53)]
-                for a, b in zip(pts, pts[1:]):
-                    rod(a, b, 0.036, gold)
-                    sphere(0.037, b, gold, seg=10)
-        elif i == 5:      # bot (computer player): a gear-headed chip
-            obj_stage(1.0, 0.40)
-            body = mat("9aa6bc", 0.3, 0.7)
-            g = empty((0, 0, 0.42))
-            box((0.60, 0.34, 0.50), (0, 0, 0), body, 0.09, g)
-            for x in (-0.14, 0.14):
-                sphere(0.085, (x, -0.18, 0.05), mat("ff5040", 0.4, emit=1.8), (1, 0.5, 1), g)
-            box((0.34, 0.04, 0.07), (0, -0.175, -0.13), mat("161c30", 0.5), 0.012, g)
-            for s in (-1, 1):
-                for k in (-1, 0, 1):
-                    box((0.13, 0.09, 0.07), (s * 0.36, 0, k * 0.15), mat("e0b040", 0.3, 0.8), 0.015, g)
-            rod((0, 0, 0.25), (0, 0, 0.38), 0.03, body, g)
-            sphere(0.06, (0, 0, 0.40), mat("ff5040", 0.4, emit=1.2), parent=g)
-        elif i == 6:      # ready: tick
+        if i == 6:      # ready: tick
             obj_stage(1.0, 0.40)
             g = empty((0, 0, 0.40))
             g.rotation_euler = (ACTOR_TILT, 0, 0)
@@ -1280,7 +1250,7 @@ def main():
         job("shield_%d" % f, shield_job(f))
     for c in range(4):
         job("icon_%d" % c, portrait_job(c))
-    for i in range(4, 8):
+    for i in (6, 7):            # the trophy and the computer player are drawn in 2D
         job("icon_%d" % i, icon_job(i))
     job("appicon", appicon)
     job("title", title)
