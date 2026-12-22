@@ -116,11 +116,21 @@ void Plan_Cover(FramePlan *p)
 
 void Plan_Begin(FramePlan *p)
 {
-    short c, r;
+    unsigned char *dirty = p->dirty[0], *over = p->over[0];
+    short c, r, cols = p->cols;
 
-    for (r = 0; r < p->rows; r++)
-        for (c = 0; c < p->cols; c++) p->dirty[r][c] |= p->over[r][c];
-    memset(p->over, 0, sizeof(p->over));
+    /* only Cover() sets `over`, inside cols and rows, and most of it is
+     * clear: walking pointers costs a fraction of indexing both arrays */
+    for (r = p->rows; r > 0; r--) {
+        for (c = 0; c < cols; c++) {
+            if (over[c]) {
+                dirty[c] = 1;
+                over[c] = 0;
+            }
+        }
+        dirty += MAX_GRID_COLS;
+        over += MAX_GRID_COLS;
+    }
     p->count = 0;
 }
 
