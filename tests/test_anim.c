@@ -275,24 +275,31 @@ static void TestCount(void)
     int n, t;
 
     Setup(ANIM_TIER_FULL);
+    c.phase = PHASE_WAIT;
+    Anim_Tick(&c, 1);
     for (n = ANIM_COUNT_MAX; n > 0; n--) {
-        CHECK_EQ(Anim_Count(n), 1, "a new number is announced");
+        Anim_Count(n);
         CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_ONE + n - 1,
                  "the number shows");
         CHECK_EQ(lift, UNIT, "it starts above its place");
-        for (t = 0; t < 60; t++) {
+        /* the shortest a number is up, in the later rounds */
+        for (t = 0; t < 30; t++) {
             Anim_Tick(&c, 1);
-            CHECK_EQ(Anim_Count(n), 0, "announced once");
+            Anim_Count(n);
             CHECK(Anim_Banner(&lift) && lift >= 0 && lift <= UNIT,
                   "the drop stays in range");
         }
-        CHECK_EQ(lift, 0, "it lands");
+        CHECK_EQ(lift, 0, "it lands within its time");
     }
-    CHECK_EQ(Anim_Count(0), 0, "no sound for the end of the count");
+    c.phase = PHASE_PLAY;
+    Anim_Tick(&c, 1);
+    Anim_Count(0);
     CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_GO, "GO follows the count");
-    CHECK_EQ(Anim_Count(99), 0, "a wild count is ignored");
+    Anim_Count(99);
+    CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_GO, "a wild count is ignored");
     Anim_Tick(NULL, 1);
-    CHECK_EQ(Anim_Count(2), 0, "no count outside a round");
+    Anim_Count(2);
+    CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_NONE, "no count outside a round");
 }
 
 int main(void)

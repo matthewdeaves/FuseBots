@@ -1326,6 +1326,10 @@ static void PaintPanel(void)
                      gHud.secondsLeft / 60, gHud.secondsLeft % 60);
         Renderer_DrawText((short)(x + w / 2), 48, buf, UI_BIG, UI_CENTRE,
                           gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
+    } else {
+        /* the clock has run out and the walls are closing */
+        Renderer_DrawText((short)(x + w / 2), 56, "SUDDEN DEATH", UI_NORMAL,
+                          UI_CENTRE, UI_WARN);
     }
 
     for (i = 0; i < MAX_PLAYERS; i++) {

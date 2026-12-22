@@ -7,6 +7,7 @@
  *                   (lobby alone has three bots);
  *                   starting: the lobby with everyone ready;
  *                   ready: a match waiting for the other machine;
+ *                   count: a match from its 3, 2, 1 on;
  *                   game: an unattended match against bots; sudden: the same
  *                   with sudden death well under way;
  *                   score, draw, match: the card after a round won, a round
@@ -232,6 +233,17 @@ static void Stage(const char *screen, int frame, int frames)
         gC->phaseStart = gC->now - (strcmp(screen, "match") == 0
                                         ? SCORE_TICKS : ROUND_SETTLE_TICKS);
     } else if (strcmp(screen, "sudden") == 0) {
+        static const unsigned char kAt[MAX_PLAYERS][2] = {
+            { 5, 5 }, { 9, 5 }, { 5, 7 }, { 9, 7 }
+        };
+        int i;
+
+        /* out of the way of the ring that has already closed */
+        for (i = 0; i < MAX_PLAYERS; i++) {
+            gC->map.tiles[kAt[i][1]][kAt[i][0]] = TILE_FLOOR;
+            gC->a[i].x = gC->a[i].tx = (short)(kAt[i][0] * UNIT);
+            gC->a[i].y = gC->a[i].ty = (short)(kAt[i][1] * UNIT);
+        }
         gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
         Round_SetClosed(40);
     }
@@ -276,7 +288,8 @@ int Shot_Frame(int *done)
     }
     /* wait for the round to start before counting frames */
     if (gC->ready && gC->phase < PHASE_PLAY &&
-        !Is(screen, " starting ready lobby ")) {
+        !Is(screen, " starting ready lobby ") &&
+        !(strcmp(screen, "count") == 0 && Session_Countdown())) {
         Screens_Draw();
         return TRUE;
     }

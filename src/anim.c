@@ -474,15 +474,12 @@ int Anim_HudLift(int slot, int stat)
     return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
 }
 
-int Anim_Count(int count)
+void Anim_Count(int count)
 {
     if (!g.inRound || count < 0 || count > ANIM_COUNT_MAX) count = 0;
-    if (count == g.count) return 0;
-    /* the count ran out with the round under way */
-    if (!count && g.count && g.phase == PHASE_PLAY) g.goT = 0;
+    if (count == g.count) return;
     g.count = (short)count;
     g.countT = 0;
-    return count != 0;
 }
 
 int Anim_Banner(short *lift)
