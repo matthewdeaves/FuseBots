@@ -178,11 +178,12 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
     }
 }
 
-void Copy_Rect(unsigned char *dst, const unsigned char *src, short rowBytes,
+void Copy_Rect(unsigned char *dst, short dstRowBytes,
+               const unsigned char *src, short srcRowBytes,
                short first, short end, short rows)
 {
     short n = (short)(end - first);
-    short odd, pair, rest, fours, ones, tail, k, skip;
+    short odd, pair, rest, fours, ones, tail, k, dstSkip, srcSkip;
     Pixels32 *d;
     const Pixels32 *s;
 
@@ -195,7 +196,8 @@ void Copy_Rect(unsigned char *dst, const unsigned char *src, short rowBytes,
     tail = (short)(rest & 3);
     fours = (short)(rest >> 4);
     ones = (short)((rest >> 2) & 3);
-    skip = (short)(rowBytes - n);
+    dstSkip = (short)(dstRowBytes - n);
+    srcSkip = (short)(srcRowBytes - n);
     dst += first;
     src += first;
     for (; rows > 0; rows--) {
@@ -222,8 +224,8 @@ void Copy_Rect(unsigned char *dst, const unsigned char *src, short rowBytes,
             src += 2;
         }
         if (tail & 1) *dst++ = *src++;
-        dst += skip;
-        src += skip;
+        dst += dstSkip;
+        src += srcSkip;
     }
 }
 
