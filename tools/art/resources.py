@@ -5,7 +5,7 @@ resources.py -- write the classic Mac resources and icons from the reduced art.
   resources/fusebots_art_se.r       PICT 400-410 and masks 410-418 (1-bit, version 1)
   resources/fusebots_snd.r          'snd ' 1000-1011 (22 kHz) and 1020 (title loop)
   resources/fusebots_snd_se.r       'snd ' 1100-1111 (11 kHz)
-  resources/fusebots_icons.r        ICN#, icl8, ics#, ics8 128
+  resources/fusebots_icons.r        ICN#, icl4, icl8, ics#, ics4, ics8 128
   resources/gfx/icons/FuseBots.icns
 """
 import io
@@ -17,6 +17,7 @@ import wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+import icon_art
 import sparks
 from common import GFX, ROOT, SFX, SHEET_ORDER, load_render, resize
 
@@ -194,14 +195,15 @@ def icns(master):
     # 10.0-10.4 forms: RLE colour plus an 8-bit mask
     for size, colour, mask in ((16, b"is32", b"s8mk"), (32, b"il32", b"l8mk"),
                                (48, b"ih32", b"h8mk"), (128, b"it32", b"t8mk")):
-        im = np.asarray(resize(master, (size, size)))
+        # the whole scene cannot be read at 16 or 32 pixels: the small drawings
+        im = small_rgba(size) if size <= 32 else np.asarray(resize(master, (size, size)))
         data = b"".join(icns_rle(im[..., c].tobytes()) for c in range(3))
         if colour == b"it32":
             data = b"\0\0\0\0" + data
         parts.append(entry(colour, data))
         parts.append(entry(mask, im[..., 3].tobytes()))
     # 10.5 and later read PNG; older systems skip these
-    for size, kind in ((256, b"ic08"), (512, b"ic09")):
+    for size, kind in ((128, b"ic07"), (256, b"ic08"), (512, b"ic09")):
         b = io.BytesIO()
         resize(master, (size, size)).save(b, "PNG", optimize=True)
         parts.append(entry(kind, b.getvalue()))
@@ -224,47 +226,34 @@ def bits(a):
     return np.packbits(a.astype(np.uint8), axis=1).tobytes()
 
 
-# Pip's head and lit fuse, drawn for 16 x 16: # black, o white, e eye
-PIP = """
-.............#..
-......####..#o#.
-.....#oo###..#..
-.....######.#...
-.......##..#....
-.....######.....
-...##oooooo##...
-..#oooooooooo#..
-.#oooooooooooo#.
-##o##########o##
-##o##ee##ee##o##
-##o##ee##ee##o##
-##o##########o##
-.#oooooooooooo#.
-..##oooooooo##..
-....########....
-""".split()
+def small_art(size):
+    """(colour drawing, black and white drawing, mask) at 32 or 16 pixels."""
+    colour = icon_art.COLOUR_32 if size == 32 else icon_art.COLOUR_16
+    mono = icon_art.MONO_32 if size == 32 else icon_art.MONO_16
+    mask = np.array([[ch != "." for ch in row] for row in mono])
+    assert mask.shape == (size, size)
+    assert (mask == np.array([[ch != "." for ch in row] for row in colour])).all(), "outlines differ"
+    return colour, mono, mask
 
 
-def mono_icon(size):
-    """The hand drawn head, doubled for the large icon."""
-    black = np.array([[ch in "#" for ch in line] for line in PIP])
-    mask = np.array([[ch != "." for ch in line] for line in PIP])
-    k = size // 16
-    return (np.repeat(np.repeat(black, k, 0), k, 1),
-            np.repeat(np.repeat(mask, k, 0), k, 1))
+def small_rgba(size):
+    colour, _, mask = small_art(size)
+    rgb = [[icon_art.INK[ch][0] if ch != "." else (0, 0, 0) for ch in row] for row in colour]
+    return np.dstack([np.array(rgb, np.uint8), np.where(mask, 255, 0).astype(np.uint8)])
 
 
-def icon_resources(master):
-    pal = np.array(system_palette(), np.float32)
+def icon_resources():
+    pal = {c: i for i, c in enumerate(system_palette())}
     blocks = []
-    for size, one, eight in ((32, "ICN#", "icl8"), (16, "ics#", "ics8")):
-        black, mask = mono_icon(size)
+    for size, one, four, eight in ((32, "ICN#", "icl4", "icl8"), (16, "ics#", "ics4", "ics8")):
+        colour, mono, mask = small_art(size)
+        black = np.array([[ch == "#" for ch in row] for row in mono])
         blocks.append(rez_data(one, 128, "FuseBots", bits(black) + bits(mask)))
-        im = np.asarray(resize(master, (size, size))).astype(np.float32)
-        d = ((im[..., None, :3] - pal[None, None]) ** 2).sum(-1)
-        idx = d.argmin(-1).astype(np.uint8)
-        idx[im[..., 3] < 128] = 0
-        blocks.append(rez_data(eight, 128, "FuseBots", idx.tobytes()))
+        # outside the mask is index 0, white, at both depths
+        idx8 = np.array([[pal[icon_art.INK[ch][0]] if ch != "." else 0 for ch in row] for row in colour], np.uint8)
+        blocks.append(rez_data(eight, 128, "FuseBots", idx8.tobytes()))
+        idx4 = np.array([[icon_art.INK[ch][1] if ch != "." else 0 for ch in row] for row in colour], np.uint8)
+        blocks.append(rez_data(four, 128, "FuseBots", ((idx4[:, 0::2] << 4) | idx4[:, 1::2]).tobytes()))
     write_r("fusebots_icons.r", "Finder icons (the BNDL belongs to fusebots.r)", blocks)
 
 
@@ -277,7 +266,7 @@ def main():
     resize(master, (512, 512)).save(os.path.join(GFX, "icons", "FuseBots-512.png"), optimize=True)
     with open(os.path.join(GFX, "icons", "FuseBots.icns"), "wb") as f:
         f.write(icns(master))
-    icon_resources(master)
+    icon_resources()
 
 
 if __name__ == "__main__":

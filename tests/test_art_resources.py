@@ -240,9 +240,40 @@ def check_icons():
                 out += d[i + 1:i + 2 + d[i]]
                 i += 2 + d[i]
         assert len(out) == 3 * size * size and len(entries[mask]) == size * size, kind
+    check_finder_icons()
+
+
+def check_finder_icons():
+    """ICN#, icl4, icl8 and the small ones share one mask; outside it the
+    colour depths are white (index 0) and the 1-bit drawing is empty."""
     res = read_r('fusebots_icons.r')
-    for kind, size in (('ICN#', 256), ('icl8', 1024), ('ics#', 64), ('ics8', 256)):
-        assert len(res[(kind, 128)]) == size, kind
+    for one, four, eight, n in (('ICN#', 'icl4', 'icl8', 32), ('ics#', 'ics4', 'ics8', 16)):
+        sizes = ((one, n * n // 4), (four, n * n // 2), (eight, n * n))
+        for kind, size in sizes:
+            assert len(res[(kind, 128)]) == size, kind
+
+        def bit(data, i):
+            return data[i // 8] >> (7 - i % 8) & 1
+
+        image, mask = res[(one, 128)][:n * n // 8], res[(one, 128)][n * n // 8:]
+        for i in range(n * n):
+            if bit(mask, i):
+                continue
+            assert not bit(image, i), '%s: black outside the mask' % one
+            assert res[(eight, 128)][i] == 0, '%s: colour outside the mask' % eight
+            assert not res[(four, 128)][i // 2] >> (0 if i % 2 else 4) & 15, \
+                '%s: colour outside the mask' % four
+        # no holes: everything outside the mask is reached from the edge
+        out = set((x, y) for y in range(n) for x in range(n) if not bit(mask, y * n + x))
+        todo = [p for p in out if 0 in p or n - 1 in p]
+        seen = set(todo)
+        while todo:
+            x, y = todo.pop()
+            for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if q in out and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        assert seen == out, '%s: the mask has holes' % one
 
 
 def main():

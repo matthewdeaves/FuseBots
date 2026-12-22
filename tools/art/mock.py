@@ -7,6 +7,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import icon_art
 from common import GFX, ROOT, artdefs, player_cell
 
 OUT = os.path.join(ROOT, "notes", "art")
@@ -150,6 +151,51 @@ def contact(sub):
     page.save(os.path.join(OUT, "contact_%s.png" % sub), optimize=True)
 
 
+def small_icon(rows, inverted=False):
+    """One drawing of icon_art.py; black and white ones can be shown selected."""
+    ink = {"#": (0, 0, 0), "-": (255, 255, 255)}
+    out = Image.new("RGBA", (len(rows), len(rows)), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch == ".":
+                continue
+            c = ink[ch] if ch in ink else icon_art.INK[ch][0]
+            if inverted:
+                c = tuple(255 - v for v in c)
+            out.putpixel((x, y), c + (255,))
+    return out
+
+
+def icons():
+    """The Finder icons at 8x, then at 1x and 2x on white, grey and purple:
+    black and white, the same selected, colour; 32 pixels then 16."""
+    master = Image.open(os.path.join(GFX, "icons", "FuseBots-512.png")).convert("RGBA")
+    items = []
+    for size in (32, 16):
+        mono, colour = getattr(icon_art, "MONO_%d" % size), getattr(icon_art, "COLOUR_%d" % size)
+        items += [small_icon(mono), small_icon(mono, True), small_icon(colour)]
+    grounds = ((255, 255, 255), (128, 128, 128), (102, 51, 153))
+    sheet = Image.new("RGB", (1240, 580), (176, 176, 184))
+    x = 10
+    for i, im in enumerate(items):
+        big = im.resize((im.width * 8, im.height * 8), Image.NEAREST)
+        sheet.paste(grounds[0], (x, 10, x + big.width, 10 + big.height))
+        sheet.paste(big, (x, 10), big)
+        x += big.width + 8
+    for row, ground in enumerate(grounds):
+        y = 280 + row * 84
+        sheet.paste(ground, (10, y, 900, y + 76))
+        x = 20
+        for im in items:
+            sheet.paste(im, (x, y + 6), im)
+            two = im.resize((im.width * 2, im.height * 2), Image.NEAREST)
+            sheet.paste(two, (x + im.width + 10, y + 6), two)
+            x += im.width * 3 + 42
+    big = master.resize((256, 256), Image.LANCZOS)
+    sheet.paste(big, (940, 280), big)
+    sheet.save(os.path.join(OUT, "icons.png"), optimize=True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for sub, t in (("sdl", 64), ("colour", 32), ("se", 24)):
@@ -157,6 +203,7 @@ def main():
         tier = Tier(sub, t)
         for theme, name in enumerate(("garden", "factory", "ice")):
             screen(tier, theme).convert("RGB").save(os.path.join(OUT, "mock_%s_%s.png" % (sub, name)), optimize=True)
+    icons()
 
 
 if __name__ == "__main__":
