@@ -105,6 +105,7 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 3. Whole game on Linux: several SDL clients with bots on one machine, then with packet loss.
 4. VMs: 68k in maxivmac, PPC and OS X in QemuMac, playing against the SDL client.
 5. Real Macs, SE frame rate, memory. Tune.
+   Alongside 3-5, council rounds (`council/README.md`) judge design and engineering and drive the fixes.
 6. Packages, README, screenshots, release.
 
 ## Known limits
