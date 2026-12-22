@@ -826,7 +826,8 @@ static int ValidSync(const unsigned char *m, long len)
 
 /* Power-ups held.  Only the referee grants them, so its SYNC is the truth: a
  * grant from a referee since lost, which the new one never heard of, is taken
- * back.  Breaks are the owner's to report: only a watcher lowers those. */
+ * back.  Breaks are the owner's to report and only ever go up: a SYNC made
+ * before the referee heard of one may arrive after it. */
 static void SyncPowers(const unsigned char *p, int mirror)
 {
     int i;
@@ -836,7 +837,6 @@ static void SyncPowers(const unsigned char *p, int mirror)
         if (mirror) {
             a->range = a->bombsMax = 1;
             a->speed = a->pierce = a->ghost = a->shields = 0;
-            if (gC->watching && p[5] < a->broken) a->broken = p[5];
         }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
