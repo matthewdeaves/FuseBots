@@ -556,7 +556,7 @@ def powerups():
 # ---- the shield: a marching rim and a glint, no fill; then it shatters
 
 SH = 36
-RIM = (12.0, 20.5, 11.3, 15.0)      # centre and radii in the cell
+RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii in the cell
 
 
 def _ring(k=1.0, width=1.0):
@@ -591,30 +591,33 @@ def shield_cell(frame):
     outside = np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1.0
 
     def stroke(m, inner_halo=False):
-        # a white edge outside only, so the rim does not eat into the robot
+        # a white edge outside only, so loose shards do not eat into the robot
         a[dilate(m) & ~m & (a[..., 3] == 0) & (outside | inner_halo)] = WH
         a[m] = BK
 
     if frame < A["ART_SHIELD_BREAK"]:
-        rim, ang = _ring()
-        phase = frame / 6.0
-        dash = ((ang / (2 * np.pi) * 14 - phase) % 1.0) < 0.62
-        stroke(rim & dash)
-        # the glint: a white sickle edged in black, circling the upper side
+        # an unbroken black ring with white on both sides: the inner white is
+        # the gap that keeps it apart from the robot, on any floor or block
+        rim, ang = _ring(1.0, 2.0)
+        stroke(rim, True)
+        # the glint: a white bead circling on the rim, with flare points
         at = np.radians(135) - frame * 2 * np.pi / 6
-        outer, _ = _ring(1.0, 3.4)
-        core, _ = _ring(0.99, 1.5)
-        a[outer & (_near(ang, at) < 0.52)] = BK
-        a[core & (_near(ang, at) < 0.34)] = WH
-        for k, (x, y) in enumerate(((20, 6), (3, 33), (21, 31))):
-            r = (0, 1, 2, 1, 0, 0)[(frame + 2 * k) % 6]
-            if r:
-                _twinkle(a, x, y, r)
+        x = int(round(min(T - 4.0, max(3.0, cx - 0.5 + rx * np.cos(at)))))
+        y = int(round(min(SH - 4.0, max(3.0, cy - 0.5 - ry * np.sin(at)))))
+        # a swelling of the rim lit white, trailing behind the bead
+        tail = _near(ang, at + 0.55)
+        a[_ring(1.0, 4.6)[0] & (tail < 0.62)] = BK
+        a[_ring(1.0, 2.2)[0] & (tail < 0.50)] = WH
+        d = np.abs(xx - 0.5 - x) + np.abs(yy - 0.5 - y)
+        flare = 3 if frame % 2 == 0 else 2
+        star = (d <= 2) | (((xx - 0.5 == x) | (yy - 0.5 == y)) & (d <= flare + 1))
+        a[dilate(star) & ~star] = BK
+        a[star] = WH
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
     if k == 0:                       # the rim thickens and cracks run across
-        rim, ang = _ring(1.0, 1.8)
-        stroke(rim)
+        rim, ang = _ring(1.0, 2.6)
+        stroke(rim, True)
         m = Image.new("L", (T, SH), 0)
         d = ImageDraw.Draw(m)
         hit = (7, 13)
