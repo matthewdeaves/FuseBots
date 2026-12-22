@@ -42,28 +42,32 @@
 #define SHEET_ICONS     5
 #define SHEET_FX        6
 #define SHEET_SHIELD    7
-#define SHEET_COUNT     8
+#define SHEET_BIG       8       /* loaded only while a screen wants it */
+#define SHEET_COUNT     9
+#define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
 
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
 #define ID_CLUT         300
 #define ID_SE_PIC       406     /* + ART_PIC_* */
 #define ID_SE_MASK      410     /* + SHEET_* */
 #define ID_SE_OFFSET    100     /* a sheet's 1-bit picture after its colour one */
+#define ID_SE_BIG       419     /* the big bombers, which break that rule */
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309
+    300, 301, 302, 303, 304, 305, 308, 309, 310
 };
 
 #define SCREEN_BANDS    16
 
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
-    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES
+    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES,
+    ART_BIG_COLS * 2
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
-    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1
+    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1, ART_COLOURS
 };
 
 typedef struct {
@@ -770,6 +774,27 @@ static void DrawShapes(short which, int maskPass)
 
 /* A sheet picture must be exactly the size of its grid: art made for another
  * layout is worse than the shapes. */
+static void FreeSheet(short which)
+{
+    Sheet *s = &gSheet[which];
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        if (s->ok) {
+            DisposePtr((Ptr)s->bits);
+            DisposePtr((Ptr)s->mask);
+        }
+        s->ok = FALSE;
+        return;
+    }
+#endif
+    if (s->gw != NULL) DisposeGWorld(s->gw);
+    if (s->maskBM.baseAddr != NULL) DisposePtr(s->maskBM.baseAddr);
+    s->gw = NULL;
+    s->maskBM.baseAddr = NULL;
+    s->ok = FALSE;
+}
+
 static PicHandle SheetPicture(short id, short w, short h)
 {
     PicHandle pic = GetPicture(id);
@@ -861,7 +886,8 @@ static void LoadSheetMono(short which)
     short packedW = (short)(kSheetCols[which] * s->cellW);
     short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(kSheetRows[which] * s->cellH);
-    short id = (short)(kColourSheetId[which] + ID_SE_OFFSET);
+    short id = (short)(which == SHEET_BIG ? ID_SE_BIG
+                       : kColourSheetId[which] + ID_SE_OFFSET);
     short maskId = (short)(ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
@@ -1226,12 +1252,86 @@ static void RestoreRun(short row, short start, short len)
     }
 }
 
+/* ==== Big bombers ==== */
+
+#define BIG_SPARE   (96L * 1024)    /* left free once they are in */
+
+static int gBigTried;               /* and failed, on this screen */
+
+static void FreeBig(void)
+{
+    FreeSheet(SHEET_BIG);
+    gBigTried = FALSE;
+}
+
+/*
+ * For the lobby and the score card: in while they are up, out before a round.
+ * FALSE when the art is missing or memory is short.
+ */
+static int LoadBig(void)
+{
+    Sheet *s = &gSheet[SHEET_BIG];
+    short w = (short)(kSheetCols[SHEET_BIG] * s->cellW);
+    short h = (short)(kSheetRows[SHEET_BIG] * s->cellH);
+    long bytes, total, contig;
+    PicHandle pic;
+    PortSave save;
+
+    if (s->ok) return TRUE;
+    if (!gReady || gBigTried) return FALSE;
+    gBigTried = TRUE;
+
+    /* the sheet and its mask; the picture wants as much again to load */
+    bytes = gGame.isMacSE
+        ? 2L * (kSheetCols[SHEET_BIG] * BLIT1_PITCH / 8) * h
+        : (long)w * h + (long)w * h / 8;
+    PurgeSpace(&total, &contig);
+    if (total < 2 * bytes + BIG_SPARE || contig < bytes) {
+        CLOG_WARN("No big bombers: %ld free", total);
+        return FALSE;
+    }
+    pic = SheetPicture((short)(gGame.isMacSE ? ID_SE_BIG
+                               : kColourSheetId[SHEET_BIG]), w, h);
+    if (pic == NULL) return FALSE;
+    ReleaseResource((Handle)pic);
+
+    SaveCurrentPort(&save);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        LoadSheetMono(SHEET_BIG);
+    } else
+#endif
+    {
+        LoadSheetColour(SHEET_BIG);
+    }
+    RestorePort(&save);
+    if (!s->ok) FreeSheet(SHEET_BIG);
+    return s->ok;
+}
+
+/* The big sheet's column for a player pose, or -1: it has idle and winning
+ * poses only. */
+static short BigColumn(short pose)
+{
+    /* the dance has six poses, the big jump four */
+    static const unsigned char kJump[ART_WIN_FRAMES] = { 0, 1, 2, 2, 3, 0 };
+
+    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES) {
+        short f = (short)(pose - ART_POSE_IDLE);
+        return (short)(ART_BIG_IDLE + (f < ART_BIG_IDLE_FRAMES ? f : 0));
+    }
+    if (pose >= ART_POSE_WIN && pose < ART_POSE_WIN + ART_WIN_FRAMES)
+        return (short)(ART_BIG_WIN + kJump[pose - ART_POSE_WIN]);
+    return (short)(pose == ART_POSE_STAND(DIR_DOWN) ? ART_BIG_IDLE : -1);
+}
+
 /* The work buffer holds a menu or nothing: make it a game frame again. */
 static void EnterGameFrame(void)
 {
     PortSave save;
 
     if (!gScreenInWork) return;
+    FreeBig();
     gScreenInWork = FALSE;
     gBandsValid = FALSE;
     Plan_Reset(gPlan);
@@ -1303,15 +1403,24 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times)
 {
-    (void)times;    /* no scaled sprites here */
-    Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
-                       (short)(bottom - gGame.tileSize), pose);
+    short t = gGame.tileSize;
+    short col = (short)(Renderer_ActorScale(times) > 1 ? BigColumn(pose) : -1);
+
+    if (col < 0) {
+        Renderer_DrawActor(colour, (short)(cx - t / 2), (short)(bottom - t),
+                           pose);
+        return;
+    }
+    DrawSprite(SHEET_BIG, (short)(col * 2), (short)(colour & 3),
+               (short)(cx - t), (short)(bottom - 3 * t));
+    DrawSprite(SHEET_BIG, (short)(col * 2 + 1), (short)(colour & 3),
+               cx, (short)(bottom - 3 * t));
 }
 
 short Renderer_ActorScale(short times)
 {
-    (void)times;
-    return 1;
+    return (short)(times >= ART_BIG_SCALE_CLASSIC && LoadBig()
+                   ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
 void Renderer_DrawBombFrame(short col, short row, short frame)
@@ -2213,7 +2322,7 @@ static void InitColour(void)
     gBgWorld = NewColourWorld(gGame.playWidth, gGame.playHeight);
     if (gWorkWorld == NULL || gBgWorld == NULL) Fatal("no memory for buffers");
 
-    for (i = 0; i < SHEET_COUNT; i++) LoadSheetColour(i);
+    for (i = 0; i < SHEET_BASE; i++) LoadSheetColour(i);
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
     /* explicit as well as tolerant puts entry i at screen index i, so that
@@ -2235,7 +2344,7 @@ static void InitMono(void)
     OpenBitsPort(&gBgPort, &gBgBits);
     OpenBitsPort(&gWorkPort, &gWorkBits);
 
-    for (i = 0; i < SHEET_COUNT; i++) LoadSheetMono(i);
+    for (i = 0; i < SHEET_BASE; i++) LoadSheetMono(i);
 
     for (i = 0; i < ART_PICS; i++) {
         PicHandle pic = SheetPicture((short)(ID_SE_PIC + i), gGame.winWidth,
@@ -2268,6 +2377,7 @@ void Renderer_Init(void *window)
     }
     gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
     gSheet[SHEET_SHIELD].cellH = gSheet[SHEET_PLAYERS].cellH;
+    gSheet[SHEET_BIG].cellH = (short)(gGame.tileSize * 3);
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
@@ -2315,12 +2425,7 @@ static void FreeMono(void)
         if (gPicHas[i]) DisposePtr(gPicBits[i].baseAddr);
         gPicHas[i] = FALSE;
     }
-    for (i = 0; i < SHEET_COUNT; i++) {
-        if (!gSheet[i].ok) continue;
-        DisposePtr((Ptr)gSheet[i].bits);
-        DisposePtr((Ptr)gSheet[i].mask);
-        gSheet[i].ok = FALSE;
-    }
+    for (i = 0; i < SHEET_COUNT; i++) FreeSheet(i);
 }
 #endif
 
@@ -2328,15 +2433,7 @@ static void FreeColour(void)
 {
     short i;
 
-    for (i = 0; i < SHEET_COUNT; i++) {
-        if (gSheet[i].gw != NULL) DisposeGWorld(gSheet[i].gw);
-        if (gSheet[i].maskBM.baseAddr != NULL) {
-            DisposePtr(gSheet[i].maskBM.baseAddr);
-        }
-        gSheet[i].gw = NULL;
-        gSheet[i].maskBM.baseAddr = NULL;
-        gSheet[i].ok = FALSE;
-    }
+    for (i = 0; i < SHEET_COUNT; i++) FreeSheet(i);
     if (gPicWorld != NULL) DisposeGWorld(gPicWorld);
     if (gBgWorld != NULL) DisposeGWorld(gBgWorld);
     if (gWorkWorld != NULL) DisposeGWorld(gWorkWorld);
