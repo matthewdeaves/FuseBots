@@ -1510,6 +1510,12 @@ static void Regressions(void)
 
     for (i = 0; i < (int)(sizeof(kSeeds) / sizeof(kSeeds[0])); i++)
         RunMatch(kSeeds[i]);
+    /* one with every machine an SE: a new referee they had hardly heard,
+     * the old one having passed their news on */
+    i = slowOnly;
+    slowOnly = 1;
+    RunMatch(152150);
+    slowOnly = i;
 }
 
 int main(void)

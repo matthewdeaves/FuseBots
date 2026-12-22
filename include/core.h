@@ -221,7 +221,7 @@ typedef struct {
     unsigned short bombSeq;      /* bumps when the bomb set changes */
 
     long          now;
-    long          phaseStart, playStart, lastSync, settleAt;
+    long          phaseStart, playStart, lastSync, refSince, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
     unsigned long startedBy;     /* whose START the round in progress is */
     long          refHeard;      /* last round message from the referee */
