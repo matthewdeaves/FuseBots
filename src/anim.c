@@ -284,29 +284,47 @@ static void TrackPlayer(const Core *c, int i, short dt)
     }
 }
 
-static void TrackField(const Core *c)
+/* What the field itself has to say: smoke, chips and pick-ups.  True when a
+ * blast is new.  No multiplies: this is 195 tiles on a 68000. */
+static int TrackTiles(const Core *c)
 {
-    int col, row, i, blast = 0;
+    const unsigned char *flame = &c->flameT[0][0];
+    const unsigned char *crumble = &c->crumbleT[0][0];
+    const unsigned char *bomb = &c->bombGrid[0][0];
+    unsigned char *wasFlame = &g.flame[0][0];
+    unsigned char *wasCrumble = &g.crumble[0][0];
+    int col, row, x, y, cell = 0, blast = 0;
+    int took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
 
-    for (row = 0; row < MAP_ROWS; row++) {
-        for (col = 0; col < MAP_COLS; col++) {
-            unsigned char f = c->flameT[row][col];
-            unsigned char k = c->crumbleT[row][col];
-            int cell = row * MAP_COLS + col;
+    /* nothing lit, faded, chipped or picked up: nothing to walk for */
+    if (!took && memcmp(wasFlame, flame, sizeof(g.flame)) == 0 &&
+        memcmp(wasCrumble, crumble, sizeof(g.crumble)) == 0)
+        return 0;
+    for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT) {
+        for (col = 0, x = 0; col < MAP_COLS;
+             col++, x += UNIT, cell++, flame++, crumble++, bomb++,
+             wasFlame++, wasCrumble++) {
+            unsigned char f = *flame;
+            unsigned char k = *crumble;
 
-            if (f > g.flame[row][col]) blast = 1;
+            if (f > *wasFlame) blast = 1;
             /* smoke where flame was, never over a bomb */
-            if (!f && g.flame[row][col] && !c->bombGrid[row][col])
-                Spawn(ART_FX_SMOKE, col * UNIT, row * UNIT);
-            if (k > g.crumble[row][col])
-                Spawn(ART_FX_CHIPS, col * UNIT, row * UNIT);
-            if (MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
-                Spawn(ART_FX_PICKUP, col * UNIT, row * UNIT);
-            g.flame[row][col] = f;
-            g.crumble[row][col] = k;
+            if (!f && *wasFlame && !*bomb) Spawn(ART_FX_SMOKE, x, y);
+            if (k > *wasCrumble) Spawn(ART_FX_CHIPS, x, y);
+            if (took && MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
+                Spawn(ART_FX_PICKUP, x, y);
+            *wasFlame = f;
+            *wasCrumble = k;
         }
     }
     memcpy(g.taken, c->taken, sizeof(g.taken));
+    return blast;
+}
+
+static void TrackField(const Core *c)
+{
+    int i, blast = TrackTiles(c);
+
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &c->bombs[i];
         if (b->on && !g.bomb[i])
@@ -328,7 +346,10 @@ static void Clocks(short dt)
 {
     int i;
 
-    g.loop = (short)(((long)g.loop + dt) % LOOP);
+    {   /* a 32-bit remainder only when the loop comes round */
+        long loop = (long)g.loop + dt;
+        g.loop = (short)(loop < LOOP ? loop : loop % LOOP);
+    }
     g.confetti = (unsigned short)(g.confetti + dt);
     Advance(&g.openT, dt);
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);

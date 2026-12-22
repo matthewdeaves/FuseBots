@@ -1115,13 +1115,13 @@ int Session_Leader(void)
     return Session_LeaderPeer() == 0;
 }
 
-void Session_LobbySeats(Seat *s)
+void Session_LobbySeats(Seat *seats)
 {
     const Peer *lead = Session_LeaderPeer();
 
-    memset(s, 0, MAX_PLAYERS * sizeof(*s));
-    SeatLobby(s, 0);
-    SeatBots(s, lead ? lead->bots : gC->bots);
+    memset(seats, 0, MAX_PLAYERS * sizeof(*seats));
+    SeatLobby(seats, 0);
+    SeatBots(seats, lead ? lead->bots : gC->bots);
 }
 
 int Session_MatchElsewhere(void)
