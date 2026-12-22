@@ -87,7 +87,6 @@ void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
 
 #define HUD_MARK_SHIELD 1
 #define HUD_MARK_PIERCE 2
-#define HUD_MARK_GHOST  4
 
 /* Side panel during play. The renderer copies what it needs and redraws the
  * panel only when the contents differ from the last call. */

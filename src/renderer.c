@@ -24,6 +24,7 @@
 #include "artdefs.h"
 #include "blit1.h"
 #include "blit8.h"
+#include "fullscreen.h"
 #include "frameplan.h"
 #include "bt_profile.h"
 #include <clog.h>
@@ -574,11 +575,10 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
     ShapeArm(piece, x, y, u, (short)(half - U(3)));
 }
 
-/* 7 x 7, a bit per pixel: shield, pierce, ghost. */
-static const unsigned char kGlyph[3][7] = {
+/* 7 x 7, a bit per pixel: shield, pierce. */
+static const unsigned char kGlyph[2][7] = {
     { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
-    { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
-    { 0x1C, 0x3E, 0x6B, 0x7F, 0x7F, 0x7F, 0x55 }
+    { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 }
 };
 
 static void DrawGlyph(short which, short x, short y, short unit)
@@ -2289,11 +2289,11 @@ static void DrawWins(short score, short top)
  * pop: the shield was just won or lost, so its mark is shown inverted. */
 static void DrawMarks(short marks, int pop, short x, short y)
 {
-    static const unsigned long kInk[3] = { 0x66CCFFUL, 0xFF9933UL, 0xFFFFFFUL };
-    short unit = (short)(gGame.tileSize >= 32 ? 2 : 1);
+    static const unsigned long kInk[2] = { 0x66CCFFUL, 0xFF9933UL };
+    short unit = (short)(gGame.tileSize >= 32 ? 3 : 2);
     short i;
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 2; i++) {
         short gx = (short)(x + i * 10 * unit);
         int inverted = pop && i == 0;
 
@@ -2342,7 +2342,7 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     }
     DrawWins(slot->score, top);
     DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
-              (short)(top + 3 + Renderer_LineHeight(UI_SMALL)));
+              (short)(top + 5 + Renderer_LineHeight(UI_SMALL)));
 }
 
 /* HudSlot.lift is bombs, range, speed; the icons are in sheet order. */
@@ -2676,6 +2676,7 @@ static void Fatal(const char *what)
     CLOG_ERR("Renderer: %s", what);
     (void)what;
     SysBeep(30);
+    Fullscreen_Leave();
     ExitToShell();
 }
 

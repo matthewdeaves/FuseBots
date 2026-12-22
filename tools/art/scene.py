@@ -883,7 +883,7 @@ def power_symbol(sym, kind, frame):
         prism([(-0.035, 0.12), (0.035, 0.12), (0.035, 0.035), (0.12, 0.035), (0.12, -0.035), (0.035, -0.035),
                (0.035, -0.13), (-0.035, -0.13), (-0.035, -0.035), (-0.12, -0.035), (-0.12, 0.035),
                (-0.035, 0.035)], -0.13, -0.08, mat("ffe27a", 0.3, emit=0.6), root, 0.008)
-    elif kind == 4:       # an arrow punching through a crate
+    else:                 # pierce: an arrow punching through a crate
         jolt = [0.0, 0.01, 0.035, 0.05, 0.02, 0.0][frame]
         wood, dk = mat("d69a50", 0.6), mat("7d4c22", 0.7)
         for s, shape in ((1, [(-0.11, 0.035), (-0.03, 0.075), (0.02, 0.045), (0.07, 0.085), (0.11, 0.06),
@@ -900,20 +900,6 @@ def power_symbol(sym, kind, frame):
         for s in (-1, 1):
             prism([(-0.27 + push, 0.0), (-0.33 + push, s * 0.10), (-0.24 + push, s * 0.10),
                    (-0.17 + push, 0.0)], -0.14, -0.08, mat("ff6a50", 0.4, emit=0.4), sym, 0.006)
-    else:                 # a little ghost that bobs and blinks
-        root = empty((0.02 * math.cos(2 * math.pi * frame / 6.0), 0, 0.025 * beat), sym)
-        pts = [(0.19 * math.cos(a), 0.05 + 0.20 * math.sin(a)) for a in
-               [math.pi - k * math.pi / 14 for k in range(15)]]
-        hem = [(0.205, -0.20), (0.13, -0.15), (0.07, -0.25), (0.0, -0.17), (-0.07, -0.25), (-0.13, -0.15),
-               (-0.215, -0.21)]
-        ph = 2 * math.pi * frame / 6.0
-        pts += [(x, z + 0.025 * math.sin(ph + i * 1.9)) for i, (x, z) in enumerate(hem)]
-        prism(pts, -0.08, 0.04, mat("ffffff", 0.45, emit=1.1), root, 0.035)
-        dark = mat("24143a", 0.3)
-        for s in (-1, 1):
-            sphere(1.0, (s * 0.068 + 0.012 * beat, -0.095, 0.07), dark,
-                   (0.040, 0.02, 0.014 if frame == 4 else 0.062), root, seg=16)
-        sphere(1.0, (0.012 * beat, -0.095, -0.05), dark, (0.030, 0.02, 0.035), root, seg=12)
 
 
 def power_job(kind, frame):

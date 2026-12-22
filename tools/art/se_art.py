@@ -484,7 +484,7 @@ def emblem(kind, f, y):
     elif kind == A["ART_POWER_SHIELD"]:    # a crest, quartered
         body = _poly_mask(CREST, 0, y)
         black = body & (_bits(["#" * 9] * 7, 3, y + 3) | _bits(["#" * 9] * 9, 12, y + 10))
-    elif kind == A["ART_POWER_PIERCE"]:    # a fat arrow through a broken bar
+    else:                                  # pierce: a fat arrow through a broken bar
         dx = (-1, 0, 1, 2, 1, 0)[f]
         arrow = [(1, 4), (5, 7), (12, 7), (12, 2), (22, 10), (12, 18), (12, 13), (5, 13), (1, 16),
                  (4, 10)]
@@ -499,21 +499,6 @@ def emblem(kind, f, y):
             piece &= ~body
             body |= piece
             black |= piece
-    else:                                  # a ghost: round head, ragged hem
-        head = _ellipse_mask([3, y, 20, y + 17])
-        head[y + 9:, :] = False
-        trunk = np.zeros((T, T), bool)
-        trunk[y + 8:y + 17, 3:21] = True
-        body = head | trunk
-        shift = (f % 4 >= 2) * 3
-        for x in range(3, 21):
-            k = (x + shift) % 6
-            depth = (0, 1, 3, 3, 1, 0)[k]
-            body[y + 17:y + 17 + depth, x] = True
-        eye = ["###", "###", "###", "###"] if f != 4 else ["...", "...", "###", "..."]
-        look = (0, 0, 1, 1, 0, -1)[f]
-        black = _bits(eye, 7 + look, y + 5) | _bits(eye, 14 + look, y + 5)
-        black |= _bits(["##", "##"], 11 + look, y + 11)
     return body, black, white
 
 

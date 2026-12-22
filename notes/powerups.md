@@ -17,7 +17,7 @@ There is no animal to ride: the shield does that job, and is simpler.
 
 There is no GHOST (walking through bombs): nobody walks through a bomb. Its 3
 in 100 crates went to flame, bomb and speed, one each, so as many crates hold
-something as before. ART_POWER_GHOST and HUD_MARK_GHOST are unused.
+something as before.
 
 ## Bombs are in the way
 Geometry only, and only the owner of an actor applies it. A tile with a bomb
@@ -61,7 +61,7 @@ back away or stand, never go further in.
 other new pickups use the pickup sound.
 
 ## Art contract (artdefs.h)
-    ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_GHOST 5, ART_POWER_TYPES 6
+    ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_TYPES 5
 
 A new sheet `shield`: one row, cells T wide x 3T/2 tall like a player, masked,
 drawn over the player who has one.

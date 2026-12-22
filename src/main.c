@@ -9,6 +9,7 @@
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
+#include "fullscreen.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
@@ -128,7 +129,9 @@ static void BT_GetScreenBounds(Rect *out)
     GetQDGlobalsScreenBits(&sb);
     *out = sb.bounds;
 #else
-    *out = qd.screenBits.bounds;
+    /* the device knows its size after a change of resolution */
+    *out = gGame.isMacSE ? qd.screenBits.bounds
+                         : (**GetMainDevice()).gdRect;
 #endif
 }
 
@@ -212,8 +215,8 @@ static void DetectMachine(void)
     long qdVersion = 0;
     Rect screenRect;
 
+    gGame.isMacSE = TRUE;       /* until shown otherwise */
     BT_GetScreenBounds(&screenRect);
-    gGame.isMacSE = TRUE;
     if (Gestalt(gestaltQuickdrawVersion, &qdVersion) == noErr
         && qdVersion >= gestalt32BitQD
         && screenRect.right - screenRect.left >= 640
@@ -228,17 +231,18 @@ static void DetectMachine(void)
 
 #ifndef BT_CARBON
 /*
- * A window with no title bar (the 1-bit tier, or a screen no wider than the
- * game) is a plain box just under the menu bar. Where the screen is bigger
- * than that, a black window behind it hides the desktop; on a Mac SE only a
- * few rows below the game show.
+ * The game is a plain box with no title bar. Where the screen is bigger than
+ * that, a black window behind it hides the desktop: all of it in colour, where
+ * the menu bar is hidden (fullscreen.c), and what is below the menu bar on the
+ * 1-bit tier, a few rows on a Mac SE.
  */
 static void CreateBackdrop(const Rect *screen)
 {
     Rect r;
 
-    SetRect(&r, screen->left, (short)(screen->top + 20), screen->right,
-            screen->bottom);
+    SetRect(&r, screen->left,
+            (short)(screen->top + (gGame.isMacSE ? 20 : 0)),
+            screen->right, screen->bottom);
     gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
                           (WindowPtr)-1L, FALSE, 0L);
 }
@@ -276,15 +280,14 @@ static void CreateGameWindow(void)
 
     winLeft = (screenW - gGame.winWidth) / 2;
 #ifndef BT_CARBON
-    /* a document window's borders and zoom box need room beside the game */
-    plain = gGame.isMacSE || screenW < gGame.winWidth + 16;
+    plain = TRUE;
 #endif
     if (gGame.isMacSE) {
         /* centred in what the menu bar leaves */
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
     } else if (plain) {
-        winTop = 20;            /* clear of the Control Strip below */
+        winTop = (screenH - gGame.winHeight) / 2;
     } else {
         winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
         if (winTop < 39) winTop = 39;           /* menu bar and title bar */
@@ -316,6 +319,7 @@ static void CreateGameWindow(void)
 
     if (gGame.window == NULL) {
         CLOG_ERR("Failed to create game window");
+        Fullscreen_Leave();
         SysBeep(30);
         ExitToShell();
     }
@@ -366,6 +370,7 @@ static void SetSuspended(int suspended)
 {
     if (suspended == gSuspended) return;
     gSuspended = suspended;
+    Fullscreen_ShowMenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
     if (suspended) {
         gSoundBeforeSuspend = Sound_IsEnabled();
@@ -634,6 +639,7 @@ int main(void)
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
+    Fullscreen_Enter(!gGame.isMacSE);
     CreateGameWindow();
     InitGameState();
 
@@ -695,6 +701,10 @@ int main(void)
         DisposeWindow(gGame.window);
         gGame.window = NULL;
     }
+#ifndef BT_CARBON
+    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
+#endif
+    Fullscreen_Leave();
 
 #ifndef CLOG_STRIP
     clog_shutdown();
