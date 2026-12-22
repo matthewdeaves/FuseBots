@@ -179,76 +179,116 @@ static Uint8 Channel(Uint32 v, Uint32 mask)
  * Own BMP reader for uncompressed 24 and 32 bit files. SDL 2.0.3's loader
  * misreads the BITFIELDS headers current image tools write.
  */
+typedef struct {
+    Uint32 offset, mr, mg, mb, ma;
+    int w, h, bpp, topDown;
+} BmpInfo;
+
+/* The sizes and layouts read here. */
+static int BmpFits(const BmpInfo *b, Uint32 comp)
+{
+    if (b->w <= 0 || b->h <= 0 || b->w > 4096 || b->h > 4096) return 0;
+    if (b->bpp == 24) return comp == 0;
+    return b->bpp == 32 && (comp == 0 || comp == 3);
+}
+
+/* Read and judge the header: 24 bit, or 32 bit plain or with masks. */
+static int BmpHeader(SDL_RWops *rw, BmpInfo *b)
+{
+    Uint8 head[70];
+    Uint32 comp;
+
+    memset(head, 0, sizeof(head));
+    if (SDL_RWread(rw, head, 1, sizeof(head)) < 54 ||
+        head[0] != 'B' || head[1] != 'M') return 0;
+    b->offset = Get32(head + 10);
+    b->w = (int)Get32(head + 18);
+    b->h = (int)Get32(head + 22);
+    b->bpp = (int)Get16(head + 28);
+    comp = Get32(head + 30);
+    b->topDown = b->h < 0;
+    if (b->topDown) b->h = -b->h;
+    if (!BmpFits(b, comp)) return 0;
+    b->mr = 0x00FF0000u; b->mg = 0x0000FF00u; b->mb = 0x000000FFu;
+    b->ma = b->bpp == 32 ? 0xFF000000u : 0;
+    if (comp == 3) {
+        b->mr = Get32(head + 54);
+        b->mg = Get32(head + 58);
+        b->mb = Get32(head + 62);
+        b->ma = Get32(head + 14) >= 56 ? Get32(head + 66) : 0;
+    }
+    return 1;
+}
+
+/* One stored row as ARGB. */
+static void BmpRow(const BmpInfo *b, const Uint8 *row, Uint32 *out)
+{
+    int x;
+
+    for (x = 0; x < b->w; x++) {
+        Uint32 v;
+        if (b->bpp == 24) {
+            v = row[x * 3] | ((Uint32)row[x * 3 + 1] << 8) |
+                ((Uint32)row[x * 3 + 2] << 16);
+        } else {
+            v = Get32(row + x * 4);
+        }
+        out[x] = ((Uint32)Channel(v, b->ma) << 24) |
+                 ((Uint32)Channel(v, b->mr) << 16) |
+                 ((Uint32)Channel(v, b->mg) << 8) | Channel(v, b->mb);
+    }
+}
+
+static SDL_Surface *BmpPixels(SDL_RWops *rw, const BmpInfo *b)
+{
+    Uint32 rowBytes = (Uint32)((b->w * (b->bpp / 8) + 3) & ~3);
+    Uint8 *row = (Uint8 *)SDL_malloc(rowBytes);
+    SDL_Surface *s = NewSurface(b->w, b->h);
+    int y;
+
+    if (row == NULL || s == NULL ||
+        SDL_RWseek(rw, (Sint64)b->offset, RW_SEEK_SET) < 0) goto fail;
+    for (y = 0; y < b->h; y++) {
+        if (SDL_RWread(rw, row, 1, rowBytes) != rowBytes) goto fail;
+        BmpRow(b, row, (Uint32 *)((Uint8 *)s->pixels +
+                                  (b->topDown ? y : b->h - 1 - y) *
+                                      s->pitch));
+    }
+    SDL_free(row);
+    return s;
+fail:
+    SDL_free(row);
+    SDL_FreeSurface(s);
+    return NULL;
+}
+
 static SDL_Surface *LoadBmp(const char *name)
 {
     char path[1200];
     SDL_RWops *rw;
-    Uint8 head[70];
-    Uint8 *row = NULL;
     SDL_Surface *s = NULL;
-    Uint32 offset, comp, mr, mg, mb, ma, rowBytes;
-    int w, h, bpp, x, y, topDown = 0;
+    BmpInfo info;
 
     if (Assets_Find(name, path, sizeof(path)) != 0) return NULL;
     rw = SDL_RWFromFile(path, "rb");
     if (rw == NULL) return NULL;
-    memset(head, 0, sizeof(head));
-    if (SDL_RWread(rw, head, 1, sizeof(head)) < 54 ||
-        head[0] != 'B' || head[1] != 'M') goto done;
-    offset = Get32(head + 10);
-    w = (int)Get32(head + 18);
-    h = (int)Get32(head + 22);
-    bpp = (int)Get16(head + 28);
-    comp = Get32(head + 30);
-    if (h < 0) { h = -h; topDown = 1; }
-    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) goto done;
-    if (!((bpp == 24 && comp == 0) || (bpp == 32 && (comp == 0 || comp == 3))))
-        goto done;
-    mr = 0x00FF0000u; mg = 0x0000FF00u; mb = 0x000000FFu;
-    ma = bpp == 32 ? 0xFF000000u : 0;
-    if (comp == 3) {
-        mr = Get32(head + 54);
-        mg = Get32(head + 58);
-        mb = Get32(head + 62);
-        ma = Get32(head + 14) >= 56 ? Get32(head + 66) : 0;
-    }
-    rowBytes = (Uint32)((w * (bpp / 8) + 3) & ~3);
-    row = (Uint8 *)SDL_malloc(rowBytes);
-    s = NewSurface(w, h);
-    if (row == NULL || s == NULL ||
-        SDL_RWseek(rw, (Sint64)offset, RW_SEEK_SET) < 0) goto fail;
-    for (y = 0; y < h; y++) {
-        Uint32 *out = (Uint32 *)((Uint8 *)s->pixels +
-                                 (topDown ? y : h - 1 - y) * s->pitch);
-        if (SDL_RWread(rw, row, 1, rowBytes) != rowBytes) goto fail;
-        for (x = 0; x < w; x++) {
-            Uint32 v;
-            if (bpp == 24) {
-                v = row[x * 3] | ((Uint32)row[x * 3 + 1] << 8) |
-                    ((Uint32)row[x * 3 + 2] << 16);
-            } else {
-                v = Get32(row + x * 4);
-            }
-            out[x] = ((Uint32)Channel(v, ma) << 24) |
-                     ((Uint32)Channel(v, mr) << 16) |
-                     ((Uint32)Channel(v, mg) << 8) | Channel(v, mb);
-        }
-    }
-    goto done;
-fail:
-    SDL_FreeSurface(s);
-    s = NULL;
-done:
-    SDL_free(row);
+    if (BmpHeader(rw, &info)) s = BmpPixels(rw, &info);
     SDL_RWclose(rw);
     return s;
+}
+
+/* The colour sums of a resample reach sw * sh * 255 * 255 >> shift: a whole
+ * picture needs the larger shift to stay inside 32 bits. */
+static int SumShift(int sw, int sh)
+{
+    return (Uint32)sw * (Uint32)sh > 0x100000u ? 8 : 4;
 }
 
 /* Area resample of one rectangle, weighting colour by alpha. */
 static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                      SDL_Surface *dst, int dx, int dy, int dw, int dh)
 {
-    int x, y, i, j;
+    int x, y, i, j, shift = SumShift(sw, sh);
 
     for (y = 0; y < dh; y++) {
         Uint32 *out = (Uint32 *)((Uint8 *)dst->pixels +
@@ -275,16 +315,15 @@ static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                     Uint32 wa = wgt * (p >> 24);
                     total += wgt;
                     a += wa;
-                    /* >> 4 keeps the sums inside 32 bits for big ratios */
-                    r += (wa >> 4) * ((p >> 16) & 255);
-                    g += (wa >> 4) * ((p >> 8) & 255);
-                    b += (wa >> 4) * (p & 255);
+                    r += (wa >> shift) * ((p >> 16) & 255);
+                    g += (wa >> shift) * ((p >> 8) & 255);
+                    b += (wa >> shift) * (p & 255);
                 }
             }
             if (a == 0 || total == 0) {
                 out[x] = 0;
             } else {
-                Uint32 d = a >> 4;
+                Uint32 d = a >> shift;
                 if (d == 0) d = 1;
                 out[x] = ((a / total) << 24) |
                          (SDL_min(r / d, 255u) << 16) |
@@ -352,15 +391,11 @@ static void BuildSheet(Sheet *sh)
     sh->tex = Upload(sh->scaled, 1);
 }
 
-/* Glyphs repacked at the output size so text is drawn 1:1. */
-static void BuildFont(void)
+/* Where each glyph goes in a sheet `width` wide; returns its height. */
+static int PlaceGlyphs(int width)
 {
-    SDL_Surface *s;
-    int size, i, x = 0, y = 0, rowH = 0, width = 1024, height;
+    int size, i, x = 0, y = 0, rowH = 0;
 
-    if (gFontTex != NULL) { SDL_DestroyTexture(gFontTex); gFontTex = NULL; }
-    if (gFontSrc == NULL) return;
-    if (gS > 96) width = 2048;
     for (size = 0; size < SDL_FONT_SIZES; size++) {
         for (i = 0; i < SDL_FONT_GLYPHS; i++) {
             const SdlGlyph *g = &kSdlFont[size][i];
@@ -374,8 +409,18 @@ static void BuildFont(void)
             if (d->h > rowH) rowH = d->h;
         }
     }
-    height = y + rowH + 1;
-    s = NewSurface(width, height);
+    return y + rowH + 1;
+}
+
+/* Glyphs repacked at the output size so text is drawn 1:1. */
+static void BuildFont(void)
+{
+    SDL_Surface *s;
+    int size, i, width = gS > 96 ? 2048 : 1024;
+
+    if (gFontTex != NULL) { SDL_DestroyTexture(gFontTex); gFontTex = NULL; }
+    if (gFontSrc == NULL) return;
+    s = NewSurface(width, PlaceGlyphs(width));
     if (s == NULL) return;
     for (size = 0; size < SDL_FONT_SIZES; size++) {
         for (i = 0; i < SDL_FONT_GLYPHS; i++) {
@@ -446,6 +491,8 @@ static void UpdateLayout(void)
     if (w == gOutW && h == gOutH) return;
     gOutW = w;
     gOutH = h;
+    /* some back ends keep the old window's viewport across fullscreen */
+    SDL_RenderSetViewport(gSDL, NULL);
     cols = gGame.winWidth / gGame.tileSize;
     rows = gGame.winHeight / gGame.tileSize;
     s = SDL_min(w / cols, h / rows);
@@ -520,9 +567,10 @@ void Renderer_Init(void *window)
               gGame.winWidth, gGame.winHeight, gS);
 }
 
-void Renderer_Shutdown(void)
+static void FreeSheets(void)
 {
     int i;
+
     for (i = 0; i < SHEET_COUNT; i++) {
         if (gSheet[i].tex) SDL_DestroyTexture(gSheet[i].tex);
         if (gSheet[i].scaled) SDL_FreeSurface(gSheet[i].scaled);
@@ -530,6 +578,13 @@ void Renderer_Shutdown(void)
         gSheet[i].tex = NULL;
         gSheet[i].scaled = gSheet[i].src = NULL;
     }
+}
+
+void Renderer_Shutdown(void)
+{
+    int i;
+
+    FreeSheets();
     for (i = 0; i < ART_PICS; i++) {
         if (gPic[i].tex) SDL_DestroyTexture(gPic[i].tex);
         if (gPic[i].src) SDL_FreeSurface(gPic[i].src);
@@ -657,6 +712,35 @@ static void ShapeTile(int tile, int col, int row)
     }
 }
 
+/* Which tile a map square shows: walls by where they stand, floor shaded
+ * under anything solid. */
+static int TileFor(const TileMap *map, int c, int r, int cols, int rows)
+{
+    unsigned char t = map->tiles[r][c];
+    unsigned char above = r > 0 ? map->tiles[r - 1][c] : TILE_FLOOR;
+
+    if (t == TILE_WALL) {
+        return (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
+                   ? ART_TILE_BORDER : ART_TILE_PILLAR;
+    }
+    if (t == TILE_BLOCK) return ART_TILE_BLOCK;
+    if (above == TILE_WALL || above == TILE_BLOCK) return ART_TILE_FLOOR_SHADE;
+    return ((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A;
+}
+
+/* A surface of the map's size, made again when the map or scale changes. */
+static int BackgroundSurface(int w, int h)
+{
+    if (gBgSurface != NULL && (gBgSurface->w != w || gBgSurface->h != h)) {
+        SDL_FreeSurface(gBgSurface);
+        gBgSurface = NULL;
+        SDL_DestroyTexture(gBgTexture);
+        gBgTexture = NULL;
+    }
+    if (gBgSurface == NULL) gBgSurface = NewSurface(w, h);
+    return gBgSurface != NULL;
+}
+
 static void ComposeBackground(void)
 {
     TileMap *map = TileMap_Get();
@@ -664,31 +748,11 @@ static void ComposeBackground(void)
     short r, c;
 
     gBgDirty = FALSE;
-    if (gBgSurface != NULL && (gBgSurface->w != cols * gS ||
-                               gBgSurface->h != rows * gS)) {
-        SDL_FreeSurface(gBgSurface);
-        gBgSurface = NULL;
-        SDL_DestroyTexture(gBgTexture);
-        gBgTexture = NULL;
-    }
-    if (gBgSurface == NULL) gBgSurface = NewSurface(cols * gS, rows * gS);
-    if (gBgSurface == NULL) return;
+    if (!BackgroundSurface(cols * gS, rows * gS)) return;
 
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
-            unsigned char t = map->tiles[r][c];
-            int tile;
-            if (t == TILE_WALL) {
-                tile = (r == 0 || c == 0 || r == rows - 1 || c == cols - 1) ?
-                       ART_TILE_BORDER : ART_TILE_PILLAR;
-            } else if (t == TILE_BLOCK) {
-                tile = ART_TILE_BLOCK;
-            } else if (r > 0 && (map->tiles[r - 1][c] == TILE_WALL ||
-                                 map->tiles[r - 1][c] == TILE_BLOCK)) {
-                tile = ART_TILE_FLOOR_SHADE;
-            } else {
-                tile = ((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A;
-            }
+            int tile = TileFor(map, c, r, cols, rows);
             if (gSheet[SHEET_TILES].scaled != NULL) BgTile(tile, c, r);
             else ShapeTile(tile, c, r);
         }
@@ -810,66 +874,92 @@ void Renderer_BeginFrame(void)
 }
 
 /* A round little character that still shows what it is doing. */
+/* What a pose looks like: offsets in pixels, eyes 0 shut, 1 one side,
+ * 2 both. */
+typedef struct {
+    int bob, lean, shrink, feet, arms, eyes, face;
+} Shape;
+
+static void WalkShape(Shape *s, int pose, int ts)
+{
+    static const signed char kBob[ART_WALK_FRAMES] = { 0, 2, 1, 0, 2, 1 };
+    static const signed char kFoot[ART_WALK_FRAMES] =
+        { 2, 1, -1, -2, -1, 1 };
+    int f = pose % (ART_WALK_FRAMES + 1);
+
+    s->face = pose / (ART_WALK_FRAMES + 1) + 1;
+    if (f == 0) return;             /* standing */
+    s->bob = kBob[f - 1] * ts / 40;
+    s->feet = kFoot[f - 1] * ts / 20;
+}
+
+static void StillShape(Shape *s, int pose, int ts)
+{
+    if (pose < ART_POSE_DEATH) {
+        int f = pose - ART_POSE_IDLE;
+        s->bob = f == 1 ? -ts / 32 : 0;         /* breathe */
+        s->eyes = f == 2 ? 0 : 2;               /* blink */
+        s->lean = f == 3 ? ts / 12 : 0;         /* look round */
+    } else if (pose < ART_POSE_WIN) {
+        s->shrink = (pose - ART_POSE_DEATH + 1) * ts / 24;
+        s->lean = ((pose & 1) ? ts : -ts) / 24;
+        s->eyes = 0;
+    } else if (pose < ART_POSE_SPAWN) {
+        static const signed char kHop[ART_WIN_FRAMES] = { 0, 3, 6, 6, 3, 0 };
+        s->bob = kHop[pose - ART_POSE_WIN] * ts / 32;
+        s->arms = 1;
+    } else {
+        s->shrink = (ART_SPAWN_FRAMES - 1 - (pose - ART_POSE_SPAWN)) *
+                    ts / 10;
+    }
+}
+
+static Shape PoseShape(int pose, int ts)
+{
+    Shape s;
+
+    SDL_zero(s);
+    s.eyes = 2;
+    s.face = DIR_DOWN;
+    if (pose < ART_POSE_IDLE) WalkShape(&s, pose, ts);
+    else StillShape(&s, pose, ts);
+    if (s.face == DIR_UP) {
+        s.eyes = 0;
+    } else if (s.face == DIR_LEFT || s.face == DIR_RIGHT) {
+        s.eyes = s.eyes ? 1 : 0;
+        s.lean = s.face == DIR_LEFT ? -ts / 10 : ts / 10;
+    }
+    return s;
+}
+
 static void ShapeActor(int x, int y, int pose, const SDL_Color *body,
                        const SDL_Color *dark, const SDL_Color *skin)
 {
     int ts = gGame.tileSize;
     int cx = x + ts / 2, edge = ts / 24;
-    int bob = 0, lean = 0, shrink = 0, feet = 0, arms = 0;
-    int eyes = 2;                   /* 0 shut, 1 one side, 2 both */
-    int face = DIR_DOWN, f;
+    Shape s = PoseShape(pose, ts);
 
-    if (pose < ART_POSE_IDLE) {
-        face = pose / (ART_WALK_FRAMES + 1) + 1;
-        f = pose % (ART_WALK_FRAMES + 1);
-        if (f > 0) {
-            static const signed char kBob[ART_WALK_FRAMES] =
-                { 0, 2, 1, 0, 2, 1 };
-            static const signed char kFoot[ART_WALK_FRAMES] =
-                { 2, 1, -1, -2, -1, 1 };
-            bob = kBob[f - 1] * ts / 40;
-            feet = kFoot[f - 1] * ts / 20;
-        }
-    } else if (pose < ART_POSE_DEATH) {
-        f = pose - ART_POSE_IDLE;
-        bob = f == 1 ? -ts / 32 : 0;            /* breathe */
-        eyes = f == 2 ? 0 : 2;                  /* blink */
-        lean = f == 3 ? ts / 12 : 0;            /* look round */
-    } else if (pose < ART_POSE_WIN) {
-        shrink = (pose - ART_POSE_DEATH + 1) * ts / 24;
-        lean = ((pose & 1) ? ts : -ts) / 24;
-        eyes = 0;
-    } else if (pose < ART_POSE_SPAWN) {
-        static const signed char kHop[ART_WIN_FRAMES] = { 0, 3, 6, 6, 3, 0 };
-        bob = kHop[pose - ART_POSE_WIN] * ts / 32;
-        arms = 1;
-    } else {
-        shrink = (ART_SPAWN_FRAMES - 1 - (pose - ART_POSE_SPAWN)) * ts / 10;
+    Disc(cx - ts / 6 + s.feet, y + ts * 7 / 8 - s.shrink / 2, ts / 9, dark);
+    Disc(cx + ts / 6 - s.feet, y + ts * 7 / 8 - s.shrink / 2, ts / 9, dark);
+    Disc(cx, y + ts * 5 / 8 - s.bob, ts * 5 / 16 - s.shrink, dark);
+    Disc(cx, y + ts * 5 / 8 - s.bob, ts * 5 / 16 - edge - s.shrink, body);
+    if (s.arms) {
+        Disc(cx - ts * 3 / 8, y + ts / 8 - s.bob, ts / 10, body);
+        Disc(cx + ts * 3 / 8, y + ts / 8 - s.bob, ts / 10, body);
     }
-    if (face == DIR_UP) eyes = 0;
-    else if (face == DIR_LEFT) { eyes = eyes ? 1 : 0; lean = -ts / 10; }
-    else if (face == DIR_RIGHT) { eyes = eyes ? 1 : 0; lean = ts / 10; }
-
-    Disc(cx - ts / 6 + feet, y + ts * 7 / 8 - shrink / 2, ts / 9, dark);
-    Disc(cx + ts / 6 - feet, y + ts * 7 / 8 - shrink / 2, ts / 9, dark);
-    Disc(cx, y + ts * 5 / 8 - bob, ts * 5 / 16 - shrink, dark);
-    Disc(cx, y + ts * 5 / 8 - bob, ts * 5 / 16 - edge - shrink, body);
-    if (arms) {
-        Disc(cx - ts * 3 / 8, y + ts / 8 - bob, ts / 10, body);
-        Disc(cx + ts * 3 / 8, y + ts / 8 - bob, ts / 10, body);
-    }
-    Disc(cx + lean / 2, y + ts / 8 - bob + shrink, ts * 9 / 32 - shrink, dark);
-    Disc(cx + lean / 2, y + ts / 8 - bob + shrink,
-         ts * 9 / 32 - edge - shrink, skin);
-    if (shrink < ts / 6) {
-        int ey = y + ts / 8 - bob + shrink;
-        int h = eyes ? ts / 10 : ts / 32;
-        if (face == DIR_UP) return;
-        if (eyes == 2 || face == DIR_DOWN || face == DIR_LEFT)
-            Fill(cx + lean - ts / 8, ey - h / 2, ts / 20, h,
+    Disc(cx + s.lean / 2, y + ts / 8 - s.bob + s.shrink,
+         ts * 9 / 32 - s.shrink, dark);
+    Disc(cx + s.lean / 2, y + ts / 8 - s.bob + s.shrink,
+         ts * 9 / 32 - edge - s.shrink, skin);
+    if (s.shrink < ts / 6) {
+        int ey = y + ts / 8 - s.bob + s.shrink;
+        int h = s.eyes ? ts / 10 : ts / 32;
+        if (s.face == DIR_UP) return;
+        if (s.eyes == 2 || s.face == DIR_DOWN || s.face == DIR_LEFT)
+            Fill(cx + s.lean - ts / 8, ey - h / 2, ts / 20, h,
                  dark->r, dark->g, dark->b, 255);
-        if (eyes == 2 || face == DIR_DOWN || face == DIR_RIGHT)
-            Fill(cx + lean + ts / 12, ey - h / 2, ts / 20, h,
+        if (s.eyes == 2 || s.face == DIR_DOWN || s.face == DIR_RIGHT)
+            Fill(cx + s.lean + ts / 12, ey - h / 2, ts / 20, h,
                  dark->r, dark->g, dark->b, 255);
     }
 }
@@ -928,6 +1018,29 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
     else PaintActor(&a);
 }
 
+/* The classic renderer draws actors at their own size, and so does a preview
+ * of its layout. */
+short Renderer_ActorScale(short times)
+{
+    return (short)(times > 0 && gGame.tileSize == SRC_T ? times : 1);
+}
+
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times)
+{
+    int w = gGame.tileSize * Renderer_ActorScale(times);
+    int x = cx - w / 2;
+
+    if (gSDL == NULL) return;
+    if (pose < 0 || pose >= ART_POSES) pose = 0;
+    Shadow(cx, bottom - w / 8, w * 7 / 8, w * 3 / 8);
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+              ART_PLAYER_ROW(colour & 3, pose), x, bottom - w * 3 / 2, w,
+              w * 3 / 2))
+        Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
+                           (short)(bottom - gGame.tileSize), pose);
+}
+
 /* Old call: pick a walk pose from the distance moved. */
 void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
                          short facing)
@@ -976,11 +1089,60 @@ void Renderer_DrawBomb(short col, short row, short frameIndex)
     Renderer_DrawBombFrame(col, row, frameIndex < 0 ? 0 : frameIndex);
 }
 
+/* One arm of a drawn flame: across or down, `in` pixels in from the sides,
+ * shorter at an end piece. */
+static void FlameArm(int x, int y, short piece, int in, int down,
+                     const SDL_Color *c)
+{
+    int ts = gGame.tileSize;
+    int from = piece == (down ? ART_FLAME_END_U : ART_FLAME_END_L) ? in : 0;
+    int to = piece == (down ? ART_FLAME_END_D : ART_FLAME_END_R) ? ts - in : ts;
+
+    if (down) Fill(x + in, y + from, ts - 2 * in, to - from, c->r, c->g,
+                   c->b, 255);
+    else Fill(x + from, y + in, to - from, ts - 2 * in, c->r, c->g, c->b,
+              255);
+}
+
+/* How far in from the tile's sides a drawn flame stays. */
+static int FlameInset(short frame)
+{
+    int ts = gGame.tileSize;
+
+    if (frame == 0) return ts / 4;
+    if (frame == 1) return ts / 6;
+    if (frame >= ART_FLAME_DIE)
+        return ts / 6 + (frame - ART_FLAME_DIE) * ts / 16;
+    return ts / 10 + ((frame & 1) ? ts / 24 : 0);
+}
+
+/* Without art: thin as it bursts out, flickering, thinning to smoke; the
+ * tile it kills on stays covered. */
+static void ShapeFlame(int x, int y, short piece, short frame)
+{
+    static const SDL_Color kBurn = { 255, 110, 16, 255 };
+    static const SDL_Color kSmoke = { 255, 90, 16, 255 };
+    static const SDL_Color kCore = { 255, 230, 90, 255 };
+    int across = piece == ART_FLAME_H || piece == ART_FLAME_END_L ||
+                 piece == ART_FLAME_END_R || piece == ART_FLAME_CENTRE;
+    int down = piece == ART_FLAME_V || piece == ART_FLAME_END_U ||
+               piece == ART_FLAME_END_D || piece == ART_FLAME_CENTRE;
+    const SDL_Color *outer = frame >= ART_FLAME_DIE ? &kSmoke : &kBurn;
+    int in = FlameInset(frame), k;
+
+    for (k = 0; k < 2; k++) {       /* the flame, then its hot core */
+        const SDL_Color *c = k ? &kCore : outer;
+
+        if (across) FlameArm(x, y, piece, in, 0, c);
+        if (down) FlameArm(x, y, piece, in, 1, c);
+        in += gGame.tileSize / 8;
+    }
+}
+
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
 {
     int ts = gGame.tileSize;
     int x = col * ts, y = row * ts;
-    int in, l, t, w, h, k;
 
     if (gSDL == NULL) return;
     if (piece < 0 || piece >= ART_FLAME_PIECES) piece = ART_FLAME_CENTRE;
@@ -990,35 +1152,8 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
                              ts + ts * 2 / 3, ts + ts * 2 / 3);
         SDL_RenderCopy(gSDL, gGlowTex, NULL, &r);
     }
-    if (Blit(SHEET_FLAME, piece, frame, x, y, ts, ts)) return;
-
-    /* thin as it bursts out, flickering, thinning to smoke; the tile it
-     * kills on stays covered */
-    in = frame == 0 ? ts / 4 : frame == 1 ? ts / 6 :
-         frame >= ART_FLAME_DIE ? ts / 6 + (frame - ART_FLAME_DIE) * ts / 16 :
-         ts / 10 + ((frame & 1) ? ts / 24 : 0);
-    for (k = 0; k < 2; k++) {
-        l = x + in; t = y + in;
-        w = h = ts - 2 * in;
-        if (piece == ART_FLAME_H || piece == ART_FLAME_END_L ||
-            piece == ART_FLAME_END_R || piece == ART_FLAME_CENTRE) {
-            int x0 = piece == ART_FLAME_END_L ? x + in : x;
-            int x1 = piece == ART_FLAME_END_R ? x + ts - in : x + ts;
-            Fill(x0, y + in, x1 - x0, h, 255,
-                 k ? 230 : frame >= ART_FLAME_DIE ? 90 : 110,
-                 k ? 90 : 16, 255);
-        }
-        if (piece == ART_FLAME_V || piece == ART_FLAME_END_U ||
-            piece == ART_FLAME_END_D || piece == ART_FLAME_CENTRE) {
-            int y0 = piece == ART_FLAME_END_U ? y + in : y;
-            int y1 = piece == ART_FLAME_END_D ? y + ts - in : y + ts;
-            Fill(l, y0, w, y1 - y0, 255,
-                 k ? 230 : frame >= ART_FLAME_DIE ? 90 : 110,
-                 k ? 90 : 16, 255);
-        }
-        (void)t;
-        in += ts / 8;
-    }
+    if (!Blit(SHEET_FLAME, piece, frame, x, y, ts, ts))
+        ShapeFlame(x, y, piece, frame);
 }
 
 void Renderer_DrawExplosion(short col, short row)
@@ -1141,6 +1276,13 @@ static int FallbackScale(short size)
     return size == UI_NORMAL ? 3 : 2;
 }
 
+/* Font metrics are for the 64 px tile; a layout preview at 32 or 24 px
+ * (BT_TILE) shrinks them with everything else. */
+static int TextPx(int v)
+{
+    return v * gGame.tileSize / SRC_T;
+}
+
 static short SizeIndex(short size)
 {
     return (size < 0 || size >= SDL_FONT_SIZES) ? UI_NORMAL : size;
@@ -1160,19 +1302,21 @@ short Renderer_TextWidth(const char *text, short size)
             w += kSdlFont[size][c - SDL_FONT_FIRST].adv;
         }
     }
-    return (short)w;
+    return (short)TextPx(w);
 }
 
 short Renderer_LineHeight(short size)
 {
     size = SizeIndex(size);
     if (gFontSrc == NULL) return (short)(8 * FallbackScale(size) + 8);
-    return kSdlFontLine[size];
+    return (short)TextPx(kSdlFontLine[size]);
 }
 
 static void TextRun(int x, int y, const char *text, short size,
                     const SDL_Color *c)
 {
+    int run = 0;        /* advance so far, in the font's own pixels */
+
     for (; *text != 0; text++) {
         unsigned char ch = (unsigned char)*text;
         if (ch < SDL_FONT_FIRST || ch >= SDL_FONT_FIRST + SDL_FONT_GLYPHS)
@@ -1182,13 +1326,13 @@ static void TextRun(int x, int y, const char *text, short size,
             const SDL_Rect *src = &gGlyph[size][ch - SDL_FONT_FIRST];
             if (src->w > 0 && src->h > 0) {
                 SDL_Rect dst;
-                dst.x = gOX + gShakeX + Scale(x + g->xoff);
-                dst.y = gOY + gShakeY + Scale(y + g->yoff);
+                dst.x = gOX + gShakeX + Scale(x + TextPx(run + g->xoff));
+                dst.y = gOY + gShakeY + Scale(y + TextPx(g->yoff));
                 dst.w = src->w;
                 dst.h = src->h;
                 SDL_RenderCopy(gSDL, gFontTex, src, &dst);
             }
-            x += g->adv;
+            run += g->adv;
         } else {
             int k = FallbackScale(size), row, col;
             for (row = 0; row < 8; row++) {
@@ -1219,7 +1363,8 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     w = Renderer_TextWidth(text, size);
     if (align == UI_CENTRE) x = (short)(x - w / 2);
     else if (align == UI_RIGHT) x = (short)(x - w);
-    drop = size == UI_BIG ? 4 : 2;
+    drop = TextPx(size == UI_BIG ? 4 : 2);
+    if (drop < 1) drop = 1;
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, 0, 0, 0);
         SDL_SetTextureAlphaMod(gFontTex, 170);
@@ -1227,13 +1372,14 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     TextRun(x + drop, y + drop, text, size, &black);
     if (size == UI_BIG) {
         /* titles and counts stand on pictures and the field: outline them */
-        static const signed char kX[4] = { -3, 3, 0, 0 };
-        static const signed char kY[4] = { 0, 0, -3, 3 };
+        static const signed char kX[4] = { -1, 1, 0, 0 };
+        static const signed char kY[4] = { 0, 0, -1, 1 };
+        int edge = TextPx(3) > 0 ? TextPx(3) : 1;
         int i;
 
         if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
         for (i = 0; i < 4; i++)
-            TextRun(x + kX[i], y + kY[i], text, size, &black);
+            TextRun(x + kX[i] * edge, y + kY[i] * edge, text, size, &black);
     }
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);
@@ -1326,6 +1472,10 @@ static void PaintPanel(void)
                      gHud.secondsLeft / 60, gHud.secondsLeft % 60);
         Renderer_DrawText((short)(x + w / 2), 48, buf, UI_BIG, UI_CENTRE,
                           gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
+    } else {
+        /* the clock has run out and the walls are closing */
+        Renderer_DrawText((short)(x + w / 2), 56, "SUDDEN DEATH", UI_NORMAL,
+                          UI_CENTRE, UI_WARN);
     }
 
     for (i = 0; i < MAX_PLAYERS; i++) {

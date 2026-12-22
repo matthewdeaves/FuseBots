@@ -86,6 +86,16 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
+void Screens_Podium(short cx, short top, short width, short height)
+{
+    short slab = (short)(gGame.tileSize / 6 + 2);
+    short base = (short)(width - width / 10);
+
+    Renderer_DrawPanelBox((short)(cx - base / 2), (short)(top + slab - 1),
+                          base, (short)(height - slab + 1));
+    Renderer_DrawPanelBox((short)(cx - width / 2), top, width, slab);
+}
+
 /* One line per finished round: what every machine must agree on. */
 static void LogResult(void)
 {
@@ -116,12 +126,51 @@ static int AutoValue(const char *env, const char *key, int fallback)
     return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
+/* The unattended player's way from the menu into the lobby. */
+static void AutoEnter(const char *env)
+{
+    gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
+    gC->bots = (unsigned char)AutoValue(env, "bots", 0);
+    gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
+    gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
+    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
+    Session_EnterLobby();
+    Screens_TransitionTo(SCREEN_LOBBY);
+}
+
+/* Ready once enough machines have been in sight for a moment. */
+static void AutoReady(const char *env, long lobbyAt)
+{
+    int i, n = 1;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
+    }
+    if (n >= AutoValue(env, "machines", 1) && App_Ticks() - lobbyAt >= 120) {
+        gC->ready = 1;
+        Session_Changed();
+    }
+}
+
+/* A while after the match an unattended game ends. */
+static void AutoFinish(int played)
+{
+    static long doneAt = 0;
+
+    if (played && (gC->phase == PHASE_MATCH || gC->phase == PHASE_LOBBY) &&
+        !doneAt)
+        doneAt = App_Ticks();
+    if (doneAt && App_Ticks() - doneAt >= 180) {
+        CLOG_INFO("AUTOPLAY done");
+        Game_RequestQuit();
+    }
+}
+
 static void Autoplay(void)
 {
     static const char *env;
     static int looked = 0, played = 0;
-    static long doneAt = 0, lobbyAt = 0;
-    int i, n = 1;
+    static long lobbyAt = 0;
 
     if (!looked) {
         env = App_Autoplay();
@@ -130,33 +179,13 @@ static void Autoplay(void)
     if (!env || gGame.currentScreen == SCREEN_LOADING) return;
     gC->autopilot = 1;
     if (gGame.currentScreen == SCREEN_MENU && !played) {
-        gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
-        gC->bots = (unsigned char)AutoValue(env, "bots", 0);
-        gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
-        gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
-        gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
-        Session_EnterLobby();
-        Screens_TransitionTo(SCREEN_LOBBY);
+        AutoEnter(env);
         lobbyAt = App_Ticks();
     }
-    if (gC->phase == PHASE_LOBBY && !played && !gC->ready) {
-        for (i = 0; i < MAX_PEERS; i++) {
-            if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
-        }
-        if (n >= AutoValue(env, "machines", 1) &&
-            App_Ticks() - lobbyAt >= 120) {
-            gC->ready = 1;
-            Session_Changed();
-        }
-    }
+    if (gC->phase == PHASE_LOBBY && !played && !gC->ready)
+        AutoReady(env, lobbyAt);
     if (gC->phase >= PHASE_WAIT) played = 1;
-    if (played && (gC->phase == PHASE_MATCH || gC->phase == PHASE_LOBBY) &&
-        !doneAt)
-        doneAt = App_Ticks();
-    if (doneAt && App_Ticks() - doneAt >= 180) {
-        CLOG_INFO("AUTOPLAY done");
-        Game_RequestQuit();
-    }
+    AutoFinish(played);
 }
 
 /* The session decides which of lobby and field we are looking at. */

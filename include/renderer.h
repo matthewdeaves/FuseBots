@@ -131,6 +131,14 @@ void Renderer_DrawHud(const HudState *hud);
  * pixels, with the same meaning (the top left of the tile under the feet),
  * and actors are drawn in the order of the calls. Such a screen redraws
  * whole whenever a pose changes, as it does for any other change. */
+/* A character shown large on a whole screen: `times` the tile size, centred
+ * on cx with the bottom of its tile at `bottom`, in window pixels. A renderer
+ * that cannot scale draws it at its own size, placed the same way. */
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times);
+/* The size Renderer_DrawActorBig really draws when asked for `times`. */
+short Renderer_ActorScale(short times);
+
 #define RENDERER_IRIS_STEPS 16
 
 void Renderer_DrawIris(short cx, short cy, short step);

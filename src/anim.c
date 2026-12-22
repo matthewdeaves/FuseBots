@@ -52,6 +52,7 @@ typedef struct {
 static struct {
     short          tier, fxMax;
     short          loop;
+    unsigned short confetti;        /* ticks, for the pieces on a card */
     unsigned short round;
     unsigned char  inRound, phase, card;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
@@ -298,15 +299,24 @@ static long CardDue(const Core *c)
            (long)((unsigned long)c->now - (unsigned long)c->phaseStart);
 }
 
+/* The timers that run whether or not a round is on. */
+static void Clocks(short dt)
+{
+    int i;
+
+    g.loop = (short)(((long)g.loop + dt) % LOOP);
+    g.confetti = (unsigned short)(g.confetti + dt);
+    Advance(&g.openT, dt);
+    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+}
+
 void Anim_Tick(const Core *c, short dt)
 {
     int i, playing, card;
 
     if (dt < 0) dt = 0;
     if (dt > TICKS_MAX) dt = TICKS_MAX;
-    g.loop = (short)(((long)g.loop + dt) % LOOP);
-    Advance(&g.openT, dt);
-    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+    Clocks(dt);
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) continue;
         Advance(&g.fx[i].age, dt);
@@ -468,15 +478,12 @@ int Anim_HudLift(int slot, int stat)
     return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
 }
 
-int Anim_Count(int count)
+void Anim_Count(int count)
 {
     if (!g.inRound || count < 0 || count > ANIM_COUNT_MAX) count = 0;
-    if (count == g.count) return 0;
-    /* the count ran out with the round under way */
-    if (!count && g.count && g.phase == PHASE_PLAY) g.goT = 0;
+    if (count == g.count) return;
     g.count = (short)count;
     g.countT = 0;
-    return count != 0;
 }
 
 int Anim_Banner(short *lift)
@@ -535,6 +542,27 @@ int Anim_Iris(short *x, short *y, short *step)
 int Anim_DancePose(void)
 {
     return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
+}
+
+/* A small machine moves fewer pieces, less often: every step redraws the
+ * card. */
+int Anim_ConfettiStep(void)
+{
+    static const unsigned char kTicks[3] = { 10, 6, 3 };
+
+    return g.confetti / kTicks[g.tier];
+}
+
+int Anim_Confetti(int i, short *x, short *y)
+{
+    static const unsigned char kPieces[3] = { 10, 24, 60 };
+    long fall;
+
+    if (i < 0 || i >= kPieces[g.tier]) return 0;
+    fall = (long)g.confetti * (3 + i % 4) / 2;
+    *x = (short)((i * 397L + 13) % 1000 + (((g.confetti / 8 + i) & 4) ? 6 : 0));
+    *y = (short)((i * 631L + fall) % 1000);
+    return 1;
 }
 
 int Anim_TrophyLift(void)
