@@ -369,6 +369,24 @@ static void HandleMenuChoice(long menuChoice)
     HiliteMenu(0);
 }
 
+/* The arrow would sit on the field, so it is hidden while a game is on
+ * screen and this application is in front. HideCursor and ShowCursor count,
+ * so only changes are passed on. */
+static void UpdateCursor(void)
+{
+    static int hidden = FALSE;
+    int hide = !gQuitting && !gSuspended
+               && gGame.currentScreen == SCREEN_GAME;
+
+    if (hide == hidden) return;
+    hidden = hide;
+    if (hide) {
+        HideCursor();
+    } else {
+        ShowCursor();
+    }
+}
+
 /*
  * SetSuspended -- another application came to the front, or went away.
  * The network keeps running; keys are not read and sound stops.
@@ -510,6 +528,7 @@ static void MainLoop(void)
         }
         Sound_Idle();
         PROF_END(PROF_NET);
+        UpdateCursor();
 
         currentTick = TickCount();
         if (currentTick - gLastFrameTick >= FRAME_TICKS) {
@@ -573,6 +592,7 @@ static void MainLoop(void)
             Input_ConsumeFrame();  /* clear accumulated edges after frame */
         }
     }
+    UpdateCursor();     /* quitting: the arrow comes back */
 }
 
 /*

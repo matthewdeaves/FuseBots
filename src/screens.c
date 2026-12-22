@@ -64,7 +64,8 @@ short Screens_Iris(void)
 {
     short x, y, step;
 
-    if (Anim_Iris(&x, &y, &step) == ANIM_IRIS_NONE)
+    /* the Mac SE has no iris (renderer.h), so nothing redraws for one */
+    if (gGame.isMacSE || Anim_Iris(&x, &y, &step) == ANIM_IRIS_NONE)
         return RENDERER_IRIS_STEPS;
     return step;
 }

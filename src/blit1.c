@@ -173,7 +173,7 @@ int Clip_Cell(CellClip *c, short boundW, short boundH)
 void Hud_Layout(short tile, short rows, short *headerH, short *slotH)
 {
     short total = (short)(tile * rows);
-    short head = (short)(tile + (tile * 3) / 4);
+    short head = (short)((tile * 11) / 4);     /* three lines of text */
 
     *slotH = (short)((total - head) / 4);
     *headerH = (short)(total - *slotH * 4);
