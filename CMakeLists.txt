@@ -105,7 +105,9 @@ set(GAME_SOURCES
     src/sound_mac.c
     src/sndres.c
 )
-if(FUSEBOTS_PROFILE)
+if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
+    list(APPEND GAME_SOURCES src/matchstat.c) # timing of a real match
+elseif(FUSEBOTS_PROFILE)
     list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
 endif()
 

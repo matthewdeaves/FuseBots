@@ -640,7 +640,7 @@ int main(void)
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-#ifdef BT_PROFILE
+#if defined(BT_PROFILE) && !defined(BT_MATCH_STATS)
     /* the benchmark is offline, and the same on every machine */
     Session_Init(0, "FuseBots", 0, BENCH_SEED);
 #else
@@ -699,6 +699,7 @@ int main(void)
 #ifndef CLOG_STRIP
     clog_shutdown();
 #endif
+    PROF_FINISH();
 
     ExitToShell();
     return 0; /* not reached */

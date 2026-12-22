@@ -6,6 +6,7 @@
  * each time something is sent to it.
  */
 #include "net.h"
+#include "bt_profile.h"
 #include "app.h"
 #include "core.h"
 #include "net_wire.h"
@@ -55,6 +56,7 @@ static void StartDiscovery(void)
 /* One handler for every type: the type travels as the user data. */
 static void OnMessage(PT_Peer *peer, const void *data, size_t len, void *user)
 {
+    PROF_MESSAGE(0, (unsigned char)(long)user, (long)len);
     Session_Message(PeerIp(peer), (unsigned char)(long)user, data, (long)len,
                     App_Ticks());
 }
@@ -70,6 +72,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
         peer = PT_GetPeer(gPTCtx, i);
         if (!peer || PT_GetPeerState(peer) != PT_PEER_CONNECTED) continue;
         if (ip && PeerIp(peer) != ip) continue;
+        PROF_MESSAGE(1, type, len);
         PT_Send(gPTCtx, peer, type, data, (size_t)len);
     }
 }
