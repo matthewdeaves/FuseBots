@@ -25,7 +25,7 @@ rm -f "$DMG"
 
 ISO_ARGS=(-quiet -V FuseBots -D -r -apple -no-pad)
 if command -v hdiutil >/dev/null 2>&1; then
-  hdiutil create -quiet -fs HFS+ -format UDZO -volname FuseBots -srcfolder "$STAGE" "$DMG"
+  hdiutil create -quiet -fs HFS+ -layout SPUD -format UDZO -volname FuseBots -srcfolder "$STAGE" "$DMG"
 elif command -v genisoimage >/dev/null 2>&1; then
   genisoimage "${ISO_ARGS[@]}" -o "$DMG" "$STAGE"
 else

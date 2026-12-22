@@ -1,0 +1,47 @@
+# Building FuseBots
+
+[clog](https://github.com/matthewdeaves/clog) and
+[PeerTalk](https://github.com/matthewdeaves/peertalk) do the logging and the
+networking. The scripts below look for them next to this folder; set `CLOG_DIR`
+and `PEERTALK_DIR` if yours are elsewhere.
+
+| For | Run | On |
+|---|---|---|
+| Your own computer | `tools/build-sdl.sh` | Linux or macOS, with SDL2 and pkg-config |
+| Classic Macs, all four versions | `tools/build-classic.sh` | Linux, with [Retro68](https://github.com/matthewdeaves/Retro68) |
+| Apple Silicon app | `tools/build-macos.sh` | A current Mac |
+| Intel part of the Mac app | `tools/build-osx-notary-intel.sh` | Mac OS X 10.7 with Xcode 4.6 and a 10.10 SDK |
+| PowerPC part of the Mac app | `tools/build-osx-ppc.sh` | Linux |
+
+Each script explains its settings at the top.
+
+## Tests
+
+```bash
+make -C tests check          # the rules, whole simulated matches, drawing
+tools/static-analysis.sh
+```
+
+## Making a release
+
+1. Build the four Mac parts and the four classic versions from the same commit.
+2. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
+   it and makes the disk image.
+3. `tools/make-classic-disks.sh` makes the floppy, startup disk and BlueSCSI
+   images. It runs on Linux.
+
+## Watching a game's log
+
+A debug build also sends its log over the network:
+
+```bash
+socat -u UDP-RECV:7356,reuseaddr -
+```
+
+## Finding your way around
+
+- `src/`, `include/`: one game core, with drawing, sound and input for classic
+  Macs and for SDL. See [the architecture notes](../notes/architecture.md).
+- `resources/`, `tools/art/`: the art and sound, and what makes them. See
+  [the asset pipeline](asset-pipeline.md).
+- `tests/`: runs on any computer, no Mac needed.
