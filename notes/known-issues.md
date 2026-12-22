@@ -16,7 +16,7 @@ Observations from hardware testing that don't block current functionality but co
 **Log evidence**:
 ```
 [SE 121233] Game over: starting grace period (90 ticks)
-[SE 122766] Peer BomberTalk disconnected (reason: 2)  <- 6400 tore down first
+[SE 122766] Peer FuseBots disconnected (reason: 2)  <- 6400 tore down first
 [SE 123066] Grace period complete, disconnecting       <- SE finished later
 ```
 
@@ -47,7 +47,7 @@ Observations from hardware testing that don't block current functionality but co
 ```
 [6200 48966] Error 3: TCP connect failed
 [6200 49000] Game start received, mesh stagger: rank 1, delay 30 ticks
-[6200 49300] Re-discovered disconnected peer: BomberTalk
+[6200 49300] Re-discovered disconnected peer: FuseBots
 [SE  128383] Incoming TCP connection accepted
 ```
 
@@ -65,7 +65,7 @@ Observations from hardware testing that don't block current functionality but co
 
 **Observed**: v1.6.0+, game 1 of 006 testing session (2026-04-14)
 **Severity**: Informational (debug-level, handled correctly)
-**Status**: DOCUMENTED in 007-timer-fixes — confirmed as expected PeerTalk OT behavior, no BomberTalk fix possible
+**Status**: DOCUMENTED in 007-timer-fixes — confirmed as expected PeerTalk OT behavior, no FuseBots fix possible
 **Machines**: Performa 6400 (Open Transport)
 
 **Symptoms**: During mesh formation, when both the 6400 and another peer simultaneously try to connect to each other, the tiebreaker cancels the outgoing connection. While draining the cancelled endpoint, `OTRcv` returns `-3155` (`kOTLookErr`), meaning an asynchronous event arrived during the drain.
@@ -82,7 +82,7 @@ Observations from hardware testing that don't block current functionality but co
 
 **Suggested fix**: Could suppress the `-3155` log message during tiebreaker drain since it's expected, or downgrade from `DBG` to a lower level. Not worth changing the drain logic — it's working correctly.
 
-**Note (007)**: This log message originates in PeerTalk's OT transport layer, not in BomberTalk code. No BomberTalk code change can address it. If the log noise is problematic, it would need to be addressed in PeerTalk itself.
+**Note (007)**: This log message originates in PeerTalk's OT transport layer, not in FuseBots code. No FuseBots code change can address it. If the log noise is problematic, it would need to be addressed in PeerTalk itself.
 
 **Frequency**: 1 out of 3 games (only when simultaneous connect happens, which is timing-dependent).
 
@@ -205,17 +205,17 @@ Observations from hardware testing that don't block current functionality but co
 
 **Observed**: static review of `src/net.c` handlers after the 2026-10 input-validation pass (not seen in play)
 **Severity**: Low in practice (trusted home LAN, friendly retro machines); a robustness and cheating gap, not a crash
-**Status**: RESOLVED (2026-10) in BomberTalk's net handlers; PeerTalk unchanged. See `notes/net-identity.md` for the design. The text below is the original analysis.
+**Status**: RESOLVED (2026-10) in FuseBots's net handlers; PeerTalk unchanged. See `notes/net-identity.md` for the design. The text below is the original analysis.
 
 **Remaining limits**: UDP (`MSG_POSITION`) is attributed by source IP only, so a same-IP or spoofed-source packet is still believed (a determined LAN attacker, or two machines behind one NAT address, is out of scope). Any *seated* peer may still send block-destroyed, map-snapshot and game-over messages (game over cannot be lowest-rank-only because the 005 failsafe has other peers send it). Any player may send GAME_START (no host concept) while we are in the lobby.
 
 **What is possible**: every game message carries the player it is about (`playerID` in `MsgPosition`, `MSG_BOMB_PLACED`, `MSG_PLAYER_KILLED`, ...), and the handlers trust it. A peer can send `MSG_PLAYER_KILLED` for the local player, `MSG_BOMB_PLACED` or a position update that names someone else, or `MSG_GAME_START` when it is not the starter. The input-validation pass made all of this safe from a memory-safety point of view (bounds, roster size, map size), but not from a who-is-allowed-to-say-what point of view.
 
-**Where the fix belongs: BomberTalk, in the net handlers.** What "a player" is, who owns a bomb, who may report a death and who may start a game are all rules of this game. PeerTalk is a transport library for many kinds of application (Bomberman, Chess, Chat, and whatever comes next) and must not learn them.
+**Where the fix belongs: FuseBots, in the net handlers.** What "a player" is, who owns a bomb, who may report a death and who may start a game are all rules of this game. PeerTalk is a transport library for many kinds of application (Bomberman, Chess, Chat, and whatever comes next) and must not learn them.
 
-**What PeerTalk already gives us**: every `PT_MessageCallback` receives the `PT_Peer *peer` the message arrived from. For TCP that comes from the connection; for UDP it comes from the source IP of a connected peer (`pt_messaging_process_udp_data`). `PT_GetPeerRank(ctx, peer)` turns a peer into its stable rank, which BomberTalk already uses to pick a player slot (`Net_ComputeLocalPlayerID`).
+**What PeerTalk already gives us**: every `PT_MessageCallback` receives the `PT_Peer *peer` the message arrived from. For TCP that comes from the connection; for UDP it comes from the source IP of a connected peer (`pt_messaging_process_udp_data`). `PT_GetPeerRank(ctx, peer)` turns a peer into its stable rank, which FuseBots already uses to pick a player slot (`Net_ComputeLocalPlayerID`).
 
-**Suggested design** (BomberTalk only):
+**Suggested design** (FuseBots only):
 1. One helper in the net layer that maps the sending `peer` to its player slot, built on the rank mapping that already exists, and returns "unknown" if the peer has no slot.
 2. Each handler requires the claimed player to equal the sender's slot: position, bomb placed, bomb explode (only the owner), player killed (only a peer reporting itself, or the authority per the existing game-over rules).
 3. `MSG_GAME_START` accepted only from the peer that is allowed to start (the lobby already knows the initiator).

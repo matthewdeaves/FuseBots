@@ -1,5 +1,5 @@
 /*
- * renderer_sdl.c -- SDL2 renderer for BomberTalk 2.0.
+ * renderer_sdl.c -- SDL2 renderer for FuseBots 2.0.
  *
  * Everything is drawn with SDL_Renderer from textures, in "game pixels"
  * (gGame.tileSize per tile, a 20 x 13 tile window) mapped to the output with a
@@ -482,7 +482,7 @@ void Renderer_Init(void *window)
         if (s < 24) s = 24;
     }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-    gWindow = SDL_CreateWindow("BomberTalk", SDL_WINDOWPOS_CENTERED,
+    gWindow = SDL_CreateWindow("FuseBots", SDL_WINDOWPOS_CENTERED,
                                SDL_WINDOWPOS_CENTERED, cols * s, rows * s,
                                SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
                                SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1312,7 +1312,7 @@ static void PaintPanel(void)
     Fill(x, 0, w, gGame.winHeight, 22, 28, 48, 255);
     Fill(x, 0, 4, gGame.winHeight, 92, 108, 150, 255);
     if (!gHudValid) {
-        Renderer_DrawText((short)(x + w / 2), 24, "BomberTalk", UI_NORMAL,
+        Renderer_DrawText((short)(x + w / 2), 24, "FuseBots", UI_NORMAL,
                           UI_CENTRE, UI_ACCENT);
         return;
     }

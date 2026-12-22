@@ -1,8 +1,8 @@
-# BomberTalk Constitution
+# FuseBots Constitution
 
 ## Project Overview
 
-### What BomberTalk Is
+### What FuseBots Is
 
 A networked Bomberman clone for Classic Macintosh, built as the
 flagship demo application proving the PeerTalk SDK works for
@@ -10,7 +10,7 @@ real-time multiplayer gaming across 68k and PowerPC hardware.
 
 ### What It's For
 
-BomberTalk exists to prove one thing: the PeerTalk SDK enables
+FuseBots exists to prove one thing: the PeerTalk SDK enables
 real-time multiplayer games on Classic Macintosh hardware spanning
 three decades of Apple networking stacks.
 
@@ -118,7 +118,7 @@ Platform differences are handled by PeerTalk, not by the game.
 
 ### v1.0-alpha Delivers
 
-- Loading screen with BomberTalk title
+- Loading screen with FuseBots title
 - Main menu (Play, Quit)
 - Lobby screen showing discovered LAN players via PeerTalk
   (pure peer-to-peer — no host, any player can start)
@@ -144,7 +144,7 @@ for modern computers.
 
 ## Definition of Done
 
-BomberTalk v1.0-alpha is done when:
+FuseBots v1.0-alpha is done when:
 
 - Three Macs on the same LAN can discover each other, connect,
   and play a game of Bomberman together
@@ -157,7 +157,7 @@ BomberTalk v1.0-alpha is done when:
 ## Governance
 
 This constitution is the highest-authority document for
-BomberTalk development decisions. All implementation work MUST
+FuseBots development decisions. All implementation work MUST
 comply with these principles.
 
 - **Amendments** require documenting the change rationale,

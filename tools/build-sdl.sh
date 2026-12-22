@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-sdl.sh -- Build BomberTalk as a native SDL2 app (011-macosx-sdl2).
+# build-sdl.sh -- Build FuseBots as a native SDL2 app (011-macosx-sdl2).
 #
 # Targets modern desktops (Linux dev box today; Apple Silicon macOS is the
 # shipping target). Graphics/input/main-loop use SDL2 (renderer_sdl.c,
@@ -106,8 +106,8 @@ else
   echo "[sdl] no SDL 2.0.3 headers at $SDL203_INCLUDE; API check skipped"
 fi
 
-echo "[sdl] link BomberTalk"
+echo "[sdl] link FuseBots"
 # shellcheck disable=SC2086
-"$CC" $COMMON $OBJS $SDL_LIBS -lpthread -lm -o "$OUT/BomberTalk"
+"$CC" $COMMON $OBJS $SDL_LIBS -lpthread -lm -o "$OUT/FuseBots"
 
-echo "[sdl] done -- $OUT/BomberTalk"
+echo "[sdl] done -- $OUT/FuseBots"

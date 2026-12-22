@@ -11,7 +11,7 @@
 #   IMG                      toolchain image (default home-server/retro68:1;
 #                            not used when RETRO68_TOOLCHAIN is already set)
 #   OUT                      output folder (default dist)
-#   CMAKE_ARGS               extra arguments, e.g. -DBOMBERTALK_DEBUG=OFF
+#   CMAKE_ARGS               extra arguments, e.g. -DFUSEBOTS_DEBUG=OFF
 #   JOBS                     make jobs per target (default 2)
 set -euo pipefail
 
@@ -45,7 +45,7 @@ for target in "$@"; do
     case "$target" in
         68k)        arch=m68k-apple-macos; tc=retro68 ;;
         68k-se)     arch=m68k-apple-macos; tc=retro68
-                    args=(-DBOMBERTALK_SE_ONLY=ON) ;;
+                    args=(-DFUSEBOTS_SE_ONLY=ON) ;;
         ppc-mactcp) arch=powerpc-apple-macos; tc=retroppc
                     args=(-DPT_PLATFORM=MACTCP) ;;
         ppc-ot)     arch=powerpc-apple-macos; tc=retroppc
@@ -82,7 +82,7 @@ make -j"$jobs" >make.log 2>&1'
     cat "$build/cmake.log" "$build/make.log" 2>/dev/null |
         grep -E 'warning:|error:|CMake Error|undefined reference|overflow|\*\*\*' |
         head -40 || true
-    [ $rc -eq 0 ] && ls -l "$build"/BomberTalk.bin "$build"/BomberTalk.dsk
+    [ $rc -eq 0 ] && ls -l "$build"/FuseBots.bin "$build"/FuseBots.dsk
     [ $rc -eq 0 ] || status=1
 done
 exit $status

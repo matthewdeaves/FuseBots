@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-osx-ppc.sh -- BomberTalk.app for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
+# build-osx-ppc.sh -- FuseBots.app for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
 # cross-built on Linux with the home-server powerpc-apple-darwin container
 # (it holds Apple's SDK: keep that image local).
 #
@@ -60,8 +60,8 @@ echo "[ppc] link"
 $CC $FLAGS -static-libgcc $OBJS /out/sdl2/lib/libSDL2.a -liconv -lobjc -lm \
   -Wl,-framework,Cocoa -Wl,-framework,Carbon -Wl,-framework,IOKit \
   -Wl,-framework,CoreAudio -Wl,-framework,AudioUnit -Wl,-framework,AudioToolbox \
-  -Wl,-framework,OpenGL -o /out/BomberTalk
-powerpc-apple-darwin8-strip -S /out/BomberTalk
-bash /bt/tools/make-app.sh /out/BomberTalk /out
-powerpc-apple-darwin8-otool -hv /out/BomberTalk
-powerpc-apple-darwin8-otool -L /out/BomberTalk
+  -Wl,-framework,OpenGL -o /out/FuseBots
+powerpc-apple-darwin8-strip -S /out/FuseBots
+bash /bt/tools/make-app.sh /out/FuseBots /out
+powerpc-apple-darwin8-otool -hv /out/FuseBots
+powerpc-apple-darwin8-otool -L /out/FuseBots
