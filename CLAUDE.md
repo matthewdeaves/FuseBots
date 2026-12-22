@@ -11,9 +11,9 @@ These 10 principles govern ALL implementation decisions. Full text: `.specify/me
 3. **Ship Screens, Not Just a Loop** — Loading, menu, lobby, gameplay screens required.
 4. **C89 Everywhere** — All game code MUST be C89/C90 for Retro68 compatibility.
 5. **Mac SE Is the Floor** — 4 MB RAM, 8 MHz 68000 sets the minimum bar.
-6. **Simple Graphics, Never Blocking** — Basic PICT resource graphics. Renderer falls back to colored rectangles if PICTs missing.
+6. **Rendered Graphics, Never Blocking** — Animated art and sound built by script. Renderer falls back to simple shapes if art is missing.
 7. **Fixed Frame Rate, Poll Everything** — WaitNextEvent(sleep=0), GetKeys(), PT_Poll(). No threads.
-8. **Network State Is Authoritative** — PT_FAST for positions, PT_RELIABLE for game events.
+8. **Network State Is Authoritative** — PT_FAST for positions and lobby, PT_RELIABLE for game events; one referee per match.
 9. **The Books Are Gospel** — The 6 game programming books in `books/` are authoritative. Consult them before implementing any subsystem.
 10. **One Codebase, Three Builds** — Single src/ tree, CMake toolchain selection.
 
@@ -107,26 +107,36 @@ while (!gQuitting) {
 }
 ```
 
+### Layers
+
+`notes/architecture.md` says who owns what; `tests/check_layers.py` enforces it from the includes and
+runs with the host tests. Rules (`session.c`, `round.c`, `bot.c`, `tilemap.c`, `movement.c`, `raycast.c`,
+`net_wire.c`) use no Toolbox, SDL, network, clock or logging: all their state is in the `Core` struct
+(`gC`, `include/core.h`). Screens use `app.h` and `core.h`. `net.c` is the only user of `peertalk.h`.
+
 ### Timing Model — CRITICAL
 
-**Two timer patterns exist — use the right one:**
-- **Gameplay simulation** (bomb fuse, explosions, movement): Use `deltaTicks` decrement. These timers should feel the same locally regardless of network timing.
-- **Network coordination** (grace period, failsafe, timeout, mesh stagger): Use `TickCount()` wall-clock comparison. These timers coordinate between machines or wait on external events and must fire at consistent wall-clock time regardless of frame rate. Pattern: store `TickCount()` at start, check `TickCount() - startTick >= threshold` for expiry. The deltaTicks cap at 10 causes these timers to drift on slow machines (Mac SE at <6fps).
+- Gameplay timers (fuse, flame, movement, bots) count down by `deltaTicks` (capped at 10 by the main loop), never by 1.
+- Network and coordination timers (liveness, lobby, ready timeout, countdown, stall, sudden death) compare
+  `gC->now` (TickCount) values, so they do not drift on a slow machine.
+- Constants are in `include/core.h`.
 
-- `gGame.deltaTicks` — actual elapsed ticks since last frame (set in main loop, capped at 10)
-- Decrement gameplay timers by `gGame.deltaTicks`, never by 1
-- Constants: `BOMB_FUSE_TICKS=180` (~3s), `EXPLOSION_DURATION_TICKS=20` (~0.33s), `DEATH_FLASH_TICKS=60` (~1s), `DISCONNECT_GRACE_TICKS=90` (~1.5s), `MESH_STAGGER_PER_RANK=30` (~0.5s/rank), `GAME_OVER_FAILSAFE_TICKS=120` (~2s), `GAME_OVER_TIMEOUT_TICKS=180` (~3s), `HEAP_CHECK_INTERVAL_TICKS=1800` (~30s)
-- **Movement**: Smooth pixel-by-pixel via fractional accumulator. Speed = `stats.speedTicks` (ticks to cross one tile, default 12). `accumX += tileSize * deltaTicks; movePixels = accumX / ticksPerTile; accumX %= ticksPerTile`. Resolution-independent: same crossing time on 16px and 32px tiles.
-- **Positions**: `pixelX`/`pixelY` are authoritative. `gridCol`/`gridRow` derived via center point: `gridCol = (pixelX + tileSize/2) / tileSize`. Bomb placement uses derived grid position.
-- **Collision**: Axis-separated AABB against tilemap. Hitbox inset: 2px (16px tiles) / 4px (32px tiles). Move X, clamp, then Y, clamp. Corner sliding nudges toward corridor alignment within threshold (5px/10px).
-- **Explosions**: AABB overlap between player hitbox and explosion tile rects. Partial tile overlap = death. Per-frame kill check for players walking into active explosions.
-- **Bomb walk-off**: `passThroughBombIdx` per player — set on bomb placement, cleared when hitbox fully leaves bomb tile.
-- **Remote players**: Interpolation toward `targetPixelX`/`targetPixelY` via tick-based lerp (INTERP_TICKS=4).
-- **Network coordinate normalization**: MsgPosition carries tile-independent fixed-point coords (256 units = 1 tile). Send: `netX = (pixelX << 8) / tileSize`. Receive: `pixelX = (netX * tileSize) >> 8`. This allows 16px-tile Mac SE and 32px-tile PPC to agree on positions. Without this, raw pixel coords cause false explosion kills (wrong grid mapping) and crashes (out-of-bounds grid indices on smaller-tiled machines).
-- **Network authority (005)**: Bomb owner broadcasts `MSG_BOMB_EXPLODE` and `MSG_BLOCK_DESTROYED`; non-owners explode locally without sending. Lowest-rank connected player broadcasts `MSG_GAME_OVER`; non-authority uses 120-tick failsafe timeout (TickCount-based, 007). Force-explode mechanism unchanged as sync safety net.
-- **Game-over grace period (005, 007)**: 90-tick delay (`DISCONNECT_GRACE_TICKS`) between game-over and TCP teardown via TickCount() wall-clock timing. Allows slow machines to receive MSG_GAME_OVER before connections close.
-- **Auto-mesh (011)**: PeerTalk owns full-mesh formation. `Net_Init` calls `PT_EnableAutoMesh(ctx, 1)`; PeerTalk then keeps a TCP connection open to every discovered peer, dialing only the pairs this node is the designated initiator for (`PT_ShouldInitiate` — lower IP dials, higher listens), and re-dialing after any drop. This is race-free by construction (each pair dialed from one side) and self-healing. The lobby no longer dials, staggers, or retries: by the time a player presses Start the mesh is already up, and `MSG_GAME_START` launches over it. Replaces the old app-side rank stagger / 2s retry / manual `Net_ConnectToAllPeers` (removed). `Lobby_Update` just waits until `connectedCount >= expected-1` (with `MESH_FORM_TIMEOUT_TICKS=900` fallback), then enters.
-- Network sync: `MSG_BOMB_EXPLODE` forces remote machines to explode immediately if their local fuse hasn't expired yet
+### Rules: session and round
+
+- **Positions** are in units, 256 per tile, on every machine. The rules have no tile size; only drawing
+  converts (`units * tileSize / UNIT`), and `tileSize` may be any value (24 on the Mac SE, 32, 64).
+- **Phases**: `PHASE_OFF`, `LOBBY`, `WAIT` (ready barrier, then 3-2-1), `PLAY`, `SCORE`, `MATCH`.
+- **Roster**: `GAME_START` names every slot's machine address, local index, kind and colour. A machine owns a
+  set of slots and may speak only for them. Senders are matched by peer address.
+- **Referee**: the fastest speed class in the roster (ties in roster order). It alone explodes bombs
+  (chains included), grants pickups, closes the map in sudden death and ends rounds. If it goes, the next
+  in `gC->order[]` takes over and sends `SYNC`. A victim's own machine decides its death.
+- Every in-round message carries the round number; other rounds are dropped.
+- A member silent for 5 s leaves the round. A machine that hears nothing from the referee for
+  `STALL_TICKS` gives the round up and returns to the lobby. A late joiner watches, then plays.
+- **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`, with a sudden-death spiral.
+- **Bots** run on the referee, one breadth-first search at a time, a slice per tick (`bot.c`).
+- **Events** (`EV_*`) are how rules tell the screens what to play or animate.
 
 ### Screen State Machine (`screens.c`)
 
@@ -173,46 +183,32 @@ Two offscreen buffers: **background** (static tilemap) and **work** (per-frame c
 - Pascal strings and `StringWidth()` results are cached as statics in screen draw functions
 - `RGBColor` constants are `static const` at file scope, not stack-allocated per tile
 - Mark tiles dirty in every code path that changes visible state: player move, bomb place/explode, block destroy, explosion expire, network position update, player disconnect
-- `Player_MarkDirtyTiles(playerID)` marks 1-4 tiles for sub-tile positions (player straddling tile boundaries). Called before and after movement updates, and before disconnect deactivation.
+- An actor covers the tiles it straddles and the row above its feet; screens mark all of them, before and after a move.
 
-### Network Layer (`net.c`, `net_handlers.c`, `net_send.c`)
+### Network Layer (`net.c`)
 
-Thin wrapper around PeerTalk SDK. All network I/O is callback-driven via `PT_Poll()`.
-Split by concern: `net.c` = lifecycle, discovery, peer/roster queries, the PeerTalk context
-(shared via `net_internal.h`); `net_handlers.c` = incoming callbacks and sender identity;
-`net_send.c` = outgoing messages. Pure rules: `net_auth.c`, `net_wire.c`, `netcoord.c`.
-The round-end flow (local decision, failsafe, pending remote game over) is a host-tested state
-machine in `wincond.c` (`RoundEnd`, `Win_RoundEndStep`); blast geometry is `Blast_Plan` in `raycast.c`.
+PeerTalk wrapper: discovery, auto-mesh (`PT_EnableAutoMesh`; the app never dials), and the bytes in
+and out of `Session_Message` / `Net_Out`. `LOBBY` and `POS` go `PT_FAST`, everything else `PT_RELIABLE`.
+`BT_PROTOCOL_VERSION 7` (`core.h`); layouts are in the header comment of `session.c`. All multi-byte
+fields are big-endian through `net_wire.c`. An older version is shown in the lobby as "other version".
 
-- **Discovery**: UDP broadcast, peers appear in lobby
-- **Connection**: Full TCP mesh formed automatically by PeerTalk (`PT_EnableAutoMesh`). Each pair dialed from one side only (lower IP dials), so no simultaneous-connect race; self-heals after drops. App never calls `PT_Connect` directly.
-- **Player IDs**: Deterministic via `PT_GetPeerRank()` (lowest IP = rank 0). No host concept.
-- **Messages**: 7 types registered at init. `PT_FAST` (UDP) for positions, `PT_RELIABLE` (TCP) for game events.
-- **TCP Keepalive**: PeerTalk sends automatic keepalive frames (type 254) every 20s to prevent TCP timeout during gameplay. Positions go via UDP, so without keepalive the TCP connection starves if no game events (bombs, kills) happen for 60s.
-- **MsgPosition v4**: 8 bytes — `{playerID: u8, facing: u8, pixelX: short, pixelY: short, pad: u8[2]}`. Coords are tile-independent fixed-point (256 units = 1 tile), not raw pixels. Sent via PT_FAST every frame the player moves. Remote machines convert to local pixel space and set interpolation targets.
-- **Protocol Version**: `BT_PROTOCOL_VERSION 6` (include/game.h) sent in MSG_GAME_START. Receivers reject mismatches and show warning in lobby. v6 added MSG_MAP_STATE (join-in-progress map sync); unchanged since v1.11.0 and not bumped by v1.12.0 (no wire change). v3 sent raw pixel coords (broken across different tile sizes). Old v1.0-alpha clients send version 0 (the old `pad` byte).
-- **Winner ID Validation**: MSG_GAME_OVER `winnerID` is bounds-checked against MAX_PLAYERS. Values >= MAX_PLAYERS (including 0xFF for draw) treated as no winner.
-- **Logging**: `CLOG_LVL_DBG` level (Mac SE: `CLOG_LVL_INFO` to reduce File Manager overhead). All game events instrumented. Debug output via PeerTalk's debug broadcast channel (`PT_EnableDebugBroadcast`, port 7356). clog's network sink is wired to `PT_DebugSend()` via a 3-line bridge — PeerTalk handles prefixing and UDP broadcast. Receive with `socat -u UDP-RECV:7356,reuseaddr -`.
+### Global State
 
-### Global State (`game.h`)
+`gGame` (`app.h`): screen, window measurements, tile size, `deltaTicks`. `gC` (`core.h`): lobby, roster,
+match and round. Screens read `gC` and write only the local choices and inputs.
 
-Single `GameState gGame` struct holds all game state. Key fields:
-- `isMacSE` / `tileSize` — detected at startup, drives renderer path selection
-- `deltaTicks` — elapsed ticks this frame (for tick-based timers)
-- `playWidth` / `playHeight` — computed from `TileMap_GetCols() * tileSize` after tilemap load
-- `players[MAX_PLAYERS]` — all player state including `peer` pointer, `PlayerStats stats` (bombsMax, bombRange, speedTicks), pixel positions (pixelX/pixelY authoritative, gridCol/gridRow derived), interpolation targets (targetPixelX/Y), fractional accumulators (accumX/Y), bomb pass-through (passThroughBombIdx)
-- `bombs[MAX_BOMBS]` — active bomb state with tick-based fuse timers
-- Bomb module maintains `gBombGrid[MAX_GRID_ROWS][MAX_GRID_COLS]` for O(1) `Bomb_ExistsAt()` lookups. Grid set on placement, cleared on explosion.
+### Tests
 
-### TileMap & TMAP Resource (`tilemap.c`)
+```bash
+make -C tests check   # unit tests, layer check, test_sim (about a minute)
+make -C tests soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
+```
 
-- `TileMap_Init()` loads from `'TMAP'` resource 128, falls back to `level1.h` static data. Caches initial state for TileMap_Reset().
-- `TileMap_Reset()` restores tilemap from cached initial state — use for round restarts instead of TileMap_Init(). No Resource Manager calls.
-- Format: 2-byte cols + 2-byte rows + (cols*rows) tile bytes (big-endian, row-major)
-- Dimensions clamped to [7-31] cols, [7-25] rows. Unknown tile values sanitized to TILE_FLOOR.
-- `TileMap_ScanSpawns()` finds TILE_SPAWN tiles top-left to bottom-right, fills remaining with default corners
-- All gameplay code uses `TileMap_GetCols()`/`TileMap_GetRows()` instead of compile-time GRID_COLS/GRID_ROWS
-- `TILEMAP_TILE(map, col, row)` macro in `tilemap.h` — direct array access without bounds checking for hot-path inner loops (bomb raycast, player collision). Callers must validate bounds before use. `TileMap_GetTile()` remains the safe public API.
+`tests/test_sim.c` runs up to four complete machines over a fake network (latency, UDP loss, reordering,
+crashes, walk-outs, cut links, late joins, mixed speed classes and frame rates) with bots playing, and
+checks that they agree every round. `SIM_SEED`/`SIM_SEEDS` choose seeds; `SIM_TRACE=1` prints rounds,
+`=2` every state change. `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
+client play a match unattended and log `RESULT` lines.
 
 ## Code Style
 
@@ -235,7 +231,8 @@ Single `GameState gGame` struct holds all game state. Key fields:
 
 **OT linker**: PPC OT builds link `OpenTransportAppPPC` + `OpenTransportLib` + `OpenTptInternetLib`. PeerTalk links them PRIVATE, so BomberTalk must link them too (static lib deps don't propagate).
 
-**Big-endian**: Both 68k and PPC are big-endian, so the classic Macs historically sent raw message structs with no byte swapping. The wire byte order is now explicit in `net_wire.c` (big-endian; 011 D3) — `NetWire_Pack/UnpackPosition` handle `MsgPosition`'s two shorts (all other messages are single bytes). It is byte-identical to the raw-struct send on big-endian hosts, so no protocol bump, but a little-endian host (the Intel/Apple-Silicon `.app` slice, a future M5) now interoperates correctly. New multi-byte fields MUST go through net_wire, not raw struct send.
+**Byte order**: classic Macs are big-endian and modern hosts are not. Every multi-byte wire field goes
+through `net_wire.c`, a byte at a time; never send a raw struct.
 
 **Mac SE performance**: Lobby ~3fps, gameplay 10-19fps (measured 2026-04-10). Minimize Toolbox trap calls in hot paths. Cache `StringWidth()`, avoid per-tile `SavePort`/`LockPixels`. Movement cooldown must fall through on expiry (not waste a frame), and direction input must use accumulated edges — at 3-10fps a quick tap can complete entirely between frames.
 
@@ -274,6 +271,10 @@ Six classic Mac game programming books in `books/` — consult before implementi
 - N/A — all state in memory; tilemap from `kLevel1` or `'TMAP'` resource 128 (classic) / equivalent embedded data (POSIX). (011-macosx-sdl2)
 
 ## Recent Changes
+- 2.0 core: protocol 7, referee and roster, rounds and scores, power-ups, chains, bots, three maps,
+  sudden death, countdown, simulator tests. Replaces the `player`, `bomb`, `collision`, `netcoord`,
+  `net_auth`, `net_handlers`, `net_send`, `tilemap_parse` and `wincond` modules and `maps/level1.h`
+  that the older entries below describe.
 - v1.12.0: Network-input hardening and sender identity (static-review follow-up). Wire protocol unchanged (`BT_PROTOCOL_VERSION` stays 6); no PeerTalk change required.
   - **Bounds fixes**: `TileMap_ApplySnapshot` (tilemap_parse.c) validates post-clamp dims and payload length before touching state, fixing a `MSG_MAP_STATE` over-read (e.g. a 2x2 packet read as 7x7), and rejects snapshots whose dimensions differ from the local map (no more resizing under a fixed window/offscreen). `MSG_GAME_START` roster size is validated (`NetWire_ValidRoster`, 1..MAX_PLAYERS) and the lobby refuses to launch if the local rank has no player slot. Received positions are clamped to the play area (`NetCoord_ToLocalClamped`); a remote `MSG_BLOCK_DESTROYED` only clears `TILE_BLOCK` (`TileMap_ClearBlock`).
   - **Lobby/seating fixes**: `Net_GetDiscoveredPeerAddress` now indexes the same filtered live-peer list as the name getter (name and address no longer pair up wrongly after a peer departs). A local rank beyond the announced roster is seated by widening the roster (`NetWire_SeatRoster`) instead of spawning at (0,0) in a wall. `passThroughBombIdx` is initialised to -1 for never-seated slots. Removed unused `GameState.gameOverAuthority`.
