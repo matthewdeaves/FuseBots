@@ -1,28 +1,21 @@
 #!/usr/bin/env python3
 """
-png2pict -- write a QuickDraw PICT 2.0 from a PNG.
+png2pict -- write QuickDraw pictures from a PNG, with no ImageMagick.
 
-Why this exists (and grid2pict/ImageMagick do not suffice):
-
-  * ImageMagick writes PICTs, but ALWAYS as an 8-bit PixMap -- `-depth 1`
-    and `-monochrome` are ignored by its PICT coder.
-  * pixelcraft's grid2pict writes 4-bit/8-bit indexed PixMaps.
-
-Both are Color QuickDraw constructs. The Mac SE has a 68000 and ORIGINAL
-QuickDraw: DrawPicture there understands opcode $0098 only when it carries
-a BitMap (rowBytes high bit clear). A PixMap picture does not draw. So the
-SE tier needs a genuine 1-bit BitMap PICT, which neither existing writer
-emits -- hence `--mode 1bit` below.
+The two forms matter because the Mac SE has a 68000 and ORIGINAL QuickDraw:
+it cannot draw the PixMaps that Color QuickDraw tools write. The 1-bit form
+here is therefore a version 1 picture holding a BitMap, the oldest format
+there is. The indexed form is a version 2 picture holding a PixMap.
+tools/art/resources.py imports the writers to build the game's resources.
 
 Modes:
-  1bit      opcode $0098 + BitMap, 1 bit/pixel, no colour table.
+  1bit      version 1 picture, PackBitsRect + BitMap, no colour table.
             Original QuickDraw safe (Mac SE, Plus, Classic).
   indexed   opcode $0098 + PixMap + colour table, 4-bit when the image has
             <= 16 colours else 8-bit. Colour QuickDraw (SE/30, LC, 6200,
             6400, G5). Half the size of ImageMagick's always-8-bit output.
 
-PNG decoding is delegated to ImageMagick (raw RGBA out), so this file owns
-no image-format code -- only PICT structure.
+PNG decoding is Pillow's job, so this file owns only PICT structure.
 
 Usage:
   png2pict.py in.png out.pict --mode indexed [--no-header]
@@ -110,27 +103,35 @@ def pack_rows(rows, row_bytes):
     return bytes(out)
 
 
-# ---- PNG in, via ImageMagick -------------------------------------------
+# ---- PNG in, via Pillow ------------------------------------------------
 
 def decode_png(path):
     """Returns (width, height, [ (r,g,b,a), ... ] in row-major order)."""
     try:
-        dims = subprocess.run(['magick', 'identify', '-format', '%w %h', path],
-                              capture_output=True, text=True, check=True).stdout
-        w, h = (int(x) for x in dims.split())
-        raw = subprocess.run(['magick', path, '-depth', '8', 'RGBA:-'],
-                             capture_output=True, check=True).stdout
-    except FileNotFoundError:
-        sys.exit('error: ImageMagick (magick) not on PATH')
-    except subprocess.CalledProcessError as exc:
-        sys.exit(f'error: could not decode {path}: '
-                 f'{exc.stderr.decode(errors="replace").strip()}')
-    if len(raw) != w * h * 4:
-        sys.exit(f'error: {path}: expected {w * h * 4} RGBA bytes, got {len(raw)}')
-    return w, h, [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+        from PIL import Image
+    except ImportError:
+        sys.exit('error: Pillow is needed (run inside the game-art container)')
+    try:
+        img = Image.open(path).convert('RGBA')
+    except OSError as exc:
+        sys.exit(f'error: could not decode {path}: {exc}')
+    raw = img.tobytes()
+    return img.width, img.height, [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
 
 
 # ---- picture assembly ---------------------------------------------------
+
+def picture_v1(width, height, bits_opcode_payload):
+    """A version 1 picture: byte opcodes, understood by the original
+    QuickDraw of a Mac Plus or SE with no help from Color QuickDraw."""
+    body = bytearray()
+    body += rect(0, 0, height, width)              # picFrame
+    body += u8(0x11) + u8(0x01)                    # picVersion 1
+    body += u8(0x01) + u16(10) + rect(0, 0, height, width)   # clipRgn
+    body += bits_opcode_payload
+    body += u8(0xFF)                               # EndOfPicture
+    return u16((2 + len(body)) & 0xFFFF) + bytes(body)
+
 
 def picture(width, height, bits_opcode_payload):
     """Wrap a $0098 payload in the standard v2 picture preamble/epilogue."""
@@ -147,12 +148,12 @@ def picture(width, height, bits_opcode_payload):
     if len(body) % 2:                              # opcodes must be word-aligned
         body += b'\x00'
     body += u16(0x00FF)                            # EndOfPicture
-    return u16(2 + len(body)) + bytes(body)        # picSize covers itself
+    return u16(2 + len(body)) + bytes(body)        # picSize: low word only
 
 
 def bits_1bit(width, height, pixels, threshold):
-    """$0098 + BitMap. bit=1 is black; QuickDraw draws bit=0 as white,
-    which is the SE sprite convention (white = transparent)."""
+    """PackBitsRect (version 1 opcode $98) with a BitMap. bit=1 is black;
+    QuickDraw draws bit=0 as white."""
     row_bytes = ((width + 15) // 16) * 2           # word-aligned, high bit clear
     rows = []
     for y in range(height):
@@ -166,11 +167,38 @@ def bits_1bit(width, height, pixels, threshold):
         rows.append(bytes(row))
 
     payload = bytearray()
-    payload += u16(0x0098) + u16(row_bytes)
+    payload += u8(0x98) + u16(row_bytes)
     payload += rect(0, 0, height, width)           # bounds
     payload += rect(0, 0, height, width)           # srcRect
     payload += rect(0, 0, height, width)           # dstRect
     payload += u16(0)                              # mode = srcCopy
+    payload += pack_rows(rows, row_bytes)
+    return bytes(payload)
+
+
+def bits_pixmap8(width, height, indices, palette):
+    """$0098 + 8-bit PixMap with a given 256 entry table, so that several
+    pictures can share one palette exactly. `indices` is width*height bytes."""
+    assert len(palette) == 256 and len(indices) == width * height
+    row_bytes = (width + 1) & ~1
+    rows = []
+    for y in range(height):
+        row = bytearray(indices[y * width:(y + 1) * width])
+        row += bytes(row_bytes - width)
+        rows.append(bytes(row))
+    payload = bytearray()
+    payload += u16(0x0098) + u16(row_bytes | 0x8000)
+    payload += rect(0, 0, height, width)
+    payload += u16(0) + u16(0) + u32(0)
+    payload += u32(0x00480000) + u32(0x00480000)
+    payload += u16(0) + u16(8) + u16(1) + u16(8)
+    payload += u32(0) + u32(0) + u32(0)
+    payload += u32(0) + u16(0) + u16(255)
+    for i, (r, g, b) in enumerate(palette):
+        payload += u16(i) + u16(r * 257) + u16(g * 257) + u16(b * 257)
+    payload += rect(0, 0, height, width)
+    payload += rect(0, 0, height, width)
+    payload += u16(0)
     payload += pack_rows(rows, row_bytes)
     return bytes(payload)
 
@@ -264,11 +292,10 @@ def main():
 
     width, height, pixels = decode_png(args.input)
     if args.mode == '1bit':
-        payload = bits_1bit(width, height, pixels, args.threshold)
+        data = picture_v1(width, height, bits_1bit(width, height, pixels, args.threshold))
     else:
-        payload = bits_indexed(width, height, pixels, args.key)
+        data = picture(width, height, bits_indexed(width, height, pixels, args.key))
 
-    data = picture(width, height, payload)
     with open(args.output, 'wb') as f:
         if not args.no_header:
             f.write(b'\x00' * 512)

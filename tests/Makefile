@@ -9,7 +9,7 @@
 #   make clean
 #
 # test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
-# Python, so its test is too. It is skipped when python3 or ImageMagick is
+# Python, so its tests are too. They skip when python3 or Pillow is
 # missing rather than failing the suite.
 #
 # See notes/deepening-and-testability.md.
@@ -45,10 +45,10 @@ check: $(BINS)
 	else \
 	  echo "skipping check_layers.py (needs python3)"; \
 	fi; \
-	if command -v python3 >/dev/null 2>&1 && command -v magick >/dev/null 2>&1; then \
-	  python3 test_png2pict.py || fail=1; \
+	if command -v python3 >/dev/null 2>&1; then \
+	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \
 	else \
-	  echo "skipping test_png2pict.py (needs python3 + ImageMagick)"; \
+	  echo "skipping the art tests (needs python3)"; \
 	fi; \
 	if [ $$fail -eq 0 ]; then \
 	  echo "ALL HOST TESTS PASSED"; \
