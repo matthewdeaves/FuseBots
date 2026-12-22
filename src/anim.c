@@ -94,8 +94,8 @@ int Anim_EaseIn(int t, int dur, int range)
 
 int Anim_Arc(int t, int dur, int height)
 {
-    if (dur <= 0) return 0;
-    t = Clamp(t, dur);
+    /* at rest, as nearly always: a 68000 divides slowly */
+    if (dur <= 0 || t <= 0 || t >= dur) return 0;
     return (int)((long)height * 4 * t / dur * (dur - t) / dur);
 }
 
@@ -166,10 +166,36 @@ int Anim_Effect(int i, AnimFx *out)
     return 1;
 }
 
+/* The frame of a flame with so many ticks left. */
+static int FlameFrame(int left)
+{
+    int age;
+
+    if (left <= (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE)
+        return ART_FLAME_FRAMES - 1 - (left - 1) / FLAME_DIE;
+    age = Clamp(FLAME_TICKS - left, FLAME_TICKS);
+    if (age < ART_FLAME_BURN * FLAME_BURST) return age / FLAME_BURST;
+    return ART_FLAME_BURN +
+           ((age - ART_FLAME_BURN * FLAME_BURST) / 4) %
+           (ART_FLAME_DIE - ART_FLAME_BURN);
+}
+
+/* The same, worked out once: a big blast asks for dozens every frame. */
+static unsigned char gFlameFrame[FLAME_TICKS + 1];
+
+int Anim_EffectSlots(void)
+{
+    return g.fxMax;
+}
+
 /* ---- Following the state ---- */
 
 void Anim_Init(int tier)
 {
+    int left;
+
+    for (left = 1; left <= FLAME_TICKS; left++)
+        gFlameFrame[left] = (unsigned char)FlameFrame(left);
     memset(&g, 0, sizeof(g));
     g.tier = (short)tier;
     g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
@@ -500,18 +526,10 @@ int Anim_BombFrame(const CBomb *b)
     return ART_BOMB_TICK + age % ART_BOMB_TICK_FRAMES;
 }
 
-int Anim_FlameFrame(const Core *c, int col, int row)
+int Anim_FlameFrame(int left)
 {
-    int left = c->flameT[row][col], age;
-
-    if (!left) return -1;
-    if (left <= (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE)
-        return ART_FLAME_FRAMES - 1 - (left - 1) / FLAME_DIE;
-    age = Clamp(FLAME_TICKS - left, FLAME_TICKS);
-    if (age < ART_FLAME_BURN * FLAME_BURST) return age / FLAME_BURST;
-    return ART_FLAME_BURN +
-           ((age - ART_FLAME_BURN * FLAME_BURST) / 4) %
-           (ART_FLAME_DIE - ART_FLAME_BURN);
+    if (left <= 0) return -1;
+    return gFlameFrame[left < FLAME_TICKS ? left : FLAME_TICKS];
 }
 
 int Anim_CrumbleFrame(const Core *c, int col, int row)

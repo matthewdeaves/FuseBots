@@ -148,6 +148,8 @@ static int Effects(void)
     int i, n = 0;
 
     for (i = -2; i < ANIM_FX_MAX + 2; i++) n += Anim_Effect(i, &fx);
+    CHECK(Anim_EffectSlots() > 0 && Anim_EffectSlots() <= ANIM_FX_MAX,
+          "effect slots within the table");
     return n;
 }
 
@@ -185,7 +187,7 @@ static void TestFlame(void)
     Setup(ANIM_TIER_FULL);
     for (t = 0; t <= FLAME_TICKS; t++) {
         c.flameT[3][3] = (unsigned char)t;
-        f = Anim_FlameFrame(&c, 3, 3);
+        f = Anim_FlameFrame(c.flameT[3][3]);
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
         CHECK(f < ART_FLAME_FRAMES, "flame frame in range");
     }
@@ -194,13 +196,13 @@ static void TestFlame(void)
         c.flameT[3][3] = FLAME_TICKS;
         burn = 0;
         while (c.flameT[3][3]) {
-            f = Anim_FlameFrame(&c, 3, 3);
+            f = Anim_FlameFrame(c.flameT[3][3]);
             CHECK(f >= 0, "live flame is drawn");
             if (f >= ART_FLAME_BURN && f < ART_FLAME_DIE) burn = 1;
             c.flameT[3][3] = (unsigned char)
                 (c.flameT[3][3] > kDt[k] ? c.flameT[3][3] - kDt[k] : 0);
         }
-        CHECK_EQ(Anim_FlameFrame(&c, 3, 3), -1, "dead flame is not drawn");
+        CHECK_EQ(Anim_FlameFrame(c.flameT[3][3]), -1, "dead flame is not drawn");
         if (k < 4) CHECK(burn, "the burn frames are reached");
     }
     for (t = 0; t <= CRUMBLE_TICKS; t++) {

@@ -34,8 +34,9 @@ void Anim_Tick(const Core *c, short dt);
 int Anim_PlayerPose(const Core *c, int slot);
 /* 0 .. ART_BOMB_FRAMES - 1 */
 int Anim_BombFrame(const CBomb *b);
-/* 0 .. ART_FLAME_FRAMES - 1, or -1: -1 exactly when the tile cannot kill. */
-int Anim_FlameFrame(const Core *c, int col, int row);
+/* For a tile with so many ticks of flame left: 0 .. ART_FLAME_FRAMES - 1, or
+ * -1: -1 exactly when the tile cannot kill. */
+int Anim_FlameFrame(int left);
 /* 0 .. ART_CRUMBLE_FRAMES - 1, or -1 */
 int Anim_CrumbleFrame(const Core *c, int col, int row);
 /* 0 .. ART_POWER_FRAMES - 1; neighbours are out of step */
@@ -48,6 +49,8 @@ typedef struct {
 
 /* Fills *out and returns 1 when entry i (0 .. ANIM_FX_MAX - 1) is showing. */
 int Anim_Effect(int i, AnimFx *out);
+/* How many entries this machine uses: none from there on ever shows. */
+int Anim_EffectSlots(void);
 
 /* Offset of the field, units; (0, 0) at rest and always on the SE. */
 void Anim_Shake(short *dx, short *dy);

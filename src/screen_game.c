@@ -108,9 +108,9 @@ static void SetSprite(int i)
 static void DrawEffects(int under)
 {
     AnimFx fx;
-    int i, over;
+    int i, over, n = Anim_EffectSlots();
 
-    for (i = 0; i < ANIM_FX_MAX; i++) {
+    for (i = 0; i < n; i++) {
         if (!Anim_Effect(i, &fx)) continue;
         over = fx.kind == ART_FX_PICKUP || fx.kind == ART_FX_CHIPS;
         if (over == under) continue;
@@ -276,6 +276,7 @@ static void DrawFloor(void)
 /* What stands on it: bombs, then the flames over them. */
 static void DrawThings(void)
 {
+    const unsigned char *left = gC->flameT[0];
     int c, r, i;
 
     for (i = 0; i < MAX_BOMBS; i++) {
@@ -284,10 +285,10 @@ static void DrawThings(void)
             Renderer_DrawBombFrame(b->col, b->row, (short)Anim_BombFrame(b));
     }
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gC->flameT[r][c])
+        for (c = 0; c < MAP_COLS; c++, left++) {
+            if (*left)
                 Renderer_DrawFlame((short)c, (short)r, gC->flamePiece[r][c],
-                                   (short)Anim_FlameFrame(gC, c, r));
+                                   (short)Anim_FlameFrame(*left));
         }
     }
 }
