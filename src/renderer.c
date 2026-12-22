@@ -135,7 +135,6 @@ static HudState gHud;
 /* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
  * Slot: PANEL_ALL, PANEL_TOP and a PANEL_COUNT for each number. */
 #define PANEL_COUNT(i) (1 << (i))       /* i: the icon's order */
-#define PANEL_COUNTS   7
 #define PANEL_TOP      8                /* all above the icons */
 #define PANEL_CLOCK    8
 #define PANEL_ALL      16
