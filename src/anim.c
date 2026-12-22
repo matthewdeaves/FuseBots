@@ -76,6 +76,7 @@ static struct {
     unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
+    unsigned char  lit;             /* flame or crumble may be nonzero */
 } g;
 
 /* ---- Easing ---- */
@@ -190,6 +191,7 @@ static void Snapshot(const Core *c)
     memcpy(g.flame, c->flameT, sizeof(g.flame));
     memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
     memcpy(g.taken, c->taken, sizeof(g.taken));
+    g.lit = c->lit;
     for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = c->bombs[i].on;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &c->a[i];
@@ -258,7 +260,9 @@ static void TrackPlayer(const Core *c, int i, short dt)
     if (a->alive && d > 0 && d <= UNIT) {
         p->still = 0;
         p->moved = 1;
-        p->walked = (short)((p->walked + d) % STRIDE);
+        k = p->walked + d; /* d <= UNIT: a step or two past the end */
+        while (k >= STRIDE) k -= STRIDE;
+        p->walked = (short)k;
         p->sinceDust = (short)(p->sinceDust + d);
         if (p->sinceDust >= STRIDE * 2) {
             p->sinceDust = 0;
@@ -266,8 +270,7 @@ static void TrackPlayer(const Core *c, int i, short dt)
         }
     } else {
         long s = (long)p->still + dt;
-        if (s >= IDLE_AFTER + IDLE_LOOP)
-            s = IDLE_AFTER + (s - IDLE_AFTER) % IDLE_LOOP;
+        while (s >= IDLE_AFTER + IDLE_LOOP) s -= IDLE_LOOP;
         p->still = (short)s;
         if (p->still >= STOP_TICKS) p->walked = 0;
     }
@@ -296,10 +299,9 @@ static int TrackTiles(const Core *c)
     int col, row, x, y, cell = 0, blast = 0;
     int took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
 
-    /* nothing lit, faded, chipped or picked up: nothing to walk for */
-    if (!took && memcmp(wasFlame, flame, sizeof(g.flame)) == 0 &&
-        memcmp(wasCrumble, crumble, sizeof(g.crumble)) == 0)
-        return 0;
+    /* nothing lit now or last frame, and nothing picked up */
+    if (!took && !c->lit && !g.lit) return 0;
+    g.lit = c->lit;
     for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT) {
         for (col = 0, x = 0; col < MAP_COLS;
              col++, x += UNIT, cell++, flame++, crumble++, bomb++,
