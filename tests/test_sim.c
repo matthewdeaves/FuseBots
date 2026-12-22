@@ -1,0 +1,574 @@
+/*
+ * test_sim.c -- Several complete machines in one process on a fake network.
+ *
+ * Each machine is its own Core; gC is pointed at it before every call. The
+ * network has latency, loses UDP (LOBBY, POS), keeps each TCP stream in order
+ * but not in step with UDP, and can lose a machine (with or without a
+ * disconnect event, part of its last messages delivered). Machines tick at
+ * different frame rates on different clocks. Humans are played by the bot
+ * brain. Whenever a round is over on several machines they must agree.
+ *
+ * The second part feeds random and damaged messages to every handler.
+ *
+ *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
+ *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
+ */
+#include "core.h"
+#include "tilemap.h"
+#include "test_util.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define MAXM        4
+#define QUEUE_MAX   4096
+#define MATCH_LIMIT 200000L
+#define ROUNDS_MAX  64
+#define NEVER       0x7FFFFFFFL
+
+typedef struct {
+    long          at;
+    unsigned long order;
+    int           src, dst, len, kind;     /* kind: 0 message, 1 peer down */
+    unsigned char type;
+    unsigned char data[MSG_MAXLEN];
+} Packet;
+
+typedef struct {
+    int           seen;
+    unsigned char winner, closed;
+    unsigned char scores[MAX_PLAYERS];
+    unsigned char kind[MAX_PLAYERS], colour[MAX_PLAYERS];
+    unsigned long ip[MAX_PLAYERS];
+    unsigned char destroyed[MASK_BYTES], taken[MASK_BYTES];
+} Snap;
+
+static Core cores[MAXM];
+static int nm, cur;
+static int alive[MAXM], linked[MAXM][MAXM];
+static int period[MAXM];
+static long offset[MAXM], joinAt[MAXM], failAt[MAXM], readyAt[MAXM], leaveAt;
+static int failSilent[MAXM], leaver;
+static long t_now;
+static Packet queue[QUEUE_MAX];
+static int nq;
+static unsigned long sends, lastTcp[MAXM][MAXM];
+static unsigned long simRng;
+static int latency, jitter, lossPct;
+static Snap snap[ROUNDS_MAX][MAXM];
+static unsigned short firstRound;
+static unsigned long seedNow;
+
+/* totals, to show the scenarios really happen */
+static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
+            tLeave, tSudden, tDraw, tTakeover, tPickups;
+
+static int Rnd(int n)
+{
+    simRng = (simRng * 1103515245UL + 12345UL) & 0xFFFFFFFFUL;
+    return (int)((simRng >> 16) % (unsigned long)n);
+}
+
+static unsigned long Ip(int i)
+{
+    return 0x0A000002UL + (unsigned long)i;
+}
+
+static void Use(int i)
+{
+    cur = i;
+    gC = &cores[i];
+}
+
+static Packet *Push(void)
+{
+    if (nq >= QUEUE_MAX) {
+        printf("  FAIL: simulator queue full (seed %lu)\n", seedNow);
+        exit(1);
+    }
+    queue[nq].order = ++sends;
+    return &queue[nq++];
+}
+
+void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
+{
+    int d, fast = type == MSG_LOBBY || type == MSG_POS;
+    Packet *p;
+    long at;
+
+    CHECK(len >= 0 && len <= MSG_MAXLEN, "message fits");
+    if (len < 0 || len > MSG_MAXLEN) return;
+    for (d = 0; d < nm; d++) {
+        if (d == cur || !alive[d] || !linked[cur][d]) continue;
+        if (ip && ip != Ip(d)) continue;
+        if (fast && Rnd(100) < lossPct) continue;
+        at = t_now + latency + Rnd(jitter + 1);
+        if (!fast) {
+            if (at < (long)lastTcp[cur][d]) at = (long)lastTcp[cur][d];
+            lastTcp[cur][d] = (unsigned long)at;
+        }
+        p = Push();
+        p->at = at;
+        p->src = cur;
+        p->dst = d;
+        p->kind = 0;
+        p->type = type;
+        p->len = len;
+        memcpy(p->data, data, (size_t)len);
+    }
+}
+
+/* Deliver everything due, in time then sending order. */
+static void Deliver(void)
+{
+    for (;;) {
+        static Packet p;
+        int i, best = -1;
+
+        for (i = 0; i < nq; i++) {
+            if (queue[i].at > t_now) continue;
+            if (best < 0 || queue[i].at < queue[best].at ||
+                (queue[i].at == queue[best].at &&
+                 queue[i].order < queue[best].order))
+                best = i;
+        }
+        if (best < 0) return;
+        p = queue[best];
+        queue[best] = queue[--nq];
+        if (!alive[p.dst]) continue;
+        Use(p.dst);
+        if (p.kind) {
+            linked[p.dst][p.src] = linked[p.src][p.dst] = 0;
+            Session_PeerDown(Ip(p.src));
+        } else {
+            Session_Message(Ip(p.src), p.type, p.data, p.len,
+                            t_now + offset[p.dst]);
+        }
+    }
+}
+
+static void Connect(int i, int j)
+{
+    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+
+    linked[i][j] = linked[j][i] = 1;
+    Use(i);
+    Session_PeerUp(Ip(j), names[j], t_now + offset[i]);
+    Use(j);
+    Session_PeerUp(Ip(i), names[i], t_now + offset[j]);
+}
+
+/* Machine i stops. Each other machine got a random part of what was on the
+ * way; unless it went silently, its connection then drops. */
+static void Crash(int i)
+{
+    int d, k;
+
+    alive[i] = 0;
+    for (d = 0; d < nm; d++) {
+        long cut;
+        Packet *p;
+
+        if (d == i || !linked[i][d]) continue;
+        cut = t_now + Rnd(latency + jitter + 2);
+        for (k = 0; k < nq; k++) {
+            if (queue[k].src == i && queue[k].dst == d && queue[k].at > cut)
+                queue[k--] = queue[--nq];
+        }
+        if (failSilent[i]) continue;
+        p = Push();
+        p->at = cut + Rnd(20);
+        p->src = i;
+        p->dst = d;
+        p->kind = 1;
+        p->len = 0;
+    }
+}
+
+static void Join(int i)
+{
+    int j;
+
+    alive[i] = 1;
+    for (j = 0; j < nm; j++) {
+        if (j != i && alive[j]) Connect(i, j);
+    }
+    Use(i);
+    Session_EnterLobby();
+    readyAt[i] = t_now + 150 + Rnd(100);
+}
+
+static void Record(int i)
+{
+    Snap *s;
+    int k, c, r, idx;
+
+    if (gC->phase != PHASE_SCORE && gC->phase != PHASE_MATCH) return;
+    idx = (unsigned short)(gC->round - firstRound);
+    if (idx >= ROUNDS_MAX) return;
+    s = &snap[idx][i];
+    if (!s->seen && getenv("SIM_TRACE"))
+        printf("  t=%ld m%d round %u winner %d over %d ref %d scores "
+               "%d%d%d%d closed %d\n", t_now, i, gC->round, gC->winner,
+               gC->matchOver, gC->resultRef, gC->scores[0], gC->scores[1],
+               gC->scores[2], gC->scores[3], gC->closed);
+    s->seen = 1;
+    s->winner = gC->winner;
+    s->closed = (unsigned char)gC->closed;
+    for (k = 0; k < MAX_PLAYERS; k++) {
+        s->scores[k] = gC->scores[k];
+        s->kind[k] = gC->a[k].kind;
+        s->colour[k] = gC->a[k].colour;
+        s->ip[k] = gC->a[k].ip;
+    }
+    memset(s->destroyed, 0, MASK_BYTES);
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(gC->mMap, c, r) &&
+                gC->map.tiles[r][c] != TILE_BLOCK)
+                MASK_SET(s->destroyed, r * MAP_COLS + c);
+        }
+    }
+    memcpy(s->taken, gC->taken, MASK_BYTES);
+}
+
+static void Differs(const char *what, int round, int i, int j)
+{
+    g_fails++;
+    if (g_fails < 20)
+        printf("  FAIL: seed %lu round %d: machines %d and %d disagree on %s\n",
+               seedNow, round, i, j, what);
+}
+
+static void Compare(void)
+{
+    int r, i, j;
+
+    for (r = 0; r < ROUNDS_MAX; r++) {
+        const Snap *a = 0;
+        int k, first = -1;
+
+        for (i = 0; i < nm; i++) {
+            if (!snap[r][i].seen || !alive[i]) continue;
+            if (!a) {
+                a = &snap[r][i];
+                first = i;
+                tRounds++;
+                if (a->winner == WINNER_DRAW) tDraw++;
+                if (a->closed) tSudden++;
+                for (k = 0; k < MAP_CELLS; k++)
+                    tPickups += MASK_GET(a->taken, k);
+                continue;
+            }
+            j = i;
+            tCompared++;
+            g_checks++;
+            if (a->winner != snap[r][j].winner) Differs("winner", r, first, j);
+            if (memcmp(a->scores, snap[r][j].scores, sizeof(a->scores)))
+                Differs("scores", r, first, j);
+            if (memcmp(a->kind, snap[r][j].kind, sizeof(a->kind)) ||
+                memcmp(a->colour, snap[r][j].colour, sizeof(a->colour)) ||
+                memcmp(a->ip, snap[r][j].ip, sizeof(a->ip)))
+                Differs("roster", r, first, j);
+            if (memcmp(a->destroyed, snap[r][j].destroyed, MASK_BYTES))
+                Differs("blocks", r, first, j);
+        }
+    }
+}
+
+static int Finished(void)
+{
+    int i, n = 0;
+
+    for (i = 0; i < nm; i++) {
+        if (!alive[i]) continue;
+        n++;
+        if (cores[i].phase > PHASE_LOBBY) return 0;
+    }
+    return n > 0;
+}
+
+static void RunMatch(unsigned long seed)
+{
+    int i, j, started = 0, late = -1, latePlayed = 0;
+    int bots, bestOf, map, level, slow;
+
+    seedNow = seed;
+    simRng = seed * 2654435761UL + 1;
+    nm = 2 + Rnd(3);
+    memset(cores, 0, sizeof(cores));
+    memset(snap, 0, sizeof(snap));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    nq = 0;
+    t_now = 1000;
+    latency = Rnd(3) ? Rnd(4) : Rnd(16);
+    jitter = Rnd(3) ? Rnd(3) : Rnd(20);
+    lossPct = Rnd(2) ? 0 : Rnd(30);
+    slow = Rnd(3) == 0;
+    bots = Rnd(4);
+    bestOf = Rnd(4) == 0 ? 5 : Rnd(3) == 0 ? 1 : 3;
+    map = Rnd(MAP_COUNT);
+    level = Rnd(3);
+    leaveAt = NEVER;
+    leaver = -1;
+
+    for (i = 0; i < nm; i++) {
+        period[i] = 1 + (slow ? Rnd(8) : Rnd(3));
+        offset[i] = Rnd(30000);
+        joinAt[i] = failAt[i] = readyAt[i] = NEVER;
+        failSilent[i] = 0;
+        alive[i] = 1;
+    }
+    if (nm > 2 && Rnd(3) == 0) {
+        late = nm - 1;
+        alive[late] = 0;
+        joinAt[late] = t_now + 200 + Rnd(1500);
+        tLate++;
+    }
+    if (Rnd(2) == 0) {
+        i = Rnd(nm);
+        if (i != late) {
+            failAt[i] = t_now + 100 + Rnd(Rnd(2) ? 800 : 4000);
+            failSilent[i] = Rnd(3) == 0;
+        }
+    } else if (Rnd(4) == 0) {
+        leaver = Rnd(nm);
+        leaveAt = t_now + 100 + Rnd(2000);
+    }
+
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_Init(Ip(i), "m", Rnd(4), seed + (unsigned long)i);
+        gC->now = t_now + offset[i];
+        gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
+        /* now and then a player who only mashes keys */
+        gC->autopilot = (unsigned char)(Rnd(6) != 0);
+        gC->nlocal = (unsigned char)(Rnd(5) == 0 ? 2 : 1);
+        gC->bestOf = (unsigned char)bestOf;
+        gC->bots = (unsigned char)bots;
+        gC->mapId = (unsigned char)map;
+        gC->botLevel = (unsigned char)level;
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) {
+            if (alive[i] && alive[j]) Connect(i, j);
+        }
+    }
+    for (i = 0; i < nm; i++) {
+        if (!alive[i]) continue;
+        Use(i);
+        Session_EnterLobby();
+        readyAt[i] = t_now + 150 + Rnd(100);
+    }
+    firstRound = 1;
+
+    for (; t_now < 1000 + MATCH_LIMIT; t_now++) {
+        for (i = 0; i < nm; i++) {
+            if (!alive[i] && joinAt[i] == t_now) Join(i);
+            if (alive[i] && failAt[i] == t_now) {
+                if (cores[i].phase >= PHASE_WAIT) {
+                    tCrash++;
+                    if (failSilent[i]) tSilent++;
+                    Use(i);
+                    if (Session_IsReferee()) tTakeover++;
+                }
+                Crash(i);
+            }
+        }
+        if (leaver >= 0 && t_now >= leaveAt && alive[leaver]) {
+            Use(leaver);
+            if (gC->phase >= PHASE_WAIT) {
+                /* Esc to the lobby, or out to the menu */
+                if (Rnd(3)) Session_LeaveMatch();
+                else Session_Quit();
+                tLeave++;
+                leaver = -1;
+            }
+        }
+        for (i = 0; i < nm; i++) {
+            if (!alive[i] || readyAt[i] != t_now) continue;
+            Use(i);
+            gC->ready = 1;
+            Session_Changed();
+        }
+        Deliver();
+        for (i = 0; i < nm; i++) {
+            if (!alive[i] || (t_now + i) % period[i]) continue;
+            Use(i);
+            /* one match only: nobody readies up again afterwards */
+            Session_Tick(t_now + offset[i], (short)period[i]);
+            if (!gC->autopilot && Rnd(8) == 0) {
+                int k = Rnd(2);
+                gC->inDx[k] = (signed char)(Rnd(3) - 1);
+                gC->inDy[k] = (signed char)(Rnd(3) - 1);
+                gC->inBomb[k] = (unsigned char)(Rnd(10) == 0);
+            }
+            /* press Enter now and then on the score screens */
+            if ((gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH) &&
+                Rnd(200) == 0)
+                Session_Continue();
+            gC->events = 0;
+            if (gC->phase >= PHASE_WAIT) started = 1;
+            Record(i);
+            if (i == late && gC->phase >= PHASE_WAIT && !gC->watching)
+                latePlayed = 1;
+        }
+        if (started && (t_now & 63) == 0 && Finished()) break;
+    }
+    tMatches++;
+    tLatePlayed += latePlayed;
+    CHECK(started, "match started");
+    if (t_now >= 1000 + MATCH_LIMIT) {
+        g_fails++;
+        printf("  FAIL: seed %lu did not finish:", seed);
+        for (i = 0; i < nm; i++)
+            printf(" [alive %d phase %d round %u ref %d watch %d]", alive[i],
+                   cores[i].phase, cores[i].round, cores[i].refIdx,
+                   cores[i].watching);
+        printf("\n");
+    }
+    Compare();
+}
+
+/* ---- Fuzz ---- */
+
+static void Invariants(void)
+{
+    int i, live = 0, grid = 0, r, c;
+
+    CHECK(gC->phase <= PHASE_MATCH, "phase");
+    CHECK(gC->mMap < MAP_COUNT, "map id");
+    CHECK(gC->nOrder <= MAX_PLAYERS && gC->refIdx < MAX_PLAYERS, "referee");
+    CHECK(gC->closed >= 0 && gC->closed <= Map_CloseCount(), "closed");
+    CHECK(gC->winner < MAX_PLAYERS || gC->winner == WINNER_DRAW, "winner");
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        CHECK(a->x >= 0 && a->x <= (MAP_COLS - 1) * UNIT &&
+              a->y >= 0 && a->y <= (MAP_ROWS - 1) * UNIT, "actor on map");
+        CHECK(a->kind <= KIND_BOT && a->range <= RANGE_MAX &&
+              a->bombsMax <= BOMBS_MAX && a->speed <= SPEED_MAX, "actor");
+    }
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (!b->on) continue;
+        live++;
+        CHECK(b->col < MAP_COLS && b->row < MAP_ROWS, "bomb on map");
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) grid += gC->bombGrid[r][c];
+    }
+    CHECK_EQ(grid, live, "bomb grid matches bombs");
+}
+
+static void Fuzz(long count)
+{
+    static Packet seen[64];
+    int nseen = 0, i, k;
+    long n;
+
+    simRng = 99;
+    nm = 3;
+    for (n = 0; n < count; n++) {
+        unsigned char *buf;
+        unsigned char type;
+        unsigned long ip;
+        int len, src;
+
+        if (n % 3000 == 0) {
+            /* three fresh machines, played into a match */
+            memset(cores, 0, sizeof(cores));
+            memset(linked, 0, sizeof(linked));
+            memset(lastTcp, 0, sizeof(lastTcp));
+            nq = 0;
+            t_now = 1000;
+            latency = jitter = lossPct = 0;
+            for (i = 0; i < nm; i++) {
+                alive[i] = 1;
+                offset[i] = 0;
+                Use(i);
+                Session_Init(Ip(i), "f", i, (unsigned long)n + i);
+                gC->autopilot = 1;
+                gC->bots = 1;
+            }
+            Connect(0, 1);
+            Connect(0, 2);
+            Connect(1, 2);
+            for (i = 0; i < nm; i++) {
+                Use(i);
+                Session_EnterLobby();
+                gC->ready = (unsigned char)(n % 9000 != 6000);
+                Session_Changed();
+            }
+        }
+        t_now++;
+        /* remember real traffic to damage later */
+        for (k = 0; k < nq; k++) {
+            if (!queue[k].kind && Rnd(8) == 0) {
+                if (nseen < 64) seen[nseen++] = queue[k];
+                else seen[Rnd(64)] = queue[k];
+            }
+        }
+        Deliver();
+        for (i = 0; i < nm; i++) {
+            Use(i);
+            Session_Tick(t_now, 1);
+            gC->events = 0;
+        }
+
+        src = Rnd(nm);
+        ip = Rnd(10) ? Ip(src) : (unsigned long)Rnd(3) * 0x0A000009UL;
+        if (nseen && Rnd(4)) {
+            const Packet *p = &seen[Rnd(nseen)];
+            type = p->type;
+            len = p->len;
+            if (Rnd(5) == 0) len = Rnd(len + 1);
+            if (Rnd(20) == 0) len = Rnd(MSG_MAXLEN + 1);
+            buf = (unsigned char *)malloc(len ? (size_t)len : 1);
+            for (k = 0; k < len; k++)
+                buf[k] = k < p->len ? p->data[k] : (unsigned char)Rnd(256);
+            for (k = Rnd(4); k > 0 && len; k--)
+                buf[Rnd(len)] = (unsigned char)(Rnd(2) ? Rnd(256) : Rnd(16));
+        } else {
+            type = (unsigned char)(Rnd(4) ? MSG_FIRST + Rnd(MSG_LAST -
+                                   MSG_FIRST + 1) : Rnd(256));
+            len = Rnd(2) ? Rnd(60) : Rnd(MSG_MAXLEN + 1);
+            buf = (unsigned char *)malloc(len ? (size_t)len : 1);
+            for (k = 0; k < len; k++)
+                buf[k] = (unsigned char)(Rnd(2) ? Rnd(256) : Rnd(16));
+        }
+        Use((src + 1 + Rnd(nm - 1)) % nm);
+        /* half the time it carries the current round, to get past that test */
+        if (len >= 2 && type > MSG_START && Rnd(2)) {
+            buf[0] = (unsigned char)(gC->round >> 8);
+            buf[1] = (unsigned char)gC->round;
+        }
+        Session_Message(ip, type, buf, len, t_now);
+        free(buf);
+        Session_Tick(t_now, 1);
+        gC->events = 0;
+        if (n % 16 == 0 || Rnd(8) == 0) Invariants();
+        if (g_fails > 20) return;
+    }
+}
+
+int main(void)
+{
+    const char *e;
+    long seeds = 800, fuzz = 200000, first = 1, i;
+
+    if ((e = getenv("SIM_SEEDS")) != 0) seeds = atol(e);
+    if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
+    if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
+    printf("test_sim\n");
+    for (i = 0; i < seeds && g_fails < 20; i++)
+        RunMatch((unsigned long)(first + i));
+    printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
+           "%ld machine comparisons, %ld power-ups\n",
+           tMatches, tRounds, tDraw, tSudden, tCompared, tPickups);
+    printf("  %ld crashes (%ld silent, %ld of the referee), %ld walk-outs, "
+           "%ld late joins (%ld then played)\n",
+           tCrash, tSilent, tTakeover, tLeave, tLate, tLatePlayed);
+    Fuzz(fuzz);
+    printf("  %ld fuzzed messages\n", fuzz);
+    return TEST_RESULT();
+}
