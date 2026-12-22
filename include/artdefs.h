@@ -73,8 +73,19 @@
 #define ART_POWER_FLAME     0
 #define ART_POWER_BOMB      1
 #define ART_POWER_SPEED     2
-#define ART_POWER_TYPES     3
+#define ART_POWER_SHIELD    3
+#define ART_POWER_PIERCE    4
+#define ART_POWER_GHOST     5
+#define ART_POWER_TYPES     6
 #define ART_POWER_FRAMES    6
+
+/* shield: one row of cells T wide x 3T/2 tall, like a player's, masked and
+   drawn over the player who has one */
+#define ART_SHIELD_LOOP          0  /* a bubble with a moving glint */
+#define ART_SHIELD_LOOP_FRAMES   6
+#define ART_SHIELD_BREAK         6  /* it cracks, then shards fly out */
+#define ART_SHIELD_BREAK_FRAMES  5
+#define ART_SHIELD_FRAMES       11
 
 /* fx: columns are frames, rows are effects, cells T x T, masked. Played once,
  * for show only: an effect never looks like flame and never hides a bomb. */

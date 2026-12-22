@@ -141,6 +141,17 @@ lists what else was done.
 - Changes: mono; the whole loop
 - sha256: 51ca78e86126286cf55311fe6382fc19db71a846ed6b1206b50c5e463c5d83cf
 
+## shield: bfh1_glass_breaking_01.ogg
+
+- Title: 75 CC0 breaking / falling / hit sfx (bfh1_glass_breaking_01)
+- Author: rubberduck
+- Page: https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+- Download: https://opengameart.org/sites/default/files/sfx_breaking_and_falling.zip
+- Licence: CC0 1.0, checked on: page (pack has no licence file)
+- Fetched and licence read: 2026-12-22
+- Changes: mono; cut to 0.32 s with a fade-out
+- sha256: 438c45398ee77a40d5cc6ffcc59db0cdc709dc6d0521da5e2896b4afc19fcacb
+
 ## count
 
 Not a recording: one A5 note synthesised by tools/art/sound.py (ours).

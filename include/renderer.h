@@ -70,6 +70,13 @@ void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* ART_FX_*; pixel position of the cell's top left. */
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
+/* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
+ * Renderer_DrawActor, called straight after that actor's. */
+void Renderer_DrawShield(short pixelX, short pixelY, short frame);
+
+#define HUD_MARK_SHIELD 1
+#define HUD_MARK_PIERCE 2
+#define HUD_MARK_GHOST  4
 
 /* Side panel during play. The renderer copies what it needs and redraws the
  * panel only when the contents differ from the last call. */
@@ -85,6 +92,7 @@ typedef struct {
     char  name[12];     /* C string, already shortened */
     short lift[3];      /* bombs, range, speed: draw the number this many
                          * game pixels higher (it just went up); 0 = rest */
+    short marks;        /* HUD_MARK_* bits: what the player holds */
 } HudSlot;
 
 typedef struct {

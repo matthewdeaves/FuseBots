@@ -768,35 +768,225 @@ def symbol_flame(root, s=1.0):
           mat("ffd21c", 0.4, emit=1.2), 28, root, scale=(1, 0.55, 1))
 
 
+def prism(pts, y0, y1, m, parent=None, bevel=0.0):
+    """A flat shape in the x/z plane, extruded from y0 (near) to y1."""
+    n = len(pts)
+    v = [(x, y0, z) for x, z in pts] + [(x, y1, z) for x, z in pts]
+    f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+    f += [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+    ob = mesh_obj("prism", v, f, m, parent)
+    if bevel:
+        mod = ob.modifiers.new("b", "BEVEL")
+        mod.width = bevel
+        mod.segments = 2
+    return ob
+
+
+BADGE = ["b8321e", "24408e", "1d7a44", "0c7f99", "6c2ea6", "c23b7c"]
+
+
+def power_symbol(sym, kind, frame):
+    """The emblem of a badge, facing -y; it moves through six frames."""
+    beat = math.sin(2 * math.pi * frame / 6.0)
+    white = mat("ffffff", 0.4, emit=0.9)
+    if kind == 0:         # a flame that licks
+        root = empty((0, 0, 0), sym)
+        root.scale = (1.0 - 0.07 * beat, 1.0, 1.0 + 0.10 * beat)
+        root.rotation_euler = (0, 0.10 * math.sin(4 * math.pi * frame / 6.0), 0)
+        # two tongues and a yellow heart: a flame, not a drop
+        outer = [(0.03, 0.30), (0.07, 0.15), (0.14, 0.10), (0.15, 0.19), (0.23, 0.04), (0.21, -0.13),
+                 (0.10, -0.25), (-0.09, -0.25), (-0.21, -0.14), (-0.23, 0.02), (-0.17, 0.19),
+                 (-0.11, 0.07), (-0.07, 0.17)]
+        inner = [(0.04, 0.09), (0.07, -0.01), (0.12, -0.06), (0.11, -0.16), (0.05, -0.23),
+                 (-0.06, -0.23), (-0.12, -0.15), (-0.10, -0.03), (-0.05, -0.08)]
+        prism(outer, -0.07, 0.04, mat("ff5a14", 0.4, emit=1.0), root, 0.02)
+        prism(inner, -0.11, -0.06, mat("ffd21c", 0.4, emit=1.2), root, 0.012)
+    elif kind == 1:       # a bomb and a plus
+        sphere(0.185, (-0.05, 0, -0.05), mat("12162a", 0.18, 0.4), parent=sym)
+        sphere(0.045, (-0.11, -0.17, 0.02), white, parent=sym, seg=10)
+        cyl(0.065, 0.07, (0.04, 0, 0.13), mat("d8a030", 0.3, 0.9), sym, rot=(0, 0.6, 0))
+        tip = (0.12, -0.05, 0.22)
+        rod((0.06, 0, 0.16), tip, 0.022, mat("d9c7a0", 0.8), sym)
+        r = [0.085, 0.055, 0.10, 0.065, 0.095, 0.05][frame]
+        for k in range(6):
+            a = k * math.pi / 3 + frame * 0.5
+            rod(tip, (tip[0] + r * math.cos(a), -0.09, tip[2] + r * math.sin(a)), 0.014,
+                mat("fff2a0" if k % 2 else "ff9a10", 0.5, emit=2.5), sym)
+        g = 1.0 + 0.16 * max(0.0, beat)
+        box((0.21 * g, 0.07, 0.07), (0.15, -0.17, -0.13), white, 0.012, sym)
+        box((0.07, 0.07, 0.21 * g), (0.15, -0.17, -0.13), white, 0.012, sym)
+    elif kind == 2:       # a bolt with speed lines
+        k = 1.0 + 0.07 * beat
+        bolt = [(0.09, 0.28), (-0.15, -0.02), (0.00, -0.02), (-0.08, -0.28), (0.20, 0.06), (0.04, 0.06), (0.17, 0.28)]
+        prism([(x * k + 0.03, z * k) for x, z in bolt], -0.08, 0.04, mat("ffe63a", 0.35, emit=0.9), sym, 0.012)
+        for j, z in enumerate((0.12, -0.06)):
+            x = -0.24 - 0.035 * ((frame + 3 * j) % 6) / 5.0
+            box((0.14, 0.04, 0.038), (x, -0.06, z), white, 0.012, sym)
+    elif kind == 3:       # a crest shield
+        outer = [(-0.23, 0.22), (-0.08, 0.215), (0.0, 0.26), (0.08, 0.215), (0.23, 0.22), (0.215, 0.0),
+                 (0.13, -0.17), (0.0, -0.27), (-0.13, -0.17), (-0.215, 0.0)]
+        root = empty((0, 0, 0), sym)
+        root.rotation_euler = (0, 0, 0.28 * beat)
+        prism(outer, -0.05, 0.05, mat("e9eef8", 0.22, 0.75), root, 0.025)
+        prism([(x * 0.74, z * 0.74) for x, z in outer], -0.095, -0.04, mat("2e6fe0", 0.3), root, 0.02)
+        prism([(-0.035, 0.12), (0.035, 0.12), (0.035, 0.035), (0.12, 0.035), (0.12, -0.035), (0.035, -0.035),
+               (0.035, -0.13), (-0.035, -0.13), (-0.035, -0.035), (-0.12, -0.035), (-0.12, 0.035),
+               (-0.035, 0.035)], -0.13, -0.08, mat("ffe27a", 0.3, emit=0.6), root, 0.008)
+    elif kind == 4:       # an arrow punching through a crate
+        jolt = [0.0, 0.01, 0.035, 0.05, 0.02, 0.0][frame]
+        wood, dk = mat("d69a50", 0.6), mat("7d4c22", 0.7)
+        for s, shape in ((1, [(-0.11, 0.035), (-0.03, 0.075), (0.02, 0.045), (0.07, 0.085), (0.11, 0.06),
+                              (0.11, 0.24), (-0.11, 0.24)]),
+                         (-1, [(-0.11, -0.24), (0.11, -0.24), (0.11, -0.05), (0.05, -0.085), (0.0, -0.045),
+                               (-0.06, -0.08), (-0.11, -0.04)])):
+            prism([(x, z + s * jolt) for x, z in shape], -0.04, 0.05, wood, sym, 0.015)
+            box((0.24, 0.05, 0.045), (0, -0.055, s * (0.20 + jolt)), dk, 0.008, sym)
+        push = [-0.05, -0.02, 0.03, 0.055, 0.02, -0.02][frame]
+        steel = mat("f4f8ff", 0.25, 0.3, emit=0.35)
+        box((0.40, 0.07, 0.07), (-0.07 + push, -0.11, 0), steel, 0.01, sym)
+        prism([(0.10 + push, 0.14), (0.30 + push, 0.0), (0.10 + push, -0.14), (0.14 + push, 0.0)],
+              -0.16, -0.07, mat("ffe63a", 0.3, emit=0.7), sym, 0.012)
+        for s in (-1, 1):
+            prism([(-0.27 + push, 0.0), (-0.33 + push, s * 0.10), (-0.24 + push, s * 0.10),
+                   (-0.17 + push, 0.0)], -0.14, -0.08, mat("ff6a50", 0.4, emit=0.4), sym, 0.006)
+    else:                 # a little ghost that bobs and blinks
+        root = empty((0.02 * math.cos(2 * math.pi * frame / 6.0), 0, 0.025 * beat), sym)
+        pts = [(0.19 * math.cos(a), 0.05 + 0.20 * math.sin(a)) for a in
+               [math.pi - k * math.pi / 14 for k in range(15)]]
+        hem = [(0.205, -0.20), (0.13, -0.15), (0.07, -0.25), (0.0, -0.17), (-0.07, -0.25), (-0.13, -0.15),
+               (-0.215, -0.21)]
+        ph = 2 * math.pi * frame / 6.0
+        pts += [(x, z + 0.025 * math.sin(ph + i * 1.9)) for i, (x, z) in enumerate(hem)]
+        prism(pts, -0.08, 0.04, mat("ffffff", 0.45, emit=1.1), root, 0.035)
+        dark = mat("24143a", 0.3)
+        for s in (-1, 1):
+            sphere(1.0, (s * 0.068 + 0.012 * beat, -0.095, 0.07), dark,
+                   (0.040, 0.02, 0.014 if frame == 4 else 0.062), root, seg=16)
+        sphere(1.0, (0.012 * beat, -0.095, -0.05), dark, (0.030, 0.02, 0.035), root, seg=12)
+
+
 def power_job(kind, frame):
     def build():
         obj_stage(1.0, 0.36)
-        root = empty((0, 0, 0.05 + 0.04 * frame))
-        base = ["b8321e", "24408e", "1d7a44"][kind]
-        rim = mat("ffe27a" if frame else "f0b93a", 0.25, 0.7)
+        root = empty((0, 0, 0.05))
+        rim = mat("ffe27a" if frame in (3, 4) else "f0b93a", 0.25, 0.7)
         # a tilted badge, so it reads as "take me" and never as a wall
         badge = empty((0, 0.02, 0.36), root)
         badge.rotation_euler = (ACTOR_TILT, 0, 0)
         box((0.80, 0.80, 0.12), (0, 0, -0.07), rim, 0.16, badge)
-        box((0.66, 0.66, 0.12), (0, 0, -0.035), mat(base, 0.4), 0.13, badge)
+        box((0.66, 0.66, 0.12), (0, 0, -0.035), mat(BADGE[kind], 0.4), 0.13, badge)
         sym = empty((0, 0, 0.10), badge)
         sym.rotation_euler = (-math.pi / 2, 0, 0)
-        if kind == 0:
-            symbol_flame(sym, 1.06)
-        elif kind == 1:
-            sphere(0.185, (-0.04, 0, -0.05), mat("12162a", 0.18, 0.4), parent=sym)
-            sphere(0.045, (-0.10, -0.17, 0.02), mat("ffffff", 0.5, emit=1.0), parent=sym, seg=10)
-            cyl(0.065, 0.07, (0.05, 0, 0.13), mat("d8a030", 0.3, 0.9), sym, rot=(0, 0.6, 0))
-            white = mat("ffffff", 0.4, emit=0.9)
-            box((0.21, 0.07, 0.07), (0.16, -0.17, -0.12), white, 0.012, sym)
-            box((0.07, 0.07, 0.21), (0.16, -0.17, -0.12), white, 0.012, sym)
-        else:
-            bolt = [(0.07, 0.27), (-0.16, -0.02), (-0.01, -0.02), (-0.09, -0.27), (0.17, 0.05), (0.02, 0.05), (0.14, 0.27)]
-            n = len(bolt)
-            v = [(x, -0.08, z) for x, z in bolt] + [(x, 0.04, z) for x, z in bolt]
-            f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
-            f += [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
-            mesh_obj("bolt", v, f, mat("ffe63a", 0.35, emit=0.9), sym)
+        power_symbol(sym, kind, frame)
+    return build
+
+
+SHIELD_FRAMES = 11
+
+
+def bubble_mat(strength):
+    """Glass seen only where the surface turns away: a rim, not a fill."""
+    key = ("bubble", strength)
+    if key in _mats:
+        return _mats[key]
+    m = bpy.data.materials.new("bubble")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes["Principled BSDF"])
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.5
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = 3.0
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY_ADD"
+    mul.inputs[1].default_value = strength
+    mul.inputs[2].default_value = 0.07 * strength
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    clear = nt.nodes.new("ShaderNodeBsdfTransparent")
+    glow = nt.nodes.new("ShaderNodeEmission")
+    glow.inputs["Color"].default_value = srgb(hexc("7fe8ff")) + (1.0,)
+    out = nt.nodes["Material Output"]
+    nt.links.new(lw.outputs["Facing"], pw.inputs[0])
+    nt.links.new(pw.outputs[0], mul.inputs[0])
+    nt.links.new(mul.outputs[0], mix.inputs["Fac"])
+    nt.links.new(clear.outputs[0], mix.inputs[1])
+    nt.links.new(glow.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    _mats[key] = m
+    return m
+
+
+def shield_job(frame):
+    """The bubble, seen straight on, filling a player cell: six frames of loop
+    with a glint going round, then five of it breaking."""
+    def build():
+        stage(1.0, 1.5, (0, 0, 0), math.radians(90), PPT, PPT * 3 // 2, ambient=0.6)
+        cz = -0.09                      # the bubble's middle in the cell
+        rx, rz = 0.45, 0.60
+
+        def on(a, k=1.0, y=-0.30):
+            return Vector((rx * k * math.cos(a), y, cz + rz * k * math.sin(a)))
+
+        def arc(a0, a1, k, r, m, n=10):
+            for i in range(n):
+                t = (i + 0.5) / n
+                thick = r * (0.35 + 0.65 * math.sin(math.pi * t))
+                rod(on(a0 + (a1 - a0) * i / n, k), on(a0 + (a1 - a0) * (i + 1) / n, k), thick, m)
+
+        def twinkle(p, r, m):
+            for dx, dz in ((1, 0), (0, 1)):
+                rod(p - Vector((dx * r, 0, dz * r)), p + Vector((dx * r, 0, dz * r)), r * 0.16, m)
+            sphere(r * 0.3, p, m, seg=8)
+
+        white = mat("ffffff", 0.4, emit=2.0)
+        cyan = mat("a8f4ff", 0.4, emit=1.3)
+        if frame < 6:
+            breathe = 1.0 + 0.015 * math.sin(2 * math.pi * frame / 6.0)
+            sphere(1.0, (0, 0, cz), bubble_mat(1.0), (rx * breathe, 0.3, rz * breathe), seg=64)
+            a = math.radians(135) - frame * 2 * math.pi / 6
+            arc(a - 0.45, a + 0.45, 0.91 * breathe, 0.024, white)
+            arc(a + math.pi - 0.2, a + math.pi + 0.2, 0.91 * breathe, 0.014, cyan, 6)
+            for j, (b, k) in enumerate(((0.5, 0.96), (2.6, 0.98), (4.3, 0.97))):
+                r = [0.0, 0.03, 0.055, 0.035, 0.0, 0.0][(frame + 2 * j) % 6]
+                if r:
+                    twinkle(on(b, k, -0.32), r, white)
+            return
+        k = frame - 6
+        rnd = random.Random(91)
+        if k == 0:
+            sphere(1.0, (0, 0, cz), bubble_mat(1.3), (rx * 1.02, 0.3, rz * 1.02), seg=64)
+            hit = Vector((-0.17, -0.34, cz + 0.23))
+            for a in (0.3, 1.5, 2.6, 3.7, 4.6, 5.5):
+                p = hit
+                end = on(a, 0.95, -0.33)
+                for i in range(1, 4):
+                    q = hit.lerp(end, i / 3.0) + Vector((rnd.uniform(-0.05, 0.05), 0, rnd.uniform(-0.05, 0.05)))
+                    if i == 3:
+                        q = end
+                    rod(p, q, 0.018 - 0.004 * i, white)
+                    p = q
+            twinkle(hit + Vector((0, -0.03, 0)), 0.13, white)
+            return
+        grow = [1.0, 1.06, 1.12, 1.17, 1.20][k]
+        span = [0.0, 0.62, 0.45, 0.27, 0.12][k]
+        for i in range(9):
+            a = i * 2 * math.pi / 9 + 0.25 + rnd.uniform(-0.15, 0.15)
+            gg = min(grow, 1.0 / max(abs(math.cos(a)) * rx / 0.47, 0.001))
+            zz = -0.05 * (k - 1) * (k - 1) * 0.35
+            c = on(a, gg * rnd.uniform(0.93, 1.02)) + Vector((0, 0, zz))
+            if k < 4:           # a curved piece of the shell, tumbling
+                tang = Vector((-rx * math.sin(a), 0, rz * math.cos(a))).normalized()
+                out = Vector((math.cos(a), 0, math.sin(a)))
+                turn = (k - 1) * rnd.uniform(-0.6, 0.6)
+                t2 = tang * math.cos(turn) + out * math.sin(turn)
+                p0, p1 = c - t2 * span * 0.24, c + t2 * span * 0.24
+                p2 = c - out * span * 0.20 * (1 if i % 2 else 0.6)
+                mesh_obj("shard", [p0, c + out * span * 0.05, p1, p2], [(0, 1, 2, 3)], mat("8feaff", 0.4, emit=0.8))
+                rod(p0, c + out * span * 0.05, 0.010, white)
+                rod(c + out * span * 0.05, p1, 0.010, white)
+            if k >= 2 and (i + k) % 2 == 0 or k == 4:
+                twinkle(c + Vector((0, -0.05, 0)), [0, 0, 0.05, 0.055, 0.04][k], white)
     return build
 
 
@@ -976,9 +1166,11 @@ def main():
             job("actor_%d_%02d" % (c, p), actor(c, p))
     for f in range(8):
         job("bomb_%d" % f, bomb_job(f))
-    for k in range(3):
-        for f in range(2):
+    for k in range(6):
+        for f in range(6):
             job("power_%d_%d" % (k, f), power_job(k, f))
+    for f in range(SHIELD_FRAMES):
+        job("shield_%d" % f, shield_job(f))
     for c in range(4):
         job("icon_%d" % c, portrait_job(c))
     for i in range(4, 8):

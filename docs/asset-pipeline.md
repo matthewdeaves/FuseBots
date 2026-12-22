@@ -27,13 +27,15 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307 and fx 308, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407 and fx 408, masks 410-415 and fx 416 (black = draw) |
-| Classic sound | `resources/fusebots_snd.r` (1000-1010, title loop 1020), `resources/fusebots_snd_se.r` (1100-1110) |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308 and shield 309, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408 and shield 409, masks 410-415, fx 416 and shield 417 (black = draw) |
+| Classic sound | `resources/fusebots_snd.r` (1000-1011, title loop 1020), `resources/fusebots_snd_se.r` (1100-1111) |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
-Sheet layouts are those of `include/artdefs.h`. The fx sheet is
-`resources/gfx/sdl/fx.bmp` on SDL. The title picture holds the logo, and
+Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are
+`resources/gfx/sdl/fx.bmp` and `shield.bmp` on SDL. The power-up sheet has one
+row of six frames for each of the six kinds; the shield sheet is one row, cells
+T x 3T/2, drawn over the player (six bubble frames, then five of it breaking). The title picture holds the logo, and
 `ART_TITLE_FREE_*` in `artdefs.h` is the part left calm for the menu.
 
 The Mac SE art is drawn by script at its final size, not reduced from the
@@ -47,5 +49,5 @@ files and compares them with their sources; no real Mac has drawn them yet.
 ## The previous pipeline
 
 `tools/build-asset.sh`, `scripts/embed-gfx.py`, `resources/gfx/assets.json`
-and `resources/fusebots_gfx*.r` are the 1.x art. They stay until the classic
-build stops referring to them.
+and `resources/fusebots_gfx*.r` are the 1.x art. The 2.0 art is not
+listed in that manifest.

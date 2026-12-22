@@ -30,6 +30,7 @@ EFFECTS = {
     "draw":        ("jingles_NES04.ogg",             0.53, -14, 0.70),
     "hurry":       ("essential_sfx_alarm_loop2.wav", 0.65, -14, 0.65),
     "count":       (None,                            0.12, -13, 0.60),
+    "shield":      ("bfh1_glass_breaking_01.ogg",    0.32, -13, 0.80),
 }
 TITLE = "junkala_title_screen.flac"     # its first half loops on the classic Macs
 GAME = "summer_park_8bit_attempt.ogg"
