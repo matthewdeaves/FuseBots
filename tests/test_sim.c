@@ -59,13 +59,17 @@ static unsigned short firstRound;
 static unsigned long seedNow;
 static int tracing;
 
+/* When each machine started each round, in matches without trouble. */
+static long startedAt[ROUNDS_MAX][MAXM], countFrom[MAXM];
+static int clean, prevPhase[MAXM];
+
 /* a cut link between two live machines, and a crashed one coming back */
 static long partAt, healAt, backAt;
 static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, worstSkew;
 
 static int Rnd(int n)
 {
@@ -201,6 +205,73 @@ static void Join(int i)
     Use(i);
     Session_EnterLobby();
     readyAt[i] = t_now + 150 + Rnd(100);
+}
+
+/* While the count runs nobody of mine moves or drops a bomb, the numbers go
+ * 3, 2, 1, and play starts after exactly the time they take. */
+static void Counting(int i)
+{
+    int k, n;
+    short num = Session_Countdown();
+    long step = gC->matchRound <= 1 ? COUNT_STEP_FIRST : COUNT_STEP;
+
+    CHECK(num >= 0 && num <= 3, "countdown range");
+    CHECK(num == 0 || gC->phase == PHASE_WAIT, "countdown only while waiting");
+    if (gC->phase == PHASE_WAIT) {
+        if (num && !countFrom[i]) {
+            CHECK_EQ(num, 3, "count begins at three");
+            countFrom[i] = t_now;
+        }
+        for (k = 0; k < MAX_PLAYERS; k++) {
+            if (gC->a[k].kind == KIND_NONE || !Session_SlotIsMine(k)) continue;
+            CHECK(gC->a[k].x == TileMap_GetSpawnCol((short)k) * UNIT &&
+                  gC->a[k].y == TileMap_GetSpawnRow((short)k) * UNIT,
+                  "nobody moves during the count");
+            for (n = 0; n < MAX_BOMBS; n++)
+                CHECK(!gC->bombs[n].on || n / 8 != k,
+                      "nobody drops a bomb during the count");
+        }
+    } else if (gC->phase == PHASE_PLAY && prevPhase[i] == PHASE_WAIT) {
+        n = (unsigned short)(gC->round - firstRound);
+        if (countFrom[i]) {
+            tCounted++;
+            CHECK(t_now - countFrom[i] >= 3 * step - period[i] &&
+                  t_now - countFrom[i] <= 3 * step + period[i],
+                  "the count takes its time");
+        }
+        if (n < ROUNDS_MAX) startedAt[n][i] = t_now;
+    }
+    if (gC->phase != PHASE_WAIT) countFrom[i] = 0;
+    prevPhase[i] = gC->phase;
+}
+
+/* A START takes one trip and the last READY another. */
+static void CheckStarts(void)
+{
+    int r, i;
+    long lo, hi, allow;
+    int worst = 0;
+
+    for (i = 0; i < nm; i++) {
+        if (period[i] > worst) worst = period[i];
+    }
+    allow = 2 * (latency + jitter) + 2 * worst;
+    for (r = 0; r < ROUNDS_MAX; r++) {
+        int started = 0;
+
+        lo = hi = 0;
+        for (i = 0; i < nm; i++) {
+            long at = startedAt[r][i];
+            if (!at) continue;
+            started++;
+            if (!lo || at < lo) lo = at;
+            if (at > hi) hi = at;
+        }
+        if (started < 2) continue;
+        tStarts++;
+        if (hi - lo > worstSkew) worstSkew = hi - lo;
+        CHECK(hi - lo <= allow, "machines start together");
+    }
 }
 
 static void Record(int i)
@@ -536,6 +607,13 @@ static void RunMatch(unsigned long seed)
     firstRound = 1;
 
     limit = 1000 + MATCH_LIMIT;
+    memset(startedAt, 0, sizeof(startedAt));
+    memset(countFrom, 0, sizeof(countFrom));
+    memset(prevPhase, 0, sizeof(prevPhase));
+    clean = late < 0 && leaver < 0 && partAt == NEVER;
+    for (i = 0; i < nm; i++) {
+        if (failAt[i] != NEVER) clean = 0;
+    }
     for (; t_now < limit; t_now++) {
         for (i = 0; i < nm; i++) {
             if (!alive[i] && joinAt[i] == t_now) Join(i);
@@ -602,6 +680,7 @@ static void RunMatch(unsigned long seed)
                 started = 1;
                 if (!firstRound) firstRound = gC->round;
             }
+            Counting(i);
             Record(i);
             if (partitioned || back >= 0) Invariants();
             if (i == late && gC->watching && !lateWatched) {
@@ -624,6 +703,7 @@ static void RunMatch(unsigned long seed)
         if (started && (t_now & 63) == 0 && Finished()) {
             if (regroup || !(partitioned || back >= 0 || leaver >= 0)) break;
             Compare();
+            memset(startedAt, 0, sizeof(startedAt));
             regroup = 1;
             started = 0;
             back = -1;
@@ -653,6 +733,7 @@ static void RunMatch(unsigned long seed)
         printf("\n");
     }
     Compare();
+    if (clean) CheckStarts();
 }
 
 /* ---- Fuzz ---- */
@@ -662,6 +743,7 @@ static void Invariants(void)
     int i, live = 0, grid = 0, r, c;
 
     CHECK(gC->phase <= PHASE_MATCH, "phase");
+    CHECK(Session_Countdown() >= 0 && Session_Countdown() <= 3, "countdown");
     CHECK(gC->mMap < MAP_COUNT, "map id");
     CHECK(gC->nOrder <= MAX_PLAYERS && gC->refIdx < MAX_PLAYERS, "referee");
     CHECK(gC->closed >= 0 && gC->closed <= Map_CloseCount(), "closed");
@@ -797,6 +879,8 @@ int main(void)
     printf("  %ld links cut (%ld healed), %ld machines came back\n",
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
+    printf("  %ld counts run in full; %ld round starts compared, "
+           "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
     Fuzz(fuzz);
     printf("  %ld fuzzed messages\n", fuzz);

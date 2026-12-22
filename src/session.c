@@ -413,6 +413,8 @@ static void ApplyStart(const unsigned char *m)
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
     gC->refHeard = gC->now;
+    gC->countAt = 0;
+    gC->countShown = 0;
     Round_Setup();
     if (mine) {
         gC->phase = PHASE_WAIT;
@@ -969,6 +971,46 @@ int Session_OtherVersion(void)
     return 0;
 }
 
+static int AllReady(void);
+
+static short CountStep(void)
+{
+    return gC->matchRound <= 1 ? COUNT_STEP_FIRST : COUNT_STEP;
+}
+
+short Session_Countdown(void)
+{
+    long left;
+
+    if (gC->phase != PHASE_WAIT || !gC->countAt) return 0;
+    left = 3 - (gC->now - gC->countAt) / CountStep();
+    return (short)(left < 1 ? 1 : left);
+}
+
+/* Everyone has the round (or has had long enough): 3, 2, 1, play.  The
+ * count does not stop for a machine that leaves. */
+static void WaitTick(void)
+{
+    short n;
+
+    if (!gC->countAt) {
+        if (!AllReady() && gC->now - gC->phaseStart < READY_TIMEOUT_TICKS)
+            return;
+        gC->countAt = gC->now ? gC->now : 1;
+    }
+    if (gC->now - gC->countAt >= 3L * CountStep()) {
+        gC->phase = PHASE_PLAY;
+        gC->playStart = gC->closeAt = gC->now;
+        EVENT(EV_ROUND_START);
+        return;
+    }
+    n = Session_Countdown();
+    if (n != gC->countShown) {
+        gC->countShown = (unsigned char)n;
+        EVENT(EV_COUNTDOWN);
+    }
+}
+
 static void LobbyTick(void)
 {
     int i, waiting = 0, others = 0;
@@ -1134,11 +1176,7 @@ void Session_Tick(long now, short dt)
         LobbyTick();
         break;
     case PHASE_WAIT:
-        if (AllReady() || now - gC->phaseStart >= READY_TIMEOUT_TICKS) {
-            gC->phase = PHASE_PLAY;
-            gC->playStart = gC->closeAt = now;
-            EVENT(EV_ROUND_START);
-        }
+        WaitTick();
         Round_Tick(dt);
         break;
     case PHASE_PLAY:

@@ -39,6 +39,8 @@
 #define SCORE_TICKS         300
 #define MATCH_TICKS         900
 #define READY_TIMEOUT_TICKS 300
+#define COUNT_STEP_FIRST    45   /* per number, first round of a match */
+#define COUNT_STEP          30   /* per number, later rounds */
 #define LIVENESS_TICKS      300
 #define SUSPECT_TICKS       120
 #define STALL_TICKS         900  /* in a match, nothing from the referee */
@@ -62,7 +64,9 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED };
 
 /* What happened, for the screens to turn into sound and animation. */
 enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
-       EV_ROUND_WIN, EV_DRAW, EV_HURRY, EV_COUNT };
+       EV_ROUND_WIN, EV_DRAW, EV_HURRY,
+       EV_COUNTDOWN,    /* each number of the 3-2-1 */
+       EV_COUNT };      /* how many there are */
 
 /* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
@@ -179,6 +183,8 @@ typedef struct {
     long          phaseStart, playStart, lastLobby, lastSync, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
     long          refHeard;      /* last round message from the referee */
+    long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
+    unsigned char countShown;    /* the number last announced */
     long          closeAt;
 
     /* local input for this tick */
@@ -211,6 +217,7 @@ void Session_Quit(void);         /* to the menu */
 void Session_Continue(void);     /* Enter on the score / match screens */
 void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
+short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
 int  Session_Leader(void);       /* lobby settings are mine */
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
