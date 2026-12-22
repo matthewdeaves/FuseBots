@@ -84,6 +84,7 @@ set(GAME_SOURCES
     src/screen_menu.c
     src/screen_lobby.c
     src/screen_game.c
+    src/anim.c
     src/tilemap.c
     src/session.c
     src/round.c

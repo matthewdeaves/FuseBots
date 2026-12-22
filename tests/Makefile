@@ -19,7 +19,7 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_pixfmt test_movement test_raycast test_net_wire test_blit1
+BINS = test_pixfmt test_movement test_raycast test_net_wire test_blit1 test_anim
 
 all: check
 
@@ -37,6 +37,9 @@ test_net_wire: test_net_wire.c ../src/net_wire.c
 
 test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
 	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c
+
+test_anim: test_anim.c ../src/anim.c
+	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c
 
 check: $(BINS)
 	@fail=0; \

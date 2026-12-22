@@ -50,7 +50,7 @@ INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core \
 # are excluded.
 GAME_SOURCES="
   src/screens.c src/screen_loading.c src/screen_menu.c src/screen_lobby.c
-  src/screen_game.c src/tilemap.c src/session.c src/round.c src/bot.c
+  src/screen_game.c src/anim.c src/tilemap.c src/session.c src/round.c src/bot.c
   src/raycast.c src/movement.c
   src/net.c src/net_wire.c
   src/renderer_sdl.c src/input_sdl.c src/main_posix.c
