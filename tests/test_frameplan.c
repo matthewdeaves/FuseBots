@@ -153,6 +153,32 @@ static void TestStill(void)
     CHECK(drawn == 1);
 }
 
+/* A bubble over a standing actor: each new frame redraws both, and the
+ * frame after the last one leaves no trace (Frame checks the pixels). */
+static void TestBubble(void)
+{
+    PlanSprite s[2];
+    int f, drawn;
+
+    Plan_Reset(&plan);
+    Random(&s[0]);
+    s[0].x = 48;
+    s[0].y = 40;
+    s[0].w = 24;
+    s[0].h = 36;
+    s[1] = s[0];
+    s[1].which = (unsigned char)(s[0].which + 1);
+    for (f = 0; f < 11; f++) {
+        s[1].col = (unsigned char)f;
+        Frame(s, 2, &drawn);
+        CHECK(drawn == 2);
+    }
+    Frame(s, 1, &drawn);        /* the bubble is gone */
+    CHECK(drawn == 1);
+    Frame(s, 1, &drawn);
+    CHECK(drawn == 0);
+}
+
 static void TestCover(void)
 {
     int r, c;
@@ -184,6 +210,7 @@ int main(void)
     srand(1);
     TestSame();
     TestStill();
+    TestBubble();
     TestCover();
     printf("test_frameplan: %ld checks, %ld failures\n", checks, failed);
     return failed != 0;
