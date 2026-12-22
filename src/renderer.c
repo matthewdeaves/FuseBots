@@ -1146,14 +1146,14 @@ static void UiFont(short size)
 
     if (gGame.isMacSE) {
         if (size == UI_SMALL) {
-            font = geneva;
+            font = kFontIDGeneva;
             points = 9;
         } else {
             font = systemFont;
             points = (short)(size == UI_BIG ? 24 : 12);
         }
     } else {
-        font = geneva;
+        font = kFontIDGeneva;
         if (size == UI_SMALL) {
             points = 12;
         } else {

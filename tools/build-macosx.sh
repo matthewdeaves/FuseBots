@@ -123,7 +123,15 @@ lipo -info "$APP/Contents/MacOS/BomberTalk"
 # opens it via FSOpenResourceFile(data fork) at startup.
 if command -v Rez >/dev/null 2>&1; then
   echo "[osx] Rez resources -> BomberTalk.rsrc"
-  Rez -useDF -o "$APP/Contents/Resources/BomberTalk.rsrc" resources/bombertalk_gfx.r
+  # art and sound files are generated; missing ones mean shapes and silence
+  RSRC=""
+  for r in bombertalk_art_colour bombertalk_snd; do
+    if [ -f "resources/$r.r" ]; then RSRC="$RSRC resources/$r.r"; fi
+  done
+  if [ -n "$RSRC" ]; then
+    # shellcheck disable=SC2086
+    Rez -useDF -o "$APP/Contents/Resources/BomberTalk.rsrc" $RSRC
+  fi
 else
   echo "[osx] WARNING: Rez not found; app will use fallback graphics"
 fi
