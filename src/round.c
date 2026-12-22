@@ -1,0 +1,709 @@
+/*
+ * round.c -- One round of play: movement, bombs, chains, flames, power-ups,
+ * deaths and sudden death. Pure game logic on gC (see core.h).
+ *
+ * Who decides what:
+ *   owner    its actors' movement, bomb placement and death
+ *   referee  blasts (and chains), destroyed blocks, power-up grants,
+ *            sudden death and the result
+ */
+#include "core.h"
+#include "tilemap.h"
+#include "raycast.h"
+#include "movement.h"
+#include "net_wire.h"
+#include "artdefs.h"
+#include <string.h>
+
+#define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
+#define NUDGE       80   /* corner slide threshold, units */
+#define HIT_INSET   32
+#define INTERP      4
+
+static const short kSpeedTicks[SPEED_MAX + 1] = { 12, 10, 9, 8 };
+
+short Round_SpeedTicks(int speed)
+{
+    if (speed < 0) speed = 0;
+    if (speed > SPEED_MAX) speed = SPEED_MAX;
+    return kSpeedTicks[speed];
+}
+
+static int InMap(int col, int row)
+{
+    return col >= 0 && col < MAP_COLS && row >= 0 && row < MAP_ROWS;
+}
+
+int Round_Solid(int col, int row)
+{
+    unsigned char t;
+
+    if (!InMap(col, row)) return 1;
+    t = gC->map.tiles[row][col];
+    return t == TILE_WALL || t == TILE_BLOCK;
+}
+
+/* ---- Actors on tiles ---- */
+
+static int Overlaps(const Actor *a, int col, int row, int inset)
+{
+    int l = a->x + inset, t = a->y + inset;
+    int r = a->x + UNIT - inset, b = a->y + UNIT - inset;
+
+    return r > col * UNIT && l < (col + 1) * UNIT &&
+           b > row * UNIT && t < (row + 1) * UNIT;
+}
+
+static int BombBlocks(const Actor *a, int col, int row)
+{
+    int i;
+
+    if (!gC->bombGrid[row][col]) return 0;
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (gC->bombs[i].on && gC->bombs[i].col == col &&
+            gC->bombs[i].row == row && !(a->passMask & (1UL << i)))
+            return 1;
+    }
+    return 0;
+}
+
+static int Blocked(const Actor *a, int col, int row)
+{
+    return Round_Solid(col, row) || BombBlocks(a, col, row);
+}
+
+static void UpdatePassMask(Actor *a)
+{
+    int i;
+
+    if (!a->passMask) return;
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (!(a->passMask & (1UL << i))) continue;
+        if (!gC->bombs[i].on ||
+            !Overlaps(a, gC->bombs[i].col, gC->bombs[i].row, 0))
+            a->passMask &= ~(1UL << i);
+    }
+}
+
+/* ---- Movement ---- */
+
+/* Move up to s units (s <= STEP_MAX) along one axis. Returns units moved. */
+static int StepAxis(Actor *a, int dx, int dy, int s)
+{
+    int pos = dx ? a->x : a->y;
+    int cross = dx ? a->y : a->x;
+    int dir = dx ? dx : dy;
+    int lead, newLead, npos, c, lo, hi;
+
+    npos = pos + dir * s;
+    lead = dir > 0 ? (pos + UNIT - 1) / UNIT : pos / UNIT;
+    newLead = dir > 0 ? (npos + UNIT - 1) / UNIT : npos / UNIT;
+    if (npos < 0) npos = 0;
+    if (newLead != lead) {
+        lo = cross / UNIT;
+        hi = (cross + UNIT - 1) / UNIT;
+        for (c = lo; c <= hi; c++) {
+            if (dx ? Blocked(a, newLead, c) : Blocked(a, c, newLead)) {
+                npos = lead * UNIT;
+                break;
+            }
+        }
+    }
+    s = npos > pos ? npos - pos : pos - npos;
+    if (dx) a->x = (short)npos;
+    else a->y = (short)npos;
+    return s;
+}
+
+/* Blocked straight ahead but nearly lined up with a free corridor: slide. */
+static void CornerSlide(Actor *a, int dx, int dy, int s)
+{
+    int cross = dx ? a->y : a->x;
+    int pos = dx ? a->x : a->y;
+    int off = cross % UNIT;
+    int target, next, amount;
+
+    if (off == 0) return;
+    if (off <= NUDGE) target = cross - off;
+    else if (UNIT - off <= NUDGE) target = cross + (UNIT - off);
+    else return;
+
+    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    if (dx ? Blocked(a, next, target / UNIT) : Blocked(a, target / UNIT, next))
+        return;
+
+    amount = target - cross;
+    if (amount > s) amount = s;
+    if (amount < -s) amount = -s;
+    if (dx) a->y = (short)(a->y + amount);
+    else a->x = (short)(a->x + amount);
+}
+
+static void Move(Actor *a, int dx, int dy, short dt)
+{
+    int step, s;
+
+    if (dx) dy = 0;
+    if (!dx && !dy) {
+        a->accum = 0;
+        a->moving = 0;
+        return;
+    }
+    a->facing = (unsigned char)(dy < 0 ? DIR_UP : dy > 0 ? DIR_DOWN :
+                                dx < 0 ? DIR_LEFT : DIR_RIGHT);
+    step = Move_AccumStep(a->accum, UNIT, dt, Round_SpeedTicks(a->speed),
+                          &a->accum);
+    a->moving = 1;
+    a->animT = (short)((a->animT + dt) & 0x3FFF);
+    while (step > 0) {
+        s = step > STEP_MAX ? STEP_MAX : step;
+        if (StepAxis(a, dx, dy, s) == 0) CornerSlide(a, dx, dy, s);
+        step -= s;
+        UpdatePassMask(a);
+    }
+}
+
+static void Interpolate(Actor *a, short dt)
+{
+    int dx = a->tx - a->x, dy = a->ty - a->y;
+    int sx, sy;
+
+    if (!dx && !dy) {
+        a->moving = 0;
+        return;
+    }
+    a->moving = 1;
+    a->animT = (short)((a->animT + dt) & 0x3FFF);
+    if (dx > 2 * UNIT || dx < -2 * UNIT || dy > 2 * UNIT || dy < -2 * UNIT ||
+        dt >= INTERP) {
+        a->x = a->tx;
+        a->y = a->ty;
+    } else {
+        sx = dx * dt / INTERP;
+        sy = dy * dt / INTERP;
+        if (!sx && dx) sx = dx > 0 ? 1 : -1;
+        if (!sy && dy) sy = dy > 0 ? 1 : -1;
+        a->x = (short)(a->x + sx);
+        a->y = (short)(a->y + sy);
+    }
+    UpdatePassMask(a);
+}
+
+/* ---- Deaths ---- */
+
+void Round_Kill(int slot)
+{
+    Actor *a = &gC->a[slot];
+
+    if (a->kind == KIND_NONE || !a->alive) return;
+    a->alive = 0;
+    a->moving = 0;
+    a->deathT = DEATH_TICKS;
+    SOUND(SND_DEATH);
+}
+
+void Round_SlotGone(int slot)
+{
+    Actor *a = &gC->a[slot];
+
+    a->left = 1;
+    a->alive = 0;
+    a->deathT = 0;
+}
+
+int Round_AliveCount(int *lastAlive)
+{
+    int i, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && gC->a[i].alive) {
+            n++;
+            if (lastAlive) *lastAlive = i;
+        }
+    }
+    return n;
+}
+
+static void Die(int slot, int killer)
+{
+    unsigned char m[4];
+
+    Round_Kill(slot);
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)slot;
+    m[3] = (unsigned char)killer;
+    Session_Send(0, MSG_KILLED, m, 4);
+}
+
+static void CheckDeath(int slot)
+{
+    Actor *a = &gC->a[slot];
+    int c, r, col, row;
+
+    if (!a->alive) return;
+    col = a->x / UNIT;
+    row = a->y / UNIT;
+    for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
+        for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
+            if (gC->flameT[r][c] && Overlaps(a, c, r, HIT_INSET)) {
+                Die(slot, slot);
+                return;
+            }
+        }
+    }
+    /* sudden death: crushed when a wall lands on the actor's tile */
+    col = (a->x + UNIT / 2) / UNIT;
+    row = (a->y + UNIT / 2) / UNIT;
+    if (gC->closed && InMap(col, row) && gC->map.tiles[row][col] == TILE_WALL)
+        Die(slot, slot);
+}
+
+/* ---- Bombs ---- */
+
+static void RemoveBomb(int id)
+{
+    CBomb *b = &gC->bombs[id];
+
+    if (!b->on) return;
+    b->on = 0;
+    if (gC->bombGrid[b->row][b->col]) gC->bombGrid[b->row][b->col]--;
+    gC->bombSeq++;
+}
+
+void Round_AddBomb(int id, int col, int row, int range)
+{
+    CBomb *b;
+    int i;
+
+    if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
+    if (range < 1) range = 1;
+    if (range > RANGE_MAX) range = RANGE_MAX;
+    b = &gC->bombs[id];
+    RemoveBomb(id);
+    b->on = 1;
+    b->col = (unsigned char)col;
+    b->row = (unsigned char)row;
+    b->range = (unsigned char)range;
+    b->fuse = FUSE_TICKS;
+    b->late = 0;
+    gC->bombGrid[row][col]++;
+    gC->bombSeq++;
+    /* whoever is on the tile may walk off it */
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && Overlaps(&gC->a[i], col, row, 0))
+            gC->a[i].passMask |= 1UL << id;
+    }
+    SOUND(SND_PLACE);
+}
+
+static void TryPlaceBomb(int slot)
+{
+    Actor *a = &gC->a[slot];
+    int col = (a->x + UNIT / 2) / UNIT;
+    int row = (a->y + UNIT / 2) / UNIT;
+    int i, id = -1, live = 0;
+    unsigned char m[7];
+
+    if (!InMap(col, row) || Round_Solid(col, row) || gC->bombGrid[row][col])
+        return;
+    for (i = 0; i < BOMBS_PER_SLOT; i++)
+        live += gC->bombs[slot * BOMBS_PER_SLOT + i].on;
+    if (live >= a->bombsMax) return;
+    for (i = 0; i < BOMBS_PER_SLOT; i++) {
+        int n = (a->nextBomb + i) % BOMBS_PER_SLOT;
+        if (!gC->bombs[slot * BOMBS_PER_SLOT + n].on) {
+            id = slot * BOMBS_PER_SLOT + n;
+            a->nextBomb = (unsigned char)((n + 1) % BOMBS_PER_SLOT);
+            break;
+        }
+    }
+    if (id < 0) return;
+    Round_AddBomb(id, col, row, a->range);
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)id;
+    m[3] = (unsigned char)slot;
+    m[4] = (unsigned char)col;
+    m[5] = (unsigned char)row;
+    m[6] = a->range;
+    Session_Send(0, MSG_BOMB, m, 7);
+}
+
+/* ---- Blasts ---- */
+
+static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
+static const short kDR[4] = { -1, 1, 0, 0 };
+
+static void SetFlame(int col, int row, int piece)
+{
+    int old = gC->flameT[row][col] ? gC->flamePiece[row][col] : -1;
+
+    /* crossing flames read as a centre; a longer arm beats an end cap */
+    if (old >= 0 && old != piece) {
+        if ((old == ART_FLAME_H && (piece == ART_FLAME_END_L ||
+                                    piece == ART_FLAME_END_R)) ||
+            (old == ART_FLAME_V && (piece == ART_FLAME_END_U ||
+                                    piece == ART_FLAME_END_D)))
+            piece = old;
+        else if (!((piece == ART_FLAME_H && (old == ART_FLAME_END_L ||
+                                             old == ART_FLAME_END_R)) ||
+                   (piece == ART_FLAME_V && (old == ART_FLAME_END_U ||
+                                             old == ART_FLAME_END_D))))
+            piece = ART_FLAME_CENTRE;
+    }
+    gC->flameT[row][col] = FLAME_TICKS;
+    gC->flamePiece[row][col] = (unsigned char)piece;
+}
+
+void Round_Destroy(int col, int row)
+{
+    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
+    gC->map.tiles[row][col] = TILE_FLOOR;
+    gC->crumbleT[row][col] = CRUMBLE_TICKS;
+    gC->bombSeq++;
+}
+
+void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
+                 int nblocks, const unsigned char *blocks)
+{
+    static const unsigned char kEnd[4] = { ART_FLAME_END_U, ART_FLAME_END_D,
+                                           ART_FLAME_END_L, ART_FLAME_END_R };
+    int d, i, c, r;
+
+    if (!InMap(col, row)) return;
+    if (id >= 0 && id < MAX_BOMBS && gC->bombs[id].on &&
+        gC->bombs[id].col == col && gC->bombs[id].row == row)
+        RemoveBomb(id);
+    if (range > RANGE_MAX) range = RANGE_MAX;
+    SetFlame(col, row, ART_FLAME_CENTRE);
+    for (d = 0; d < 4; d++) {
+        for (i = 1; i <= len[d] && i <= range; i++) {
+            c = col + kDC[d] * i;
+            r = row + kDR[d] * i;
+            if (!InMap(c, r)) break;
+            SetFlame(c, r, i == len[d] ? kEnd[d] :
+                           d < 2 ? ART_FLAME_V : ART_FLAME_H);
+        }
+    }
+    for (i = 0; i < nblocks && i < 4; i++)
+        Round_Destroy(blocks[i * 2], blocks[i * 2 + 1]);
+    SOUND(SND_EXPLODE);
+}
+
+/* Referee: blow up every bomb whose fuse ran out, and every bomb those
+ * blasts reach. All rays are measured against the map as it was before the
+ * chain, so a block stops every ray of the chain that hits it. */
+static void RefereeBlasts(void)
+{
+    unsigned char queue[MAX_BOMBS], queued[MAX_BOMBS];
+    static unsigned char msg[MAX_BOMBS][20];
+    static BlastCell cells[BLAST_MAX_CELLS];
+    BlastCell blocks[BLAST_MAX_BLOCKS];
+    int head, tail = 0, i, d;
+
+    memset(queued, 0, sizeof(queued));
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (gC->bombs[i].on && gC->bombs[i].fuse <= 0) {
+            queue[tail++] = (unsigned char)i;
+            queued[i] = 1;
+        }
+    }
+    for (head = 0; head < tail; head++) {
+        CBomb *b = &gC->bombs[queue[head]];
+        unsigned char *m = msg[head];
+        short n, nb, k;
+
+        n = Blast_Plan(b->col, b->row, b->range, MAP_COLS, MAP_ROWS,
+                       &gC->map.tiles[0][0], cells, blocks, &nb);
+        for (k = 0; k < n; k++) {
+            if (!gC->bombGrid[cells[k].row][cells[k].col]) continue;
+            for (i = 0; i < MAX_BOMBS; i++) {
+                if (gC->bombs[i].on && !queued[i] &&
+                    gC->bombs[i].col == cells[k].col &&
+                    gC->bombs[i].row == cells[k].row) {
+                    queue[tail++] = (unsigned char)i;
+                    queued[i] = 1;
+                }
+            }
+        }
+        memset(m, 0, 20);
+        NetWire_PutU16(m, gC->round);
+        m[2] = queue[head];
+        m[3] = b->col;
+        m[4] = b->row;
+        m[5] = b->range;
+        for (d = 0; d < 4; d++) {
+            int hit;
+            m[6 + d] = (unsigned char)Ray_Reach(b->col, b->row, kDC[d], kDR[d],
+                                                b->range, MAP_COLS, MAP_ROWS,
+                                                &gC->map.tiles[0][0], &hit);
+        }
+        m[10] = (unsigned char)nb;
+        for (k = 0; k < nb; k++) {
+            m[11 + k * 2] = (unsigned char)blocks[k].col;
+            m[12 + k * 2] = (unsigned char)blocks[k].row;
+        }
+    }
+    for (head = 0; head < tail; head++) {
+        unsigned char *m = msg[head];
+        Round_Blast(m[2], m[3], m[4], m[5], m + 6, m[10], m + 11);
+        Session_Send(0, MSG_BLAST, m, 19);
+    }
+}
+
+/* ---- Power-ups ---- */
+
+static int PowerupAt(int col, int row)
+{
+    unsigned long h;
+    int r;
+
+    if (!Map_HasBlock(gC->mMap, col, row)) return PW_NONE;
+    h = gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) * 2654435761UL);
+    h = (h ^ (h >> 15)) * 2246822519UL;
+    h = (h ^ (h >> 13)) & 0xFFFFFFFFUL;
+    r = (int)((h >> 8) % 100);
+    return r < 13 ? PW_FLAME : r < 26 ? PW_BOMB : r < 34 ? PW_SPEED : PW_NONE;
+}
+
+int Round_Powerup(int col, int row)
+{
+    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_FLOOR ||
+        MASK_GET(gC->taken, row * MAP_COLS + col))
+        return PW_NONE;
+    return PowerupAt(col, row);
+}
+
+void Round_Grant(int slot, int col, int row)
+{
+    Actor *a;
+    int type;
+
+    if (slot < 0 || slot >= MAX_PLAYERS || !InMap(col, row)) return;
+    a = &gC->a[slot];
+    type = PowerupAt(col, row);
+    MASK_SET(gC->taken, row * MAP_COLS + col);
+    if (type == PW_FLAME && a->range < RANGE_MAX) a->range++;
+    else if (type == PW_BOMB && a->bombsMax < BOMBS_MAX) a->bombsMax++;
+    else if (type == PW_SPEED && a->speed < SPEED_MAX) a->speed++;
+    if (type != PW_NONE) SOUND(SND_PICKUP);
+}
+
+int Round_RefGrant(int slot, int col, int row)
+{
+    unsigned char m[5];
+
+    if (slot < 0 || slot >= MAX_PLAYERS || !gC->a[slot].alive ||
+        Round_Powerup(col, row) == PW_NONE)
+        return 0;
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)slot;
+    m[3] = (unsigned char)col;
+    m[4] = (unsigned char)row;
+    Round_Grant(slot, col, row);
+    Session_Send(0, MSG_GRANT, m, 5);
+    return 1;
+}
+
+static void Claim(int slot)
+{
+    Actor *a = &gC->a[slot];
+    int col = (a->x + UNIT / 2) / UNIT;
+    int row = (a->y + UNIT / 2) / UNIT;
+    short cell = (short)(row * MAP_COLS + col);
+    unsigned char m[5];
+
+    if (Round_Powerup(col, row) == PW_NONE) return;
+    if (Session_IsReferee()) {
+        Round_RefGrant(slot, col, row);
+        return;
+    }
+    if (a->claimCell == cell && gC->now - a->claimAt < CLAIM_RETRY_TICKS)
+        return;
+    a->claimCell = cell;
+    a->claimAt = gC->now;
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)slot;
+    m[3] = (unsigned char)col;
+    m[4] = (unsigned char)row;
+    Session_Send(gC->order[gC->refIdx], MSG_CLAIM, m, 5);
+}
+
+/* ---- Sudden death ---- */
+
+void Round_SetClosed(int n)
+{
+    int col, row, i;
+
+    if (n > Map_CloseCount()) n = Map_CloseCount();
+    while (gC->closed < n) {
+        Map_CloseCell(gC->closed, &col, &row);
+        gC->closed++;
+        gC->map.tiles[row][col] = TILE_WALL;
+        for (i = 0; i < MAX_BOMBS; i++) {
+            if (gC->bombs[i].on && gC->bombs[i].col == col &&
+                gC->bombs[i].row == row)
+                RemoveBomb(i);
+        }
+        gC->bombSeq++;
+    }
+}
+
+/* ---- Round ---- */
+
+void Round_Setup(void)
+{
+    int i;
+
+    TileMap_Load(gC->mMap);
+    memset(gC->bombs, 0, sizeof(gC->bombs));
+    memset(gC->bombGrid, 0, sizeof(gC->bombGrid));
+    memset(gC->flameT, 0, sizeof(gC->flameT));
+    memset(gC->crumbleT, 0, sizeof(gC->crumbleT));
+    memset(gC->taken, 0, sizeof(gC->taken));
+    gC->closed = 0;
+    gC->bombSeq = 0;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Actor *a = &gC->a[i];
+
+        a->alive = (unsigned char)(a->kind != KIND_NONE);
+        a->left = 0;
+        a->facing = DIR_DOWN;
+        a->moving = 0;
+        a->range = 1;
+        a->bombsMax = 1;
+        a->speed = 0;
+        a->nextBomb = 0;
+        a->x = a->tx = (short)(TileMap_GetSpawnCol((short)i) * UNIT);
+        a->y = a->ty = (short)(TileMap_GetSpawnRow((short)i) * UNIT);
+        a->accum = 0;
+        a->deathT = 0;
+        a->animT = 0;
+        a->passMask = 0;
+        a->claimCell = -1;
+        a->claimAt = 0;
+        a->sentX = -1;
+        a->sentY = -1;
+        a->sentFacing = 0;
+        a->sentAt = 0;
+    }
+    Bot_Reset();
+}
+
+static void SendPosition(int slot)
+{
+    Actor *a = &gC->a[slot];
+    unsigned char m[8];
+    int changed = a->x != a->sentX || a->y != a->sentY ||
+                  a->facing != a->sentFacing;
+    long since = gC->now - a->sentAt;
+
+    if (!(changed && since >= POS_SEND_TICKS) && since < POS_BEAT_TICKS)
+        return;
+    a->sentX = a->x;
+    a->sentY = a->y;
+    a->sentFacing = a->facing;
+    a->sentAt = gC->now;
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)slot;
+    m[3] = a->facing;
+    NetWire_PutU16(m + 4, (unsigned short)a->x);
+    NetWire_PutU16(m + 6, (unsigned short)a->y);
+    Session_Send(0, MSG_POS, m, 8);
+}
+
+static void RefereeClose(void)
+{
+    if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
+        gC->closed >= Map_CloseCount() || gC->now - gC->closeAt < CLOSE_TICKS)
+        return;
+    if (gC->closed == 0) SOUND(SND_HURRY);
+    gC->closeAt = gC->now;
+    Round_SetClosed(gC->closed + 1);
+    Session_SendSync(0);
+}
+
+static void RefereeResult(void)
+{
+    int last = WINNER_DRAW;
+    int n = Round_AliveCount(&last);
+
+    if (n > 1) {
+        gC->settleAt = 0;
+        return;
+    }
+    /* wait for reports from everyone a last blast may have caught */
+    if (gC->settleAt == 0) gC->settleAt = gC->now + ROUND_SETTLE_TICKS;
+    else if (gC->now - gC->settleAt >= 0)
+        Session_EndRound(n == 1 ? last : WINNER_DRAW);
+}
+
+void Round_Tick(short dt)
+{
+    int i, c, r;
+    int playing = gC->phase == PHASE_PLAY;
+    int referee = Session_IsReferee();
+
+    /* timers for what is only shown */
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gC->flameT[r][c])
+                gC->flameT[r][c] = (unsigned char)
+                    (gC->flameT[r][c] > dt ? gC->flameT[r][c] - dt : 0);
+            if (gC->crumbleT[r][c])
+                gC->crumbleT[r][c] = (unsigned char)
+                    (gC->crumbleT[r][c] > dt ? gC->crumbleT[r][c] - dt : 0);
+        }
+    }
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Actor *a = &gC->a[i];
+        signed char dx = 0, dy = 0;
+        unsigned char bomb = 0;
+
+        if (a->kind == KIND_NONE) continue;
+        if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
+        if (!a->alive) continue;
+        if (!Session_SlotIsMine(i)) {
+            Interpolate(a, dt);
+            continue;
+        }
+        if (playing) {
+            if (a->kind == KIND_BOT || gC->autopilot) {
+                Bot_Think(i, dt, &dx, &dy, &bomb);
+            } else {
+                dx = gC->inDx[a->localIdx & 1];
+                dy = gC->inDy[a->localIdx & 1];
+                bomb = gC->inBomb[a->localIdx & 1];
+            }
+            Move(a, dx, dy, dt);
+            if (bomb) TryPlaceBomb(i);
+            Claim(i);
+        }
+        SendPosition(i);
+    }
+    if (playing) Bot_Plan();
+
+    if (playing || gC->phase == PHASE_SCORE) {
+        for (i = 0; i < MAX_BOMBS; i++) {
+            CBomb *b = &gC->bombs[i];
+            if (!b->on) continue;
+            if (b->fuse > 0) b->fuse = (short)(b->fuse - dt);
+            else if (playing) {
+                b->late = (short)(b->late + dt);
+                /* its BLAST is never coming: drop it */
+                if (b->late > GHOST_BOMB_TICKS) RemoveBomb(i);
+            }
+        }
+    }
+    if (!playing) return;
+
+    if (referee) {
+        RefereeClose();
+        RefereeBlasts();
+    }
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && Session_SlotIsMine(i))
+            CheckDeath(i);
+    }
+    if (referee) RefereeResult();
+}

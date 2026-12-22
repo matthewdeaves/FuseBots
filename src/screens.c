@@ -1,16 +1,23 @@
 /*
- * screens.c -- Screen state machine dispatcher
- *
- * Routes Init/Update/Draw to the current screen.
- * Source: plan.md key design decisions.
+ * screens.c -- Screen state machine: routes Init/Update/Draw, runs the
+ * session once per frame, follows its phase, and passes on sounds.
  */
-
 #include "screens.h"
+#include "core.h"
 #include "input.h"
 #include <clog.h>
+#ifdef BT_POSIX
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#endif
+
+static short gMusic = -1;
+static unsigned short gLoggedRound = 0;
 
 void Screens_Init(void)
 {
+    Sound_Init();
     gGame.currentScreen = SCREEN_LOADING;
     Loading_Init();
 }
@@ -25,60 +32,145 @@ void Screens_TransitionTo(ScreenState newScreen)
               gScreenNames[gGame.currentScreen], gScreenNames[newScreen]);
     gGame.currentScreen = newScreen;
 
-    /* Flush stale key presses so the new screen starts clean.
-     * Without this, a Space held during gameplay triggers single-player
-     * mode immediately on lobby entry. */
+    /* Flush stale key presses so the new screen starts clean. */
     Input_ConsumeFrame();
 
     switch (newScreen) {
-    case SCREEN_LOADING:
-        Loading_Init();
-        break;
-    case SCREEN_MENU:
-        Menu_Init();
-        break;
-    case SCREEN_LOBBY:
-        Lobby_Init();
-        break;
-    case SCREEN_GAME:
-        Game_Init();
-        break;
+    case SCREEN_LOADING: Loading_Init(); break;
+    case SCREEN_MENU:    Menu_Init();    break;
+    case SCREEN_LOBBY:   Lobby_Init();   break;
+    case SCREEN_GAME:    Game_Init();    break;
+    }
+}
+
+/* One line per finished round: what every machine must agree on. */
+static void LogResult(void)
+{
+    unsigned long blocks = 0;
+    int c, r;
+
+    if (gC->phase < PHASE_SCORE || gC->round == gLoggedRound) return;
+    gLoggedRound = gC->round;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++)
+            blocks = (blocks * 31 + gC->map.tiles[r][c]) & 0xFFFFFFFFUL;
+    }
+    CLOG_INFO("RESULT round=%u match=%d winner=%d scores=%d,%d,%d,%d "
+              "over=%d blocks=%lu kinds=%d%d%d%d",
+              (unsigned)gC->round, gC->matchRound, (int)gC->winner,
+              gC->scores[0], gC->scores[1], gC->scores[2], gC->scores[3],
+              gC->matchOver, blocks, gC->a[0].kind, gC->a[1].kind,
+              gC->a[2].kind, gC->a[3].kind);
+}
+
+#ifdef BT_POSIX
+/* BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1": play one
+ * match unattended with the bot brain at the controls, then quit. */
+static int AutoValue(const char *env, const char *key, int fallback)
+{
+    const char *p = strstr(env, key);
+
+    if (!p || p[strlen(key)] != '=') return fallback;
+    return atoi(p + strlen(key) + 1);
+}
+
+static void Autoplay(void)
+{
+    static const char *env;
+    static int looked = 0, played = 0;
+    static long doneAt = 0, lobbyAt = 0;
+    int i, n = 1;
+
+    if (!looked) {
+        env = getenv("BT_AUTOPLAY");
+        looked = 1;
+    }
+    if (!env || gGame.currentScreen == SCREEN_LOADING) return;
+    gC->autopilot = 1;
+    if (gGame.currentScreen == SCREEN_MENU && !played) {
+        gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
+        gC->bots = (unsigned char)AutoValue(env, "bots", 0);
+        gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
+        gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
+        gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
+        Session_EnterLobby();
+        Screens_TransitionTo(SCREEN_LOBBY);
+        lobbyAt = TickCount();
+    }
+    if (gC->phase == PHASE_LOBBY && !played && !gC->ready) {
+        for (i = 0; i < MAX_PEERS; i++) {
+            if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
+        }
+        if (n >= AutoValue(env, "machines", 1) &&
+            TickCount() - lobbyAt >= 120) {
+            gC->ready = 1;
+            Session_Changed();
+        }
+    }
+    if (gC->phase >= PHASE_WAIT) played = 1;
+    if (played && (gC->phase == PHASE_MATCH || gC->phase == PHASE_LOBBY) &&
+        !doneAt)
+        doneAt = TickCount();
+    if (doneAt && TickCount() - doneAt >= 180) {
+        CLOG_INFO("AUTOPLAY done");
+        Game_RequestQuit();
+    }
+}
+#endif
+
+/* The session decides which of lobby and field we are looking at. */
+static void FollowSession(void)
+{
+    ScreenState s = gGame.currentScreen;
+
+    if (s == SCREEN_LOBBY && gC->phase >= PHASE_WAIT)
+        Screens_TransitionTo(SCREEN_GAME);
+    else if (s == SCREEN_GAME && gC->phase < PHASE_WAIT)
+        Screens_TransitionTo(gC->phase == PHASE_OFF ? SCREEN_MENU
+                                                    : SCREEN_LOBBY);
+}
+
+static void Sounds(void)
+{
+    short i, track;
+
+    for (i = 0; i < SND_COUNT; i++) {
+        if (gC->sounds & (1 << i)) Sound_Post(i);
+    }
+    gC->sounds = 0;
+    track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
+                    gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
+                        ? MUS_GAME : MUS_TITLE);
+    if (track != gMusic) {
+        gMusic = track;
+        Sound_Music(track);
     }
 }
 
 void Screens_Update(void)
 {
     switch (gGame.currentScreen) {
-    case SCREEN_LOADING:
-        Loading_Update();
-        break;
-    case SCREEN_MENU:
-        Menu_Update();
-        break;
-    case SCREEN_LOBBY:
-        Lobby_Update();
-        break;
-    case SCREEN_GAME:
-        Game_Update();
-        break;
+    case SCREEN_LOADING: Loading_Update(); break;
+    case SCREEN_MENU:    Menu_Update();    break;
+    case SCREEN_LOBBY:   Lobby_Update();   break;
+    case SCREEN_GAME:    Game_Update();    break;
     }
+
+#ifdef BT_POSIX
+    Autoplay();
+#endif
+    Session_Tick((long)TickCount(), gGame.deltaTicks);
+    LogResult();
+    FollowSession();
+    Sounds();
 }
 
 void Screens_Draw(WindowPtr window)
 {
     switch (gGame.currentScreen) {
-    case SCREEN_LOADING:
-        Loading_Draw(window);
-        break;
-    case SCREEN_MENU:
-        Menu_Draw(window);
-        break;
-    case SCREEN_LOBBY:
-        Lobby_Draw(window);
-        break;
-    case SCREEN_GAME:
-        Game_Draw(window);
-        break;
+    case SCREEN_LOADING: Loading_Draw(window); break;
+    case SCREEN_MENU:    Menu_Draw(window);    break;
+    case SCREEN_LOBBY:   Lobby_Draw(window);   break;
+    case SCREEN_GAME:    Game_Draw(window);    break;
     }
 }
-

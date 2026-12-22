@@ -1,9 +1,5 @@
 /*
  * net_wire.c -- Big-endian byte order for network messages. See net_wire.h.
- *
- * Introduced 011-macosx-sdl2 (D3) to make the wire format explicit rather than
- * "both ends happen to be big-endian" -- the prerequisite for a little-endian
- * client (Intel / Apple-Silicon) to interoperate with the classic Macs.
  */
 #include "net_wire.h"
 
@@ -18,43 +14,40 @@ unsigned short NetWire_GetU16(const unsigned char *p)
     return (unsigned short)(((unsigned short)p[0] << 8) | (unsigned short)p[1]);
 }
 
-void NetWire_PackPosition(unsigned char playerID, unsigned char facing,
-                          short pixelX, short pixelY, unsigned char *out)
+void NetWire_PutU32(unsigned char *p, unsigned long v)
 {
-    out[0] = playerID;
-    out[1] = facing;
-    NetWire_PutU16(out + 2, (unsigned short)pixelX);
-    NetWire_PutU16(out + 4, (unsigned short)pixelY);
-    out[6] = 0;
-    out[7] = 0;
+    NetWire_PutU16(p, (unsigned short)((v >> 16) & 0xFFFF));
+    NetWire_PutU16(p + 2, (unsigned short)(v & 0xFFFF));
 }
 
-void NetWire_UnpackPosition(const unsigned char *in, unsigned char *playerID,
-                            unsigned char *facing, short *pixelX, short *pixelY)
+unsigned long NetWire_GetU32(const unsigned char *p)
 {
-    *playerID = in[0];
-    *facing   = in[1];
-    /* u16 two's complement -> short. Every target is two's complement (the
-     * whole protocol already assumes it), so the cast reproduces the signed
-     * value exactly, including negatives. */
-    *pixelX = (short)NetWire_GetU16(in + 2);
-    *pixelY = (short)NetWire_GetU16(in + 4);
+    return ((unsigned long)NetWire_GetU16(p) << 16) | NetWire_GetU16(p + 2);
 }
 
-int NetWire_ValidRoster(int n)
+unsigned long NetWire_ParseIp(const char *s)
 {
-    return (n >= 1 && n <= MAX_PLAYERS) ? 1 : 0;
-}
+    unsigned long ip = 0, part = 0;
+    int dots = 0, digits = 0;
 
-int NetWire_ValidSlot(int id)
-{
-    return (id >= 0 && id < MAX_PLAYERS) ? 1 : 0;
-}
-
-int NetWire_SeatRoster(int numPlayers, int id)
-{
-    if (numPlayers > MAX_PLAYERS) numPlayers = MAX_PLAYERS;
-    if (numPlayers < 1) numPlayers = 1;
-    if (numPlayers <= id) numPlayers = id + 1;
-    return numPlayers;
+    if (!s) return 0;
+    for (;; s++) {
+        if (*s >= '0' && *s <= '9') {
+            part = part * 10 + (unsigned long)(*s - '0');
+            if (++digits > 3 || part > 255) return 0;
+        } else if (*s == '.' || *s == '\0' || *s == ':') {
+            if (!digits) return 0;
+            ip = (ip << 8) | part;
+            part = 0;
+            digits = 0;
+            if (*s == '.') {
+                if (++dots > 3) return 0;
+            } else {
+                break;
+            }
+        } else {
+            return 0;
+        }
+    }
+    return dots == 3 ? ip & 0xFFFFFFFFUL : 0;
 }

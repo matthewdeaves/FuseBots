@@ -19,41 +19,21 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_pixfmt test_netcoord test_movement test_tilemap_parse \
-       test_collision test_raycast test_wincond test_net_wire \
-       test_tilemap_snapshot test_net_auth
+BINS = test_pixfmt test_movement test_raycast test_net_wire
 
 all: check
 
 test_pixfmt: test_pixfmt.c ../src/pixfmt.c
 	$(CC) $(CFLAGS) -o $@ test_pixfmt.c ../src/pixfmt.c
 
-test_netcoord: test_netcoord.c ../src/netcoord.c
-	$(CC) $(CFLAGS) -o $@ test_netcoord.c ../src/netcoord.c
-
 test_movement: test_movement.c ../src/movement.c
 	$(CC) $(CFLAGS) -o $@ test_movement.c ../src/movement.c
-
-test_tilemap_parse: test_tilemap_parse.c ../src/tilemap_parse.c
-	$(CC) $(CFLAGS) -o $@ test_tilemap_parse.c ../src/tilemap_parse.c
-
-test_tilemap_snapshot: test_tilemap_snapshot.c ../src/tilemap_parse.c
-	$(CC) $(CFLAGS) -o $@ test_tilemap_snapshot.c ../src/tilemap_parse.c
-
-test_collision: test_collision.c ../src/collision.c
-	$(CC) $(CFLAGS) -o $@ test_collision.c ../src/collision.c
 
 test_raycast: test_raycast.c ../src/raycast.c
 	$(CC) $(CFLAGS) -o $@ test_raycast.c ../src/raycast.c
 
-test_wincond: test_wincond.c ../src/wincond.c
-	$(CC) $(CFLAGS) -o $@ test_wincond.c ../src/wincond.c
-
 test_net_wire: test_net_wire.c ../src/net_wire.c
 	$(CC) $(CFLAGS) -o $@ test_net_wire.c ../src/net_wire.c
-
-test_net_auth: test_net_auth.c ../src/net_auth.c ../src/net_wire.c
-	$(CC) $(CFLAGS) -o $@ test_net_auth.c ../src/net_auth.c ../src/net_wire.c
 
 check: $(BINS)
 	@fail=0; \

@@ -1,196 +1,197 @@
 /*
- * tilemap.c -- Tile map data structures and queries
+ * tilemap.c -- The three maps (compiled in, identical on every machine) and
+ * the live tile grid.
  *
- * Source: BOMBERMAN_CLONE_PLAN.md Phase 2.
+ * '#' wall, '+' block, '.' floor, 'S' spawn (slot order: the four corners).
  */
-
 #include "tilemap.h"
-#include "tilemap_parse.h"
-#include "../maps/level1.h"
-#include <clog.h>
-#include <string.h>
+#include "core.h"
 
-static TileMap gMap;
-static TileMap gInitialMap;
+typedef struct {
+    const char *name;
+    const char *rows[MAP_ROWS];
+} MapDef;
 
-/* Default spawn corners (fallback when map has insufficient spawns) */
-static const short kDefaultSpawnCols[MAX_PLAYERS] = {1, 13, 1, 13};
-static const short kDefaultSpawnRows[MAX_PLAYERS] = {1, 1, 11, 11};
+static const MapDef kMaps[MAP_COUNT] = {
+    { "Garden", {
+        "###############",
+        "#S..+++++++..S#",
+        "#.#+#+#+#+#+#.#",
+        "#.+++++++++++.#",
+        "#+#+#+#+#+#+#+#",
+        "#+++++...+++++#",
+        "#+#+#.#.#.#+#+#",
+        "#+++++...+++++#",
+        "#+#+#+#+#+#+#+#",
+        "#.+++++++++++.#",
+        "#.#+#+#+#+#+#.#",
+        "#S..+++++++..S#",
+        "###############" } },
+    { "Factory", {
+        "###############",
+        "#S..++#+#++..S#",
+        "#.##++#+#++##.#",
+        "#.++++...++++.#",
+        "#++##+###+##++#",
+        "#+++++...+++++#",
+        "###+#+#.#+#+###",
+        "#+++++...+++++#",
+        "#++##+###+##++#",
+        "#.++++...++++.#",
+        "#.##++#+#++##.#",
+        "#S..++#+#++..S#",
+        "###############" } },
+    { "Ice", {
+        "###############",
+        "#S..+++.+++..S#",
+        "#.#+++#+#+++#.#",
+        "#.++#+++++#++.#",
+        "#++++++#++++++#",
+        "#+#++#...#++#+#",
+        "#...+..#..+...#",
+        "#+#++#...#++#+#",
+        "#++++++#++++++#",
+        "#.++#+++++#++.#",
+        "#.#+++#+#+++#.#",
+        "#S..+++.+++..S#",
+        "###############" } }
+};
 
-/*
- * TileMap_LoadFromResource -- Load map from 'TMAP' resource 128.
- *
- * Format: 2-byte cols + 2-byte rows + (cols*rows) bytes of tile data.
- * Falls back to static level1.h if resource not found or invalid.
- */
-static void TileMap_LoadFromResource(void)
+/* Slot order: top left, bottom right, top right, bottom left, so that two
+ * players start as far apart as possible. */
+static const short kSpawnCol[MAX_PLAYERS] = { 1, MAP_COLS - 2, MAP_COLS - 2, 1 };
+static const short kSpawnRow[MAX_PLAYERS] = { 1, MAP_ROWS - 2, 1, MAP_ROWS - 2 };
+
+void TileMap_Load(int mapId)
 {
-#ifdef BT_POSIX
-    /* No Resource Manager on the SDL2/POSIX build -- always use the built-in
-     * kLevel1 default (the same fallback the classic path takes when 'TMAP'
-     * 128 is absent). (011-macosx-sdl2) */
-    CLOG_INFO("POSIX build: using default level (no Resource Manager)");
-#else
-    Handle h;
+    TileMap *m = &gC->map;
+    short c, r;
+    char ch;
 
-    h = GetResource('TMAP', 128);
-    if (h == NULL) {
-        CLOG_INFO("TMAP not found, using default level");
-        return;
-    }
-
-    if (GetHandleSize(h) < 4) {
-        CLOG_WARN("TMAP resource too small, using default level");
-        ReleaseResource(h);
-        return;
-    }
-
-    HLock(h);
-
-    /* Parse + validate (clamp dims, size-check, sanitise tiles) in the
-     * portable, host-tested tilemap_parse.c. */
-    if (!TileMap_ParseData((const unsigned char *)*h, GetHandleSize(h),
-                           gMap.tiles, &gMap.cols, &gMap.rows)) {
-        CLOG_WARN("TMAP malformed or size mismatch, using default level");
-        HUnlock(h);
-        ReleaseResource(h);
-        return;
-    }
-
-    HUnlock(h);
-    ReleaseResource(h);
-
-    CLOG_INFO("TMAP resource loaded: %dx%d", gMap.cols, gMap.rows);
-#endif /* !BT_POSIX */
-}
-
-/*
- * TileMap_ScanSpawns -- Find TILE_SPAWN tiles and store spawn positions.
- *
- * Scans top-left to bottom-right. If fewer than MAX_PLAYERS spawns found,
- * fills remaining with default corners (skipping duplicates).
- */
-static void TileMap_ScanSpawns(void)
-{
-    short r, c, i, j;
-    short count = 0;
-
-    /* Scan for TILE_SPAWN in row-major order */
-    for (r = 0; r < gMap.rows && count < MAX_PLAYERS; r++) {
-        for (c = 0; c < gMap.cols && count < MAX_PLAYERS; c++) {
-            if (gMap.tiles[r][c] == TILE_SPAWN) {
-                gMap.spawnCols[count] = c;
-                gMap.spawnRows[count] = r;
-                count++;
-            }
+    if (mapId < 0 || mapId >= MAP_COUNT) mapId = 0;
+    m->cols = MAP_COLS;
+    m->rows = MAP_ROWS;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            ch = kMaps[mapId].rows[r][c];
+            m->tiles[r][c] = (unsigned char)(ch == '#' ? TILE_WALL :
+                                             ch == '+' ? TILE_BLOCK :
+                                                         TILE_FLOOR);
         }
     }
-
-    /* Fill remaining slots with default corners, skipping duplicates */
-    for (i = 0; i < MAX_PLAYERS && count < MAX_PLAYERS; i++) {
-        int dup = FALSE;
-        for (j = 0; j < count; j++) {
-            if (gMap.spawnCols[j] == kDefaultSpawnCols[i] &&
-                gMap.spawnRows[j] == kDefaultSpawnRows[i]) {
-                dup = TRUE;
-                break;
-            }
-        }
-        if (!dup) {
-            gMap.spawnCols[count] = kDefaultSpawnCols[i];
-            gMap.spawnRows[count] = kDefaultSpawnRows[i];
-            count++;
-        }
+    for (c = 0; c < MAX_PLAYERS; c++) {
+        m->spawnCols[c] = kSpawnCol[c];
+        m->spawnRows[c] = kSpawnRow[c];
     }
-
-    gMap.spawnCount = count;
-    CLOG_INFO("Found %d spawn points in map", gMap.spawnCount);
+    m->spawnCount = MAX_PLAYERS;
 }
 
 void TileMap_Init(void)
 {
-    short r, c;
-
-    /* Start with defaults from static level data */
-    memset(gMap.tiles, TILE_FLOOR, sizeof(gMap.tiles));
-    gMap.cols = GRID_COLS;
-    gMap.rows = GRID_ROWS;
-
-    for (r = 0; r < GRID_ROWS; r++) {
-        for (c = 0; c < GRID_COLS; c++) {
-            gMap.tiles[r][c] = kLevel1[r][c];
-        }
-    }
-
-    /* Try to load from resource (overrides defaults if found) */
-    TileMap_LoadFromResource();
-
-    /* Scan spawn points */
-    TileMap_ScanSpawns();
-
-    /* Cache initial map state for fast round resets */
-    memcpy(&gInitialMap, &gMap, sizeof(TileMap));
-}
-
-void TileMap_Reset(void)
-{
-    CLOG_INFO("TileMap reset to initial state");
-    memcpy(&gMap, &gInitialMap, sizeof(TileMap));
+    TileMap_Load(0);
 }
 
 TileMap *TileMap_Get(void)
 {
-    return &gMap;
+    return &gC->map;
 }
+
+short TileMap_GetCols(void) { return MAP_COLS; }
+short TileMap_GetRows(void) { return MAP_ROWS; }
 
 unsigned char TileMap_GetTile(short col, short row)
 {
-    if (col < 0 || col >= gMap.cols || row < 0 || row >= gMap.rows) {
+    if (col < 0 || col >= MAP_COLS || row < 0 || row >= MAP_ROWS)
         return TILE_WALL;
-    }
-    return gMap.tiles[row][col];
+    return gC->map.tiles[row][col];
 }
 
 void TileMap_SetTile(short col, short row, unsigned char type)
 {
-    if (col >= 0 && col < gMap.cols && row >= 0 && row < gMap.rows) {
-        gMap.tiles[row][col] = type;
-    }
-}
-
-int TileMap_SetState(short cols, short rows, const unsigned char *tiles,
-                     long tilesLen)
-{
-    /* Validation (dims in range, payload length) lives in the host-tested
-     * TileMap_ApplySnapshot; a rejected snapshot changes nothing. */
-    return TileMap_ApplySnapshot(gMap.tiles, gMap.cols, gMap.rows,
-                                 cols, rows, tiles, tilesLen) == 1;
-}
-
-int TileMap_DestroyBlock(short col, short row)
-{
-    return TileMap_ClearBlock(gMap.tiles, gMap.cols, gMap.rows, col, row);
-}
-
-short TileMap_GetCols(void)
-{
-    return gMap.cols;
-}
-
-short TileMap_GetRows(void)
-{
-    return gMap.rows;
+    if (col < 0 || col >= MAP_COLS || row < 0 || row >= MAP_ROWS) return;
+    gC->map.tiles[row][col] = type;
 }
 
 short TileMap_GetSpawnCol(short idx)
 {
-    if (idx < 0 || idx >= gMap.spawnCount) return 1;
-    return gMap.spawnCols[idx];
+    return kSpawnCol[idx & (MAX_PLAYERS - 1)];
 }
 
 short TileMap_GetSpawnRow(short idx)
 {
-    if (idx < 0 || idx >= gMap.spawnCount) return 1;
-    return gMap.spawnRows[idx];
+    return kSpawnRow[idx & (MAX_PLAYERS - 1)];
 }
 
+int Map_HasBlock(int mapId, int col, int row)
+{
+    if (mapId < 0 || mapId >= MAP_COUNT || col < 0 || col >= MAP_COLS ||
+        row < 0 || row >= MAP_ROWS) return 0;
+    return kMaps[mapId].rows[row][col] == '+';
+}
+
+/* CRC-16/CCITT of the map text: machines must hold the same data. */
+unsigned short Map_Crc(int mapId)
+{
+    unsigned short crc = 0xFFFF;
+    short r, c, b;
+
+    if (mapId < 0 || mapId >= MAP_COUNT) return 0;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            crc ^= (unsigned short)((unsigned char)kMaps[mapId].rows[r][c] << 8);
+            for (b = 0; b < 8; b++) {
+                crc = (unsigned short)((crc & 0x8000) ? (crc << 1) ^ 0x1021
+                                                      : crc << 1);
+            }
+        }
+    }
+    return crc;
+}
+
+const char *Map_Name(int mapId)
+{
+    return kMaps[(mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0].name;
+}
+
+int Map_Theme(int mapId)
+{
+    return (mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0;
+}
+
+/* Interior cells in a clockwise spiral from the top left. */
+int Map_CloseCount(void)
+{
+    return (MAP_COLS - 2) * (MAP_ROWS - 2);
+}
+
+void Map_CloseCell(int i, int *col, int *row)
+{
+    int x0 = 1, y0 = 1, w = MAP_COLS - 2, h = MAP_ROWS - 2;
+    int ring;
+
+    while (w > 0 && h > 0) {
+        ring = (w == 1) ? h : (h == 1) ? w : 2 * (w + h) - 4;
+        if (i < ring) break;
+        i -= ring;
+        x0++;
+        y0++;
+        w -= 2;
+        h -= 2;
+    }
+    if (w <= 0 || h <= 0) {
+        *col = MAP_COLS / 2;
+        *row = MAP_ROWS / 2;
+    } else if (i < w) {
+        *col = x0 + i;
+        *row = y0;
+    } else if (i < w + h - 1) {
+        *col = x0 + w - 1;
+        *row = y0 + (i - w + 1);
+    } else if (i < 2 * w + h - 2) {
+        *col = x0 + w - 1 - (i - (w + h - 2));
+        *row = y0 + h - 1;
+    } else {
+        *col = x0;
+        *row = y0 + h - 1 - (i - (2 * w + h - 3));
+    }
+}

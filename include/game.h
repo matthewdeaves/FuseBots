@@ -68,9 +68,6 @@
 #define BT_WindowCGrafPort(w)     ((CGrafPtr)(w))
 #endif
 
-/* ---- Protocol Version ---- */
-#define BT_PROTOCOL_VERSION 6  /* v6: MSG_MAP_STATE (join-in-progress map sync) */
-
 /* Portable gameplay constants (grid, tile types, directions, timing, limits)
  * live in coredefs.h so the gameplay core is host-testable without the
  * Toolbox. See notes/deepening-and-testability.md. */
@@ -142,16 +139,6 @@
 #define KEY_TAB         0x30
 #define KEY_M           0x2E    /* sound on/off */
 
-/* ---- Network Message Types ---- */
-#define MSG_POSITION        0x01
-#define MSG_BOMB_PLACED     0x02
-#define MSG_BOMB_EXPLODE    0x03
-#define MSG_BLOCK_DESTROYED 0x04
-#define MSG_PLAYER_KILLED   0x05
-#define MSG_GAME_START      0x06
-#define MSG_GAME_OVER       0x07
-#define MSG_MAP_STATE       0x08  /* full tilemap snapshot -> a late joiner */
-
 /* ---- Boolean (C89 has no bool) ---- */
 #ifndef TRUE
 #define TRUE    1
@@ -166,64 +153,15 @@ typedef enum {
     SCREEN_GAME
 } ScreenState;
 
+/* The game itself lives in core.h. What is left of Player, Bomb and the
+ * round fields of GameState is only what the platform main files still set. */
+
 /* ---- Smooth Movement Constants ---- */
 #define HITBOX_INSET_LARGE  4   /* pixels inset on 32px tiles (color Macs) */
 #define HITBOX_INSET_SMALL  2   /* pixels inset on 16px tiles (Mac SE) */
 #define NUDGE_THRESHOLD_LARGE 10 /* corner sliding threshold on 32px tiles */
 #define NUDGE_THRESHOLD_SMALL  5 /* corner sliding threshold on 16px tiles */
 #define INTERP_TICKS        4   /* interpolation half-life in ticks (~67ms) */
-
-/* ---- Network Message Structs ---- */
-typedef struct {
-    unsigned char playerID;
-    unsigned char facing;
-    short         pixelX;
-    short         pixelY;
-    unsigned char pad[2];
-} MsgPosition;
-
-typedef struct {
-    unsigned char playerID;
-    unsigned char gridCol;
-    unsigned char gridRow;
-    unsigned char range;
-    unsigned char fuseTicks;
-} MsgBombPlaced;
-
-typedef struct {
-    unsigned char gridCol;
-    unsigned char gridRow;
-    unsigned char range;
-} MsgBombExplode;
-
-typedef struct {
-    unsigned char gridCol;
-    unsigned char gridRow;
-} MsgBlockDestroyed;
-
-typedef struct {
-    unsigned char playerID;
-    unsigned char killerID;
-} MsgPlayerKilled;
-
-typedef struct {
-    unsigned char numPlayers;
-    unsigned char version;
-} MsgGameStart;
-
-typedef struct {
-    unsigned char winnerID;
-    unsigned char pad;
-} MsgGameOver;
-
-/* Full tilemap snapshot sent directly to a late joiner so it inherits the
- * in-progress map (destroyed blocks), not a fresh one. All-byte layout: no
- * alignment concerns, no byte-swapping. Only 2 + cols*rows bytes are sent. */
-typedef struct {
-    unsigned char cols;
-    unsigned char rows;
-    unsigned char tiles[MAX_GRID_ROWS * MAX_GRID_COLS];  /* row-major */
-} MsgMapState;
 
 /* ---- Player Stats (for future power-ups / character editor) ---- */
 typedef struct {
@@ -263,15 +201,6 @@ typedef struct {
     unsigned char ownerID;
     int         active;
 } Bomb;
-
-typedef struct {
-    short cols;
-    short rows;
-    unsigned char tiles[MAX_GRID_ROWS][MAX_GRID_COLS];
-    short spawnCols[MAX_PLAYERS];
-    short spawnRows[MAX_PLAYERS];
-    short spawnCount;
-} TileMap;
 
 /* ---- Global Game State ---- */
 typedef struct {
