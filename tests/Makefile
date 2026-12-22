@@ -19,7 +19,7 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_movement test_raycast test_net_wire test_blit1 test_frameplan test_sim test_powerups test_anim
+BINS = test_movement test_raycast test_net_wire test_blit1 test_blit8 test_frameplan test_sim test_powerups test_anim
 RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
         ../src/raycast.c ../src/movement.c ../src/net_wire.c
 
@@ -53,6 +53,9 @@ balance_sim: balance.c $(RULES) ../include/core.h
 
 test_frameplan: test_frameplan.c ../src/frameplan.c ../include/frameplan.h
 	$(CC) $(CFLAGS) -o $@ test_frameplan.c ../src/frameplan.c
+
+test_blit8: test_blit8.c ../src/blit8.c
+	$(CC) $(CFLAGS) -o $@ test_blit8.c ../src/blit8.c
 
 test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
 	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c

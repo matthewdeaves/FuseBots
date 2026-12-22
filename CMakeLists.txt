@@ -96,6 +96,7 @@ set(GAME_SOURCES
     src/raycast.c
     src/renderer.c
     src/blit1.c
+    src/blit8.c
     src/frameplan.c
     src/movement.c
     src/input.c

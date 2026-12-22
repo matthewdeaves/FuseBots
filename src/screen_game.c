@@ -37,7 +37,10 @@ typedef struct {
     unsigned char taken[MASK_BYTES];
 } FloorKey;
 
-static unsigned char gBack[MAP_ROWS][MAP_COLS];
+static unsigned char gBack[MAP_ROWS][MAX_GRID_COLS];
+/* Compared and copied whole, so its rows must be as long as the map's. */
+typedef char BackRowFits[sizeof(gBack[0]) ==
+                         sizeof(((TileMap *)0)->tiles[0]) ? 1 : -1];
 static FloorCell gFloor[MAP_ROWS * MAP_COLS];
 static short gFloorCount;
 static FloorKey gFloorKey;
