@@ -1014,10 +1014,17 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
     else PaintActor(&a);
 }
 
+/* The classic renderer draws actors at their own size, and so does a preview
+ * of its layout. */
+short Renderer_ActorScale(short times)
+{
+    return (short)(times > 0 && gGame.tileSize == SRC_T ? times : 1);
+}
+
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times)
 {
-    int w = gGame.tileSize * (times > 0 ? times : 1);
+    int w = gGame.tileSize * Renderer_ActorScale(times);
     int x = cx - w / 2;
 
     if (gSDL == NULL) return;
@@ -1265,6 +1272,13 @@ static int FallbackScale(short size)
     return size == UI_NORMAL ? 3 : 2;
 }
 
+/* Font metrics are for the 64 px tile; a layout preview at 32 or 24 px
+ * (BT_TILE) shrinks them with everything else. */
+static int TextPx(int v)
+{
+    return v * gGame.tileSize / SRC_T;
+}
+
 static short SizeIndex(short size)
 {
     return (size < 0 || size >= SDL_FONT_SIZES) ? UI_NORMAL : size;
@@ -1284,19 +1298,21 @@ short Renderer_TextWidth(const char *text, short size)
             w += kSdlFont[size][c - SDL_FONT_FIRST].adv;
         }
     }
-    return (short)w;
+    return (short)TextPx(w);
 }
 
 short Renderer_LineHeight(short size)
 {
     size = SizeIndex(size);
     if (gFontSrc == NULL) return (short)(8 * FallbackScale(size) + 8);
-    return kSdlFontLine[size];
+    return (short)TextPx(kSdlFontLine[size]);
 }
 
 static void TextRun(int x, int y, const char *text, short size,
                     const SDL_Color *c)
 {
+    int run = 0;        /* advance so far, in the font's own pixels */
+
     for (; *text != 0; text++) {
         unsigned char ch = (unsigned char)*text;
         if (ch < SDL_FONT_FIRST || ch >= SDL_FONT_FIRST + SDL_FONT_GLYPHS)
@@ -1306,13 +1322,13 @@ static void TextRun(int x, int y, const char *text, short size,
             const SDL_Rect *src = &gGlyph[size][ch - SDL_FONT_FIRST];
             if (src->w > 0 && src->h > 0) {
                 SDL_Rect dst;
-                dst.x = gOX + gShakeX + Scale(x + g->xoff);
-                dst.y = gOY + gShakeY + Scale(y + g->yoff);
+                dst.x = gOX + gShakeX + Scale(x + TextPx(run + g->xoff));
+                dst.y = gOY + gShakeY + Scale(y + TextPx(g->yoff));
                 dst.w = src->w;
                 dst.h = src->h;
                 SDL_RenderCopy(gSDL, gFontTex, src, &dst);
             }
-            x += g->adv;
+            run += g->adv;
         } else {
             int k = FallbackScale(size), row, col;
             for (row = 0; row < 8; row++) {
@@ -1343,7 +1359,8 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     w = Renderer_TextWidth(text, size);
     if (align == UI_CENTRE) x = (short)(x - w / 2);
     else if (align == UI_RIGHT) x = (short)(x - w);
-    drop = size == UI_BIG ? 4 : 2;
+    drop = TextPx(size == UI_BIG ? 4 : 2);
+    if (drop < 1) drop = 1;
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, 0, 0, 0);
         SDL_SetTextureAlphaMod(gFontTex, 170);
@@ -1351,13 +1368,14 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     TextRun(x + drop, y + drop, text, size, &black);
     if (size == UI_BIG) {
         /* titles and counts stand on pictures and the field: outline them */
-        static const signed char kX[4] = { -3, 3, 0, 0 };
-        static const signed char kY[4] = { 0, 0, -3, 3 };
+        static const signed char kX[4] = { -1, 1, 0, 0 };
+        static const signed char kY[4] = { 0, 0, -1, 1 };
+        int edge = TextPx(3) > 0 ? TextPx(3) : 1;
         int i;
 
         if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
         for (i = 0; i < 4; i++)
-            TextRun(x + kX[i], y + kY[i], text, size, &black);
+            TextRun(x + kX[i] * edge, y + kY[i] * edge, text, size, &black);
     }
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);

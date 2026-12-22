@@ -21,7 +21,7 @@ typedef struct {
 
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
-    short round, over, matchOver, referee, dance, trophy, iris;
+    short round, over, matchOver, referee, dance, trophy, iris, confetti;
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
 } Card;
 
@@ -291,6 +291,7 @@ static void CardNow(Card *now)
     now->dance = (short)Anim_DancePose();
     now->trophy = over ? (short)Anim_TrophyLift() : 0;
     now->iris = Screens_Iris();
+    now->confetti = (short)Anim_ConfettiStep();
     for (i = 0; i < MAX_PLAYERS; i++)
         now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
 }
@@ -340,56 +341,96 @@ static void CardTitle(int over, short winner)
                       UI_SMALL, UI_CENTRE, UI_DIM);
 }
 
-/* A player's line of the table, from `row` down. */
-static void CardRow(int i, short row, int winner, const Card *now)
+/* Falls behind the characters when there is a winner. */
+static void CardConfetti(void)
 {
-    short w = gGame.winWidth, ts = gGame.tileSize;
-    short room = (short)(ts * 3 / 2);       /* a character's height */
-    short y = (short)(row + (room - Renderer_LineHeight(UI_NORMAL)) / 2);
-    char name[24], score[8];
+    static const char *const kBit[4] = { "*", "+", "o", "\"" };
+    short x, y, i;
 
+    for (i = 0; Anim_Confetti(i, &x, &y); i++) {
+        Renderer_DrawText((short)((long)x * gGame.winWidth / 1000),
+                          (short)((long)y * gGame.winHeight / 1000),
+                          kBit[i % 4], i % 3 ? UI_SMALL : UI_NORMAL,
+                          UI_CENTRE, (short)(UI_P0 + (i + i / 4) % 4));
+    }
+}
+
+/* A place for each round it takes to win the match, filled by those won. */
+static void CardTrophies(int i, short cx, short y, const Card *now)
+{
+    short ts = gGame.tileSize;
+    short need = (short)(gC->mBestOf / 2 + 1);
+    short x = (short)(cx - need * ts / 2);
+    short k;
+
+    for (k = 0; k < need; k++, x = (short)(x + ts)) {
+        if (k < now->score[i])
+            Renderer_DrawIcon(x, (short)(k == now->score[i] - 1
+                                             ? y - Pixels(now->lift[i]) : y),
+                              ART_ICON_TROPHY);
+        else
+            Renderer_DrawPanelBox((short)(x + ts / 4), (short)(y + ts / 4),
+                                  (short)(ts / 2), (short)(ts / 2));
+    }
+}
+
+/* A player on their podium: the winner large, higher and dancing, the others
+ * seeing stars. */
+static void CardPlayer(int i, short cx, short top, int won, const Card *now)
+{
+    short ts = gGame.tileSize, column = (short)(gGame.winWidth / MAX_PLAYERS);
+    short small = Renderer_LineHeight(UI_SMALL);
+    short times = (short)(won ? 4 : 2);
+    short height = (short)(small + ts + ts / 6 + 8);
+    short text, bottom;
+    char name[24];
+
+    if (Renderer_ActorScale(times) == 1) {
+        /* characters at their own size: tall podiums lift them into view */
+        short lift = (short)(top - gGame.winHeight / 2);
+
+        top = (short)(top - lift);
+        height = (short)(height + lift);
+    }
+    if (won) {
+        top = (short)(top - ts / 2);
+        height = (short)(height + ts / 2);
+    }
+    text = (short)(top + ts / 6 + 3);
+    bottom = (short)(top + Renderer_ActorScale(times) * ts / 10);
     SlotName(i, name);
-    Renderer_DrawActor(gC->a[i].colour, (short)(w / 4 - ts * 5 / 4),
-                       (short)(row + ts / 2),
-                       winner == i ? now->dance
-                                   : (short)ART_POSE_STAND(DIR_DOWN));
-    Renderer_DrawText((short)(w / 4), y, name, UI_NORMAL, UI_LEFT,
+    Screens_Podium(cx, top, (short)(column - gGame.winWidth / 40), height);
+    Renderer_DrawActorBig(gC->a[i].colour, cx, bottom,
+                          won ? now->dance : (short)(ART_POSE_DEATH + 1),
+                          times);
+    Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
-    sprintf(score, "%d", now->score[i]);
-    Renderer_DrawText((short)(w * 3 / 4), (short)(y - Pixels(now->lift[i])),
-                      score, UI_NORMAL, UI_RIGHT, UI_WHITE);
-    if (winner == i && now->over)
-        Renderer_DrawIcon((short)(w * 5 / 8),
-                          (short)(row + (room - ts) / 2 -
-                                  Pixels(now->trophy)),
+    CardTrophies(i, cx, (short)(text + small), now);
+    if (won && now->over)       /* the match: a trophy drops in above */
+        Renderer_DrawIcon((short)(cx - ts / 2),
+                          (short)(bottom - ts * 3 / 2 *
+                                      Renderer_ActorScale(times) -
+                                  Pixels(now->trophy) + ts / 2),
                           ART_ICON_TROPHY);
 }
 
-/* The table of scores, and the winner large beside it: on both sides for the
- * match. */
+/* Everyone who played, side by side, on a common floor. */
 static void CardTable(short players, short winner, const Card *now)
 {
-    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
-    /* a row each, as tall as a character, so that none overlaps another */
-    short line = (short)(ts * 3 / 2 + ts / 8);
-    short top = (short)(h * 3 / 10);
-    short row = top, i, bottom;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short small = Renderer_LineHeight(UI_SMALL);
+    short column = (short)(w / MAX_PLAYERS);
+    short cx = (short)(w / 2 - (players - 1) * column / 2);
+    short top = (short)(h - small * 7 / 2 - small - gGame.tileSize * 7 / 6 -
+                        h / 40);
+    short i;
 
-    Renderer_DrawPanelBox((short)(w / 6), (short)(top - ts / 8),
-                          (short)(w * 2 / 3),
-                          (short)(line * players + ts / 8));
+    if (winner < MAX_PLAYERS) CardConfetti();
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
-        CardRow(i, row, winner, now);
-        row = (short)(row + line);
+        CardPlayer(i, cx, top, winner == i, now);
+        cx = (short)(cx + column);
     }
-    if (winner >= MAX_PLAYERS) return;
-    bottom = (short)(top + line * players / 2 + ts * 3 / 2);
-    Renderer_DrawActorBig(gC->a[winner].colour, (short)(w / 12), bottom,
-                          now->dance, 3);
-    if (now->over)
-        Renderer_DrawActorBig(gC->a[winner].colour, (short)(w - w / 12),
-                              bottom, now->dance, 3);
 }
 
 static void CardFooter(int over)
@@ -423,8 +464,8 @@ static void DrawCard(void)
     Renderer_SetShake(0, 0);
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
-    CardTitle(now.over, winner);
     CardTable(players, winner, &now);
+    CardTitle(now.over, winner);
     CardFooter(now.over);
     Screens_DrawIris();
     Renderer_EndScreenDraw();

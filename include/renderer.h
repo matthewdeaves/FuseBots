@@ -128,6 +128,8 @@ void Renderer_DrawHud(const HudState *hud);
  * that cannot scale draws it at its own size, placed the same way. */
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times);
+/* The size Renderer_DrawActorBig really draws when asked for `times`. */
+short Renderer_ActorScale(short times);
 
 #define RENDERER_IRIS_STEPS 16
 

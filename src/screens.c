@@ -85,6 +85,16 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
+void Screens_Podium(short cx, short top, short width, short height)
+{
+    short slab = (short)(gGame.tileSize / 6 + 2);
+    short base = (short)(width - width / 10);
+
+    Renderer_DrawPanelBox((short)(cx - base / 2), (short)(top + slab - 1),
+                          base, (short)(height - slab + 1));
+    Renderer_DrawPanelBox((short)(cx - width / 2), top, width, slab);
+}
+
 /* One line per finished round: what every machine must agree on. */
 static void LogResult(void)
 {

@@ -16,25 +16,25 @@
 enum { ROW_COLOUR = 0, ROW_PLAYERS, ROW_MAP, ROW_BESTOF, ROW_BOTS,
        ROW_LEVEL, ROW_READY, ROWS };
 
-#define MAX_LINES 6
 #define SEATS     MAX_PLAYERS
-#define LINE_LEN  40
+#define NAME_ROOM 16
+#define LINE_LEN  56
 
 static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
-static const char *const kLabel[ROWS] = { "Colour", "Players", "Map",
-    "Best of", "Bots", "Bot skill", "" };
+static const char *const kLabel[ROWS] = { "Colour", "At this computer",
+    "Map", "Best of", "Bots", "Bot skill", "" };
 
 typedef struct {
     short row;
-    unsigned char leader, soundOn, nlines;
+    unsigned char leader, soundOn;
     unsigned char mapId, bestOf, bots, level, ready, colour, nlocal;
-    char lines[MAX_LINES][LINE_LEN];
-    unsigned char lineColour[MAX_LINES];
     const char *status;
-    /* the characters along the bottom: who sits where and what they do */
+    char note[LINE_LEN];        /* who else is about but not seated */
+    /* the characters on their podiums: who sits where and what they do */
     unsigned char seatUsed[SEATS], seatColour[SEATS], seatReady[SEATS];
-    char seatName[SEATS][12];
+    unsigned char seatBot[SEATS];
+    char seatName[SEATS][NAME_ROOM];
     short seatPose[SEATS], seatLift[SEATS];
     short iris;
 } View;
@@ -110,20 +110,11 @@ void Lobby_Update(void)
     }
 }
 
-static void Address(char *out, unsigned long ip)
+/* The name they chose; most leave the game's own, which tells nothing. */
+static const char *PeerName(const Peer *p, const char *otherwise)
 {
-    sprintf(out, "%lu.%lu", (ip >> 8) & 255, ip & 255);
-}
-
-/* The player's own name where they have one, or the end of their address. */
-static void PeerLabel(char *out, const Peer *p)
-{
-    if (p->name[0] && strcmp(p->name, "BomberTalk") != 0) {
-        memcpy(out, p->name, NAME_LEN - 1);
-        out[NAME_LEN - 1] = '\0';
-    } else {
-        Address(out, p->ip);
-    }
+    return p->name[0] && strcmp(p->name, "BomberTalk") != 0 ? p->name
+                                                           : otherwise;
 }
 
 static void Sit(View *v, int colour, int ready, const char *name)
@@ -144,27 +135,33 @@ static void Sit(View *v, int colour, int ready, const char *name)
     v->seatUsed[i] = 1;
     v->seatColour[i] = (unsigned char)colour;
     v->seatReady[i] = (unsigned char)ready;
-    strcpy(v->seatName[i], name);
+    strncpy(v->seatName[i], name, NAME_ROOM - 1);
 }
 
 static void Seats(View *v)
 {
-    char addr[12];
     int i;
 
     Sit(v, v->colour & 3, v->ready, "You");
     if (v->nlocal == 2) Sit(v, -1, v->ready, "You 2");
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
+        const char *name;
 
         if (!p->used || !p->lobbyAt || p->version != BT_PROTOCOL_VERSION ||
             (p->phase & 0x7F) != PHASE_LOBBY)
             continue;
-        PeerLabel(addr, p);
-        Sit(v, p->colour & 3, p->ready, addr);
-        if (p->nlocal == 2) Sit(v, -1, p->ready, addr);
+        name = PeerName(p, "Network player");
+        Sit(v, p->colour & 3, p->ready, name);
+        if (p->nlocal == 2) Sit(v, -1, p->ready, name);
     }
-    for (i = 0; i < v->bots; i++) Sit(v, -1, 0, "CPU");
+    for (i = 0; i < v->bots; i++) {
+        int k;
+
+        for (k = 0; k < SEATS && v->seatUsed[k]; k++) { }
+        if (k < SEATS) v->seatBot[k] = 1;
+        Sit(v, -1, 0, "CPU");
+    }
     for (i = 0; i < SEATS; i++) {
         v->seatPose[i] = (short)Anim_SeatPose(i, v->seatUsed[i],
                                               v->seatReady[i],
@@ -172,44 +169,37 @@ static void Seats(View *v)
     }
 }
 
-/* A line per other machine; returns how many there are. */
-static int PeerLines(View *v)
+/* Another machine that has no podium: say why. Returns 0 if it has one. */
+static int Aside(View *v, const Peer *p)
 {
-    char addr[12];
-    int i, others = 0;
+    const char *what;
 
-    for (i = 0; i < MAX_PEERS && v->nlines < MAX_LINES; i++) {
-        const Peer *p = &gC->peers[i];
-        const char *state;
-
-        if (!p->used || !p->lobbyAt) continue;
-        if (p->version != BT_PROTOCOL_VERSION) state = "other version";
-        else if ((p->phase & 0x7F) == PHASE_OFF) continue;
-        else if ((p->phase & 0x7F) != PHASE_LOBBY) state = "in a match";
-        else state = p->ready ? "ready" : "choosing";
-        PeerLabel(addr, p);
-        sprintf(v->lines[v->nlines], "%s: %s", addr, state);
-        v->lineColour[v->nlines] = (unsigned char)
-            (p->version == BT_PROTOCOL_VERSION ? UI_P0 + (p->colour & 3)
-                                               : UI_WARN);
-        v->nlines++;
-        others++;
-    }
-    return others;
+    if (p->version != BT_PROTOCOL_VERSION) what = "has another version";
+    else if ((p->phase & 0x7F) == PHASE_LOBBY) return 0;
+    else what = "is in a match";
+    sprintf(v->note, "%s %s", PeerName(p, "A player on the network"), what);
+    return 1;
 }
 
-/* Alone, the panel says how the others get here. */
-static void JoinLines(View *v)
+/* The line under the status: someone not seated, or, alone, how others
+ * get here. */
+static int Others(View *v)
 {
-    static const char *const kJoin[5] = { "To play together,",
-        "start BomberTalk on", "another computer on",
-        "this network. It", "shows up here." };
-    int i;
+    int i, others = 0;
 
-    for (i = 0; i < 5 && v->nlines < MAX_LINES; i++) {
-        strcpy(v->lines[v->nlines], kJoin[i]);
-        v->lineColour[v->nlines++] = UI_WHITE;
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+
+        if (!p->used || !p->lobbyAt) continue;
+        if (p->version == BT_PROTOCOL_VERSION &&
+            (p->phase & 0x7F) == PHASE_OFF)
+            continue;
+        others++;
+        if (!v->note[0]) Aside(v, p);
     }
+    if (!others)
+        strcpy(v->note, "Start BomberTalk on another computer to play them");
+    return others;
 }
 
 static const char *Status(int others)
@@ -246,13 +236,7 @@ static void Gather(View *v)
     v->ready = gC->ready;
     v->colour = gC->colour;
     v->nlocal = gC->nlocal;
-
-    sprintf(v->lines[0], "You: %s%s", gC->nlocal == 2 ? "2 players" :
-            kColour[gC->colour], gC->ready ? " - ready" : "");
-    v->lineColour[0] = (unsigned char)(UI_P0 + gC->colour);
-    v->nlines = 1;
-    others = PeerLines(v);
-    if (!others) JoinLines(v);
+    others = Others(v);
     Seats(v);
     v->iris = Screens_Iris();
     v->status = Status(others);
@@ -271,7 +255,9 @@ static void Value(const View *v, int row, char *out)
 {
     switch (row) {
     case ROW_COLOUR:  strcpy(out, kColour[v->colour & 3]); break;
-    case ROW_PLAYERS: sprintf(out, "%d here", v->nlocal); break;
+    case ROW_PLAYERS:
+        strcpy(out, v->nlocal == 2 ? "2 players" : "1 player");
+        break;
     case ROW_MAP:     strcpy(out, Map_Name(v->mapId)); break;
     case ROW_BESTOF:  sprintf(out, "%d", v->bestOf); break;
     case ROW_BOTS:    sprintf(out, "%d", v->bots); break;
@@ -288,96 +274,118 @@ static void Backing(short y, short textW, short h)
     Renderer_DrawPanelBox((short)((gGame.winWidth - w) / 2), y, w, h);
 }
 
-/* The choices, in a panel on the left. */
-static void DrawOptions(const View *v, short left, short width, short top,
-                        short line)
+/* One choice: its label from `left`, its value up to `right`. */
+static void DrawOption(const View *v, int row, short left, short right,
+                       short y)
 {
-    short margin = (short)(gGame.winWidth / 20);
-    short y, i, colour;
+    short pad = (short)(gGame.winWidth / 40);
+    short colour = (short)(row == v->row ? UI_ACCENT :
+                           !v->leader && row >= ROW_MAP && row <= ROW_LEVEL
+                               ? UI_DIM : UI_WHITE);
     char value[24];
 
-    for (i = 0; i < ROWS; i++) {
-        y = (short)(top + i * line);
-        colour = (short)(i == v->row ? UI_ACCENT :
-                         !v->leader && i >= ROW_MAP && i <= ROW_LEVEL
-                             ? UI_DIM : UI_WHITE);
-        if (i == v->row)
-            Renderer_DrawText((short)(left + margin / 4), y, ">", UI_NORMAL,
-                              UI_LEFT, colour);
-        Value(v, i, value);
-        Renderer_DrawText((short)(left + margin * 3 / 4), y,
-                          i == ROW_READY ? value : kLabel[i], UI_NORMAL,
+    Value(v, row, value);
+    if (row == v->row)
+        Renderer_DrawText((short)(left + pad / 3), y, ">", UI_NORMAL,
                           UI_LEFT, colour);
-        if (i != ROW_READY)
-            Renderer_DrawText((short)(left + width - margin / 3), y, value,
-                              UI_NORMAL, UI_RIGHT, colour);
-    }
+    Renderer_DrawText((short)(left + pad), y, kLabel[row], UI_NORMAL,
+                      UI_LEFT, colour);
+    Renderer_DrawText((short)(right - pad / 2), y, value, UI_NORMAL,
+                      UI_RIGHT, colour);
 }
 
-/* Who is here, in the panel on the right. */
-static void DrawRoster(const View *v, short right, short width, short top,
-                       short line)
+/* The choices in two columns, read down then across, and Ready under them. */
+static void DrawOptions(const View *v, short top, short line)
 {
-    short i;
+    short w = gGame.winWidth, margin = (short)(w / 32);
+    short half = (short)(w / 2 - margin);
+    short i, left;
+    char value[24];
 
-    Renderer_DrawText((short)(right + width / 2), top, "Players", UI_NORMAL,
-                      UI_CENTRE, UI_DIM);
-    for (i = 0; i < v->nlines; i++) {
-        Renderer_DrawText((short)(right + gGame.winWidth / 60),
-                          (short)(top + (i + 1) * line), v->lines[i],
-                          UI_SMALL, UI_LEFT, v->lineColour[i]);
+    Renderer_DrawPanelBox(margin, (short)(top - gGame.winHeight / 104),
+                          (short)(half * 2),
+                          (short)(line * 4 + gGame.winHeight / 52));
+    for (i = 0; i < ROW_READY; i++) {
+        left = (short)(i < 3 ? margin : w / 2);
+        DrawOption(v, i, left, (short)(left + half),
+                   (short)(top + i % 3 * line));
+    }
+    Value(v, ROW_READY, value);
+    if (v->row == ROW_READY) {
+        char marked[32];
+
+        sprintf(marked, "> %s <", value);
+        Renderer_DrawText((short)(w / 2), (short)(top + 3 * line), marked,
+                          UI_NORMAL, UI_CENTRE, UI_ACCENT);
+    } else {
+        Renderer_DrawText((short)(w / 2), (short)(top + 3 * line), value,
+                          UI_NORMAL, UI_CENTRE, UI_WHITE);
     }
 }
 
-/* The players along the bottom, inside the field's width: some renderers
- * clip there. */
-static void DrawSeats(View *v)
+/* A seat: the podium, and on it the player, their name and whether they are
+ * ready. An empty one says so. */
+static void DrawSeat(View *v, int i, short top, short height)
 {
-    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
-    short floor = (short)(h * 4 / 5);       /* where their feet are */
-    short y = (short)(floor + h / 100);
-    short i, cx;
+    short w = gGame.winWidth, ts = gGame.tileSize;
+    short column = (short)(w / SEATS);
+    short cx = (short)(column * i + column / 2);
+    short text = (short)(top + ts / 6 + 3);
+    short colour = (short)(UI_P0 + v->seatColour[i]);
+    const char *state = v->seatBot[i] ? "Computer" :
+                        v->seatReady[i] ? "Ready!" : "choosing";
 
-    for (i = 0; i < SEATS; i++) {
-        if (v->seatPose[i] < 0) continue;
-        cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
-        Fit(v->seatName[i], (short)(w / 7 - ts / 4));
-        Renderer_DrawActorBig(v->seatColour[i], cx,
-                              (short)(floor -
-                                      (long)v->seatLift[i] * ts * 2 / UNIT),
-                              v->seatPose[i], 2);
-        Renderer_DrawPanelBox((short)(cx - w / 14 + 2), (short)(y - 2),
-                              (short)(w / 7 - 4),
-                              (short)(Renderer_LineHeight(UI_SMALL) + 4));
-        Renderer_DrawText(cx, y, v->seatName[i], UI_SMALL, UI_CENTRE,
-                          (short)(UI_P0 + v->seatColour[i]));
+    Screens_Podium(cx, top, (short)(column - w / 40), height);
+    if (v->seatPose[i] < 0) {
+        Renderer_DrawText(cx, text, "Free seat", UI_SMALL, UI_CENTRE, UI_DIM);
+        return;
     }
+    Renderer_DrawActorBig(v->seatColour[i], cx,
+                          (short)(top + ts * 3 / 8 -
+                                  (long)v->seatLift[i] * ts * 3 / UNIT),
+                          v->seatPose[i], 4);
+    Fit(v->seatName[i], (short)(column - w / 20));
+    Renderer_DrawText(cx, text, v->seatName[i], UI_SMALL, UI_CENTRE, colour);
+    Renderer_DrawText(cx, (short)(text + Renderer_LineHeight(UI_SMALL)),
+                      state, UI_SMALL, UI_CENTRE,
+                      (short)(v->seatReady[i] ? UI_ACCENT : UI_DIM));
+    if (v->seatReady[i])
+        Renderer_DrawIcon((short)(cx + column / 2 - ts - w / 80),
+                          (short)(top - ts), ART_ICON_READY);
 }
 
-/* What happens next, and the keys. */
-static void DrawFooter(const View *v)
+/* What happens next, who else is about, and the keys. */
+static void DrawFooter(const View *v, short y)
 {
     short small = Renderer_LineHeight(UI_SMALL);
-    short y = (short)(gGame.winHeight - small * 2 - gGame.winHeight / 104);
+    short mid = (short)(gGame.winWidth / 2);
     const char *hint = v->soundOn ? "Return: ready  Esc: back  M: mute"
                                   : "Return: ready  Esc: back  M: sound";
-    short widest = Renderer_TextWidth(hint, UI_SMALL);
+    const char *line[3];
+    short widest = 0, i, n = 0;
 
-    if (Renderer_TextWidth(v->status, UI_SMALL) > widest)
-        widest = Renderer_TextWidth(v->status, UI_SMALL);
-    Backing((short)(y - 3), widest, (short)(small * 2 + 6));
-    Renderer_DrawText((short)(gGame.winWidth / 2), y, v->status, UI_SMALL,
-                      UI_CENTRE, UI_WHITE);
-    Renderer_DrawText((short)(gGame.winWidth / 2), (short)(y + small), hint,
-                      UI_SMALL, UI_CENTRE, UI_DIM);
+    line[n++] = v->status;
+    if (v->note[0]) line[n++] = v->note;
+    line[n++] = hint;
+    for (i = 0; i < n; i++) {
+        short width = Renderer_TextWidth(line[i], UI_SMALL);
+
+        if (width > widest) widest = width;
+    }
+    Backing((short)(y - 3), widest, (short)(small * n + 6));
+    for (i = 0; i < n; i++) {
+        Renderer_DrawText(mid, (short)(y + small * i), line[i], UI_SMALL,
+                          UI_CENTRE,
+                          (short)(i == n - 1 ? UI_DIM : UI_WHITE));
+    }
 }
 
-/* The options on the left, who is here on the right, equally wide. */
+/* The players on their podiums, the choices under them. */
 void Lobby_Draw(void)
 {
     View v;
     short w = gGame.winWidth, h = gGame.winHeight;
-    short margin, line, top, width, left, right;
+    short small, line, footer, options, podium, height, i;
 
     Gather(&v);
     /* Gather() clears it first, so the padding compares equal too */
@@ -386,27 +394,28 @@ void Lobby_Draw(void)
     memcpy(&gShown, &v, sizeof(v));
     gDirty = FALSE;
 
-    margin = (short)(w / 20);
+    /* laid out from the bottom: the characters get what is left */
+    small = Renderer_LineHeight(UI_SMALL);
     line = (short)(Renderer_LineHeight(UI_NORMAL) + h / 104);
-    top = (short)(Renderer_LineHeight(UI_BIG) + h / 26);
-    width = (short)(w / 2 - margin * 3 / 4);
-    left = (short)(margin / 2);
-    right = (short)(w - margin / 2 - width);
+    footer = (short)(h - small * 3 - h / 104);
+    options = (short)(footer - line * 4 - h / 52);
+    height = (short)(small * 2 + gGame.tileSize / 6 + 8);
+    podium = (short)(options - height - h / 60);
+    if (Renderer_ActorScale(4) == 1) {
+        /* characters at their own size: tall podiums lift them into view */
+        podium = (short)(h * 2 / 5);
+        height = (short)(options - podium - h / 60);
+    }
 
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     Backing((short)(h / 104), Renderer_TextWidth("Lobby", UI_BIG),
             Renderer_LineHeight(UI_BIG));
-    Renderer_DrawText((short)(w / 2), (short)(h / 52), "Lobby", UI_BIG,
+    Renderer_DrawText((short)(w / 2), (short)(h / 104), "Lobby", UI_BIG,
                       UI_CENTRE, UI_ACCENT);
-    Renderer_DrawPanelBox(left, (short)(top - h / 70), width,
-                          (short)(line * ROWS + h / 35));
-    Renderer_DrawPanelBox(right, (short)(top - h / 70), width,
-                          (short)(line * ROWS + h / 35));
-    DrawOptions(&v, left, width, top, line);
-    DrawRoster(&v, right, width, top, line);
-    DrawSeats(&v);
-    DrawFooter(&v);
+    for (i = 0; i < SEATS; i++) DrawSeat(&v, i, podium, height);
+    DrawOptions(&v, options, line);
+    DrawFooter(&v, footer);
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }

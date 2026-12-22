@@ -19,6 +19,7 @@
  *   BT_PEERS        0..3 pretend machines in the lobby and the match
  *   BT_LOCAL        2 for two players at this machine
  *   BT_THEME        0..2, for stage
+ *   BT_TILE         32 or 24: the window and layout of the classic builds
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
  *   BT_SHOT_SERIES  capture this many numbered frames, out-0001.bmp and on
  *   BT_SHOT_EVERY   frames between two of them (default 3)
@@ -311,6 +312,18 @@ static int Live(const char *path, const char *screen, int frames, int *done)
     Screens_Draw();
     *done = last;
     return TRUE;
+}
+
+void Shot_Sizes(void)
+{
+    int tile = getenv("BT_SCREENSHOT") != NULL ? Number("BT_TILE", 64) : 64;
+
+    gGame.tileSize = (short)(tile == 24 || tile == 32 ? tile : 64);
+    gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
+    gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
+    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
+    gGame.winHeight = gGame.playHeight;
+    if (tile == 24) gGame.winWidth = ART_SE_WIN_W;
 }
 
 int Shot_Frame(int *done)
