@@ -615,6 +615,8 @@ void Round_Grant(int slot, int col, int row, int shields)
     if (slot < 0 || slot >= MAX_PLAYERS || !InMap(col, row)) return;
     a = &gC->a[slot];
     type = PowerupAt(col, row);
+    /* a SYNC may have told me of this pickup already: count it once */
+    if (MASK_GET(gC->taken, row * MAP_COLS + col)) type = PW_NONE;
     MASK_SET(gC->taken, row * MAP_COLS + col);
     if (type == PW_FLAME) Raise(&a->range, RANGE_MAX);
     else if (type == PW_BOMB) Raise(&a->bombsMax, BOMBS_MAX);
