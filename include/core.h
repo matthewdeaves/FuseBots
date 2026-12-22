@@ -153,6 +153,7 @@ typedef struct {
     /* match */
     unsigned char phase, watching, matchRound, mBestOf, mMap, mBotLevel;
     unsigned short round;        /* unique per round, on every message */
+    unsigned short highRound;    /* highest heard of; new rounds go above */
     unsigned long seed;
     unsigned long order[MAX_PLAYERS];  /* member machines, referee order */
     unsigned char nOrder, refIdx;

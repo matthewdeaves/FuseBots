@@ -58,9 +58,13 @@ static Snap snap[ROUNDS_MAX][MAXM];
 static unsigned short firstRound;
 static unsigned long seedNow;
 
+/* a cut link between two live machines, and a crashed one coming back */
+static long partAt, healAt, backAt;
+static int partA, partB, partSilent, back, partitioned;
+
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched;
 
 static int Rnd(int n)
 {
@@ -239,10 +243,78 @@ static void Differs(const char *what, int round, int i, int j)
                seedNow, round, i, j, what);
 }
 
+static void Invariants(void);
+
+/* Drop what is on the way between two machines. */
+static void Unplug(int a, int b)
+{
+    int k;
+
+    for (k = 0; k < nq; k++) {
+        if ((queue[k].src == a && queue[k].dst == b) ||
+            (queue[k].src == b && queue[k].dst == a))
+            queue[k--] = queue[--nq];
+    }
+    linked[a][b] = linked[b][a] = 0;
+}
+
+static void Partition(void)
+{
+    if (!alive[partA] || !alive[partB] || !linked[partA][partB]) return;
+    tPart++;
+    partitioned = 1;
+    Unplug(partA, partB);
+    if (partSilent) return;          /* liveness has to find out */
+    Use(partA);
+    Session_PeerDown(Ip(partB));
+    Use(partB);
+    Session_PeerDown(Ip(partA));
+}
+
+static void Heal(void)
+{
+    if (!partitioned || !alive[partA] || !alive[partB]) return;
+    tHeal++;
+    Connect(partA, partB);
+}
+
+static void Restart(int i)
+{
+    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+    int d, k;
+
+    tBack++;
+    for (d = 0; d < nm; d++) {
+        if (d == i) continue;
+        if (linked[i][d]) {
+            /* the old connection: noticed by now, or replaced unnoticed */
+            Unplug(i, d);
+            if (alive[d] && Rnd(2)) {
+                Use(d);
+                Session_PeerDown(Ip(i));
+            }
+        }
+    }
+    for (k = 0; k < nq; k++) {
+        if (queue[k].src == i || queue[k].dst == i) queue[k--] = queue[--nq];
+    }
+    for (k = 0; k < ROUNDS_MAX; k++) snap[k][i].seen = 0;
+    Use(i);
+    memset(gC, 0, sizeof(*gC));
+    Session_Init(Ip(i), names[i], Rnd(4), seedNow ^ 0x77UL);
+    gC->now = t_now + offset[i];
+    gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
+    gC->autopilot = 1;
+    failAt[i] = NEVER;
+    Join(i);
+}
+
 static void Compare(void)
 {
     int r, i, j;
 
+    /* two halves cannot agree; all that is asked of them is to end well */
+    if (partitioned) return;
     for (r = 0; r < ROUNDS_MAX; r++) {
         const Snap *a = 0;
         int k, first = -1;
@@ -279,6 +351,7 @@ static int Finished(void)
 {
     int i, n = 0;
 
+    if (back >= 0 && t_now <= backAt) return 0;
     for (i = 0; i < nm; i++) {
         if (!alive[i]) continue;
         n++;
@@ -287,9 +360,71 @@ static int Finished(void)
     return n > 0;
 }
 
+/* After trouble, everyone who is left must be able to play together again. */
+static void Regroup(void)
+{
+    int i, j;
+
+    tRegroup++;
+    partitioned = 0;
+    partAt = healAt = leaveAt = NEVER;
+    memset(snap, 0, sizeof(snap));
+    firstRound = 0;
+    for (i = 0; i < nm; i++) {
+        failAt[i] = joinAt[i] = NEVER;
+        if (!alive[i]) continue;
+        for (j = i + 1; j < nm; j++) {
+            if (alive[j] && !linked[i][j]) Connect(i, j);
+        }
+        Use(i);
+        Session_EnterLobby();          /* those who had gone to the menu */
+        readyAt[i] = t_now + 200 + Rnd(100);
+    }
+}
+
+/* Every machine still running has a seat in the new match, if seats allow. */
+static void CheckSeats(void)
+{
+    int i, j, k, want = 0;
+
+    for (i = 0; i < nm; i++) {
+        if (alive[i]) want += cores[i].nlocal;
+    }
+    if (want > MAX_PLAYERS) return;
+    for (i = 0; i < nm; i++) {
+        if (!alive[i]) continue;
+        for (j = 0; j < nm; j++) {
+            int has = 0;
+            if (!alive[j]) continue;
+            for (k = 0; k < MAX_PLAYERS; k++) {
+                if (cores[i].a[k].kind != KIND_NONE &&
+                    cores[i].a[k].ip == Ip(j)) has = 1;
+            }
+            if (!has) {
+                int m;
+                g_fails++;
+                for (m = 0; m < nm; m++)
+                    printf("  [%d alive %d phase %d round %u watch %d n %d nl %d "
+                           "slots %lu %lu %lu %lu kinds %d%d%d%d]\n", m,
+                           alive[m], cores[m].phase, cores[m].round,
+                           cores[m].watching, cores[m].nOrder, cores[m].nlocal,
+                           cores[m].a[0].ip & 255, cores[m].a[1].ip & 255,
+                           cores[m].a[2].ip & 255, cores[m].a[3].ip & 255,
+                           cores[m].a[0].kind, cores[m].a[1].kind,
+                           cores[m].a[2].kind, cores[m].a[3].kind);
+                printf("  FAIL: seed %lu regroup: machine %d has no seat for "
+                       "%d\n", seedNow, i, j);
+                return;
+            }
+        }
+    }
+}
+
 static void RunMatch(unsigned long seed)
 {
-    int i, j, started = 0, late = -1, latePlayed = 0;
+    int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
+    int regroup = 0, seated = 0;
+    long limit;
     int bots, bestOf, map, level, slow;
 
     seedNow = seed;
@@ -312,8 +447,20 @@ static void RunMatch(unsigned long seed)
     leaveAt = NEVER;
     leaver = -1;
 
+    partitioned = 0;
+    partAt = healAt = backAt = NEVER;
+    back = -1;
+
+    /* all of them: nothing may carry over from the seed before */
+    for (i = 0; i < MAXM; i++) {
+        joinAt[i] = failAt[i] = readyAt[i] = NEVER;
+        failSilent[i] = alive[i] = 0;
+    }
+
     for (i = 0; i < nm; i++) {
-        period[i] = 1 + (slow ? Rnd(8) : Rnd(3));
+        /* one in three is an SE (24 px tiles): slow frames, last to referee.
+         * The rules have no tile size in them; positions are in units. */
+        period[i] = Rnd(3) == 0 ? 6 + Rnd(5) : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
@@ -336,9 +483,26 @@ static void RunMatch(unsigned long seed)
         leaveAt = t_now + 100 + Rnd(2000);
     }
 
+    if (failAt[0] != NEVER || failAt[1] != NEVER || failAt[2] != NEVER ||
+        failAt[3] != NEVER) {
+        for (i = 0; i < nm; i++) {
+            if (failAt[i] != NEVER && Rnd(2)) {
+                back = i;
+                backAt = failAt[i] + 20 + Rnd(Rnd(2) ? 200 : 2000);
+            }
+        }
+    } else if (Rnd(3) == 0) {
+        partA = Rnd(nm);
+        partB = (partA + 1 + Rnd(nm - 1)) % nm;
+        partAt = t_now + 100 + Rnd(3000);
+        partSilent = Rnd(2);
+        if (Rnd(2)) healAt = partAt + 30 + Rnd(Rnd(2) ? 400 : 3000);
+    }
+
     for (i = 0; i < nm; i++) {
         Use(i);
-        Session_Init(Ip(i), "m", Rnd(4), seed + (unsigned long)i);
+        Session_Init(Ip(i), "m", period[i] >= 6 ? 0 : 1 + Rnd(3),
+                     seed + (unsigned long)i);
         gC->now = t_now + offset[i];
         gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
         /* now and then a player who only mashes keys */
@@ -362,7 +526,8 @@ static void RunMatch(unsigned long seed)
     }
     firstRound = 1;
 
-    for (; t_now < 1000 + MATCH_LIMIT; t_now++) {
+    limit = 1000 + MATCH_LIMIT;
+    for (; t_now < limit; t_now++) {
         for (i = 0; i < nm; i++) {
             if (!alive[i] && joinAt[i] == t_now) Join(i);
             if (alive[i] && failAt[i] == t_now) {
@@ -375,6 +540,9 @@ static void RunMatch(unsigned long seed)
                 Crash(i);
             }
         }
+        if (t_now == partAt) Partition();
+        if (t_now == healAt) Heal();
+        if (back >= 0 && t_now == backAt && !alive[back]) Restart(back);
         if (leaver >= 0 && t_now >= leaveAt && alive[leaver]) {
             Use(leaver);
             if (gC->phase >= PHASE_WAIT) {
@@ -408,17 +576,52 @@ static void RunMatch(unsigned long seed)
                 Rnd(200) == 0)
                 Session_Continue();
             gC->events = 0;
-            if (gC->phase >= PHASE_WAIT) started = 1;
+            if (gC->phase >= PHASE_WAIT) {
+                started = 1;
+                if (!firstRound) firstRound = gC->round;
+            }
             Record(i);
+            if (partitioned || back >= 0) Invariants();
+            if (i == late && gC->watching && !lateWatched) {
+                lateWatched = 1;
+                tWatched++;
+            }
             if (i == late && gC->phase >= PHASE_WAIT && !gC->watching)
                 latePlayed = 1;
         }
-        if (started && (t_now & 63) == 0 && Finished()) break;
+        if (regroup && started && !seated) {
+            /* once every machine has the new roster */
+            for (i = 0; i < nm; i++) {
+                if (alive[i] && cores[i].phase < PHASE_PLAY) break;
+            }
+            if (i == nm) {
+                seated = 1;
+                CheckSeats();
+            }
+        }
+        if (started && (t_now & 63) == 0 && Finished()) {
+            if (regroup || !(partitioned || back >= 0 || leaver >= 0)) break;
+            Compare();
+            regroup = 1;
+            started = 0;
+            back = -1;
+            limit = t_now + MATCH_LIMIT;
+            Regroup();
+        }
     }
     tMatches++;
     tLatePlayed += latePlayed;
     CHECK(started, "match started");
-    if (t_now >= 1000 + MATCH_LIMIT) {
+    if (regroup && !seated && t_now < limit) {
+        g_fails++;
+        printf("  FAIL: seed %lu regroup:", seed);
+        for (i = 0; i < nm; i++)
+            printf(" [alive %d phase %d round %u ref %d watch %d n %d ready %d]",
+                   alive[i], cores[i].phase, cores[i].round, cores[i].refIdx,
+                   cores[i].watching, cores[i].nOrder, cores[i].ready);
+        printf(" part %d back %d late %d\n", partitioned, back, late);
+    }
+    if (t_now >= limit) {
         g_fails++;
         printf("  FAIL: seed %lu did not finish:", seed);
         for (i = 0; i < nm; i++)
@@ -568,6 +771,10 @@ int main(void)
     printf("  %ld crashes (%ld silent, %ld of the referee), %ld walk-outs, "
            "%ld late joins (%ld then played)\n",
            tCrash, tSilent, tTakeover, tLeave, tLate, tLatePlayed);
+    printf("  %ld links cut (%ld healed), %ld machines came back\n",
+           tPart, tHeal, tBack);
+    printf("  %ld late joiners watched a round first\n", tWatched);
+    printf("  %ld second matches with everyone left after trouble\n", tRegroup);
     Fuzz(fuzz);
     printf("  %ld fuzzed messages\n", fuzz);
     return TEST_RESULT();

@@ -153,13 +153,23 @@ static void DestroyedMask(unsigned char *mask)
     }
 }
 
+/* The referee's word on the blocks, both ways: a referee that crashed may
+ * have told some of us about a blast its successor never heard of. Safe
+ * because the mask arrives on the same stream as its blasts, in order. */
 static void ApplyDestroyed(const unsigned char *mask)
 {
     int c, r;
 
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (MASK_GET(mask, r * MAP_COLS + c)) Round_Destroy(c, r);
+            if (MASK_GET(mask, r * MAP_COLS + c)) {
+                Round_Destroy(c, r);
+            } else if (Map_HasBlock(gC->mMap, c, r) &&
+                       gC->map.tiles[r][c] == TILE_FLOOR) {
+                gC->map.tiles[r][c] = TILE_BLOCK;
+                gC->crumbleT[r][c] = 0;
+                gC->bombSeq++;
+            }
         }
     }
 }
@@ -187,6 +197,11 @@ static void ApplyDead(unsigned char mask)
 
 /* ---- Outgoing ---- */
 
+static unsigned short HighRound(void)
+{
+    return (short)(gC->highRound - gC->round) > 0 ? gC->highRound : gC->round;
+}
+
 static void PutLobby(unsigned char *m, unsigned long yourIp)
 {
     m[0] = BT_PROTOCOL_VERSION;
@@ -200,7 +215,7 @@ static void PutLobby(unsigned char *m, unsigned long yourIp)
     m[8] = gC->bots;
     m[9] = gC->botLevel;
     NetWire_PutU32(m + 10, yourIp);
-    NetWire_PutU16(m + 14, gC->round);
+    NetWire_PutU16(m + 14, HighRound());
 }
 
 static void SendLobby(void)
@@ -473,7 +488,7 @@ static int HasSeat(const Seat *s, unsigned long ip)
 
 static unsigned short NextRound(void)
 {
-    unsigned short r = gC->round;
+    unsigned short r = HighRound();
     r++;
     return (unsigned short)(r ? r : 1);
 }
@@ -649,10 +664,11 @@ static void OnLobby(Peer *p, const unsigned char *m)
     mine = NetWire_GetU32(m + 10);
     if (mine && !InMatch() && (gC->myIp >> 24) == 127 && mine != p->ip)
         gC->myIp = mine;
-    /* remember the highest round number seen, so new rounds are new */
-    if (!InMatch() &&
-        (short)(NetWire_GetU16(m + 14) - gC->round) > 0)
-        gC->round = NetWire_GetU16(m + 14);
+    /* Remember the highest round number heard, so new rounds are new. Not
+     * in gC->round: this datagram can overtake the START of that very round,
+     * which would then look old. */
+    if ((short)(NetWire_GetU16(m + 14) - HighRound()) > 0)
+        gC->highRound = NetWire_GetU16(m + 14);
 }
 
 static int ValidStart(const unsigned char *m)
@@ -692,7 +708,10 @@ static void OnStart(unsigned long ip, const unsigned char *m)
         /* FromReferee may have dropped a stale watch */
         if (!InMatch()) return;
     } else {
-        if (gC->leftRound && round == (unsigned short)(gC->leftRound + 1)) {
+        /* the referee may not have heard that I walked out; but if I have
+         * readied up again since, its START is one I want */
+        if (gC->leftRound && !gC->ready &&
+            round == (unsigned short)(gC->leftRound + 1)) {
             SendRound(MSG_LEAVE, round);
             return;
         }
