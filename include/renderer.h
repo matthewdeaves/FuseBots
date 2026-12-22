@@ -48,6 +48,11 @@ void Renderer_MarkDirty(short col, short row);
  */
 void Renderer_BeginScreenDraw(void);
 void Renderer_EndScreenDraw(void);
+typedef struct { short left, top, right, bottom; } UiRect;
+/* Redraw only these parts of the screen already shown. FALSE: it cannot, so
+ * use Renderer_BeginScreenDraw. After TRUE, draw the screen as usual (it is
+ * clipped to the rects) and finish with Renderer_EndScreenDraw. */
+int Renderer_BeginScreenPatch(const UiRect *rects, short count);
 
 /* FPS overlay -- draws directly on window */
 void Renderer_DrawFPS(short fps);
@@ -65,6 +70,8 @@ void Renderer_DrawFPS(short fps);
 void Renderer_SetTheme(short theme);
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose);
 void Renderer_DrawBombFrame(short col, short row, short frame);
+/* The lower part of a bomb, drawn over the player standing on it. */
+void Renderer_DrawBombOver(short col, short row, short frame);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);

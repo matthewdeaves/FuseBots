@@ -1204,6 +1204,12 @@ void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
                        (short)ART_POSE_WALK(facing, frame));
 }
 
+/* not done on this tier: the bomb stays under the player */
+void Renderer_DrawBombOver(short col, short row, short frame)
+{
+    (void)col; (void)row; (void)frame;
+}
+
 void Renderer_DrawBombFrame(short col, short row, short frame)
 {
     int ts = gGame.tileSize;
@@ -1851,6 +1857,13 @@ void Renderer_BeginScreenDraw(void)
         MacShim_SetTarget(gOverlay);
         MacShim_TakeDirty();
     }
+}
+
+/* the whole screen costs little here */
+int Renderer_BeginScreenPatch(const UiRect *rects, short count)
+{
+    (void)rects; (void)count;
+    return 0;
 }
 
 void Renderer_EndScreenDraw(void)

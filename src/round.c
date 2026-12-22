@@ -540,39 +540,31 @@ static void RefereeBlasts(void)
  * not rolled: every round hides the same small number (below). */
 static const unsigned char kDrop[PW_GHOST] = { 12, 12, 7, 0, 3, 3 };
 
-/* The n-th crate of the map (reading order), as a cell number. */
-static short CrateCell(int n)
-{
-    int c, r;
-
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) && n-- == 0)
-                return (short)(r * MAP_COLS + c);
-        }
-    }
-    return -1;
-}
-
 /* Which crates hold this round's shields: one for a duel, two for more.
  * From the seed, the map and the roster, so every machine agrees. */
 void Round_PlaceShields(void)
 {
-    int i, players = 0, crates = 0, first, second;
+    static unsigned char crate[MAP_CELLS];  /* cells, in reading order */
+    int i, c, r, players = 0, crates = 0, first, second;
     unsigned long h = (gC->seed * 2246822519UL) & 0xFFFFFFFFUL;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind != KIND_NONE) players++;
     }
-    while (CrateCell(crates) >= 0) crates++;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(gC->mMap, c, r))
+                crate[crates++] = (unsigned char)(r * MAP_COLS + c);
+        }
+    }
     gC->shieldAt[0] = gC->shieldAt[1] = -1;
     if (!crates) return;
     first = (int)((h >> 16) % (unsigned long)crates);
-    gC->shieldAt[0] = CrateCell(first);
+    gC->shieldAt[0] = crate[first];
     if (players <= 2 || crates < 2) return;
     second = (first + 1 +
               (int)((h & 0xFFFF) % (unsigned long)(crates - 1))) % crates;
-    gC->shieldAt[1] = CrateCell(second);
+    gC->shieldAt[1] = crate[second];
 }
 
 static int PowerupAt(int col, int row)

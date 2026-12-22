@@ -377,7 +377,6 @@ void Session_EndRound(int winner)
     SendEnd(0);
 }
 
-/* Take over a round: from a START, mine or the referee's. */
 /* A new round: five seconds of silence count from here, as for the referee.
  * Otherwise a run of lost LOBBYs before START drops a live member at once. */
 static void FreshenMembers(void)
@@ -390,6 +389,7 @@ static void FreshenMembers(void)
     }
 }
 
+/* Take over a round: from a START, mine or the referee's. */
 static void ApplyStart(const unsigned char *m)
 {
     int i, j, mine = 0;

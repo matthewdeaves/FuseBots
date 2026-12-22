@@ -31,6 +31,7 @@ static short gTheme;
 static int gFull;                /* redraw the whole field */
 static Card gCard;
 static int gCardShown;
+#define PIECES_MAX 30          /* confetti pieces tracked for redrawing */
 
 void Game_Init(void)
 {
@@ -140,8 +141,7 @@ static void UpdateHud(void)
         s->range = a->range;
         s->speed = a->speed;
         s->marks = Marks(i);
-        /* only the 64 px panel draws it: spare the others the redraw */
-        if (gGame.tileSize == 64) s->pop = Pixels((short)Anim_HudPop(i));
+        s->pop = Pixels((short)Anim_HudPop(i));
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
@@ -238,6 +238,23 @@ static void DrawThings(void)
     }
 }
 
+/* A player hides the bomb underfoot: put its lower part back in front. */
+static void DrawBombUnder(const Sprite *s)
+{
+    short ts = gGame.tileSize;
+    int i;
+
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        short dx = (short)(s->px - b->col * ts);
+        short dy = (short)(s->py - b->row * ts);
+
+        if (b->on && dx < ts / 2 && dx > -ts / 2 && dy < ts / 2 &&
+            dy > -ts / 2)
+            Renderer_DrawBombOver(b->col, b->row, (short)Anim_BombFrame(b));
+    }
+}
+
 /* Back to front. */
 static void DrawPlayers(void)
 {
@@ -259,6 +276,7 @@ static void DrawPlayers(void)
         if (Anim_Blink(gC, order[i]))
             Renderer_DrawActorBlink(s->colour, s->px, s->py, s->pose);
         else Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
+        DrawBombUnder(s);
         if (shield >= 0) Renderer_DrawShield(s->px, s->py, (short)shield);
     }
 }
@@ -490,19 +508,107 @@ static void CardFooter(int over)
                       "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
 }
 
+/* Where the confetti is now; -1 if there is too much to track. */
+static short PieceRects(UiRect *out)
+{
+    short x, y, turn, i, unit = (short)(gGame.tileSize / 8);
+
+    for (i = 0; Anim_Confetti(i, &x, &y, &turn); i++) {
+        if (i == PIECES_MAX) return -1;
+        x = (short)((long)x * gGame.winWidth / 1000);
+        y = (short)((long)y * gGame.winHeight / 1000);
+        /* the largest slip CardConfetti draws there */
+        out[i].left = (short)(x - unit - 1);
+        out[i].right = (short)(x + unit + 1);
+        out[i].top = y;
+        out[i].bottom = (short)(y + unit * 3);
+    }
+    return i;
+}
+
+/* A player's column of the card, from the dancing winner's head down. */
+static void ColumnRect(short i, short players, UiRect *out)
+{
+    short column = (short)(gGame.winWidth / MAX_PLAYERS);
+    short left = (short)(gGame.winWidth / 2 - players * column / 2);
+    short k;
+
+    for (k = 0; k < i; k++)
+        if (gC->a[k].kind != KIND_NONE) left = (short)(left + column);
+    out->left = left;
+    out->right = (short)(left + column);
+    out->top = (short)(gGame.winHeight / 4);
+    out->bottom = gGame.winHeight;
+}
+
+/* The players' columns that differ from the card shown, as rects. */
+static short ColumnChanges(const Card *now, short players, short winner,
+                           UiRect *out)
+{
+    short i, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        int mine = winner == i && (now->dance != gCard.dance ||
+                                   now->trophy != gCard.trophy);
+
+        if (gC->a[i].kind == KIND_NONE) continue;
+        if (mine || now->score[i] != gCard.score[i] ||
+            now->lift[i] != gCard.lift[i]) {
+            ColumnRect(i, players, &out[n]);
+            if (mine && now->trophy != gCard.trophy)
+                out[n].top = 0;         /* it drops from the very top */
+            n++;
+        }
+    }
+    return n;
+}
+
+/*
+ * What of the card shown has changed, as rects: confetti, the winner dancing,
+ * a trophy. 0 if it is something else, and the whole card is due.
+ */
+static short CardChanges(const Card *now, short players, short winner,
+                         UiRect *out)
+{
+    static UiRect was[PIECES_MAX];
+    static short wasCount = -1;
+    Card same = *now;
+    short i, n = 0, pieces;
+    int confetti = !gCardShown || now->confetti != gCard.confetti;
+
+    same.dance = gCard.dance;
+    same.trophy = gCard.trophy;
+    same.confetti = gCard.confetti;
+    memcpy(same.score, gCard.score, sizeof(same.score));
+    memcpy(same.lift, gCard.lift, sizeof(same.lift));
+    pieces = wasCount;
+    if (confetti) {
+        for (i = 0; i < pieces; i++) out[n++] = was[i];
+        wasCount = winner < MAX_PLAYERS ? PieceRects(was) : 0;
+        for (i = 0; i < wasCount; i++) out[n++] = was[i];
+    }
+    if (!gCardShown || pieces < 0 || wasCount < 0 ||
+        memcmp(&same, &gCard, sizeof(same)) != 0) return 0;
+    return (short)(n + ColumnChanges(now, players, winner, &out[n]));
+}
+
 static void DrawCard(void)
 {
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS];
+    short count;
     short players, winner;
     Card now;
 
     CardNow(&now);
     if (gCardShown && memcmp(&now, &gCard, sizeof(now)) == 0) return;
+    winner = CardWinner(now.over, &players);
+    count = CardChanges(&now, players, winner, changed);
     gCard = now;
     gCardShown = 1;
 
-    winner = CardWinner(now.over, &players);
     Renderer_SetShake(0, 0);
-    Renderer_BeginScreenDraw();
+    if (!Renderer_BeginScreenPatch(changed, count))
+        Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     CardTable(players, winner, &now);
     CardTitle(now.over, winner);
