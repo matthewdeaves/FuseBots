@@ -1,13 +1,14 @@
 # Art and sound pipeline
 
-All pictures, sounds and icons are generated from the scripts in `tools/art/`.
+All pictures and icons are generated from the scripts in `tools/art/`; the sounds
+are converted by them from CC0 recordings.
 The outputs are committed, so building the game needs none of these tools.
 
     GAME_ART=/path/to/game-art.sh tools/art/build.sh   # everything (renders first)
     GAME_ART=... tools/art/build.sh --no-render        # reuse tools/art/out/render
 
 `build.sh` runs in place if `blender` is on the PATH (Blender 4.3, python3,
-Pillow, numpy, DejaVu fonts).
+Pillow, numpy, ffmpeg, DejaVu fonts).
 
 | Script | Makes |
 |---|---|
@@ -17,7 +18,7 @@ Pillow, numpy, DejaVu fonts).
 | `se_art.py` | Mac SE tiles, bombs, flame, power-ups, effects, icons |
 | `se_pics.py` | Mac SE title and backdrop, 512 x 312 |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
-| `sound.py` | Effects and the two tunes, synthesised |
+| `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `BomberTalk.icns` |
 | `mock.py` | Mock game screens in `notes/art/`, for judging the art in place |
 
