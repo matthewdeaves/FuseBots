@@ -743,14 +743,16 @@ def icons(players):
         d.rectangle([5, 19, 18, 22], fill=BK)
         d.line([9, 20, 14, 20], fill=WH)
 
-    def bot(d):
-        for y in (8, 12, 16):
-            d.line([1, y, 22, y], fill=BK, width=2)
-        d.rectangle([5, 4, 18, 20], fill=WH, outline=BK, width=2)
-        d.rectangle([7, 8, 10, 11], fill=BK)
-        d.rectangle([13, 8, 16, 11], fill=BK)
-        d.line([8, 16, 15, 16], fill=BK, width=2)
-        d.line([11, 1, 11, 4], fill=BK, width=2)
+    def bot(d):                       # a robot head: antenna, ears, two big eyes
+        d.ellipse([9, 1, 14, 6], fill=BK)
+        d.rectangle([11, 5, 12, 8], fill=BK)
+        d.rectangle([1, 12, 3, 17], fill=BK)
+        d.rectangle([20, 12, 22, 17], fill=BK)
+        d.rounded_rectangle([4, 8, 19, 22], radius=3, fill=WH, outline=BK, width=2)
+        d.rectangle([7, 12, 10, 15], fill=BK)
+        d.rectangle([13, 12, 16, 15], fill=BK)
+        d.point([(8, 13), (14, 13)], fill=WH)
+        d.rectangle([8, 18, 15, 19], fill=BK)
 
     def tick(d):
         d.ellipse([1, 1, 22, 22], fill=BK)
