@@ -86,9 +86,9 @@ static int LoadSample(Sample *s, short id)
 
     s->res = GetResource('snd ', id);
     if (s->res == NULL) return FALSE;
+    HNoPurge(s->res);           /* first: moving it up may purge others */
     MoveHHi(s->res);
-    HLock(s->res);
-    HNoPurge(s->res);
+    HLock(s->res);              /* stays locked until FreeSample() */
     offset = SndRes_Header((const unsigned char *)*s->res,
                            GetHandleSize(s->res), &s->ticks);
     if (offset < 0) {
@@ -149,10 +149,26 @@ static int MakeFreeForm(Sample *s)
     return TRUE;
 }
 
-/* StopSound: ends the request in progress, if there is one. */
+/*
+ * StopSound: ends the request in progress, if there is one. gWrite is static
+ * and every sample stays locked, so both outlive a request whose ioResult is
+ * still positive.
+ */
 static void DriverStop(void)
 {
     if (gWrite.ioParam.ioResult > 0) KillIO(SOUND_REFNUM);
+}
+
+/* FALSE if the driver will not let go of its buffer within a second. */
+static int DriverDrain(void)
+{
+    unsigned long limit = TickCount() + 60;
+
+    DriverStop();
+    while (gWrite.ioParam.ioResult > 0) {
+        if (TickCount() > limit) return FALSE;
+    }
+    return TRUE;
 }
 
 static void DriverPlay(const Sample *s)
@@ -294,12 +310,12 @@ void Sound_Shutdown(void)
 {
     short i;
 
-    /* channels first: they are reading the sample data */
+    /* output first: it is reading the sample data */
+#ifndef BT_CARBON
+    if (gDriver && !DriverDrain()) return;  /* leave it all for ExitToShell */
+#endif
     for (i = 0; i < gVoices; i++) {
-        if (gVoice[i].chan == NULL) {   /* Sound Driver voice */
-            StopVoice(&gVoice[i]);
-            continue;
-        }
+        if (gVoice[i].chan == NULL) continue;       /* Sound Driver voice */
         SndDisposeChannel(gVoice[i].chan, TRUE);
         gVoice[i].chan = NULL;
     }
