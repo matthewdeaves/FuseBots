@@ -15,19 +15,24 @@ MacBook, and it's a fair fight.
 
 **[Download the latest version](https://github.com/matthewdeaves/FuseBots/releases/latest)**
 
-## See it run
-
-<!-- MACHINES -->
 <p align="center">
-  <img src="docs/images/apple-silicon-game.webp" alt="A round in the garden on an Apple Silicon Mac" width="640"><br>
-  <em>Apple Silicon Mac</em>
+  <img src="docs/images/garden.webp" alt="Explosions crossing the garden map" width="760">
 </p>
 
-<p align="center">
-  <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby" width="400">
-  <img src="docs/images/apple-silicon-winner.webp" alt="The winner's podium" width="400"><br>
-  <em>Pick your robot, win the trophy</em>
-</p>
+## Three maps
+
+| Garden | Factory | Ice |
+|---|---|---|
+| <img src="docs/images/apple-silicon-game.webp" alt="The garden map" width="270"> | <img src="docs/images/factory.webp" alt="The factory map" width="270"> | <img src="docs/images/ice.webp" alt="The ice map" width="270"> |
+
+Pick a robot, play best of a few rounds, and lift the trophy. If a round drags
+on, sudden death fills the edges with walls.
+
+| | | |
+|---|---|---|
+| <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby" width="270"> | <img src="docs/images/apple-silicon-sudden-death.webp" alt="Walls closing in during sudden death" width="270"> | <img src="docs/images/apple-silicon-winner.webp" alt="The winner on the podium" width="270"> |
+
+<!-- MACHINES: pictures from the older Macs go here -->
 
 ## Which download?
 
@@ -65,14 +70,14 @@ and macOS, F switches full screen and game controllers work too.
 
 ## Power-ups
 
-| | |
-|---|---|
-| **Flame** | Bigger explosions |
-| **Bomb** | One more bomb at a time |
-| **Speed** | Move faster |
-| **Shield** | Survive one hit |
-| **Pierce** | Blasts go through crates |
-| **Kick** | Walk into a bomb to send it sliding |
+| | | |
+|---|---|---|
+| <img src="docs/images/power-flame.png" alt="" width="36"> | **Flame** | Bigger explosions |
+| <img src="docs/images/power-bomb.png" alt="" width="36"> | **Bomb** | One more bomb at a time |
+| <img src="docs/images/power-speed.png" alt="" width="36"> | **Speed** | Move faster |
+| <img src="docs/images/power-shield.png" alt="" width="36"> | **Shield** | Survive one hit |
+| <img src="docs/images/power-pierce.png" alt="" width="36"> | **Pierce** | Blasts go through crates |
+| <img src="docs/images/power-kick.png" alt="" width="36"> | **Kick** | Walk into a bomb to send it sliding |
 
 Explosions burn power-ups left lying around, so be quick.
 
