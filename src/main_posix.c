@@ -142,6 +142,10 @@ static void MainLoop(void)
                 gFPSLastTick = currentTick;
             }
 
+            if (Input_WasKeyPressed(KEY_M)) {
+                Sound_SetEnabled(!Sound_IsEnabled());
+            }
+
             if (gGame.showFPS) {
                 Renderer_DrawFPS(gGame.fpsValue);
             }
