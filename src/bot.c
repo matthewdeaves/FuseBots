@@ -8,7 +8,6 @@
  */
 #include "core.h"
 #include "tilemap.h"
-#include "raycast.h"
 #include <string.h>
 
 #define NODES_PER_SLICE 40
@@ -49,17 +48,16 @@ static void Mark(unsigned char *d, int cell, int t)
     if (!d[cell] || t < d[cell]) d[cell] = (unsigned char)t;
 }
 
-static void MarkBlast(unsigned char *d, int col, int row, int range, int t)
+static void MarkBlast(unsigned char *d, const CBomb *b, int t)
 {
-    int dir, i, reach, hit;
+    int dir, i, reach;
 
-    Mark(d, row * MAP_COLS + col, t);
+    Mark(d, b->row * MAP_COLS + b->col, t);
     for (dir = 0; dir < 4; dir++) {
-        reach = Ray_Reach((short)col, (short)row, kDC[dir], kDR[dir],
-                          (short)range, MAP_COLS, MAP_ROWS,
-                          &gC->map.tiles[0][0], &hit);
+        reach = Round_Reach(b->col, b->row, dir, b->range, b->pierce);
         for (i = 1; i <= reach; i++)
-            Mark(d, (row + kDR[dir] * i) * MAP_COLS + col + kDC[dir] * i, t);
+            Mark(d, (b->row + kDR[dir] * i) * MAP_COLS +
+                    b->col + kDC[dir] * i, t);
     }
 }
 
@@ -76,7 +74,7 @@ static void MarkFlamesAndBombs(unsigned char *d)
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
         if (!b->on) continue;
-        MarkBlast(d, b->col, b->row, b->range,
+        MarkBlast(d, b,
                   (b->fuse > 0 ? b->fuse : 0) / 4 + 1);
     }
 }
@@ -94,7 +92,7 @@ static void MarkChains(unsigned char *d)
             cell = b->row * MAP_COLS + b->col;
             t = (b->fuse > 0 ? b->fuse : 0) / 4 + 1;
             if (d[cell] < t) {
-                MarkBlast(d, b->col, b->row, b->range, d[cell]);
+                MarkBlast(d, b, d[cell]);
                 changed = 1;
             }
         }
@@ -127,9 +125,9 @@ static int Passable(const unsigned char *d, int cell, int ticks, int speed)
     return ticks + speed + MARGIN < (d[cell] - 1) * 4;
 }
 
-static int Walkable(int col, int row)
+static int Walkable(const Actor *a, int col, int row)
 {
-    return !Round_Solid(col, row) && !gC->bombGrid[row][col];
+    return !Round_Solid(col, row) && (a->ghost || !gC->bombGrid[row][col]);
 }
 
 /* If I drop a bomb here, is there somewhere to run? */
@@ -138,11 +136,15 @@ static int CanEscape(const Actor *a, int cell)
     static unsigned char d[MAP_CELLS], dist[MAP_CELLS], queue[MAP_CELLS];
     int head = 0, tail = 1, dir, c, n, col, row;
     int speed = Round_SpeedTicks(a->speed);
+    CBomb mine;
 
+    mine.col = (unsigned char)(cell % MAP_COLS);
+    mine.row = (unsigned char)(cell / MAP_COLS);
+    mine.range = a->range;
+    mine.pierce = a->pierce;
     BuildDanger(d);
     /* dropped in the path of another blast, it goes off with that one */
-    MarkBlast(d, cell % MAP_COLS, cell / MAP_COLS, a->range,
-              d[cell] ? d[cell] : FUSE_TICKS / 4 + 1);
+    MarkBlast(d, &mine, d[cell] ? d[cell] : FUSE_TICKS / 4 + 1);
     memset(dist, NO_CELL, MAP_CELLS);
     dist[cell] = 0;
     queue[0] = (unsigned char)cell;
@@ -153,7 +155,7 @@ static int CanEscape(const Actor *a, int cell)
         col = c % MAP_COLS;
         row = c / MAP_COLS;
         for (dir = 0; dir < 4; dir++) {
-            if (!Walkable(col + kDC[dir], row + kDR[dir])) continue;
+            if (!Walkable(a, col + kDC[dir], row + kDR[dir])) continue;
             n = c + kDR[dir] * MAP_COLS + kDC[dir];
             if (dist[n] != NO_CELL ||
                 !Passable(d, n, (dist[c] + 1) * speed, speed))
@@ -180,17 +182,16 @@ static int EnemyAt(int slot, int cell)
 /* What a bomb here would reach: blocks, and (for better bots) rivals. */
 static void Aim(int slot, int col, int row, int *blocks, int *enemy)
 {
-    int dir, i, reach, hit;
+    const Actor *a = &gC->a[slot];
+    int dir, i, c, r, reach;
 
     for (dir = 0; dir < 4; dir++) {
-        reach = Ray_Reach((short)col, (short)row, kDC[dir], kDR[dir],
-                          gC->a[slot].range, MAP_COLS, MAP_ROWS,
-                          &gC->map.tiles[0][0], &hit);
-        if (hit) (*blocks)++;
-        for (i = 1; i <= reach && Level() > 0; i++) {
-            if (EnemyAt(slot, (row + kDR[dir] * i) * MAP_COLS +
-                              col + kDC[dir] * i))
-                *enemy = 1;
+        reach = Round_Reach(col, row, dir, a->range, a->pierce);
+        for (i = 1; i <= reach; i++) {
+            c = col + kDC[dir] * i;
+            r = row + kDR[dir] * i;
+            if (gC->map.tiles[r][c] == TILE_BLOCK) (*blocks)++;
+            if (Level() > 0 && EnemyAt(slot, r * MAP_COLS + c)) *enemy = 1;
         }
     }
     if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
@@ -213,13 +214,30 @@ static int NearestRival(int slot, int col, int row)
     return near;
 }
 
+/* How much is this item worth walking to?  0: not at all. */
+static int Wants(int slot, int item)
+{
+    const Actor *a = &gC->a[slot];
+
+    switch (item) {
+    case PW_NONE:   return 0;
+    case PW_FLAME:  return a->range < RANGE_MAX ? 120 : 0;
+    case PW_BOMB:   return a->bombsMax < BOMBS_MAX ? 120 : 0;
+    case PW_SPEED:  return a->speed < SPEED_MAX ? 120 : 0;
+    case PW_SHIELD: return Round_HasShield(slot) ? 0 : 160;
+    case PW_PIERCE: return Round_HasPierce(slot) ? 0 : 120;
+    default:        return Round_HasGhost(slot) ? 0 : 120;
+    }
+}
+
 /* How good is walking to this safe tile? *bomb: and dropping one there. */
 static int Score(int slot, int col, int row, int dist, int *bomb)
 {
     int score, best = -1000, blocks = 0, enemy = 0;
+    int want = Wants(slot, Round_Powerup(col, row));
 
     *bomb = 0;
-    if (Round_Powerup(col, row) != PW_NONE) return 120 - dist * 3;
+    if (want) return want - dist * 3;
     if (!gC->bombGrid[row][col]) Aim(slot, col, row, &blocks, &enemy);
     if (enemy) {
         best = (Level() == 2 ? 100 : 70) - dist * 4;
@@ -318,11 +336,12 @@ static int Consider(Planner *p, int c)
 /* Queue the neighbours of `c` that can be walked to. */
 static void Expand(Planner *p, int c, int speed)
 {
+    const Actor *a = &gC->a[p->slot];
     int i, dir, n, ticks, col = c % MAP_COLS, row = c / MAP_COLS;
 
     for (i = 0; i < 4; i++) {
         dir = (i + p->turn) & 3;
-        if (!Walkable(col + kDC[dir], row + kDR[dir])) continue;
+        if (!Walkable(a, col + kDC[dir], row + kDR[dir])) continue;
         n = c + kDR[dir] * MAP_COLS + kDC[dir];
         if (p->dist[n] != NO_CELL) continue;
         ticks = (p->dist[c] + 1) * speed;
@@ -381,7 +400,7 @@ static void Arrive(Bot *b, Actor *a, int cell, unsigned char *bomb)
 {
     int col = cell % MAP_COLS, row = cell / MAP_COLS;
 
-    if (Cell(a) != cell && !Walkable(col, row)) {
+    if (Cell(a) != cell && !Walkable(a, col, row)) {
         b->len = b->pos = 0;
         return;
     }
