@@ -548,6 +548,9 @@ static void MainLoop(void)
                     long total, contig;
                     gGame.heapCheckTimer = 0;
                     PurgeSpace(&total, &contig);
+        CLOG_WARN("Heap zone: %ld bytes, %ld in use",
+                  (long)(GetApplLimit() - (Ptr)ApplicationZone()),
+                  (long)(GetApplLimit() - (Ptr)ApplicationZone()) - total);
                     if (total < LOW_HEAP_WARNING_BYTES) {
                         CLOG_WARN("Low heap during gameplay: %ld bytes "
                                   "obtainable (contig %ld)",
@@ -633,6 +636,9 @@ int main(void)
     {
         long total, contig;
         PurgeSpace(&total, &contig);
+        CLOG_WARN("Heap zone: %ld bytes, %ld in use",
+                  (long)(GetApplLimit() - (Ptr)ApplicationZone()),
+                  (long)(GetApplLimit() - (Ptr)ApplicationZone()) - total);
         CLOG_WARN("Heap after init: %ld bytes obtainable (contig %ld)",
                   total, contig);
         if (total < LOW_HEAP_WARNING_BYTES) {
