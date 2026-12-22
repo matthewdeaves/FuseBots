@@ -40,7 +40,7 @@ typedef struct {
     unsigned char kind[MAX_PLAYERS], colour[MAX_PLAYERS];
     unsigned long ip[MAX_PLAYERS];
     unsigned char destroyed[MASK_BYTES], taken[MASK_BYTES];
-    unsigned char powers[MAX_PLAYERS][4];  /* shields, broken, pierce, ghost */
+    unsigned char powers[MAX_PLAYERS][3];  /* shields, broken, pierce */
 } Snap;
 
 static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
@@ -80,7 +80,7 @@ static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tGhost, worstSkew;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, worstSkew;
 
 static int Rnd(int n)
 {
@@ -313,7 +313,6 @@ static void Record(int i)
         s->powers[k][0] = gC->a[k].shields;
         s->powers[k][1] = gC->a[k].broken;
         s->powers[k][2] = gC->a[k].pierce;
-        s->powers[k][3] = gC->a[k].ghost;
     }
     memset(s->destroyed, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
@@ -342,7 +341,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][6];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -368,7 +367,6 @@ static void Look(const Core *c, View *v)
         v->held[k][3] = a->shields;
         v->held[k][4] = a->broken;
         v->held[k][5] = a->pierce;
-        v->held[k][6] = a->ghost;
     }
     for (k = 0; k < MAX_BOMBS; k++) {
         const CBomb *b = &c->bombs[k];
@@ -543,7 +541,6 @@ static void Compare(void)
                 for (k = 0; k < MAX_PLAYERS; k++) {
                     tShield += a->powers[k][1];
                     tPierce += a->powers[k][2];
-                    tGhost += a->powers[k][3];
                 }
                 continue;
             }
@@ -906,7 +903,7 @@ static void Invariants(void)
               a->y >= 0 && a->y <= (MAP_ROWS - 1) * UNIT, "actor on map");
         CHECK(a->kind <= KIND_BOT && a->range <= RANGE_MAX &&
               a->bombsMax <= BOMBS_MAX && a->speed <= SPEED_MAX &&
-              a->pierce <= 1 && a->ghost <= 1 && a->safeT >= 0 &&
+              a->pierce <= 1 && a->safeT >= 0 &&
               a->safeT <= SHIELD_SAFE_TICKS, "actor");
     }
     for (i = 0; i < MAX_BOMBS; i++) {
@@ -1322,8 +1319,8 @@ int main(void)
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
            "%ld machine comparisons, %ld power-ups\n",
            tMatches, tRounds, tDraw, tSudden, tCompared, tPickups);
-    printf("  %ld shields broken, %ld piercing and %ld ghost players\n",
-           tShield, tPierce, tGhost);
+    printf("  %ld shields broken, %ld piercing players\n",
+           tShield, tPierce);
     printf("  %ld crashes (%ld silent, %ld of the referee), %ld walk-outs, "
            "%ld late joins (%ld then played)\n",
            tCrash, tSilent, tTakeover, tLeave, tLate, tLatePlayed);

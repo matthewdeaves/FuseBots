@@ -195,8 +195,8 @@ static int Holds(int slot, int i)
 
 static void test_drop_rates(void)
 {
-    static const int kWant[7] = { 63, 12, 12, 7, 0, 3, 3 };
-    long got[7], n = 0, seed;
+    static const int kWant[6] = { 63, 13, 13, 8, 0, 3 };
+    long got[6], n = 0, seed;
     int r, c, k, shields = 0, players = 0;
 
     printf("test_drop_rates\n");
@@ -225,7 +225,7 @@ static void test_drop_rates(void)
         }
         CHECK(shields == (players > 2 ? 2 : 1), "shields in a round");
     }
-    for (k = 0; k < 7; k++) {
+    for (k = 0; k < 6; k++) {
         long pc = (got[k] * 200 / n + 1) / 2;
         CHECK(pc >= kWant[k] - 1 && pc <= kWant[k] + 1, "drop rate");
     }
@@ -345,7 +345,6 @@ static void test_sync_carries_powers(void)
     Start();
     Give(1, PW_SHIELD);
     Give(1, PW_PIERCE);
-    Give(1, PW_GHOST);
     Flame(1, MAP_COLS - 2, MAP_ROWS - 2);
     Step(1);
     nq = 0;                        /* the HIT never arrives */
@@ -354,17 +353,17 @@ static void test_sync_carries_powers(void)
     Session_SendSync(0);
     DeliverFrom(1);
     CHECK(!Holds(1, 0), "now it has");
-    CHECK(cores[0].a[1].pierce && cores[0].a[1].ghost, "pierce and ghost");
+    CHECK(cores[0].a[1].pierce, "pierce");
 
     /* a machine that knows nothing learns all of it */
     cores[0].a[1].shields = 0;
-    cores[0].a[1].broken = cores[0].a[1].pierce = cores[0].a[1].ghost = 0;
+    cores[0].a[1].broken = cores[0].a[1].pierce = 0;
     Use(1);
     Session_SendSync(0);
     DeliverFrom(1);
     CHECK_EQ(cores[0].a[1].shields, 1, "shields taken");
     CHECK_EQ(cores[0].a[1].broken, 1, "shields broken");
-    CHECK(cores[0].a[1].pierce && cores[0].a[1].ghost, "pierce and ghost");
+    CHECK(cores[0].a[1].pierce, "pierce");
 }
 
 static void Crates(int col, int row, int n)
@@ -418,31 +417,93 @@ static void test_pierce(void)
     CHECK_EQ(Round_Reach(1, 1, 2, 4, 1), 0, "edge wall");
 }
 
-/* Walk machine 1 right from (1,1) into a bomb two tiles off. */
-static int Walk(int ghost)
-{
-    int i, k;
+/* ---- Bombs are in the way ---- */
 
-    Start();
-    if (ghost) Give(1, PW_GHOST);
-    Place(1, 1, 1);
-    Place(0, MAP_COLS - 2, MAP_ROWS - 2);
-    for (i = 0; i < 2; i++) {
-        Use(i);
-        Round_AddBomb(0, 3, 1, 1, 0);
+#define LANE 6   /* the bomb's place along a cleared row or column */
+
+/* Machine 1's own player walks `d` along a cleared lane holding one bomb or
+ * two, starting `off` units from the first.  Returns how far along the lane
+ * he ends, from the first bomb.  His middle must never come onto a bomb. */
+static int WalkBombs(int down, int bombs, int owner, int off, int d, int dt)
+{
+    const Actor *a;
+    int i, t, k, pos, tile, was;
+
+    Use(1);
+    for (i = 1; i < (down ? MAP_ROWS : MAP_COLS) - 1; i++)
+        gC->map.tiles[down ? i : 1][down ? 1 : i] = TILE_FLOOR;
+    for (k = 0; k < MAX_BOMBS; k++) gC->bombs[k].on = 0;
+    memset(gC->bombGrid, 0, sizeof(gC->bombGrid));
+    memset(gC->flameT, 0, sizeof(gC->flameT));
+    a = &gC->a[1];
+    gC->a[1].x = (short)(down ? UNIT : LANE * UNIT + off);
+    gC->a[1].y = (short)(down ? LANE * UNIT + off : UNIT);
+    gC->a[1].accum = 0;
+    for (k = 0; k < bombs; k++)
+        Round_AddBomb(owner * BOMBS_PER_SLOT + k, down ? 1 : LANE + k,
+                      down ? LANE + k : 1, 1, 0);
+    was = (LANE * UNIT + off + UNIT / 2) / UNIT;
+    for (t = 0; t < 48; t += dt) {
+        gC->inDx[0] = (signed char)(down ? 0 : d);
+        gC->inDy[0] = (signed char)(down ? d : 0);
+        gC->events = 0;
+        now += dt;
+        Session_Tick(now, (short)dt);
+        pos = down ? a->y : a->x;
+        tile = (pos + UNIT / 2) / UNIT;
+        CHECK(tile == was || tile < LANE || tile >= LANE + bombs,
+              "never onto a bomb");
+        was = tile;
     }
-    for (k = 0; k < 90; k++) {
-        cores[1].inDx[0] = 1;
-        Step(1);
-    }
-    return cores[1].a[1].x;
+    return (down ? a->y : a->x) - LANE * UNIT;
 }
 
-static void test_ghost(void)
+static void WalkOne(int down, int owner, int dt)
 {
-    printf("test_ghost\n");
-    CHECK(Walk(0) <= 2 * UNIT, "a bomb is in the way");
-    CHECK(Walk(1) >= 4 * UNIT, "a ghost walks through");
+    int off, d, end, on;
+
+    for (off = -UNIT; off <= UNIT; off++) {
+        for (d = -1; d <= 1; d += 2) {
+            Start();
+            end = WalkBombs(down, 1, owner, off, d, dt);
+            on = off >= -UNIT / 2 && off < UNIT / 2;
+            if (on || off * d > 0)
+                CHECK((end - off) * d > 0 && (end * d >= UNIT), "steps off");
+            else
+                CHECK_EQ(end, off, "held at the bomb's edge");
+        }
+    }
+}
+
+/* Two side by side: from anywhere there is a way out, and no way across. */
+static void WalkTwo(int down, int dt)
+{
+    int off, back, on;
+
+    for (off = -UNIT; off <= 2 * UNIT; off++) {
+        Start();
+        back = WalkBombs(down, 2, 0, off, -1, dt);
+        Start();
+        on = WalkBombs(down, 2, 0, off, 1, dt);
+        CHECK(back <= -UNIT || on >= 2 * UNIT, "a way out");
+        if (off < UNIT / 2) CHECK(back <= -UNIT, "out on the near side");
+        else CHECK(on >= 2 * UNIT, "out on the far side");
+    }
+}
+
+static void test_bombs_block(void)
+{
+    static const int kDt[4] = { 1, 2, 10, 30 };
+    int i, down;
+
+    printf("test_bombs_block\n");
+    for (i = 0; i < 4; i++) {
+        for (down = 0; down <= 1; down++) {
+            WalkOne(down, 1, kDt[i]);   /* his own bomb */
+            WalkOne(down, 0, kDt[i]);   /* someone else's */
+            WalkTwo(down, kDt[i]);
+        }
+    }
 }
 
 static void test_new_round_clears(void)
@@ -453,11 +514,10 @@ static void test_new_round_clears(void)
     Start();
     Give(1, PW_SHIELD);
     Give(1, PW_PIERCE);
-    Give(1, PW_GHOST);
     Use(1);
     Round_Setup();
     a = &gC->a[1];
-    CHECK(!a->shields && !a->broken && !a->pierce && !a->ghost && !a->safeT,
+    CHECK(!a->shields && !a->broken && !a->pierce && !a->safeT,
           "nothing carries over");
 }
 
@@ -729,7 +789,7 @@ int main(void)
     test_hit_crosses_pickup();
     test_sync_carries_powers();
     test_pierce();
-    test_ghost();
+    test_bombs_block();
     test_new_round_clears();
     test_full_sync_fits();
     test_long_steps();

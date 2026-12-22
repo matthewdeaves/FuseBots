@@ -56,38 +56,48 @@ static int Overlaps(const Actor *a, int col, int row, int inset)
            b > row * UNIT && t < (row + 1) * UNIT;
 }
 
-static int BombBlocks(const Actor *a, int col, int row)
+/* May not be stepped into. */
+static int Blocked(int col, int row)
 {
-    int i;
+    return Round_Solid(col, row) || gC->bombGrid[row][col];
+}
 
-    if (a->ghost || !gC->bombGrid[row][col]) return 0;
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (gC->bombs[i].on && gC->bombs[i].col == col &&
-            gC->bombs[i].row == row && !(a->passMask & (1UL << i)))
-            return 1;
+static int Apart(int a, int b)
+{
+    return a < b ? b - a : a - b;
+}
+
+/* Nobody walks through a bomb.  An actor whose middle is on a bomb's tile
+ * may step off it any way; one that only overlaps the tile may back away
+ * but not go further in.  Would a move to (x, y) break that? */
+static int Deeper(const Actor *a, int x, int y)
+{
+    int col, row, cx, cy, mx, my;
+
+    mx = (a->x + UNIT / 2) / UNIT;
+    my = (a->y + UNIT / 2) / UNIT;
+    for (row = a->y / UNIT; row <= (a->y + UNIT - 1) / UNIT; row++) {
+        for (col = a->x / UNIT; col <= (a->x + UNIT - 1) / UNIT; col++) {
+            if (!gC->bombGrid[row][col] || (col == mx && row == my)) continue;
+            cx = col * UNIT;
+            cy = row * UNIT;
+            if (Apart(x, cx) < Apart(a->x, cx) || Apart(y, cy) < Apart(a->y, cy))
+                return 1;
+        }
     }
     return 0;
 }
 
-static int Blocked(const Actor *a, int col, int row)
-{
-    return Round_Solid(col, row) || BombBlocks(a, col, row);
-}
-
-static void UpdatePassMask(Actor *a)
-{
-    int i;
-
-    if (!a->passMask) return;
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (!(a->passMask & (1UL << i))) continue;
-        if (!gC->bombs[i].on ||
-            !Overlaps(a, gC->bombs[i].col, gC->bombs[i].row, 0))
-            a->passMask &= ~(1UL << i);
-    }
-}
-
 /* ---- Movement ---- */
+
+/* Move by (sx, sy), unless that pushes into a bomb.  Returns whether. */
+static int Shift(Actor *a, int sx, int sy)
+{
+    if (Deeper(a, a->x + sx, a->y + sy)) return 0;
+    a->x = (short)(a->x + sx);
+    a->y = (short)(a->y + sy);
+    return 1;
+}
 
 /* Move up to s units (s <= STEP_MAX) along one axis. Returns units moved. */
 static int StepAxis(Actor *a, int dx, int dy, int s)
@@ -105,16 +115,14 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
         lo = cross / UNIT;
         hi = (cross + UNIT - 1) / UNIT;
         for (c = lo; c <= hi; c++) {
-            if (dx ? Blocked(a, newLead, c) : Blocked(a, c, newLead)) {
+            if (dx ? Blocked(newLead, c) : Blocked(c, newLead)) {
                 npos = lead * UNIT;
                 break;
             }
         }
     }
-    s = npos > pos ? npos - pos : pos - npos;
-    if (dx) a->x = (short)npos;
-    else a->y = (short)npos;
-    return s;
+    s = Apart(npos, pos);
+    return Shift(a, dx * s, dy * s) ? s : 0;
 }
 
 /* Blocked straight ahead but nearly lined up with a free corridor: slide. */
@@ -131,14 +139,13 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     else return;
 
     next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
-    if (dx ? Blocked(a, next, target / UNIT) : Blocked(a, target / UNIT, next))
+    if (dx ? Blocked(next, target / UNIT) : Blocked(target / UNIT, next))
         return;
 
     amount = target - cross;
     if (amount > s) amount = s;
     if (amount < -s) amount = -s;
-    if (dx) a->y = (short)(a->y + amount);
-    else a->x = (short)(a->x + amount);
+    Shift(a, amount * (dx == 0), amount * (dx != 0));
 }
 
 static void Move(Actor *a, int dx, int dy, short dt)
@@ -161,7 +168,6 @@ static void Move(Actor *a, int dx, int dy, short dt)
         s = step > STEP_MAX ? STEP_MAX : step;
         if (StepAxis(a, dx, dy, s) == 0) CornerSlide(a, dx, dy, s);
         step -= s;
-        UpdatePassMask(a);
     }
 }
 
@@ -188,7 +194,6 @@ static void Interpolate(Actor *a, short dt)
         a->x = (short)(a->x + sx);
         a->y = (short)(a->y + sy);
     }
-    UpdatePassMask(a);
 }
 
 /* ---- Shields ---- */
@@ -208,11 +213,6 @@ int Round_SafeTicks(int slot)
 int Round_HasPierce(int slot)
 {
     return gC->a[slot].pierce;
-}
-
-int Round_HasGhost(int slot)
-{
-    return gC->a[slot].ghost;
 }
 
 void Round_ShieldBroke(int slot, int broken, int tell)
@@ -342,7 +342,6 @@ void Round_RemoveBomb(int id)
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;
-    int i;
 
     if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
     if (range < 1) range = 1;
@@ -358,11 +357,6 @@ void Round_AddBomb(int id, int col, int row, int range, int pierce)
     b->late = 0;
     gC->bombGrid[row][col]++;
     gC->bombSeq++;
-    /* whoever is on the tile may walk off it */
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && Overlaps(&gC->a[i], col, row, 0))
-            gC->a[i].passMask |= 1UL << id;
-    }
     EVENT(EV_PLACE);
 }
 
@@ -569,9 +563,9 @@ static void RefereeBlasts(void)
 
 /* ---- Power-ups ---- */
 
-/* Of 100 crates: flame, bomb, speed, shield, pierce, ghost.  Shields are
+/* Of 100 crates: flame, bomb, speed, shield, pierce.  Shields are
  * not rolled: every round hides the same small number (below). */
-static const unsigned char kDrop[PW_GHOST] = { 12, 12, 7, 0, 3, 3 };
+static const unsigned char kDrop[PW_PIERCE] = { 13, 13, 8, 0, 3 };
 
 /* Which crates hold this round's shields: one for a duel, two for more.
  * From the seed, the map and the roster, so every machine agrees. */
@@ -675,7 +669,6 @@ void Round_Grant(int slot, int col, int row, int shields)
     else if (type == PW_BOMB) Raise(&a->bombsMax, BOMBS_MAX);
     else if (type == PW_SPEED) Raise(&a->speed, SPEED_MAX);
     else if (type == PW_PIERCE) a->pierce = 1;
-    else if (type == PW_GHOST) a->ghost = 1;
     if (shields > a->shields) a->shields = (unsigned char)shields;
     if (type != PW_NONE) EVENT(EV_PICKUP);
 }
@@ -774,7 +767,7 @@ void Round_Setup(void)
         a->bombsMax = 1;
         a->speed = 0;
         a->nextBomb = 0;
-        a->pierce = a->ghost = 0;
+        a->pierce = 0;
         a->shields = a->broken = 0;
         a->safeT = 0;
         a->x = a->tx = (short)(TileMap_GetSpawnCol((short)i) * UNIT);
@@ -782,7 +775,6 @@ void Round_Setup(void)
         a->accum = 0;
         a->deathT = 0;
         a->animT = 0;
-        a->passMask = 0;
         a->claimCell = -1;
         a->claimAt = 0;
         a->sentX = -1;

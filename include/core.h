@@ -63,8 +63,7 @@ enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
 enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };
 /* notes/powerups.md */
-enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
-       PW_GHOST };
+enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE };
 
 #define WINNER_DRAW 0xFF
 
@@ -123,7 +122,7 @@ typedef struct {
     /* round state */
     unsigned char alive, left, facing, moving;
     unsigned char range, bombsMax, speed, nextBomb;
-    unsigned char pierce, ghost;
+    unsigned char pierce;
     /* a shield is held while more were taken than have broken: both only
      * ever go up, so news of them can arrive in any order */
     unsigned char shields, broken;
@@ -133,7 +132,6 @@ typedef struct {
     short         accum;
     short         deathT;        /* death animation ticks left */
     short         animT;
-    unsigned long passMask;      /* bit per bomb id this actor may leave */
     short         claimCell;
     long          claimAt;
     short         sentX, sentY;
@@ -294,7 +292,6 @@ void Round_ShieldBroke(int slot, int broken, int tell);
 int  Round_HasShield(int slot);
 int  Round_SafeTicks(int slot);        /* blink while above 0 */
 int  Round_HasPierce(int slot);
-int  Round_HasGhost(int slot);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
 void Round_Destroy(int col, int row);

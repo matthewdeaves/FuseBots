@@ -125,8 +125,7 @@ static void DrawEffects(int under)
 static short Marks(int slot)
 {
     return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
-                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
-                   (Round_HasGhost(slot) ? HUD_MARK_GHOST : 0));
+                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0));
 }
 
 /* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */

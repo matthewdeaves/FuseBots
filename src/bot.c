@@ -174,18 +174,18 @@ static int Passable(const unsigned char *d, int cell, int ticks, int speed)
     return ticks + speed + MARGIN < (d[cell] - 1) * 4;
 }
 
-static int Walkable(const Actor *a, int col, int row)
+static int Walkable(int col, int row)
 {
-    return !Round_Solid(col, row) && (a->ghost || !gC->bombGrid[row][col]);
+    return !Round_Solid(col, row) && !gC->bombGrid[row][col];
 }
 
 /* Walkable, for a neighbour of a tile inside the border. */
-static int Open(const Actor *a, int cell)
+static int Open(int cell)
 {
     unsigned char t = gC->map.tiles[sRow[cell]][sCol[cell]];
 
     return t != TILE_WALL && t != TILE_BLOCK &&
-           (a->ghost || !(&gC->bombGrid[0][0])[cell]);
+           !(&gC->bombGrid[0][0])[cell];
 }
 
 /* If `owner` drops a bomb at `bombAt`, has `a`, standing at `from`,
@@ -213,7 +213,7 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
         if (dist[c] >= ESCAPE_DEPTH) continue;
         for (dir = 0; dir < 4; dir++) {
             n = c + kStep[dir];
-            if (!Open(a, n)) continue;
+            if (!Open(n)) continue;
             if (n == bombAt || dist[n] != NO_CELL ||
                 !Passable(d, n, (short)(dist[c] + 1) * (short)speed, speed))
                 continue;
@@ -295,13 +295,12 @@ static int Wants(int slot, int item)
     const Actor *a = &gC->a[slot];
 
     switch (item) {
-    case PW_NONE:   return 0;
     case PW_FLAME:  return a->range < RANGE_MAX ? 120 : 0;
     case PW_BOMB:   return a->bombsMax < BOMBS_MAX ? 120 : 0;
     case PW_SPEED:  return a->speed < SPEED_MAX ? 120 : 0;
     case PW_SHIELD: return Round_HasShield(slot) ? 0 : 160;
     case PW_PIERCE: return Round_HasPierce(slot) ? 0 : 120;
-    default:        return Round_HasGhost(slot) ? 0 : 120;
+    default:        return 0;
     }
 }
 
@@ -474,7 +473,6 @@ static int Consider(Planner *p, int c)
  * there and one step out again: worth the dash. */
 static int Snatch(Planner *p, int c, int speed)
 {
-    const Actor *a = &gC->a[p->slot];
     int i, n, want, ticks = p->age + (short)p->dist[c] * (short)speed;
 
     want = Loot(p->slot, c);
@@ -483,7 +481,7 @@ static int Snatch(Planner *p, int c, int speed)
         return 0;
     for (i = 0; i < 4; i++) {
         n = c + kStep[i];
-        if (!p->danger[n] && Open(a, n)) break;
+        if (!p->danger[n] && Open(n)) break;
     }
     if (i == 4) return 0;
     want -= p->dist[c] * 3;
@@ -498,14 +496,13 @@ static int Snatch(Planner *p, int c, int speed)
 /* Queue the neighbours of `c` that can be walked to. */
 static void Expand(Planner *p, int c, int speed)
 {
-    const Actor *a = &gC->a[p->slot];
     int i, dir, n;
     int ticks = p->age + (short)(p->dist[c] + 1) * (short)speed;
 
     for (i = 0; i < 4; i++) {
         dir = (i + p->turn) & 3;
         n = c + kStep[dir];
-        if (p->dist[n] != NO_CELL || !Open(a, n)) continue;
+        if (p->dist[n] != NO_CELL || !Open(n)) continue;
         /* never walk into flames; cross a coming blast only in time */
         if (!Passable(p->danger, n, ticks, speed) &&
             !(p->escaping && p->danger[n] > 1 && ticks < p->danger[n] * 4))
@@ -629,7 +626,7 @@ static void Arrive(int slot, int cell, unsigned char *bomb)
     Actor *a = &gC->a[slot];
     int col = sCol[cell], row = sRow[cell];
 
-    if (Cell(a) != cell && !Walkable(a, col, row)) {
+    if (Cell(a) != cell && !Walkable(col, row)) {
         b->len = b->pos = 0;
         return;
     }

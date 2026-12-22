@@ -23,7 +23,7 @@
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
  *   SYNC   round16, destroyed[25], taken[25], dead, closed16,
- *          4 x {range, bombs, speed, pierce|ghost<<1, shields, broken}, n,
+ *          4 x {range, bombs, speed, pierce, shields, broken}, n,
  *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
  */
 #include "core.h"
@@ -290,7 +290,7 @@ static unsigned char *PutPowers(unsigned char *p, const Actor *a)
     *p++ = a->range;
     *p++ = a->bombsMax;
     *p++ = a->speed;
-    *p++ = (unsigned char)(a->pierce | a->ghost << 1);
+    *p++ = a->pierce;
     *p++ = a->shields;
     *p++ = a->broken;
     return p;
@@ -837,13 +837,12 @@ static void SyncPowers(const unsigned char *p, int mirror)
         Actor *a = &gC->a[i];
         if (mirror) {
             a->range = a->bombsMax = 1;
-            a->speed = a->pierce = a->ghost = a->shields = 0;
+            a->speed = a->pierce = a->shields = 0;
         }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
         if (p[2] > a->speed && p[2] <= SPEED_MAX) a->speed = p[2];
         a->pierce |= (unsigned char)(p[3] & 1);
-        a->ghost |= (unsigned char)((p[3] >> 1) & 1);
         if (p[4] > a->shields) a->shields = p[4];
         /* a watcher is only catching up: no noise */
         Round_ShieldBroke(i, p[5], !gC->watching);

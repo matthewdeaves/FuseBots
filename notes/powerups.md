@@ -12,9 +12,18 @@ frame rate, tile size, colour or sound.
 | 3 / 2 | SPEED  | walk faster | SPEED_MAX |
 | 4 / 3 | SHIELD | takes one hit for you, then breaks | one at a time |
 | 5 / 4 | PIERCE | your blasts go through crates, breaking each, and stop at walls | on or off |
-| 6 / 5 | GHOST  | walk through bombs, yours and others' | on or off |
 
 There is no animal to ride: the shield does that job, and is simpler.
+
+There is no GHOST (walking through bombs): nobody walks through a bomb. Its 3
+in 100 crates went to flame, bomb and speed, one each, so as many crates hold
+something as before. ART_POWER_GHOST and HUD_MARK_GHOST are unused.
+
+## Bombs are in the way
+Geometry only, and only the owner of an actor applies it. A tile with a bomb
+cannot be stepped into. An actor already overlapping one (the bomb landed
+under it) may step off any way if its middle is on that tile; otherwise it may
+back away or stand, never go further in.
 
 ## Rules
 - **Blasts destroy pickups.** One lying uncovered on a tile a blast reaches
@@ -33,16 +42,14 @@ There is no animal to ride: the shield does that job, and is simpler.
   late message must never leave machines disagreeing for longer than a SYNC.
 - **Pierce.** Belongs to the bomb when it is placed, not to the player when it
   goes off. BLAST has to carry every broken crate, or enough to work them out.
-- **Ghost.** Standing on a bomb must stay safe to leave after a late joiner's
-  SYNC. Bots must know that they may pass.
 - Carried in SYNC, so a late joiner and a new referee know them.
 - Bots want them, value a shield most when they have none, and don't waste one.
 - Every round hides exactly 2 shields under crates (1 with two players), placed
   from the round seed, so they are never missing and every machine, late
   joiners too, agrees where they are.
-- Drop rates for the rest, of 100 crates: flame 12, bomb 12, speed 7, pierce 3,
-  ghost 3. With 72 to 84 crates a map that is about 9 flame, 9 bomb, 5 speed,
-  2 pierce and 2 ghost hidden per round; not all are uncovered.
+- Drop rates for the rest, of 100 crates: flame 13, bomb 13, speed 8, pierce 3.
+  With 72 to 84 crates a map that is about 10 flame, 10 bomb, 6 speed and
+  2 pierce hidden per round; not all are uncovered.
 - Tuned by simulation (`make -C tests balance`): at shield 5 per 100 crates the
   median 4-player round ran into sudden death.
 
@@ -51,7 +58,7 @@ There is no animal to ride: the shield does that job, and is simpler.
 (row * MAP_COLS + col) and `burnItem[k]` (PW_*).
 
 `EV_SHIELD_HIT`: a shield broke. Sound `SND_SHIELD`, a short glassy break; the
-other three new pickups use the pickup sound.
+other new pickups use the pickup sound.
 
 ## Art contract (artdefs.h)
     ART_POWER_SHIELD 3, ART_POWER_PIERCE 4, ART_POWER_GHOST 5, ART_POWER_TYPES 6
@@ -65,11 +72,10 @@ drawn over the player who has one.
 
 - The robot must stay readable through the bubble. Colour classic and Mac SE
   have no transparency: draw a rim, glint and sparse sparkles, not a fill.
-- Mac SE: 1-bit, 24 px. The six pickups must differ by outline alone.
+- Mac SE: 1-bit, 24 px. The pickups must differ by outline alone.
 - While safe after a break, the player blinks (renderer, no new art).
-- A ghosting player over a bomb is drawn above it.
 - Player panel: the three counts as now, then small lit or unlit marks for
-  shield, pierce and ghost.
+  shield and pierce.
 
 ## Look of FuseBots
 Each robot carries a fuse on its head: a short cord with a spark that burns and

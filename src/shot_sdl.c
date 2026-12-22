@@ -14,7 +14,7 @@
  *                   drawn and the match won;
  *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
  *                   so that the dance, iris and card can be followed;
- *                   shields: as game, all four shielded, pierce and ghost
+ *                   shields: as game, all four shielded, pierce
  *                   held; player 4's shield breaks at frame 4 (it is blinking
  *                   after) and player 1's at frame 20 (breaking);
  *                   stage: a set gameplay frame using every sprite and the
@@ -276,7 +276,6 @@ static void StageShield(const char *screen, int frame)
         for (i = 0; i < MAX_PLAYERS; i++)
             gC->a[i].shields = (unsigned char)(gC->a[i].broken + 1);
         gC->a[0].pierce = 1;
-        gC->a[1].ghost = 1;
     }
     if (frame == 4) Round_ShieldBroke(3, gC->a[3].broken + 1, 1);
     if (frame == 20) Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
