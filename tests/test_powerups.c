@@ -484,6 +484,240 @@ static void test_full_sync_fits(void)
               cores[1].bombs[k].range == 2, "bomb arrives whole");
 }
 
+/* Frames as long as a Mac SE's: machine 0's player holds a direction for
+ * `ticks`, `dt` at a time.  Returns how far it went. */
+static int Hold(int dx, int ticks, short dt)
+{
+    int x0 = cores[0].a[0].x;
+
+    Use(0);
+    gC->inDx[0] = (signed char)dx;
+    gC->inDy[0] = 0;
+    for (; ticks > 0; ticks -= dt) {
+        now += dt;
+        Session_Tick(now, dt);
+    }
+    gC->inDx[0] = 0;
+    return cores[0].a[0].x - x0;
+}
+
+/* ---- Blasts destroy pickups ---- */
+
+#define BURN_ROW 5              /* an odd row: no walls, far from the spawns */
+
+/* A flame pickup under (col, BURN_ROW) on both machines, in a crate or not. */
+static void Lay(int col, int crate)
+{
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        cores[i].map.tiles[BURN_ROW][col] =
+            (unsigned char)(crate ? TILE_BLOCK : TILE_FLOOR);
+        cores[i].drop[BURN_ROW * MAP_COLS + col] = PW_FLAME + 1;
+    }
+}
+
+/* A bomb of slot 0 about to go off, on both. */
+static void Bomb(int n, int col, int range, int pierce)
+{
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Round_AddBomb(n, col, BURN_ROW, range, pierce);
+        gC->bombs[n].fuse = 1;
+    }
+}
+
+static int Burnt(int i, int col)
+{
+    return MASK_GET(cores[i].taken, BURN_ROW * MAP_COLS + col) != 0;
+}
+
+static int Told(int i, int col)
+{
+    int k;
+
+    for (k = 0; k < cores[i].nBurnt; k++) {
+        if (cores[i].burnCell[k] == BURN_ROW * MAP_COLS + col &&
+            cores[i].burnItem[k] == PW_FLAME)
+            return 1;
+    }
+    return 0;
+}
+
+static void Cool(void)
+{
+    Run(FLAME_TICKS + 5);
+    cores[0].nBurnt = cores[1].nBurnt = 0;      /* Step drains the events */
+}
+
+static void test_blast_burns(void)
+{
+    int i;
+
+    printf("test_blast_burns\n");
+    Start();
+    Use(0);
+    Round_Burn(9, BURN_ROW);
+    CHECK(!(gC->events & (1 << EV_BURN)), "an empty tile burns quietly");
+    cores[0].drop[BURN_ROW * MAP_COLS + 11] = PW_FLAME + 1;
+    Round_Burn(11, BURN_ROW);
+    CHECK((gC->events & (1 << EV_BURN)) && Told(0, 11), "event raised");
+    Start();
+
+    /* its own crate's blast leaves it; the next one does not */
+    Lay(5, 1);
+    Bomb(0, 4, 1, 0);
+    Run(3);
+    for (i = 0; i < 2; i++)
+        CHECK(!Burnt(i, 5) && !Told(i, 5), "survives its crate's blast");
+    /* a second blast while those flames burn */
+    Bomb(0, 4, 1, 0);
+    Run(3);
+    CHECK(!Burnt(0, 5) && !Burnt(1, 5), "safe while they burn");
+    Cool();
+    Bomb(0, 4, 1, 0);
+    Run(3);
+    for (i = 0; i < 2; i++) {
+        CHECK(Burnt(i, 5) && Told(i, 5), "the next blast destroys it");
+        Use(i);
+        CHECK_EQ(Round_Powerup(5, BURN_ROW), PW_NONE, "gone");
+    }
+
+    /* two bombs of one chain, one breaking the crate */
+    Cool();
+    Lay(7, 1);
+    Bomb(0, 6, 1, 0);
+    Bomb(1, 8, 1, 0);
+    Run(3);
+    CHECK(!Burnt(0, 7) && !Burnt(1, 7), "survives the whole chain");
+
+    /* the blast carries on through, and a piercing one too */
+    Cool();
+    Lay(4, 0);
+    Lay(5, 0);
+    Bomb(0, 3, 3, 1);
+    Run(2);
+    for (i = 0; i < 2; i++) {
+        CHECK(Burnt(i, 4) && Burnt(i, 5), "both burnt");
+        CHECK(cores[i].flameT[BURN_ROW][6] > 0, "flame goes past them");
+    }
+}
+
+/* Slot 1 claims the pickup at column 5 from the far machine. */
+static void FarClaim(void)
+{
+    Use(1);
+    gC->a[1].x = (short)(5 * UNIT);
+    gC->a[1].y = (short)(BURN_ROW * UNIT);
+    nq = 0;
+    Step(1);
+}
+
+static void test_claim_against_blast(void)
+{
+    static Packet blast;
+    int i, k, range;
+
+    printf("test_claim_against_blast\n");
+    /* the blast lands first: nothing to grant */
+    Start();
+    range = cores[0].a[1].range;
+    Lay(5, 0);
+    FarClaim();
+    Bomb(0, 4, 1, 0);
+    Step(0);
+    for (k = 0; k < nq; k++) {
+        if (queue[k].type == MSG_BLAST) blast = queue[k];
+    }
+    Run(3);
+    CHECK(Burnt(0, 5) && Burnt(1, 5), "burnt");
+    CHECK(cores[0].a[1].range == range && cores[1].a[1].range == range,
+          "never granted");
+    /* the same BLAST again tells nobody twice */
+    cores[1].events = 0;
+    cores[1].nBurnt = 0;
+    Use(1);
+    Session_Message(Ip(0), blast.type, blast.data, blast.len, now);
+    CHECK(!(cores[1].events & (1 << EV_BURN)) && !cores[1].nBurnt,
+          "a second copy is quiet");
+
+    /* the claim lands first: granted, and never burnt */
+    Start();
+    cores[0].events = cores[1].events = 0;
+    Lay(5, 0);
+    FarClaim();
+    DeliverFrom(1);
+    Bomb(0, 4, 1, 0);
+    Run(3);
+    for (i = 0; i < 2; i++) {
+        CHECK(cores[i].a[1].range == range + 1, "granted");
+        CHECK(Burnt(i, 5) && !Told(i, 5), "not burnt as well");
+    }
+
+    /* a BLAST that never arrives: SYNC tells */
+    Start();
+    Lay(5, 0);
+    Bomb(0, 4, 1, 0);
+    Step(0);
+    nq = 0;
+    CHECK(Burnt(0, 5) && !Burnt(1, 5), "only the referee knows");
+    Use(0);
+    Session_SendSync(0);
+    Deliver();
+    CHECK(Burnt(1, 5), "SYNC carries it");
+}
+
+static void test_long_steps(void)
+{
+    int c, r, fine, coarse;
+
+    printf("test_long_steps\n");
+    Start();
+    Place(0, 1, 1);
+    fine = Hold(1, 60, 2);
+    Start();
+    Place(0, 1, 1);
+    coarse = Hold(1, 60, 30);
+    CHECK(fine > 4 * UNIT, "walked a long way");
+    CHECK_EQ(coarse, fine, "as far in two frames as in thirty");
+
+    Start();
+    Place(0, 1, 1);
+    Hold(-1, 30, 30);
+    CHECK_EQ(cores[0].a[0].x, UNIT, "not through the wall");
+    Use(0);
+    gC->map.tiles[1][3] = TILE_BLOCK;
+    Hold(1, 60, 30);
+    CHECK_EQ(cores[0].a[0].x, 2 * UNIT, "not through a crate");
+
+    /* a flame two tiles on burns out before the frame ends */
+    Start();
+    Place(0, 1, 1);
+    Flame(0, 3, 1);
+    Hold(1, 30, 30);
+    CHECK(!cores[0].a[0].alive, "a flame crossed burns");
+
+    /* one that arrived from the network just before a long frame */
+    Start();
+    Place(0, 3, 1);
+    Flame(0, 3, 1);
+    Hold(0, 30, 30);
+    CHECK(!cores[0].a[0].alive, "a flame stood in burns");
+    CHECK(cores[0].flameT[1][3] > 0, "and is seen once");
+
+    /* a pickup passed by is taken */
+    Start();
+    if (Item(PW_PIERCE, &c, &r)) {
+        cores[0].map.tiles[r][c - 1] = TILE_FLOOR;
+        cores[0].map.tiles[r][c + 1] = TILE_FLOOR;
+        Place(0, c > 1 ? c - 1 : c + 1, r);
+        Hold(c > 1 ? 1 : -1, 30, 30);
+        CHECK(MASK_GET(cores[0].taken, r * MAP_COLS + c), "taken in passing");
+    }
+}
+
 int main(void)
 {
     printf("== test_powerups ==\n");
@@ -498,5 +732,8 @@ int main(void)
     test_ghost();
     test_new_round_clears();
     test_full_sync_fits();
+    test_long_steps();
+    test_blast_burns();
+    test_claim_against_blast();
     return TEST_RESULT();
 }

@@ -17,6 +17,8 @@
 #include <string.h>
 
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
+#define LONG_STEP   10   /* a longer frame (a slow Mac) is walked in slices */
+#define SLICE_TICKS 4
 #define NUDGE       80   /* corner slide threshold, units */
 #define INTERP      4
 
@@ -290,7 +292,8 @@ static void Burn(int slot)
     Session_Send(0, MSG_HIT, m, 4);
 }
 
-static int InFlame(const Actor *a)
+/* In a flame that will still be burning `after` ticks from now. */
+static int InFlame(const Actor *a, int after)
 {
     int c, r, col, row;
 
@@ -299,7 +302,7 @@ static int InFlame(const Actor *a)
     row = a->y / UNIT;
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
-            if (gC->flameT[r][c] && Overlaps(a, c, r, HIT_INSET)) return 1;
+            if (gC->flameT[r][c] > after && Overlaps(a, c, r, HIT_INSET)) return 1;
         }
     }
     return 0;
@@ -311,7 +314,7 @@ static void CheckDeath(int slot)
     int col, row;
 
     if (!a->alive) return;
-    if (InFlame(a)) Burn(slot);
+    if (InFlame(a, 0)) Burn(slot);
     /* sudden death: crushed when a wall lands on the actor's tile */
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
@@ -425,6 +428,8 @@ static void SetFlame(int col, int row, int piece)
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
 
+static int PowerupAt(int col, int row);
+
 void Round_Destroy(int col, int row)
 {
     if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
@@ -432,6 +437,7 @@ void Round_Destroy(int col, int row)
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
     gC->lit = 1;
     gC->bombSeq++;
+    PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
 }
 
 int Round_Reach(int col, int row, int d, int range, int pierce)
@@ -478,8 +484,6 @@ void Round_Blast(int id, int col, int row, int range,
     EVENT(EV_EXPLODE);
 }
 
-#define BLAST_LEN 10
-
 /* Add to the queue every bomb lying on this tile. */
 static void QueueAt(int col, int row, unsigned char *queue,
                     unsigned char *queued, int *tail)
@@ -496,6 +500,17 @@ static void QueueAt(int col, int row, unsigned char *queue,
     }
 }
 
+/* List the pickup on a tile in a BLAST, if the blast destroys it: one lying
+ * uncovered that the flames of its own crate have left.  A crate this chain
+ * breaks is still standing while the chain is planned. */
+static void PlanBurn(unsigned char *m, int col, int row)
+{
+    if (Round_Powerup(col, row) == PW_NONE || gC->flameT[row][col] ||
+        gC->crumbleT[row][col])
+        return;
+    m[BLAST_HEAD + m[10]++] = (unsigned char)(row * MAP_COLS + col);
+}
+
 /* The BLAST for bomb `id`, adding the bombs it reaches to the queue. */
 static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
                       unsigned char *queued, int *tail)
@@ -508,13 +523,18 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
     m[3] = b->col;
     m[4] = b->row;
     m[5] = b->range;
+    m[10] = 0;
+    PlanBurn(m, b->col, b->row);
     QueueAt(b->col, b->row, queue, queued, tail);
     for (d = 0; d < 4; d++) {
         len = Round_Reach(b->col, b->row, d, b->range, b->pierce);
         m[6 + d] = (unsigned char)len;
-        for (i = 1; i <= len; i++)
-            QueueAt(b->col + kDC[d] * i, b->row + kDR[d] * i,
-                    queue, queued, tail);
+        for (i = 1; i <= len; i++) {
+            int c = b->col + kDC[d] * i, r = b->row + kDR[d] * i;
+
+            PlanBurn(m, c, r);
+            QueueAt(c, r, queue, queued, tail);
+        }
     }
 }
 
@@ -525,7 +545,7 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
 static void RefereeBlasts(void)
 {
     unsigned char queue[MAX_BOMBS], queued[MAX_BOMBS];
-    static unsigned char msg[MAX_BOMBS][BLAST_LEN];
+    static unsigned char msg[MAX_BOMBS][BLAST_MAX];
     int head, tail = 0, i;
 
     memset(queued, 0, sizeof(queued));
@@ -540,7 +560,10 @@ static void RefereeBlasts(void)
     for (head = 0; head < tail; head++) {
         unsigned char *m = msg[head];
         Round_Blast(m[2], m[3], m[4], m[5], m + 6);
-        Session_Send(0, MSG_BLAST, m, BLAST_LEN);
+        for (i = 0; i < m[10]; i++)
+            Round_Burn(m[BLAST_HEAD + i] % MAP_COLS,
+                       m[BLAST_HEAD + i] / MAP_COLS);
+        Session_Send(0, MSG_BLAST, m, BLAST_HEAD + m[10]);
     }
 }
 
@@ -613,6 +636,22 @@ int Round_Powerup(int col, int row)
         MASK_GET(gC->taken, row * MAP_COLS + col))
         return PW_NONE;
     return PowerupAt(col, row);
+}
+
+void Round_Burn(int col, int row)
+{
+    int type;
+
+    if (!InMap(col, row) || MASK_GET(gC->taken, row * MAP_COLS + col)) return;
+    type = PowerupAt(col, row);
+    MASK_SET(gC->taken, row * MAP_COLS + col);
+    if (type == PW_NONE) return;
+    if (!(gC->events & (1 << EV_BURN))) gC->nBurnt = 0;
+    if (gC->nBurnt < BURN_MAX) {
+        gC->burnCell[gC->nBurnt] = (unsigned char)(row * MAP_COLS + col);
+        gC->burnItem[gC->nBurnt++] = (unsigned char)type;
+        EVENT(EV_BURN);
+    }
 }
 
 /* One more of a counted power, up to its limit. */
@@ -719,6 +758,7 @@ void Round_Setup(void)
     memset(gC->flameT, 0, sizeof(gC->flameT));
     memset(gC->crumbleT, 0, sizeof(gC->crumbleT));
     gC->lit = 0;
+    gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
     gC->bombSeq = 0;
@@ -811,10 +851,13 @@ static void FadeTimers(short dt)
 
     if (!gC->lit) return; /* most frames: nothing is burning */
     for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
+        /* one lit since the last frame is seen at least once */
         if (*flame)
-            *flame = (unsigned char)(*flame > dt ? *flame - dt : 0);
+            *flame = (unsigned char)(*flame > dt ? *flame - dt :
+                                     *flame == FLAME_TICKS);
         if (*crumble)
-            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt : 0);
+            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt :
+                                       *crumble == CRUMBLE_TICKS);
         left |= (unsigned char)(*flame | *crumble);
     }
     gC->lit = left != 0;
@@ -866,19 +909,65 @@ static void Control(int slot, short dt)
     Claim(slot);
 }
 
+/* A long frame, walked in slices: nothing is stepped over, a flame crossed
+ * burns, a pickup passed is taken and a bot can turn where it meant to.  The
+ * flames are still as the frame found them (FadeTimers comes after).  A bot
+ * thinks once, however long the frame; the slices only follow its path. */
+static void LongControl(int slot, short dt)
+{
+    Actor *a = &gC->a[slot];
+    int bot = a->kind == KIND_BOT || gC->autopilot;
+    signed char dx = 0, dy = 0;
+    unsigned char bomb = 0;
+    short done = 0, s;
+
+    if (InFlame(a, 0)) Burn(slot); /* one that came over the network */
+    if (bot) {
+        PROF_BEGIN(PROF_BOTS);
+        Bot_Replan(slot, dt);
+        PROF_END(PROF_BOTS);
+    }
+    while (a->alive && done < dt) {
+        s = (short)(dt - done > SLICE_TICKS ? SLICE_TICKS : dt - done);
+        if (bot) {
+            PROF_BEGIN(PROF_BOTS);
+            Bot_Steer(slot, s, &dx, &dy, &bomb);
+            PROF_END(PROF_BOTS);
+        } else {
+            dx = gC->inDx[a->localIdx & 1];
+            dy = gC->inDy[a->localIdx & 1];
+            /* dropped where the player last saw themselves */
+            bomb = (unsigned char)(done == 0 && gC->inBomb[a->localIdx & 1]);
+        }
+        done = (short)(done + s);
+        a->safeT = (short)(a->safeT > s ? a->safeT - s : 0);
+        Act(slot, s, dx, dy, bomb);
+        /* start looking for the way out now, not a long frame later */
+        if (bot && bomb) Bot_Replan(slot, 0);
+        if (InFlame(a, done)) Burn(slot);
+        if (a->alive) Claim(slot);
+    }
+}
+
 static void ActorTick(int slot, short dt, int playing)
 {
     Actor *a = &gC->a[slot];
+    int mine, sliced;
 
     if (a->kind == KIND_NONE) return;
     if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
-    if (a->safeT > 0) a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
+    mine = Session_SlotIsMine(slot);
+    sliced = mine && playing && a->alive && dt > LONG_STEP;
+    /* a sliced walk counts the shield's safe time down as it goes */
+    if (!sliced && a->safeT > 0)
+        a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
     if (!a->alive) return;
-    if (!Session_SlotIsMine(slot)) {
+    if (!mine) {
         Interpolate(a, dt);
         return;
     }
-    if (playing) Control(slot, dt);
+    if (sliced) LongControl(slot, dt);
+    else if (playing) Control(slot, dt);
     SendPosition(slot);
 }
 
@@ -913,10 +1002,12 @@ void Round_Tick(short dt)
     int i;
     int playing = gC->phase == PHASE_PLAY;
     int referee = Session_IsReferee();
+    int longStep = dt > LONG_STEP;
 
-    FadeTimers(dt);
+    if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
+    if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();
     PROF_END(PROF_BOTS);

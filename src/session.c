@@ -14,7 +14,8 @@
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, slot, facing, x16, y16                               8
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
- *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break) 10
+ *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break),
+ *          n, n x cell whose pickup it destroys (row * MAP_COLS + col) 11+n
  *   CLAIM  round16, slot, col, row                                       5
  *   GRANT  round16, slot, col, row, shields taken                        6
  *   HIT    round16, slot, shields broken                                 4
@@ -826,7 +827,8 @@ static int ValidSync(const unsigned char *m, long len)
 
 /* Power-ups held.  Only the referee grants them, so its SYNC is the truth: a
  * grant from a referee since lost, which the new one never heard of, is taken
- * back.  Breaks are the owner's to report: only a watcher lowers those. */
+ * back.  Breaks are the owner's to report and only ever go up: a SYNC made
+ * before the referee heard of one may arrive after it. */
 static void SyncPowers(const unsigned char *p, int mirror)
 {
     int i;
@@ -836,7 +838,6 @@ static void SyncPowers(const unsigned char *p, int mirror)
         if (mirror) {
             a->range = a->bombsMax = 1;
             a->speed = a->pierce = a->ghost = a->shields = 0;
-            if (gC->watching && p[5] < a->broken) a->broken = p[5];
         }
         if (p[0] > a->range && p[0] <= RANGE_MAX) a->range = p[0];
         if (p[1] > a->bombsMax && p[1] <= BOMBS_MAX) a->bombsMax = p[1];
@@ -952,10 +953,17 @@ static int ValidBlast(const unsigned char *m)
     return m[2] < MAX_BOMBS && m[3] < MAP_COLS && m[4] < MAP_ROWS;
 }
 
-static void OnBlast(unsigned long ip, const unsigned char *m)
+static void OnBlast(unsigned long ip, const unsigned char *m, long len)
 {
-    if (!ValidBlast(m) || !FromReferee(ip)) return;
+    int i, cell;
+
+    if (!ValidBlast(m) || len < BLAST_HEAD + m[10] || !FromReferee(ip))
+        return;
     Round_Blast(m[2], m[3], m[4], m[5], m + 6);
+    for (i = 0; i < m[10]; i++) {
+        cell = m[BLAST_HEAD + i];
+        if (cell < MAP_CELLS) Round_Burn(cell % MAP_COLS, cell / MAP_COLS);
+    }
 }
 
 static void OnClaim(unsigned long ip, const unsigned char *m)
@@ -990,7 +998,7 @@ static void OnKilled(unsigned long ip, const unsigned char *m)
 
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
 static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
-    LOBBY_LEN, START_LEN, 2, 8, 8, 10, 5, 6, 4, END_LEN, 2, 2, 4
+    LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 4, END_LEN, 2, 2, 4
 };
 
 /* A message of the round in progress, from a machine in the match. */
@@ -1005,7 +1013,7 @@ static void OnRound(unsigned long ip, unsigned char type,
     switch (type) {
     case MSG_POS:    OnPos(ip, m);            break;
     case MSG_BOMB:   OnBomb(ip, m);           break;
-    case MSG_BLAST:  OnBlast(ip, m);          break;
+    case MSG_BLAST:  OnBlast(ip, m, len);     break;
     case MSG_CLAIM:  OnClaim(ip, m);          break;
     case MSG_GRANT:  OnGrant(ip, m);          break;
     case MSG_KILLED: OnKilled(ip, m);         break;

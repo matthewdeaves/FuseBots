@@ -508,7 +508,7 @@ static void MainLoop(void)
         currentTick = TickCount();
         if (currentTick - gLastFrameTick >= FRAME_TICKS) {
             elapsed = currentTick - gLastFrameTick;
-            if (elapsed > 10) elapsed = 10; /* cap to ~1/6 sec */
+            if (elapsed > 30) elapsed = 30; /* half a second: the rules slice it */
             gGame.deltaTicks = (short)elapsed;
             gLastFrameTick = currentTick;
 
