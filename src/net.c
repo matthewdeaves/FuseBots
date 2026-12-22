@@ -77,7 +77,14 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     }
 }
 
-#ifndef CLOG_STRIP
+/* Every log line sent to the whole network, for watching a machine live. Off
+ * unless built for it: each line costs every slow Mac on the network time to
+ * receive and throw away. */
+#if defined(BT_NETLOG) && !defined(CLOG_STRIP)
+#define NETLOG
+#endif
+
+#ifdef NETLOG
 /* Bridge clog output into PeerTalk's debug broadcast channel. */
 static void log_to_debug(const char *msg, int len, void *user_data)
 {
@@ -110,7 +117,7 @@ void Net_Init(const char *playerName)
         return;
     }
 
-#ifndef CLOG_STRIP
+#ifdef NETLOG
     PT_EnableDebugBroadcast(gPTCtx, 0);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif
@@ -140,7 +147,7 @@ void Net_Shutdown(void)
 {
     if (!gPTCtx) return;
     Session_Quit();
-#ifndef CLOG_STRIP
+#ifdef NETLOG
     /* Clear the UDP log sink BEFORE shutdown: PT_Shutdown logs during MacTCP
      * teardown, and sending through the streams being released corrupts the
      * driver (Finder crash after ExitToShell). */
