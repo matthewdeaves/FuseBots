@@ -110,7 +110,6 @@ set(GAME_SOURCES
 set(GAME_RESOURCES
     resources/bombertalk.r
     resources/bombertalk_size.r
-    resources/bombertalk_icon.r
 )
 foreach(BT_RSRC bombertalk_art_colour bombertalk_art_se
                 bombertalk_snd bombertalk_snd_se)
@@ -120,6 +119,12 @@ foreach(BT_RSRC bombertalk_art_colour bombertalk_art_se
         message(STATUS "Not present yet: resources/${BT_RSRC}.r")
     endif()
 endforeach()
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/bombertalk_icons.r)
+    list(APPEND GAME_RESOURCES resources/bombertalk_icons.r)
+else()
+    list(APPEND GAME_RESOURCES resources/bombertalk_icon_placeholder.r)
+endif()
 
 # Build the application
 add_application(BomberTalk ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR BTLK)

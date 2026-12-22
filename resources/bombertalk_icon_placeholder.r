@@ -1,23 +1,7 @@
 /*
- * bombertalk_icon.r -- signature, BNDL/FREF, icon family and vers.
- *
- * A placeholder bomb icon: the art may replace the icon data (keep id 128).
- * The Finder only reads the BNDL when the file's "has bundle" bit is set;
- * tools/set-bundle-bit.sh does that to the MacBinary after the build.
+ * bombertalk_icon_placeholder.r -- a plain bomb icon family (id 128), used
+ * only while the generated resources/bombertalk_icons.r is absent.
  */
-
-data 'BTLK' (0, purgeable) {
-    $"0E426F6D62657254616C6B20322E30"
-};
-
-data 'BNDL' (128, purgeable) {
-    $"42544C4B000000014652454600000000"
-    $"008049434E23000000000080"
-};
-
-data 'FREF' (128, purgeable) {
-    $"4150504C000000"
-};
 
 data 'ICN#' (128, purgeable) {
     $"00000000000000000000000000000000"
@@ -175,15 +159,5 @@ data 'ics4' (128, purgeable) {
     $"0FEEEEEEEEEEF00000EEEEEEEEEE0000"
     $"00FEEEEEEEEF0000000FEEEEEEF00000"
     $"0000FFEEFF0000000000000000000000"
-};
-
-data 'vers' (1, purgeable) {
-    $"02008000000003322E300E426F6D6265"
-    $"7254616C6B20322E30"
-};
-
-data 'vers' (2, purgeable) {
-    $"02008000000003322E300E426F6D6265"
-    $"7254616C6B20322E30"
 };
 
