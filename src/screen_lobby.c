@@ -383,20 +383,43 @@ static void DrawFooter(const View *v, short y)
     }
 }
 
+/* If only the characters have moved, their seats; else 0. */
+static short Moved(const View *v, short podium, short height, UiRect *seats)
+{
+    View was;
+    short column = (short)(gGame.winWidth / SEATS);
+    short top = (short)(podium - gGame.tileSize * 3);
+    short i, n = 0;
+
+    memcpy(&was, v, sizeof(was));
+    memcpy(was.seatPose, gShown.seatPose, sizeof(was.seatPose));
+    memcpy(was.seatLift, gShown.seatLift, sizeof(was.seatLift));
+    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
+    if (memcmp(&was, &gShown, sizeof(was)) != 0) return 0;
+    for (i = 0; i < SEATS; i++) {
+        if (v->seatPose[i] == gShown.seatPose[i] &&
+            v->seatLift[i] == gShown.seatLift[i]) continue;
+        seats[n].left = (short)(column * i);
+        seats[n].right = (short)(column * (i + 1));
+        seats[n].top = top;
+        seats[n].bottom = (short)(podium + height);
+        n++;
+    }
+    return n;
+}
+
 /* The players on their podiums, the choices under them. */
 void Lobby_Draw(void)
 {
     View v;
     short w = gGame.winWidth, h = gGame.winHeight;
-    short small, line, footer, options, podium, height, i;
+    short small, line, footer, options, podium, height, i, moved;
+    UiRect seats[SEATS];
 
     Gather(&v);
     /* Gather() clears it first, so the padding compares equal too */
     /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
-    memcpy(&gShown, &v, sizeof(v));
-    gDirty = FALSE;
-
     /* laid out from the bottom: the characters get what is left */
     small = Renderer_LineHeight(UI_SMALL);
     line = (short)(Renderer_LineHeight(UI_NORMAL) + h / 104);
@@ -410,7 +433,12 @@ void Lobby_Draw(void)
         height = (short)(options - podium - h / 60);
     }
 
-    Renderer_BeginScreenDraw();
+    moved = gDirty ? 0 : Moved(&v, podium, height, seats);
+    memcpy(&gShown, &v, sizeof(v));
+    gDirty = FALSE;
+
+    if (!Renderer_BeginScreenPatch(seats, moved))
+        Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     Backing((short)(h / 104), Renderer_TextWidth("Lobby", UI_BIG),
             Renderer_LineHeight(UI_BIG));

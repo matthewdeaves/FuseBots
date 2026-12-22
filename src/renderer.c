@@ -117,6 +117,16 @@ static int   gBgValid = FALSE;
 static int   gNeedRebuild = FALSE;
 static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
+
+/* Redrawing part of a screen (Renderer_BeginScreenPatch). */
+#define PATCH_MAX   64
+#define LOG_MAX     48
+static Rect      gPatch[PATCH_MAX];
+static short     gPatchCount;           /* 0: not patching */
+static Rect      gDrawn[LOG_MAX];       /* where the screen's sprites are */
+static short     gDrawnCount;           /* over LOG_MAX: lost count */
+static int       gScreenShown;          /* a whole screen is in the work buffer */
+static RgnHandle gPatchRgn, gOneRgn;
 static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
@@ -1006,6 +1016,9 @@ static void LoadSheetColour(short which)
  * who is safe for a moment stays in sight. It is part of the sprite's look,
  * so the frame plan redraws when it comes and goes. */
 #define SPRITE_FAINT   0x80
+#define SPRITE_LOW     0x40    /* only the lower part of the cell */
+#define SPRITE_FLAGS   (SPRITE_FAINT | SPRITE_LOW)
+#define LOW_SKIP(h)    ((h) * 3 / 8)    /* rows SPRITE_LOW leaves out */
 #define FAINT_ROWS     48           /* the tallest actor cell */
 #define FAINT_BYTES    4            /* a row of up to 32 pixels */
 
@@ -1052,6 +1065,37 @@ static void FaintMask(const Sheet *s, short col, short row, BitMap *half)
     SetRect(&half->bounds, 0, 0, s->cellW, s->cellH);
 }
 
+static int Meets(const Rect *a, const Rect *b)
+{
+    return a->left < b->right && b->left < a->right
+        && a->top < b->bottom && b->top < a->bottom;
+}
+
+/*
+ * A sprite on a screen. Patching: FALSE if it lies outside what is being
+ * redrawn, since the blitters pay no heed to the clip. Its place is noted
+ * so that a later patch touching it can take in the whole of it.
+ */
+static int LogSprite(short x, short y, short w, short h)
+{
+    Rect r;
+    short i;
+
+    SetRect(&r, x, y, (short)(x + w), (short)(y + h));
+    if (gPatchCount > 0) {
+        for (i = 0; i < gPatchCount && !Meets(&r, &gPatch[i]); i++) { }
+        if (i == gPatchCount) return FALSE;
+    }
+    for (i = 0; i < gDrawnCount && i < LOG_MAX; i++) {
+        if (gDrawn[i].left == r.left && gDrawn[i].top == r.top
+            && gDrawn[i].right == r.right && gDrawn[i].bottom == r.bottom)
+            return TRUE;
+    }
+    if (gDrawnCount < LOG_MAX) gDrawn[gDrawnCount] = r;
+    if (gDrawnCount <= LOG_MAX) gDrawnCount++;
+    return TRUE;
+}
+
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
@@ -1060,13 +1104,19 @@ static void DrawCell(short which, short col, short row, short x, short y,
     short boundW = (into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
     short boundH = (into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
     int faint = (which & SPRITE_FAINT) != 0;
+    int low = (which & SPRITE_LOW) != 0;
+    short skip, h;
     Sheet *s;
 
-    which = (short)(which & ~SPRITE_FAINT);
+    which = (short)(which & ~SPRITE_FLAGS);
     s = &gSheet[which];
     if (!s->ok) return;
+    skip = (short)(low ? LOW_SKIP(s->cellH) : 0);
+    h = (short)(s->cellH - skip);      /* y is the top of what is drawn */
     if (col < 0 || col >= kSheetCols[which]) col = 0;
     if (row < 0 || row >= kSheetRows[which]) row = 0;
+    if (into == INTO_WINDOW && gScreenInWork
+        && !LogSprite(x, y, s->cellW, h)) return;
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
@@ -1074,7 +1124,8 @@ static void DrawCell(short which, short col, short row, short x, short y,
         Blit1Src cell;
         BitMap *bm = background ? &gBgBits : &gWorkBits;
         long offset = (long)row * s->cellH * s->rowWords
-                      + col * (BLIT1_PITCH / 16);
+                      + col * (BLIT1_PITCH / 16)
+                      + (long)skip * s->rowWords;
 
         surf.base = (unsigned short *)bm->baseAddr;
         surf.rowWords = (short)(bm->rowBytes / 2);
@@ -1084,7 +1135,7 @@ static void DrawCell(short which, short col, short row, short x, short y,
         cell.mask = masked ? s->mask + offset : NULL;
         cell.rowWords = s->rowWords;
         cell.w = s->cellW;
-        cell.h = s->cellH;
+        cell.h = h;
         if (faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
             && cell.h <= FAINT_ROWS) {
             FaintCell1(&cell);
@@ -1101,9 +1152,9 @@ static void DrawCell(short which, short col, short row, short x, short y,
         c.dx = x;
         c.dy = y;
         c.sx = (short)(col * s->cellW);
-        c.sy = (short)(row * s->cellH);
+        c.sy = (short)(row * s->cellH + skip);
         c.w = s->cellW;
-        c.h = s->cellH;
+        c.h = h;
         if (!Clip_Cell(&c, boundW, boundH)) return;
         SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
         SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
@@ -1130,15 +1181,21 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
 
-    const Sheet *s = &gSheet[which & ~SPRITE_FAINT];
+    const Sheet *s = &gSheet[which & ~SPRITE_FLAGS];
+    short h;
 
     if (!gReady || !s->ok) return;
+    h = s->cellH;
+    if (which & SPRITE_LOW) {
+        h = (short)(h - LOW_SKIP(s->cellH));
+        y = (short)(y + LOW_SKIP(s->cellH));
+    }
     if (!gScreenInWork) {
         PlanSprite sprite;
         sprite.x = x;
         sprite.y = y;
         sprite.w = (unsigned char)s->cellW;
-        sprite.h = (unsigned char)s->cellH;
+        sprite.h = (unsigned char)h;
         sprite.which = (unsigned char)which;
         sprite.col = (unsigned char)col;
         sprite.row = (unsigned char)row;
@@ -1332,6 +1389,7 @@ static void EnterGameFrame(void)
 
     if (!gScreenInWork) return;
     FreeBig();
+    gScreenShown = FALSE;
     gScreenInWork = FALSE;
     gBandsValid = FALSE;
     Plan_Reset(gPlan);
@@ -1428,6 +1486,13 @@ void Renderer_DrawBombFrame(short col, short row, short frame)
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
     DrawSprite(SHEET_BOMBS, frame, 0, (short)(col * gGame.tileSize),
                (short)(row * gGame.tileSize));
+}
+
+void Renderer_DrawBombOver(short col, short row, short frame)
+{
+    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
+    DrawSprite(SHEET_BOMBS | SPRITE_LOW, frame, 0,
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
 }
 
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
@@ -1953,8 +2018,14 @@ void Renderer_DrawPicture(short pic)
             RestorePort(&save);
             return;
         }
-        BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
-                  (long)gWorkBits.rowBytes * gGame.winHeight);
+        if (gPatchCount > 0) {      /* clipped to the patch */
+            EnterBuffer(&save, FALSE);
+            CopyBits(&gPicBits[pic], &gWorkBits, &r, &r, srcCopy, NULL);
+            RestorePort(&save);
+        } else {
+            BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
+                      (long)gWorkBits.rowBytes * gGame.winHeight);
+        }
         return;
     }
 #endif
@@ -2201,6 +2272,7 @@ void Renderer_BeginScreenDraw(void)
 {
     if (!gReady) return;
     gScreenInWork = TRUE;
+    gDrawnCount = 0;
     /* leave the work port current: screens draw with plain QuickDraw */
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
@@ -2215,6 +2287,97 @@ void Renderer_BeginScreenDraw(void)
 }
 
 /* Show only the horizontal bands that changed since the last screen. */
+/* Grow each rect until no sprite on the screen is half in it. */
+static void TakeInSprites(void)
+{
+    short i, k;
+    int grown;
+
+    do {
+        grown = FALSE;
+        for (i = 0; i < gPatchCount; i++) {
+            Rect *p = &gPatch[i];
+            for (k = 0; k < gDrawnCount; k++) {
+                const Rect *d = &gDrawn[k];
+                if (!Meets(p, d) || (d->left >= p->left && d->top >= p->top
+                    && d->right <= p->right && d->bottom <= p->bottom))
+                    continue;
+                UnionRect(p, d, p);
+                grown = TRUE;
+            }
+        }
+    } while (grown);
+}
+
+static void ClipWork(RgnHandle rgn)
+{
+    PortSave save;
+    Rect all;
+
+    EnterBuffer(&save, FALSE);
+    if (rgn != NULL) {
+        SetClip(rgn);
+    } else {
+        SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
+        ClipRect(&all);
+    }
+    RestorePort(&save);
+}
+
+int Renderer_BeginScreenPatch(const UiRect *rects, short count)
+{
+    short i;
+
+    if (!gReady || !gScreenShown || count < 1 || count > PATCH_MAX
+        || gDrawnCount > LOG_MAX) return FALSE;
+    if (gPatchRgn == NULL) gPatchRgn = NewRgn();
+    if (gOneRgn == NULL) gOneRgn = NewRgn();
+    if (gPatchRgn == NULL || gOneRgn == NULL) return FALSE;
+
+    for (i = 0; i < count; i++) {
+        SetRect(&gPatch[i], rects[i].left, rects[i].top, rects[i].right,
+                rects[i].bottom);
+    }
+    gPatchCount = count;
+    TakeInSprites();
+    SetEmptyRgn(gPatchRgn);
+    for (i = 0; i < gPatchCount; i++) {
+        RectRgn(gOneRgn, &gPatch[i]);
+        UnionRgn(gPatchRgn, gOneRgn, gPatchRgn);
+    }
+    ClipWork(gPatchRgn);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(&gWorkPort);
+    } else
+#endif
+    {
+        SetGWorld(gWorkWorld, NULL);
+    }
+    NormalColours();
+    return TRUE;
+}
+
+/* Put the patched rects on the window. */
+static void EndScreenPatch(WindowPtr window)
+{
+    Present p;
+    Rect r, all;
+    short i;
+
+    ClipWork(NULL);
+    SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
+    if (PresentBegin(&p, window)) {
+        for (i = 0; i < gPatchCount; i++) {
+            if (SectRect(&gPatch[i], &all, &r))
+                PresentRect(&p, r.left, r.top, r.right, r.bottom);
+        }
+        PresentEnd(&p);
+    }
+    gPatchCount = 0;
+    gBandsValid = FALSE;        /* the sums are of the screen before */
+}
+
 void Renderer_EndScreenDraw(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
@@ -2226,6 +2389,11 @@ void Renderer_EndScreenDraw(void)
     short i, top, first = -1, bottom = 0;
 
     if (!gReady || window == NULL) return;
+    if (gPatchCount > 0) {
+        EndScreenPatch(window);
+        return;
+    }
+    gScreenShown = TRUE;
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         base = gWorkBits.baseAddr;
