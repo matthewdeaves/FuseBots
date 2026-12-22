@@ -299,6 +299,9 @@ int  Round_Solid(int col, int row);     /* wall or block */
 
 /* ---- bot.c ---- */
 void Bot_Reset(void);
+void Bot_Replan(int slot, short dt);
+void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
+               unsigned char *bomb);
 void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb);
 void Bot_Plan(void);             /* one slice of the current search */
