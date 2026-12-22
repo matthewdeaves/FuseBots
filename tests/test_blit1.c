@@ -58,6 +58,7 @@ static void TestBlit(void)
     static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
     static const short widths[4] = { 16, 24, 32, 7 };
     Blit1Surf s;
+        Blit1Src cell;
     int n, i;
 
     srand(1);
@@ -81,8 +82,12 @@ static void TestBlit(void)
         s.rowWords = W_WORDS;
         s.width = (short)width;
         s.height = (short)height;
-        Blit1_Cell(&s, (short)x, (short)y, src, masked ? mask : NULL,
-                   SRC_ROW, (short)w, (short)h);
+        cell.bits = src;
+        cell.mask = masked ? mask : NULL;
+        cell.rowWords = SRC_ROW;
+        cell.w = (short)w;
+        cell.h = (short)h;
+        Blit1_Cell(&s, (short)x, (short)y, &cell);
         Reference(want + GUARD * W_WORDS, width, height, x, y, src,
                   masked ? mask : NULL, w, h);
         CHECK(memcmp(got, want, sizeof(got)) == 0);
@@ -155,16 +160,16 @@ static void TestRuns(void)
 
 static void TestClipAndLayout(void)
 {
-    short dx = -4, dy = 10, sx = 32, sy = 0, w = 32, h = 48;
+    CellClip c = { -4, 10, 32, 0, 32, 48 };
     short head, slot, tile;
 
-    CHECK(Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 40));
-    CHECK(dx == 0 && sx == 36 && w == 28 && dy == 10 && h == 30);
-    dx = 480; dy = 0; sx = 0; sy = 0; w = 32; h = 32;
-    CHECK(!Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 416));
-    dx = 0; dy = -16; sx = 0; sy = 0; w = 32; h = 48;
-    CHECK(Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 416));
-    CHECK(dy == 0 && sy == 16 && h == 32);
+    CHECK(Clip_Cell(&c, 480, 40));
+    CHECK(c.dx == 0 && c.sx == 36 && c.w == 28 && c.dy == 10 && c.h == 30);
+    c.dx = 480; c.dy = 0; c.sx = 0; c.sy = 0; c.w = 32; c.h = 32;
+    CHECK(!Clip_Cell(&c, 480, 416));
+    c.dx = 0; c.dy = -16; c.sx = 0; c.sy = 0; c.w = 32; c.h = 48;
+    CHECK(Clip_Cell(&c, 480, 416));
+    CHECK(c.dy == 0 && c.sy == 16 && c.h == 32);
 
     for (tile = 24; tile <= 32; tile = (short)(tile + 8)) {
         Hud_Layout(tile, 13, &head, &slot);

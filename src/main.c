@@ -386,6 +386,26 @@ static void SetSuspended(int suspended)
     }
 }
 
+/* Zone size and use. Carbon has no application zone to measure. */
+static void LogHeapZone(long obtainable)
+{
+#ifndef BT_CARBON
+    long size = (long)(GetApplLimit() - (Ptr)ApplicationZone());
+
+    CLOG_WARN("Heap zone: %ld bytes, %ld in use", size, size - obtainable);
+#endif
+    (void)obtainable;
+}
+
+static void HandleKey(const EventRecord *event)
+{
+    if (event->modifiers & cmdKey) {
+        HandleMenuChoice(MenuKey((char)(event->message & charCodeMask)));
+    } else if (event->what == keyDown) {
+        Input_KeyDown((unsigned char)((event->message & keyCodeMask) >> 8));
+    }
+}
+
 /*
  * HandleEvent -- Process Mac OS events
  *
@@ -425,14 +445,7 @@ static void HandleEvent(EventRecord *event)
 
     case keyDown:
     case autoKey:
-        if (event->what == keyDown && !(event->modifiers & cmdKey)) {
-            Input_KeyDown((unsigned char)
-                          ((event->message & keyCodeMask) >> 8));
-        }
-        if (event->modifiers & cmdKey) {
-            HandleMenuChoice(MenuKey(
-                (char)(event->message & charCodeMask)));
-        }
+        HandleKey(event);
         break;
 
     case updateEvt:
@@ -548,9 +561,7 @@ static void MainLoop(void)
                     long total, contig;
                     gGame.heapCheckTimer = 0;
                     PurgeSpace(&total, &contig);
-        CLOG_WARN("Heap zone: %ld bytes, %ld in use",
-                  (long)(GetApplLimit() - (Ptr)ApplicationZone()),
-                  (long)(GetApplLimit() - (Ptr)ApplicationZone()) - total);
+        LogHeapZone(total);
                     if (total < LOW_HEAP_WARNING_BYTES) {
                         CLOG_WARN("Low heap during gameplay: %ld bytes "
                                   "obtainable (contig %ld)",
@@ -636,9 +647,7 @@ int main(void)
     {
         long total, contig;
         PurgeSpace(&total, &contig);
-        CLOG_WARN("Heap zone: %ld bytes, %ld in use",
-                  (long)(GetApplLimit() - (Ptr)ApplicationZone()),
-                  (long)(GetApplLimit() - (Ptr)ApplicationZone()) - total);
+        LogHeapZone(total);
         CLOG_WARN("Heap after init: %ld bytes obtainable (contig %ld)",
                   total, contig);
         if (total < LOW_HEAP_WARNING_BYTES) {

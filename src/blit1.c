@@ -5,25 +5,50 @@
 #include "blit1.h"
 #include <stddef.h>
 
-void Blit1_Cell(const Blit1Surf *dst, short x, short y,
-                const unsigned short *src, const unsigned short *mask,
-                short srcRowWords, short w, short h)
+/* Takes off what lies above, below or right of the surface. FALSE when
+ * nothing of the cell is on it. */
+static int ClipToSurf(const Blit1Surf *dst, short x, short *y, Blit1Src *c)
 {
+    if (*y < 0) {
+        c->h = (short)(c->h + *y);
+        c->bits -= (long)*y * c->rowWords;
+        if (c->mask != NULL) c->mask -= (long)*y * c->rowWords;
+        *y = 0;
+    }
+    if (*y + c->h > dst->height) c->h = (short)(dst->height - *y);
+    if (x + c->w > dst->width) c->w = (short)(dst->width - x);
+    return c->h > 0 && c->w > 0 && x + c->w > 0;
+}
+
+/* Which of the three words a cell can reach, starting at word, lie on the
+ * surface: bits 0 to 2. */
+static int WordsOnSurf(short word, short rowWords)
+{
+    int i, cols = 0;
+
+    for (i = 0; i < 3; i++) {
+        if (word + i >= 0 && word + i < rowWords) cols |= 1 << i;
+    }
+    return cols;
+}
+
+void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
+{
+    Blit1Src cell = *src;
+    const unsigned short *bits, *mask;
+    short srcRowWords, w, h;
     unsigned short *d;
     unsigned long wide, s, m;
     unsigned short m0, m1, m2;
     short word, shift;
-    int use0, use1, use2;
+    int cols, use0, use1, use2;
 
-    if (y < 0) {
-        h = (short)(h + y);
-        src -= (long)y * srcRowWords;
-        if (mask != NULL) mask -= (long)y * srcRowWords;
-        y = 0;
-    }
-    if (y + h > dst->height) h = (short)(dst->height - y);
-    if (x + w > dst->width) w = (short)(dst->width - x);
-    if (h <= 0 || w <= 0 || x + w <= 0) return;
+    if (!ClipToSurf(dst, x, &y, &cell)) return;
+    bits = cell.bits;
+    mask = cell.mask;
+    w = cell.w;
+    h = cell.h;
+    srcRowWords = cell.rowWords;
 
     /* the w leftmost bits of the cell */
     wide = w >= 32 ? 0xFFFFFFFFUL
@@ -31,21 +56,22 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y,
     /* floor(x / 16) without relying on signed shifts; x > -32 here */
     word = (short)((x + 32) / 16 - 2);
     shift = (short)(x - word * 16);
-    use0 = (word >= 0 && word < dst->rowWords);
-    use1 = (word + 1 >= 0 && word + 1 < dst->rowWords);
-    use2 = (word + 2 >= 0 && word + 2 < dst->rowWords);
+    cols = WordsOnSurf(word, dst->rowWords);
+    use0 = cols & 1;
+    use1 = cols & 2;
+    use2 = cols & 4;
 
     d = dst->base + (long)y * dst->rowWords + word;
 
     for (; h > 0; h--) {
-        s = (unsigned long)src[0] << 16;
-        if (w > 16) s |= src[1];
-        src += srcRowWords;
+        s = (unsigned long)bits[0] << 16;
+        if (w > 16) s |= bits[1];
+        bits += srcRowWords;
         m = wide;
         if (mask != NULL) {
-            unsigned long bits = (unsigned long)mask[0] << 16;
-            if (w > 16) bits |= mask[1];
-            m &= bits;
+            unsigned long opaque = (unsigned long)mask[0] << 16;
+            if (w > 16) opaque |= mask[1];
+            m &= opaque;
             mask += srcRowWords;
         }
         if (m != 0) {
@@ -127,22 +153,21 @@ int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
     return 1;
 }
 
-int Clip_Cell(short *dx, short *dy, short *sx, short *sy,
-              short *w, short *h, short boundW, short boundH)
+int Clip_Cell(CellClip *c, short boundW, short boundH)
 {
-    if (*dx < 0) {
-        *sx = (short)(*sx - *dx);
-        *w = (short)(*w + *dx);
-        *dx = 0;
+    if (c->dx < 0) {
+        c->sx = (short)(c->sx - c->dx);
+        c->w = (short)(c->w + c->dx);
+        c->dx = 0;
     }
-    if (*dy < 0) {
-        *sy = (short)(*sy - *dy);
-        *h = (short)(*h + *dy);
-        *dy = 0;
+    if (c->dy < 0) {
+        c->sy = (short)(c->sy - c->dy);
+        c->h = (short)(c->h + c->dy);
+        c->dy = 0;
     }
-    if (*dx + *w > boundW) *w = (short)(boundW - *dx);
-    if (*dy + *h > boundH) *h = (short)(boundH - *dy);
-    return *w > 0 && *h > 0;
+    if (c->dx + c->w > boundW) c->w = (short)(boundW - c->dx);
+    if (c->dy + c->h > boundH) c->h = (short)(boundH - c->dy);
+    return c->w > 0 && c->h > 0;
 }
 
 void Hud_Layout(short tile, short rows, short *headerH, short *slotH)

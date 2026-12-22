@@ -359,94 +359,129 @@ static void ShapeBody(short colour, short l, short t, short r, short b,
 }
 
 /* Actor cell: u wide, u * 3 / 2 tall, feet at the bottom. */
-static void ShapePlayer(short pose, short colour, short x, short y, short u,
-                        int maskPass)
+/* How the fallback figure stands in a walking, idle or winning pose. */
+typedef struct {
+    short dir, liftL, liftR, bob;
+    short arms, blink;
+} Stance;
+
+static void PoseStance(short pose, Stance *st)
 {
     static const signed char kLiftL[ART_WALK_FRAMES] = { 1, 2, 1, 0, 0, 0 };
     static const signed char kLiftR[ART_WALK_FRAMES] = { 0, 0, 0, 1, 2, 1 };
-    short dir = DIR_DOWN, liftL = 0, liftR = 0, bob = 0;
-    short headTop, feet;
-    int white, arms = FALSE, blink = FALSE;
 
-    feet = (short)(y + u + u / 2);
-
+    st->dir = DIR_DOWN;
+    st->liftL = st->liftR = st->bob = 0;
+    st->arms = st->blink = FALSE;
     if (pose < ART_POSE_IDLE) {             /* stand, then six walk frames */
         short sub = (short)(pose % (ART_WALK_FRAMES + 1));
-        dir = (short)(pose / (ART_WALK_FRAMES + 1) + 1);
+        st->dir = (short)(pose / (ART_WALK_FRAMES + 1) + 1);
         if (sub > 0) {
-            liftL = kLiftL[sub - 1];
-            liftR = kLiftR[sub - 1];
-            bob = (short)(liftL == 2 || liftR == 2);
+            st->liftL = kLiftL[sub - 1];
+            st->liftR = kLiftR[sub - 1];
+            st->bob = (short)(st->liftL == 2 || st->liftR == 2);
         }
     } else if (pose < ART_POSE_DEATH) {     /* breathe, blink */
-        bob = (short)((pose - ART_POSE_IDLE) & 1);
-        blink = (pose == ART_POSE_IDLE + 2);
-    } else if (pose < ART_POSE_WIN) {       /* flashes, then falls apart */
-        short d = (short)(pose - ART_POSE_DEATH);
-        short gap = U(d), half = U(6 - d / 2), i;
-        if (d < 2) {
-            ShapeBody((short)(d == 0 ? 1 : colour), (short)(x + U(2)),
-                      (short)(feet - U(18)), (short)(x + u - U(2)), feet,
-                      maskPass);
-            return;
-        }
-        for (i = 0; i < 4; i++) {
-            short l = (short)((i & 1) ? x + U(8) + gap / 2
-                                      : x + U(8) - gap / 2 - half);
-            short t = (short)((i & 2) ? feet - half
-                                      : feet - U(16) + gap);
-            ShapeBody(colour, l, t, (short)(l + half), (short)(t + half),
-                      maskPass);
-        }
-        return;
-    } else if (pose < ART_POSE_SPAWN) {     /* dance */
+        st->bob = (short)((pose - ART_POSE_IDLE) & 1);
+        st->blink = (pose == ART_POSE_IDLE + 2);
+    } else {                                /* dance */
         short d = (short)(pose - ART_POSE_WIN);
-        arms = TRUE;
-        bob = (short)((d & 1) ? 2 : 0);
-        liftL = (short)(d < 3 ? 2 : 0);
-        liftR = (short)(d < 3 ? 0 : 2);
-    } else {                                /* popping in: grows */
-        short d = (short)(pose - ART_POSE_SPAWN);
-        short in = U(6 - 2 * d);
-        ShapeBody(colour, (short)(x + U(2) + in / 2),
-                  (short)(feet - U(8 + 3 * d)),
-                  (short)(x + u - U(2) - in / 2), feet, maskPass);
+        st->arms = TRUE;
+        st->bob = (short)((d & 1) ? 2 : 0);
+        st->liftL = (short)(d < 3 ? 2 : 0);
+        st->liftR = (short)(d < 3 ? 0 : 2);
+    }
+}
+
+/* Flashes, then falls apart. */
+static void ShapeDeath(short d, short colour, short x, short feet, short u,
+                       int maskPass)
+{
+    short gap = U(d), half = U(6 - d / 2), i;
+
+    if (d < 2) {
+        ShapeBody((short)(d == 0 ? 1 : colour), (short)(x + U(2)),
+                  (short)(feet - U(18)), (short)(x + u - U(2)), feet,
+                  maskPass);
         return;
     }
+    for (i = 0; i < 4; i++) {
+        short l = (short)((i & 1) ? x + U(8) + gap / 2
+                                  : x + U(8) - gap / 2 - half);
+        short t = (short)((i & 2) ? feet - half : feet - U(16) + gap);
+        ShapeBody(colour, l, t, (short)(l + half), (short)(t + half),
+                  maskPass);
+    }
+}
 
-    headTop = (short)(y + U(3 - bob));
+/* Popping in: grows. */
+static void ShapeSpawn(short d, short colour, short x, short feet, short u,
+                       int maskPass)
+{
+    short in = U(6 - 2 * d);
+
+    ShapeBody(colour, (short)(x + U(2) + in / 2), (short)(feet - U(8 + 3 * d)),
+              (short)(x + u - U(2) - in / 2), feet, maskPass);
+}
+
+/* Eyes, moved toward the way the player faces. */
+static void ShapeEyes(const Stance *st, short colour, short x, short headTop,
+                      short u)
+{
+    short shift = 0;
+    short ey = (short)(headTop + U(st->blink ? 6 : 4));
+    short eh = U(st->blink ? 1 : 3);
+
+    ForeColor(gGame.isMacSE && colour == 1 ? whiteColor : blackColor);
+    if (st->dir == DIR_LEFT) shift = (short)-U(2);
+    else if (st->dir == DIR_RIGHT) shift = U(2);
+    FillBox((short)(x + U(5) + shift), ey,
+            (short)(x + U(7) + shift), (short)(ey + eh));
+    FillBox((short)(x + U(9) + shift), ey,
+            (short)(x + U(11) + shift), (short)(ey + eh));
+}
+
+static void ShapeStanding(short pose, short colour, short x, short y, short u,
+                          int maskPass)
+{
+    Stance st;
+    short headTop, feet = (short)(y + u + u / 2);
+
+    PoseStance(pose, &st);
+    headTop = (short)(y + U(3 - st.bob));
     /* legs */
     ForeColor(blackColor);
-    FillBox((short)(x + U(4)), (short)(feet - U(4 + liftL)),
-            (short)(x + U(7)), (short)(feet - U(liftL)));
-    FillBox((short)(x + U(9)), (short)(feet - U(4 + liftR)),
-            (short)(x + U(12)), (short)(feet - U(liftR)));
+    FillBox((short)(x + U(4)), (short)(feet - U(4 + st.liftL)),
+            (short)(x + U(7)), (short)(feet - U(st.liftL)));
+    FillBox((short)(x + U(9)), (short)(feet - U(4 + st.liftR)),
+            (short)(x + U(12)), (short)(feet - U(st.liftR)));
     /* body and head */
-    ShapeBody(colour, (short)(x + U(2)), (short)(y + U(11 - bob)),
+    ShapeBody(colour, (short)(x + U(2)), (short)(y + U(11 - st.bob)),
               (short)(x + u - U(2)), (short)(feet - U(3)), maskPass);
     ShapeBody(colour, (short)(x + U(3)), headTop,
               (short)(x + u - U(3)), (short)(headTop + U(10)), maskPass);
-    if (arms) {
+    if (st.arms) {
         ShapeBody(colour, x, headTop, (short)(x + U(3)),
                   (short)(headTop + U(10)), maskPass);
         ShapeBody(colour, (short)(x + u - U(3)), headTop, (short)(x + u),
                   (short)(headTop + U(10)), maskPass);
     }
-    if (maskPass || dir == DIR_UP) return;
+    if (!maskPass && st.dir != DIR_UP) ShapeEyes(&st, colour, x, headTop, u);
+}
 
-    /* eyes, moved toward the way the player faces */
-    white = (gGame.isMacSE && colour == 1);
-    ForeColor(white ? whiteColor : blackColor);
-    {
-        short shift = 0;
-        short ey = (short)(headTop + U(blink ? 6 : 4));
-        short eh = U(blink ? 1 : 3);
-        if (dir == DIR_LEFT) shift = (short)-U(2);
-        else if (dir == DIR_RIGHT) shift = U(2);
-        FillBox((short)(x + U(5) + shift), ey,
-                (short)(x + U(7) + shift), (short)(ey + eh));
-        FillBox((short)(x + U(9) + shift), ey,
-                (short)(x + U(11) + shift), (short)(ey + eh));
+static void ShapePlayer(short pose, short colour, short x, short y, short u,
+                        int maskPass)
+{
+    short feet = (short)(y + u + u / 2);
+
+    if (pose >= ART_POSE_SPAWN) {
+        ShapeSpawn((short)(pose - ART_POSE_SPAWN), colour, x, feet, u,
+                   maskPass);
+    } else if (pose >= ART_POSE_DEATH && pose < ART_POSE_WIN) {
+        ShapeDeath((short)(pose - ART_POSE_DEATH), colour, x, feet, u,
+                   maskPass);
+    } else {
+        ShapeStanding(pose, colour, x, y, u, maskPass);
     }
 }
 
@@ -550,6 +585,19 @@ static void ShapePower(short type, short frame, short x, short y, short u,
 }
 
 /* Show only: small, and never shaped like flame. */
+/* Where particle i of four sits, from the cell's centre. */
+static void FxOffset(short kind, short i, short spread, short u, short *dx,
+                     short *dy)
+{
+    *dx = (short)((i & 1) ? spread : -spread);
+    *dy = (short)((i & 2) ? spread : -spread);
+    if (kind == ART_FX_DUST) *dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
+    if (kind == ART_FX_PICKUP) {    /* a cross, not a square */
+        *dx = (short)(i == 0 ? -spread : i == 1 ? spread : 0);
+        *dy = (short)(i == 2 ? -spread : i == 3 ? spread : 0);
+    }
+}
+
 static void ShapeEffect(short kind, short frame, short x, short y, short u,
                         int maskPass)
 {
@@ -562,15 +610,10 @@ static void ShapeEffect(short kind, short frame, short x, short y, short u,
         : kind == ART_FX_CHIPS ? 0x996633UL : 0xBBBBBBUL, 1);
     if (maskPass) ForeColor(blackColor);
     for (i = 0; i < 4; i++) {
-        short dx = (short)((i & 1) ? spread : -spread);
-        short dy = (short)((i & 2) ? spread : -spread);
+        short dx, dy;
         short l, t;
 
-        if (kind == ART_FX_DUST) dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
-        if (kind == ART_FX_PICKUP) {    /* a cross, not a square */
-            dx = (short)(i == 0 ? -spread : i == 1 ? spread : 0);
-            dy = (short)(i == 2 ? -spread : i == 3 ? spread : 0);
-        }
+        FxOffset(kind, i, spread, u, &dx, &dy);
         l = (short)(x + u / 2 + dx - size / 2);
         t = (short)(y + u / 2 + dy - size / 2);
         if (kind == ART_FX_CHIPS) {
@@ -874,9 +917,18 @@ static void LoadSheetColour(short which)
  * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
  * boundW x boundH. The buffer's port must be current on the colour tier.
  */
+/* where DrawCell() draws, and what it clips to */
+#define INTO_FIELD      0   /* sprite over the field, in the work buffer */
+#define INTO_WINDOW     1   /* sprite anywhere in the window */
+#define INTO_BACKGROUND 2   /* tile into the background buffer, opaque */
+
 static void DrawCell(short which, short col, short row, short x, short y,
-                     short boundW, short boundH, int masked, int background)
+                     short into)
 {
+    int background = (into == INTO_BACKGROUND);
+    int masked = !background;
+    short boundW = (into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
+    short boundH = (into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
     Sheet *s = &gSheet[which];
 
     if (!s->ok) return;
@@ -886,6 +938,7 @@ static void DrawCell(short which, short col, short row, short x, short y,
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         Blit1Surf surf;
+        Blit1Src cell;
         BitMap *bm = background ? &gBgBits : &gWorkBits;
         long offset = (long)row * s->cellH * s->rowWords
                       + col * (BLIT1_PITCH / 16);
@@ -894,23 +947,29 @@ static void DrawCell(short which, short col, short row, short x, short y,
         surf.rowWords = (short)(bm->rowBytes / 2);
         surf.width = boundW;
         surf.height = boundH;
-        Blit1_Cell(&surf, x, y, s->bits + offset,
-                   masked ? s->mask + offset : NULL, s->rowWords, s->cellW,
-                   s->cellH);
+        cell.bits = s->bits + offset;
+        cell.mask = masked ? s->mask + offset : NULL;
+        cell.rowWords = s->rowWords;
+        cell.w = s->cellW;
+        cell.h = s->cellH;
+        Blit1_Cell(&surf, x, y, &cell);
         return;
     }
 #endif
     {
-        short sx = (short)(col * s->cellW);
-        short sy = (short)(row * s->cellH);
-        short w = s->cellW;
-        short h = s->cellH;
+        CellClip c;
         Rect from, to;
         BitMap *dstBits = WorldBits(background ? gBgWorld : gWorkWorld);
 
-        if (!Clip_Cell(&x, &y, &sx, &sy, &w, &h, boundW, boundH)) return;
-        SetRect(&from, sx, sy, (short)(sx + w), (short)(sy + h));
-        SetRect(&to, x, y, (short)(x + w), (short)(y + h));
+        c.dx = x;
+        c.dy = y;
+        c.sx = (short)(col * s->cellW);
+        c.sy = (short)(row * s->cellH);
+        c.w = s->cellW;
+        c.h = s->cellH;
+        if (!Clip_Cell(&c, boundW, boundH)) return;
+        SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
+        SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
         if (masked) {
             CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
         } else {
@@ -927,13 +986,19 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 
     if (!gReady || !gSheet[which].ok) return;
     if (!gScreenInWork) {
-        Plan_Add(gPlan, which, col, row, x, y, gSheet[which].cellW,
-                 gSheet[which].cellH);
+        PlanSprite sprite;
+        sprite.x = x;
+        sprite.y = y;
+        sprite.w = (unsigned char)gSheet[which].cellW;
+        sprite.h = (unsigned char)gSheet[which].cellH;
+        sprite.which = (unsigned char)which;
+        sprite.col = (unsigned char)col;
+        sprite.row = (unsigned char)row;
+        Plan_Add(gPlan, &sprite);
         return;
     }
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
-    DrawCell(which, col, row, x, y, gGame.winWidth, gGame.winHeight,
-             TRUE, FALSE);
+    DrawCell(which, col, row, x, y, INTO_WINDOW);
     if (!gGame.isMacSE) RestorePort(&save);
 }
 
@@ -984,8 +1049,7 @@ void Renderer_RebuildBackground(void)
             if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
             gTileArt[r][c] = (unsigned char)(col + 1);
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
-                     (short)(r * ts), gGame.playWidth, gGame.playHeight,
-                     FALSE, TRUE);
+                     (short)(r * ts), INTO_BACKGROUND);
             gPlan->dirty[r][c] = 1;
         }
     }
@@ -1080,7 +1144,7 @@ static void FinishSprites(void)
     for (i = 0; i < gPlan->count; i++) {
         if (!gPlan->draw[i]) continue;
         DrawCell(q[i].which, q[i].col, q[i].row, q[i].x, q[i].y,
-                 gGame.playWidth, gGame.playHeight, TRUE, FALSE);
+                 INTO_FIELD);
     }
     if (!gGame.isMacSE) RestorePort(&save);
     PROF_END(PROF_SPRITES);
@@ -1366,6 +1430,36 @@ void Renderer_EndFrame(void)
 #define IRIS_BAND 8     /* rows painted at a time on the colour tier */
 
 /* A square on the 1-bit tier (four fills), a circle in bands on colour. */
+/* The 68000 gets four rectangles, the colour Macs a circle in bands. */
+static void IrisSquare(short cx, short cy, short radius)
+{
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short l = (short)(cx - radius), r = (short)(cx + radius);
+    short t = (short)(cy - radius), b = (short)(cy + radius);
+
+    if (t > 0) FillBox(0, 0, w, t);
+    if (b < h) FillBox(0, b, w, h);
+    if (l > 0) FillBox(0, t, l, b);
+    if (r < w) FillBox(r, t, w, b);
+}
+
+static void IrisCircle(short cx, short cy, short radius)
+{
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short top;
+
+    for (top = 0; top < h; top = (short)(top + IRIS_BAND)) {
+        short half = Iris_Half(radius, (short)(top + IRIS_BAND / 2 - cy));
+        short bottom = (short)(top + IRIS_BAND);
+        if (half == 0) {
+            FillBox(0, top, w, bottom);
+            continue;
+        }
+        if (cx - half > 0) FillBox(0, top, (short)(cx - half), bottom);
+        if (cx + half < w) FillBox((short)(cx + half), top, w, bottom);
+    }
+}
+
 void Renderer_DrawIris(short cx, short cy, short step)
 {
     PortSave save;
@@ -1385,25 +1479,9 @@ void Renderer_DrawIris(short cx, short cy, short step)
     EnterBuffer(&save, FALSE);
     ForeColor(blackColor);
     if (gGame.isMacSE) {
-        short l = (short)(cx - radius), r = (short)(cx + radius);
-        short t = (short)(cy - radius), b = (short)(cy + radius);
-        if (t > 0) FillBox(0, 0, w, t);
-        if (b < h) FillBox(0, b, w, h);
-        if (l > 0) FillBox(0, t, l, b);
-        if (r < w) FillBox(r, t, w, b);
+        IrisSquare(cx, cy, radius);
     } else {
-        short top;
-        for (top = 0; top < h; top = (short)(top + IRIS_BAND)) {
-            short half = Iris_Half(radius,
-                                   (short)(top + IRIS_BAND / 2 - cy));
-            short bottom = (short)(top + IRIS_BAND);
-            if (half == 0) {
-                FillBox(0, top, w, bottom);
-                continue;
-            }
-            if (cx - half > 0) FillBox(0, top, (short)(cx - half), bottom);
-            if (cx + half < w) FillBox((short)(cx + half), top, w, bottom);
-        }
+        IrisCircle(cx, cy, radius);
     }
     RestorePort(&save);
 
@@ -1587,8 +1665,7 @@ void Renderer_DrawIcon(short x, short y, short icon)
 
     if (!gReady || icon < 0 || icon >= ART_ICONS) return;
     EnterBuffer(&save, FALSE);
-    DrawCell(SHEET_ICONS, icon, 0, x, y, gGame.winWidth, gGame.winHeight,
-             TRUE, FALSE);
+    DrawCell(SHEET_ICONS, icon, 0, x, y, INTO_WINDOW);
     RestorePort(&save);
 }
 
@@ -1741,7 +1818,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
     NormalColours();
 
     DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, (short)(x + 2),
-             (short)(top + 2), right, gGame.winHeight, TRUE, FALSE);
+             (short)(top + 2), INTO_WINDOW);
     TextInPort((short)(x + t + 4), (short)(top + 2), slot->name, UI_SMALL,
                UI_LEFT, (short)(slot->alive ? UI_P0 + (slot->colour & 3)
                                             : UI_DIM));
@@ -1766,8 +1843,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
     stat[ART_POWER_SPEED] = slot->speed;
     for (i = 0; i < ART_POWER_TYPES; i++) {
         short sx = (short)(x + 1 + i * ((right - x) / ART_POWER_TYPES));
-        DrawCell(SHEET_POWER, i, 0, sx, statY, right, gGame.winHeight,
-                 TRUE, FALSE);
+        DrawCell(SHEET_POWER, i, 0, sx, statY, INTO_WINDOW);
         NumberText(stat[i], num);
         TextInPort((short)(sx + t + 1),
                    (short)(statY + (t - small) / 2 - slot->lift[kLiftOf[i]]),
@@ -2041,48 +2117,32 @@ void Renderer_Init(void *window)
               gGame.isMacSE ? "1-bit" : "8-bit");
 }
 
-void Renderer_Shutdown(void)
+#ifndef BT_CARBON
+static void FreeMono(void)
 {
     short i;
 
-    if (!gReady) return;
-    gReady = FALSE;
-    DisposePtr((Ptr)gPlan);
-    gPlan = NULL;
-
-    /* Never dispose the current port: the Font Manager would keep pointers
-     * into it and the next application crashes drawing text (Sex, Lies and
-     * Video Games p.104). */
-    if (gGame.window) {
-#ifndef BT_CARBON
-        if (gGame.isMacSE) {
-            SetPort(gGame.window);
-        } else
-#endif
-        {
-            SetGWorld(BT_WindowCGrafPort(gGame.window), GetMainDevice());
-        }
+    ClosePort(&gBgPort);
+    ClosePort(&gWorkPort);
+    DisposePtr(gBgBits.baseAddr);
+    DisposePtr(gWorkBits.baseAddr);
+    for (i = 0; i < ART_PICS; i++) {
+        if (gPicHas[i]) DisposePtr(gPicBits[i].baseAddr);
+        gPicHas[i] = FALSE;
     }
-
-#ifndef BT_CARBON
-    if (gGame.isMacSE) {
-        ClosePort(&gBgPort);
-        ClosePort(&gWorkPort);
-        DisposePtr(gBgBits.baseAddr);
-        DisposePtr(gWorkBits.baseAddr);
-        for (i = 0; i < ART_PICS; i++) {
-            if (gPicHas[i]) DisposePtr(gPicBits[i].baseAddr);
-            gPicHas[i] = FALSE;
-        }
-        for (i = 0; i < SHEET_COUNT; i++) {
-            if (!gSheet[i].ok) continue;
-            DisposePtr((Ptr)gSheet[i].bits);
-            DisposePtr((Ptr)gSheet[i].mask);
-            gSheet[i].ok = FALSE;
-        }
-        return;
+    for (i = 0; i < SHEET_COUNT; i++) {
+        if (!gSheet[i].ok) continue;
+        DisposePtr((Ptr)gSheet[i].bits);
+        DisposePtr((Ptr)gSheet[i].mask);
+        gSheet[i].ok = FALSE;
     }
+}
 #endif
+
+static void FreeColour(void)
+{
+    short i;
+
     for (i = 0; i < SHEET_COUNT; i++) {
         if (gSheet[i].gw != NULL) DisposeGWorld(gSheet[i].gw);
         if (gSheet[i].maskBM.baseAddr != NULL) {
@@ -2105,4 +2165,34 @@ void Renderer_Shutdown(void)
         DisposeCTable(gColours);
         gColours = NULL;
     }
+}
+
+void Renderer_Shutdown(void)
+{
+    if (!gReady) return;
+    gReady = FALSE;
+    DisposePtr((Ptr)gPlan);
+    gPlan = NULL;
+
+    /* Never dispose the current port: the Font Manager would keep pointers
+     * into it and the next application crashes drawing text (Sex, Lies and
+     * Video Games p.104). */
+    if (gGame.window) {
+#ifndef BT_CARBON
+        if (gGame.isMacSE) {
+            SetPort(gGame.window);
+        } else
+#endif
+        {
+            SetGWorld(BT_WindowCGrafPort(gGame.window), GetMainDevice());
+        }
+    }
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        FreeMono();
+        return;
+    }
+#endif
+    FreeColour();
 }
