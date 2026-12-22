@@ -6,7 +6,8 @@
  *
  * The resolution is the Display Manager's, version 2 (System 7.5.x and later;
  * asked of Gestalt). On a PowerPC its newer calls live in DisplayLib, which
- * is looked up at run time so that the game still starts without it. A mode
+ * is looked up at run time so that the game still starts without it, as is
+ * the Control Strip, which floats above every window and so is put away. A mode
  * is taken only if the monitor is known to show it, so that no confirming
  * dialog, and no black screen, can follow.
  */
@@ -20,6 +21,7 @@ void Fullscreen_ShowMenuBar(int show) { (void)show; }
 
 #else
 
+#include <ControlStrip.h>
 #include <Displays.h>
 #include <Gestalt.h>
 #include <LowMem.h>
@@ -47,6 +49,8 @@ static RgnHandle gOldGrey = NULL;       /* the grey region we found */
 static RgnHandle gStrip = NULL;         /* what hiding the bar adds to it */
 static short     gBarHeight = 0;
 static int       gHidden = FALSE;
+
+static int       gStripAway = FALSE;    /* we hid the Control Strip */
 
 static GDHandle        gSwitched = NULL;    /* the screen we changed */
 static VDSwitchInfoRec gOldMode;
@@ -80,15 +84,20 @@ static Ptr Find(CFragConnectionID lib, ConstStr255Param name)
     return FindSymbol(lib, name, &p, &kind) == noErr ? p : NULL;
 }
 
-static int HaveCalls(void)
+static int Library(ConstStr63Param name, CFragConnectionID *lib)
 {
-    CFragConnectionID lib;
     Ptr entry;
     Str255 why;
 
-    if (GetSharedLibrary((ConstStr63Param)"\pDisplayLib", kPowerPCCFragArch,
-                         kReferenceCFrag, &lib, &entry, why) != noErr)
-        return FALSE;
+    return GetSharedLibrary(name, kPowerPCCFragArch, kReferenceCFrag, lib,
+                            &entry, why) == noErr;
+}
+
+static int HaveCalls(void)
+{
+    CFragConnectionID lib;
+
+    if (!Library((ConstStr63Param)"\pDisplayLib", &lib)) return FALSE;
     pGetMode = (GetModeProc)Find(lib, (ConstStr255Param)"\pDMGetDisplayMode");
     pNewList = (NewListProc)Find(lib,
                                  (ConstStr255Param)"\pDMNewDisplayModeList");
@@ -99,6 +108,27 @@ static int HaveCalls(void)
            && pDispose != NULL;
 }
 
+typedef Boolean (*StripVisibleProc)(void);
+typedef void (*StripShowProc)(Boolean);
+
+static StripVisibleProc pStripVisible;
+static StripShowProc    pStripShow;
+
+#define StripVisible (*pStripVisible)
+#define StripShow    (*pStripShow)
+
+static int HaveStrip(void)
+{
+    CFragConnectionID lib;
+
+    if (!Library((ConstStr63Param)"\pControlStripLib", &lib)) return FALSE;
+    pStripVisible = (StripVisibleProc)Find(lib,
+                        (ConstStr255Param)"\pSBIsControlStripVisible");
+    pStripShow = (StripShowProc)Find(lib,
+                        (ConstStr255Param)"\pSBShowHideControlStrip");
+    return pStripVisible != NULL && pStripShow != NULL;
+}
+
 #else   /* the calls are traps */
 
 #define GetMode     DMGetDisplayMode
@@ -106,6 +136,9 @@ static int HaveCalls(void)
 #define Indexed     DMGetIndexedDisplayModeFromList
 #define DisposeList DMDisposeList
 #define HaveCalls() TRUE
+#define StripVisible SBIsControlStripVisible
+#define StripShow    SBShowHideControlStrip
+#define HaveStrip() TRUE
 
 #endif
 
@@ -195,6 +228,23 @@ static void SetResolution(void)
     }
 }
 
+/* ---- Control Strip ---- */
+
+static void ShowControlStrip(int show)
+{
+    long attr = 0;
+
+    if (show) {
+        if (gStripAway) StripShow(TRUE);
+        gStripAway = FALSE;
+    } else if (Gestalt(gestaltControlStripAttr, &attr) == noErr
+               && (attr & (1L << gestaltControlStripExists)) != 0
+               && HaveStrip() && StripVisible()) {
+        StripShow(FALSE);
+        gStripAway = TRUE;
+    }
+}
+
 /* ---- menu bar ---- */
 
 /* The strip changed hands: windows gain or lose it, and it is redrawn. */
@@ -214,6 +264,7 @@ void Fullscreen_ShowMenuBar(int show)
 
     if (gStrip == NULL || show != gHidden) return;
     gHidden = !show;
+    ShowControlStrip(show);
     if (show) {
         LMSetMBarHeight(gBarHeight);
         CopyRgn(gOldGrey, grey);
