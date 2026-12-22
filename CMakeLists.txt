@@ -67,8 +67,8 @@ endif()
 # Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
 option(FUSEBOTS_DEBUG "Enable clog debug logging" ON)
 
-# Per-phase frame timing written to the log, for measuring on hardware
-option(FUSEBOTS_PROFILE "Log per-phase frame times" OFF)
+# The timing build: a benchmark that runs by itself at launch (bench.c)
+option(FUSEBOTS_PROFILE "Benchmark and frame timing build" OFF)
 if(FUSEBOTS_PROFILE AND NOT FUSEBOTS_DEBUG)
     message(FATAL_ERROR "FUSEBOTS_PROFILE needs FUSEBOTS_DEBUG=ON")
 endif()
@@ -99,8 +99,10 @@ set(GAME_SOURCES
     src/net_wire.c
     src/sound_mac.c
     src/sndres.c
-    src/profile.c
 )
+if(FUSEBOTS_PROFILE)
+    list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
+endif()
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application

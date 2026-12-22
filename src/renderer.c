@@ -42,28 +42,32 @@
 #define SHEET_ICONS     5
 #define SHEET_FX        6
 #define SHEET_SHIELD    7
-#define SHEET_COUNT     8
+#define SHEET_BIG       8       /* loaded only while a screen wants it */
+#define SHEET_COUNT     9
+#define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
 
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
 #define ID_CLUT         300
 #define ID_SE_PIC       406     /* + ART_PIC_* */
 #define ID_SE_MASK      410     /* + SHEET_* */
 #define ID_SE_OFFSET    100     /* a sheet's 1-bit picture after its colour one */
+#define ID_SE_BIG       419     /* the big bombers, which break that rule */
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309
+    300, 301, 302, 303, 304, 305, 308, 309, 310
 };
 
 #define SCREEN_BANDS    16
 
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
-    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES
+    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES,
+    ART_BIG_COLS * 2
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
-    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1
+    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1, ART_COLOURS
 };
 
 typedef struct {
@@ -113,6 +117,16 @@ static int   gBgValid = FALSE;
 static int   gNeedRebuild = FALSE;
 static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
+
+/* Redrawing part of a screen (Renderer_BeginScreenPatch). */
+#define PATCH_MAX   64
+#define LOG_MAX     48
+static Rect      gPatch[PATCH_MAX];
+static short     gPatchCount;           /* 0: not patching */
+static Rect      gDrawn[LOG_MAX];       /* where the screen's sprites are */
+static short     gDrawnCount;           /* over LOG_MAX: lost count */
+static int       gScreenShown;          /* a whole screen is in the work buffer */
+static RgnHandle gPatchRgn, gOneRgn;
 static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
@@ -770,6 +784,27 @@ static void DrawShapes(short which, int maskPass)
 
 /* A sheet picture must be exactly the size of its grid: art made for another
  * layout is worse than the shapes. */
+static void FreeSheet(short which)
+{
+    Sheet *s = &gSheet[which];
+
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        if (s->ok) {
+            DisposePtr((Ptr)s->bits);
+            DisposePtr((Ptr)s->mask);
+        }
+        s->ok = FALSE;
+        return;
+    }
+#endif
+    if (s->gw != NULL) DisposeGWorld(s->gw);
+    if (s->maskBM.baseAddr != NULL) DisposePtr(s->maskBM.baseAddr);
+    s->gw = NULL;
+    s->maskBM.baseAddr = NULL;
+    s->ok = FALSE;
+}
+
 static PicHandle SheetPicture(short id, short w, short h)
 {
     PicHandle pic = GetPicture(id);
@@ -861,7 +896,8 @@ static void LoadSheetMono(short which)
     short packedW = (short)(kSheetCols[which] * s->cellW);
     short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(kSheetRows[which] * s->cellH);
-    short id = (short)(kColourSheetId[which] + ID_SE_OFFSET);
+    short id = (short)(which == SHEET_BIG ? ID_SE_BIG
+                       : kColourSheetId[which] + ID_SE_OFFSET);
     short maskId = (short)(ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
@@ -976,60 +1012,188 @@ static void LoadSheetColour(short which)
 #define INTO_WINDOW     1   /* sprite anywhere in the window */
 #define INTO_BACKGROUND 2   /* tile into the background buffer, opaque */
 
+/* Added to a sheet number: draw every other pixel of the cell, so a player
+ * who is safe for a moment stays in sight. It is part of the sprite's look,
+ * so the frame plan redraws when it comes and goes. */
+#define SPRITE_FAINT   0x80
+#define SPRITE_LOW     0x40    /* only the lower part of the cell */
+#define SPRITE_FLAGS   (SPRITE_FAINT | SPRITE_LOW)
+#define LOW_SKIP(h)    ((h) * 3 / 8)    /* rows SPRITE_LOW leaves out */
+#define FAINT_ROWS     48           /* the tallest actor cell */
+#define FAINT_BYTES    4            /* a row of up to 32 pixels */
+
+#ifndef BT_CARBON
+/* Swap a 1-bit cell for a copy of it with a checkered mask. */
+static void FaintCell1(Blit1Src *cell)
+{
+    static unsigned short bits[FAINT_ROWS * 2], mask[FAINT_ROWS * 2];
+    short words = (short)((cell->w + 15) / 16);
+    short r, i;
+
+    for (r = 0; r < cell->h; r++) {
+        unsigned short odd = (unsigned short)((r & 1) ? 0x5555 : 0xAAAA);
+        for (i = 0; i < words; i++) {
+            long at = (long)r * cell->rowWords + i;
+            bits[r * 2 + i] = cell->bits[at];
+            mask[r * 2 + i] = (unsigned short)(cell->mask[at] & odd);
+        }
+    }
+    cell->bits = bits;
+    cell->mask = mask;
+    cell->rowWords = 2;
+}
+#endif
+
+/* The colour tiers' checkered mask for one cell, its origin at 0, 0. */
+static void FaintMask(const Sheet *s, short col, short row, BitMap *half)
+{
+    static unsigned char mask[FAINT_ROWS * FAINT_BYTES];
+    const unsigned char *src = (const unsigned char *)s->maskBM.baseAddr
+                               + (long)row * s->cellH * s->maskBM.rowBytes
+                               + ((col * s->cellW) >> 3);
+    short bytes = (short)(s->cellW >> 3);
+    short r, i;
+
+    for (r = 0; r < s->cellH; r++) {
+        unsigned char odd = (unsigned char)((r & 1) ? 0x55 : 0xAA);
+        for (i = 0; i < bytes; i++)
+            mask[r * FAINT_BYTES + i] = (unsigned char)(src[i] & odd);
+        src += s->maskBM.rowBytes;
+    }
+    half->baseAddr = (Ptr)mask;
+    half->rowBytes = FAINT_BYTES;
+    SetRect(&half->bounds, 0, 0, s->cellW, s->cellH);
+}
+
+static int Meets(const Rect *a, const Rect *b)
+{
+    return a->left < b->right && b->left < a->right
+        && a->top < b->bottom && b->top < a->bottom;
+}
+
+/*
+ * A sprite on a screen. Patching: FALSE if it lies outside what is being
+ * redrawn, since the blitters pay no heed to the clip. Its place is noted
+ * so that a later patch touching it can take in the whole of it.
+ */
+static int LogSprite(short x, short y, short w, short h)
+{
+    Rect r;
+    short i;
+
+    SetRect(&r, x, y, (short)(x + w), (short)(y + h));
+    if (gPatchCount > 0) {
+        for (i = 0; i < gPatchCount && !Meets(&r, &gPatch[i]); i++) { }
+        if (i == gPatchCount) return FALSE;
+    }
+    for (i = 0; i < gDrawnCount && i < LOG_MAX; i++) {
+        if (gDrawn[i].left == r.left && gDrawn[i].top == r.top
+            && gDrawn[i].right == r.right && gDrawn[i].bottom == r.bottom)
+            return TRUE;
+    }
+    if (gDrawnCount < LOG_MAX) gDrawn[gDrawnCount] = r;
+    if (gDrawnCount <= LOG_MAX) gDrawnCount++;
+    return TRUE;
+}
+
+/* One cell of a sheet, resolved: what DrawCell hands to either tier. */
+typedef struct {
+    Sheet *s;
+    short col, row, skip, h, into, faint;
+} CellPick;
+
+#ifndef BT_CARBON
+/* 1-bit: the blitter, into one of the two buffers. */
+static void DrawCell1(const CellPick *p, short x, short y)
+{
+    const Sheet *s = p->s;
+    int background = (p->into == INTO_BACKGROUND);
+    Blit1Surf surf;
+    Blit1Src cell;
+    BitMap *bm = background ? &gBgBits : &gWorkBits;
+    long offset = (long)p->row * s->cellH * s->rowWords
+                  + p->col * (BLIT1_PITCH / 16)
+                  + (long)p->skip * s->rowWords;
+
+    surf.base = (unsigned short *)bm->baseAddr;
+    surf.rowWords = (short)(bm->rowBytes / 2);
+    surf.width = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
+    surf.height = (p->into == INTO_WINDOW) ? gGame.winHeight
+                                           : gGame.playHeight;
+    cell.bits = s->bits + offset;
+    cell.mask = background ? NULL : s->mask + offset;
+    cell.rowWords = s->rowWords;
+    cell.w = s->cellW;
+    cell.h = p->h;
+    if (p->faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
+        && cell.h <= FAINT_ROWS) {
+        FaintCell1(&cell);
+    }
+    Blit1_Cell(&surf, x, y, &cell);
+}
+#endif
+
+/* Colour: CopyBits and CopyMask from the sheet's world. */
+static void DrawCellColour(const CellPick *p, short x, short y)
+{
+    Sheet *s = p->s;
+    int masked = (p->into != INTO_BACKGROUND);
+    CellClip c;
+    Rect from, to;
+    BitMap *dstBits = WorldBits(masked ? gWorkWorld : gBgWorld);
+
+    c.dx = x;
+    c.dy = y;
+    c.sx = (short)(p->col * s->cellW);
+    c.sy = (short)(p->row * s->cellH + p->skip);
+    c.w = s->cellW;
+    c.h = p->h;
+    if (!Clip_Cell(&c,
+                   (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth,
+                   (p->into == INTO_WINDOW) ? gGame.winHeight
+                                            : gGame.playHeight)) return;
+    SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
+    SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
+    if (masked && p->faint && (s->cellW & 7) == 0
+        && s->cellW <= FAINT_BYTES * 8 && s->cellH <= FAINT_ROWS) {
+        BitMap half;
+        Rect part = from;
+
+        FaintMask(s, p->col, p->row, &half);
+        OffsetRect(&part, (short)(-p->col * s->cellW),
+                   (short)(-p->row * s->cellH));
+        CopyMask(WorldBits(s->gw), &half, dstBits, &from, &part, &to);
+    } else if (masked) {
+        CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
+    } else {
+        CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
+    }
+}
+
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
-    int background = (into == INTO_BACKGROUND);
-    int masked = !background;
-    short boundW = (into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
-    short boundH = (into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
-    Sheet *s = &gSheet[which];
+    CellPick p;
+    int low = (which & SPRITE_LOW) != 0;
 
-    if (!s->ok) return;
-    if (col < 0 || col >= kSheetCols[which]) col = 0;
-    if (row < 0 || row >= kSheetRows[which]) row = 0;
-
+    p.into = into;
+    p.faint = (which & SPRITE_FAINT) != 0;
+    which = (short)(which & ~SPRITE_FLAGS);
+    p.s = &gSheet[which];
+    if (!p.s->ok) return;
+    p.skip = (short)(low ? LOW_SKIP(p.s->cellH) : 0);
+    p.h = (short)(p.s->cellH - p.skip);    /* y is the top of what is drawn */
+    p.col = (col < 0 || col >= kSheetCols[which]) ? 0 : col;
+    p.row = (row < 0 || row >= kSheetRows[which]) ? 0 : row;
+    if (into == INTO_WINDOW && gScreenInWork
+        && !LogSprite(x, y, p.s->cellW, p.h)) return;
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        Blit1Surf surf;
-        Blit1Src cell;
-        BitMap *bm = background ? &gBgBits : &gWorkBits;
-        long offset = (long)row * s->cellH * s->rowWords
-                      + col * (BLIT1_PITCH / 16);
-
-        surf.base = (unsigned short *)bm->baseAddr;
-        surf.rowWords = (short)(bm->rowBytes / 2);
-        surf.width = boundW;
-        surf.height = boundH;
-        cell.bits = s->bits + offset;
-        cell.mask = masked ? s->mask + offset : NULL;
-        cell.rowWords = s->rowWords;
-        cell.w = s->cellW;
-        cell.h = s->cellH;
-        Blit1_Cell(&surf, x, y, &cell);
+        DrawCell1(&p, x, y);
         return;
     }
 #endif
-    {
-        CellClip c;
-        Rect from, to;
-        BitMap *dstBits = WorldBits(background ? gBgWorld : gWorkWorld);
-
-        c.dx = x;
-        c.dy = y;
-        c.sx = (short)(col * s->cellW);
-        c.sy = (short)(row * s->cellH);
-        c.w = s->cellW;
-        c.h = s->cellH;
-        if (!Clip_Cell(&c, boundW, boundH)) return;
-        SetRect(&from, c.sx, c.sy, (short)(c.sx + c.w), (short)(c.sy + c.h));
-        SetRect(&to, c.dx, c.dy, (short)(c.dx + c.w), (short)(c.dy + c.h));
-        if (masked) {
-            CopyMask(WorldBits(s->gw), &s->maskBM, dstBits, &from, &from, &to);
-        } else {
-            CopyBits(WorldBits(s->gw), dstBits, &from, &to, srcCopy, NULL);
-        }
-    }
+    DrawCellColour(&p, x, y);
 }
 
 /* A sprite over the field, collected until Plan_Resolve, or anywhere on a
@@ -1038,13 +1202,21 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
 
-    if (!gReady || !gSheet[which].ok) return;
+    const Sheet *s = &gSheet[which & ~SPRITE_FLAGS];
+    short h;
+
+    if (!gReady || !s->ok) return;
+    h = s->cellH;
+    if (which & SPRITE_LOW) {
+        h = (short)(h - LOW_SKIP(s->cellH));
+        y = (short)(y + LOW_SKIP(s->cellH));
+    }
     if (!gScreenInWork) {
         PlanSprite sprite;
         sprite.x = x;
         sprite.y = y;
-        sprite.w = (unsigned char)gSheet[which].cellW;
-        sprite.h = (unsigned char)gSheet[which].cellH;
+        sprite.w = (unsigned char)s->cellW;
+        sprite.h = (unsigned char)h;
         sprite.which = (unsigned char)which;
         sprite.col = (unsigned char)col;
         sprite.row = (unsigned char)row;
@@ -1158,12 +1330,71 @@ static void RestoreRun(short row, short start, short len)
     }
 }
 
+/* ==== Big bombers ==== */
+
+#define BIG_SPARE   (96L * 1024)    /* left free once they are in */
+
+static int gBigTried;               /* and failed, on this screen */
+
+static void FreeBig(void)
+{
+    FreeSheet(SHEET_BIG);
+    gBigTried = FALSE;
+}
+
+/*
+ * For the lobby and the score card: in while they are up, out before a round.
+ * FALSE when the art is missing or memory is short.
+ */
+static int LoadBig(void)
+{
+    Sheet *s = &gSheet[SHEET_BIG];
+    short w = (short)(kSheetCols[SHEET_BIG] * s->cellW);
+    short h = (short)(kSheetRows[SHEET_BIG] * s->cellH);
+    long bytes, total, contig;
+    PicHandle pic;
+    PortSave save;
+
+    if (s->ok) return TRUE;
+    if (!gReady || gBigTried) return FALSE;
+    gBigTried = TRUE;
+
+    /* the sheet and its mask; the picture wants as much again to load */
+    bytes = gGame.isMacSE
+        ? 2L * (kSheetCols[SHEET_BIG] * BLIT1_PITCH / 8) * h
+        : (long)w * h + (long)w * h / 8;
+    PurgeSpace(&total, &contig);
+    if (total < 2 * bytes + BIG_SPARE || contig < bytes) {
+        CLOG_WARN("No big bombers: %ld free", total);
+        return FALSE;
+    }
+    pic = SheetPicture((short)(gGame.isMacSE ? ID_SE_BIG
+                               : kColourSheetId[SHEET_BIG]), w, h);
+    if (pic == NULL) return FALSE;
+    ReleaseResource((Handle)pic);
+
+    SaveCurrentPort(&save);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        LoadSheetMono(SHEET_BIG);
+    } else
+#endif
+    {
+        LoadSheetColour(SHEET_BIG);
+    }
+    RestorePort(&save);
+    if (!s->ok) FreeSheet(SHEET_BIG);
+    return s->ok;
+}
+
 /* The work buffer holds a menu or nothing: make it a game frame again. */
 static void EnterGameFrame(void)
 {
     PortSave save;
 
     if (!gScreenInWork) return;
+    FreeBig();
+    gScreenShown = FALSE;
     gScreenInWork = FALSE;
     gBandsValid = FALSE;
     Plan_Reset(gPlan);
@@ -1235,20 +1466,28 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times)
 {
-    (void)times;    /* no scaled sprites here */
-    Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
-                       (short)(bottom - gGame.tileSize), pose);
+    short t = gGame.tileSize;
+    short col = (short)(Renderer_ActorScale(times) > 1
+                        ? Renderer_BigColumn(pose) : -1);
+
+    if (col < 0) {
+        Renderer_DrawActor(colour, (short)(cx - t / 2), (short)(bottom - t),
+                           pose);
+        return;
+    }
+    DrawSprite(SHEET_BIG, (short)(col * 2), (short)(colour & 3),
+               (short)(cx - t), (short)(bottom - 3 * t));
+    DrawSprite(SHEET_BIG, (short)(col * 2 + 1), (short)(colour & 3),
+               cx, (short)(bottom - 3 * t));
 }
 
 short Renderer_ActorScale(short times)
 {
-    (void)times;
-    return 1;
+    return (short)(times >= ART_BIG_SCALE_CLASSIC && LoadBig()
+                   ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
-/* To fill in: draw Renderer_BigColumn(pose) of PICT 310 (SE: 419, mask 418)
- * in Renderer_DrawActorBig, and have Renderer_ActorScale answer
- * ART_BIG_SCALE_CLASSIC there. No spotlight on this tier. */
+/* No spotlight on the classic tiers. */
 void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
 {
     (void)cx;
@@ -1264,6 +1503,13 @@ void Renderer_DrawBombFrame(short col, short row, short frame)
                (short)(row * gGame.tileSize));
 }
 
+void Renderer_DrawBombOver(short col, short row, short frame)
+{
+    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
+    DrawSprite(SHEET_BOMBS | SPRITE_LOW, frame, 0,
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
+
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
 {
     if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
@@ -1271,11 +1517,13 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
                (short)(row * gGame.tileSize));
 }
 
-/* The classic blink is a gap: anim.c never leaves two slow frames empty. */
+/* Faint rather than gone, so the player can still be followed. */
 void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
                              short pose)
 {
-    (void)colour; (void)pixelX; (void)pixelY; (void)pose;
+    DrawSprite(SHEET_PLAYERS | SPRITE_FAINT, ART_PLAYER_COL(pose),
+               ART_PLAYER_ROW(colour & 3, pose), pixelX,
+               (short)(pixelY - gGame.tileSize / 2));
 }
 
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
@@ -1800,8 +2048,14 @@ void Renderer_DrawPicture(short pic)
             RestorePort(&save);
             return;
         }
-        BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
-                  (long)gWorkBits.rowBytes * gGame.winHeight);
+        if (gPatchCount > 0) {      /* clipped to the patch */
+            EnterBuffer(&save, FALSE);
+            CopyBits(&gPicBits[pic], &gWorkBits, &r, &r, srcCopy, NULL);
+            RestorePort(&save);
+        } else {
+            BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
+                      (long)gWorkBits.rowBytes * gGame.winHeight);
+        }
         return;
     }
 #endif
@@ -1906,8 +2160,9 @@ static void DrawWins(short score, short top)
              (short)(top + 2), INTO_WINDOW);
 }
 
-/* What the player holds, under the name: lit is the glyph, unlit a dot. */
-static void DrawMarks(short marks, short x, short y)
+/* What the player holds, under the name: lit is the glyph, unlit a dot.
+ * pop: the shield was just won or lost, so its mark is shown inverted. */
+static void DrawMarks(short marks, int pop, short x, short y)
 {
     static const unsigned long kInk[3] = { 0x66CCFFUL, 0xFF9933UL, 0xFFFFFFUL };
     short unit = (short)(gGame.tileSize >= 32 ? 2 : 1);
@@ -1915,11 +2170,18 @@ static void DrawMarks(short marks, short x, short y)
 
     for (i = 0; i < 3; i++) {
         short gx = (short)(x + i * 10 * unit);
-        if (marks & (HUD_MARK_SHIELD << i)) {
+        int inverted = pop && i == 0;
+
+        if (inverted) {
             Ink(kInk[i], 0);
+            FillBox((short)(gx - unit), (short)(y - unit),
+                    (short)(gx + 8 * unit), (short)(y + 8 * unit));
+        }
+        if (marks & (HUD_MARK_SHIELD << i)) {
+            Ink(inverted ? 0x000000UL : kInk[i], inverted);
             DrawGlyph(i, gx, y, unit);
         } else {
-            Ink(0x666666UL, 0);
+            Ink(inverted ? 0x000000UL : 0x666666UL, inverted);
             FillBox((short)(gx + 3 * unit), (short)(y + 3 * unit),
                     (short)(gx + 4 * unit), (short)(y + 4 * unit));
         }
@@ -1964,7 +2226,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         NormalColours();
     }
     DrawWins(slot->score, top);
-    DrawMarks(slot->marks, (short)(x + t + 4), (short)(top + 3 + small));
+    DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4), (short)(top + 3 + small));
 
     stat[ART_POWER_BOMB] = slot->bombs;
     stat[ART_POWER_FLAME] = slot->range;
@@ -1985,7 +2247,7 @@ static int SlotSame(const HudSlot *a, const HudSlot *b)
         && a->colour == b->colour && a->isBot == b->isBot
         && a->score == b->score && a->bombs == b->bombs
         && a->range == b->range && a->speed == b->speed
-        && a->marks == b->marks
+        && a->marks == b->marks && (a->pop > 0) == (b->pop > 0)
         && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
         && a->lift[2] == b->lift[2]
         && strncmp(a->name, b->name, sizeof(a->name)) == 0;
@@ -2040,6 +2302,7 @@ void Renderer_BeginScreenDraw(void)
 {
     if (!gReady) return;
     gScreenInWork = TRUE;
+    gDrawnCount = 0;
     /* leave the work port current: screens draw with plain QuickDraw */
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
@@ -2054,6 +2317,106 @@ void Renderer_BeginScreenDraw(void)
 }
 
 /* Show only the horizontal bands that changed since the last screen. */
+/* Grow each rect until no sprite on the screen is half in it. */
+static void TakeInSprites(void)
+{
+    short i, k;
+    int grown;
+
+    do {
+        grown = FALSE;
+        for (i = 0; i < gPatchCount; i++) {
+            Rect *p = &gPatch[i];
+            for (k = 0; k < gDrawnCount; k++) {
+                const Rect *d = &gDrawn[k];
+                if (!Meets(p, d) || (d->left >= p->left && d->top >= p->top
+                    && d->right <= p->right && d->bottom <= p->bottom))
+                    continue;
+                UnionRect(p, d, p);
+                grown = TRUE;
+            }
+        }
+    } while (grown);
+}
+
+static void ClipWork(RgnHandle rgn)
+{
+    PortSave save;
+    Rect all;
+
+    EnterBuffer(&save, FALSE);
+    if (rgn != NULL) {
+        SetClip(rgn);
+    } else {
+        SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
+        ClipRect(&all);
+    }
+    RestorePort(&save);
+}
+
+int Renderer_BeginScreenPatch(const UiRect *rects, short count)
+{
+    short i;
+
+    if (!gReady || !gScreenShown || count < 1 || count > PATCH_MAX
+        || gDrawnCount > LOG_MAX) return FALSE;
+    if (gPatchRgn == NULL) gPatchRgn = NewRgn();
+    if (gOneRgn == NULL) gOneRgn = NewRgn();
+    if (gPatchRgn == NULL || gOneRgn == NULL) return FALSE;
+
+    for (i = 0; i < count; i++) {
+        SetRect(&gPatch[i], rects[i].left, rects[i].top, rects[i].right,
+                rects[i].bottom);
+    }
+    gPatchCount = count;
+    TakeInSprites();
+    SetEmptyRgn(gPatchRgn);
+    for (i = 0; i < gPatchCount; i++) {
+        RectRgn(gOneRgn, &gPatch[i]);
+        UnionRgn(gPatchRgn, gOneRgn, gPatchRgn);
+    }
+    ClipWork(gPatchRgn);
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(&gWorkPort);
+    } else
+#endif
+    {
+        SetGWorld(gWorkWorld, NULL);
+    }
+    NormalColours();
+    return TRUE;
+}
+
+/* Put the patched rects on the window. */
+static void EndScreenPatch(WindowPtr window)
+{
+    Present p;
+    Rect r, all;
+    short i;
+
+    ClipWork(NULL);
+    SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
+    /* off the offscreen's device before anything touches the window */
+#ifndef BT_CARBON
+    if (gGame.isMacSE) {
+        SetPort(window);
+    } else
+#endif
+    {
+        SetGWorld(BT_WindowCGrafPort(window), GetMainDevice());
+    }
+    if (PresentBegin(&p, window)) {
+        for (i = 0; i < gPatchCount; i++) {
+            if (SectRect(&gPatch[i], &all, &r))
+                PresentRect(&p, r.left, r.top, r.right, r.bottom);
+        }
+        PresentEnd(&p);
+    }
+    gPatchCount = 0;
+    gBandsValid = FALSE;        /* the sums are of the screen before */
+}
+
 void Renderer_EndScreenDraw(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
@@ -2065,6 +2428,11 @@ void Renderer_EndScreenDraw(void)
     short i, top, first = -1, bottom = 0;
 
     if (!gReady || window == NULL) return;
+    if (gPatchCount > 0) {
+        EndScreenPatch(window);
+        return;
+    }
+    gScreenShown = TRUE;
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
         base = gWorkBits.baseAddr;
@@ -2161,11 +2529,14 @@ static void InitColour(void)
     gBgWorld = NewColourWorld(gGame.playWidth, gGame.playHeight);
     if (gWorkWorld == NULL || gBgWorld == NULL) Fatal("no memory for buffers");
 
-    for (i = 0; i < SHEET_COUNT; i++) LoadSheetColour(i);
+    for (i = 0; i < SHEET_BASE; i++) LoadSheetColour(i);
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
+    /* explicit as well as tolerant puts entry i at screen index i, so that
+     * presenting copies the indices; tolerant alone places them anywhere
+     * and every copy translates */
     gPalette = NewPalette((short)((**gColours).ctSize + 1), gColours,
-                          pmTolerant, 0);
+                          pmTolerant + pmExplicit, 0);
 }
 
 #ifndef BT_CARBON
@@ -2180,7 +2551,7 @@ static void InitMono(void)
     OpenBitsPort(&gBgPort, &gBgBits);
     OpenBitsPort(&gWorkPort, &gWorkBits);
 
-    for (i = 0; i < SHEET_COUNT; i++) LoadSheetMono(i);
+    for (i = 0; i < SHEET_BASE; i++) LoadSheetMono(i);
 
     for (i = 0; i < ART_PICS; i++) {
         PicHandle pic = SheetPicture((short)(ID_SE_PIC + i), gGame.winWidth,
@@ -2213,6 +2584,7 @@ void Renderer_Init(void *window)
     }
     gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
     gSheet[SHEET_SHIELD].cellH = gSheet[SHEET_PLAYERS].cellH;
+    gSheet[SHEET_BIG].cellH = (short)(gGame.tileSize * 3);
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
@@ -2260,12 +2632,7 @@ static void FreeMono(void)
         if (gPicHas[i]) DisposePtr(gPicBits[i].baseAddr);
         gPicHas[i] = FALSE;
     }
-    for (i = 0; i < SHEET_COUNT; i++) {
-        if (!gSheet[i].ok) continue;
-        DisposePtr((Ptr)gSheet[i].bits);
-        DisposePtr((Ptr)gSheet[i].mask);
-        gSheet[i].ok = FALSE;
-    }
+    for (i = 0; i < SHEET_COUNT; i++) FreeSheet(i);
 }
 #endif
 
@@ -2273,15 +2640,7 @@ static void FreeColour(void)
 {
     short i;
 
-    for (i = 0; i < SHEET_COUNT; i++) {
-        if (gSheet[i].gw != NULL) DisposeGWorld(gSheet[i].gw);
-        if (gSheet[i].maskBM.baseAddr != NULL) {
-            DisposePtr(gSheet[i].maskBM.baseAddr);
-        }
-        gSheet[i].gw = NULL;
-        gSheet[i].maskBM.baseAddr = NULL;
-        gSheet[i].ok = FALSE;
-    }
+    for (i = 0; i < SHEET_COUNT; i++) FreeSheet(i);
     if (gPicWorld != NULL) DisposeGWorld(gPicWorld);
     if (gBgWorld != NULL) DisposeGWorld(gBgWorld);
     if (gWorkWorld != NULL) DisposeGWorld(gWorkWorld);

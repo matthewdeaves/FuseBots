@@ -15,7 +15,7 @@ dead. The game decides that a *player* has left. Each library builds, tests and 
 ## Inside FuseBots
 
 ```
-main        starts everything, owns the loop and the window
+main        starts everything, owns the loop and the window (bench.c: the classic timing build)
   |
 screens     menu, lobby, play, scores: turns input into intents and state into draw calls
   |      \

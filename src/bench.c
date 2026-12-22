@@ -1,0 +1,415 @@
+/*
+ * bench.c -- The classic timing build (bt_profile.h): profile.c's place on
+ * these machines, with its report on screen and in a file beside the program
+ * for a Mac that is read by eye. No network and no keyboard: a match against
+ * three robots from a fixed seed, every frame four ticks long by the game's
+ * clock however long it really takes, so every machine draws the same
+ * scenes. "normal" is the start of a round; "busy" is four shielded robots,
+ * long piercing blasts and crumbling crates.
+ */
+#include "bt_profile.h"
+#include "game.h"
+#include "screens.h"
+#include "renderer.h"
+#include "input.h"
+#include "core.h"
+#include <clog.h>
+#include <stdio.h>
+#include <string.h>
+#ifndef BT_CARBON
+#include <Gestalt.h>
+#include <LowMem.h>
+#endif
+
+#define BENCH_DT        4       /* ticks a frame stands for */
+#define BENCH_FRAMES    200     /* measured, per scene */
+#define BENCH_WINDOW    16      /* frames in "the worst stretch" */
+#define SCENES          2
+#define BOMB_EVERY      6       /* busy: frames between bombs */
+#define SETTLE          45      /* busy: unmeasured frames to get going */
+#define REPORT_LINES    22
+#define LINE_STEP       14      /* 22 lines fit the SE's 342 */
+#define LINE_LEN        80
+#define STACK_FILL      0xA5A5A5A5UL
+#define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
+
+enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_DONE };
+
+typedef struct {
+    unsigned long us[PROF_PHASES];  /* per frame */
+    long          ticks;            /* the whole scene */
+    long          worstFrame;       /* ticks */
+    long          worstWindow;      /* ticks, BENCH_WINDOW frames */
+} Scene;
+
+static unsigned long gStart[PROF_PHASES];
+static unsigned long gTotal[PROF_PHASES];
+static short gState = ST_MENU;
+static long gClock = 1000;
+static long gFrame = 0;             /* in the current state */
+static unsigned long gPick = BENCH_SEED;
+static Scene gScene[SCENES];
+static long gWindow[BENCH_WINDOW];
+static long gBegan, gLast, gSum;
+static char gLine[REPORT_LINES][LINE_LEN];
+static short gLines = 0;
+
+/* ---- Timing ---- */
+
+void Prof_Begin(short phase)
+{
+    gStart[phase] = Prof_Clock();
+}
+
+void Prof_End(short phase)
+{
+    gTotal[phase] += Prof_Clock() - gStart[phase];
+}
+
+static void ResetTotals(void)
+{
+    short i;
+
+    for (i = 0; i < PROF_PHASES; i++) gTotal[i] = 0;
+}
+
+long Prof_Ticks(long ticks)
+{
+    if (gState == ST_MENU || gState == ST_DONE) return ticks;
+    gClock += BENCH_DT;
+    return gClock;
+}
+
+/* ---- Stack depth: fill what is free, see afterwards how far it got ---- */
+
+static unsigned long *StackFloor(void)
+{
+#ifndef BT_CARBON
+    return (unsigned long *)(((unsigned long)GetApplLimit() + 19UL) & ~3UL);
+#else
+    return NULL;
+#endif
+}
+
+static void StackFill(void)
+{
+    unsigned long *p = StackFloor();
+    volatile char here = 0;
+    unsigned long *end = (unsigned long *)(((unsigned long)&here - 512UL) & ~3UL);
+
+    if (!p) return;
+    while (p < end) *p++ = STACK_FILL;
+}
+
+/* Bytes of stack ever used since StackFill, and how many there are. */
+static void StackUsed(long *used, long *size)
+{
+#ifndef BT_CARBON
+    unsigned long *p = StackFloor();
+    unsigned long base = (unsigned long)LMGetCurStackBase();
+
+    *size = (long)(base - (unsigned long)p);
+    while ((unsigned long)p < base && *p == STACK_FILL) p++;
+    *used = (long)(base - (unsigned long)p);
+#else
+    *used = *size = 0;
+#endif
+}
+
+/* ---- The scenes ---- */
+
+static unsigned short Pick(unsigned short n)
+{
+    gPick = gPick * 1103515245UL + 12345UL;
+    return (unsigned short)((gPick >> 16) % n);
+}
+
+static void DropBomb(void)
+{
+    int id, tries, col, row;
+
+    for (id = 0; id < MAX_BOMBS && gC->bombs[id].on; id++) {}
+    if (id == MAX_BOMBS) return;
+    for (tries = 0; tries < 60; tries++) {
+        col = 1 + Pick((unsigned short)(MAP_COLS - 2));
+        row = 1 + Pick((unsigned short)(MAP_ROWS - 2));
+        if (gC->map.tiles[row][col] == TILE_FLOOR && !gC->bombGrid[row][col]) {
+            Round_AddBomb(id, col, row, 6, 1);
+            return;
+        }
+    }
+}
+
+/* Before each frame of the busy scene. */
+static void KeepBusy(long frame)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Actor *a = &gC->a[i];
+        if (a->alive) a->shields = (unsigned char)(a->broken + 1);
+    }
+    if (frame % BOMB_EVERY == 0) DropBomb();
+}
+
+/* Into the lobby with three robots, and ready. */
+static void Enter(void)
+{
+    StackFill();
+    Renderer_ReleaseSplash();
+    gC->bots = MAX_PLAYERS - 1;
+    gC->nlocal = 1;
+    gC->bestOf = 5;
+    gC->botLevel = 1;
+    gC->mapId = 0;
+    gC->autopilot = 1;
+    Session_EnterLobby();
+    Screens_TransitionTo(SCREEN_LOBBY);
+    gC->ready = 1;
+    Session_Changed();
+    gState = ST_COUNT;
+}
+
+void Prof_Scene(void)
+{
+    if (gState == ST_MENU) {
+        if (gGame.currentScreen == SCREEN_MENU) Enter();
+        return;
+    }
+    if (gState == ST_DONE) return;
+    gGame.deltaTicks = BENCH_DT;
+    if (gState == ST_SETTLE || gState == ST_BUSY) KeepBusy(gFrame);
+}
+
+static void StartScene(void)
+{
+    memset(gWindow, 0, sizeof(gWindow));
+    ResetTotals();
+    gFrame = 0;
+    gSum = 0;
+    gBegan = gLast = (long)TickCount();
+}
+
+/* One frame of a measured scene. True when the scene has them all. */
+static int Keep(Scene *s)
+{
+    long now = (long)TickCount();
+    long took = now - gLast;
+    short i;
+
+    gLast = now;
+    if (took > s->worstFrame) s->worstFrame = took;
+    gSum += took - gWindow[gFrame % BENCH_WINDOW];
+    gWindow[gFrame % BENCH_WINDOW] = took;
+    if (gFrame >= BENCH_WINDOW - 1 && gSum > s->worstWindow)
+        s->worstWindow = gSum;
+    if (++gFrame < BENCH_FRAMES) return 0;
+    s->ticks = now - gBegan;
+    for (i = 0; i < PROF_PHASES; i++) s->us[i] = gTotal[i] / BENCH_FRAMES;
+    return 1;
+}
+
+static void Finish(void);
+
+void Prof_Frame(void)
+{
+    switch (gState) {
+    case ST_COUNT:
+        if (gC->phase == PHASE_PLAY) {
+            gState = ST_NORMAL;
+            StartScene();
+        }
+        break;
+    case ST_NORMAL:
+        if (!Keep(&gScene[0])) break;
+        /* a fresh map full of crates, whatever became of the round */
+        gC->phase = PHASE_PLAY;
+        Round_Setup();
+        Screens_Redraw();
+        gState = ST_SETTLE;
+        gFrame = 0;
+        break;
+    case ST_SETTLE:
+        if (++gFrame < SETTLE) break;
+        gState = ST_BUSY;
+        StartScene();
+        break;
+    case ST_BUSY:
+        if (Keep(&gScene[1])) Finish();
+        break;
+    default:
+        break;
+    }
+}
+
+/* ---- Report ---- */
+
+static void AddLine(const char *text)
+{
+    if (gLines < REPORT_LINES) {
+        sprintf(gLine[gLines], "%.*s", LINE_LEN - 1, text);
+        gLines++;
+    }
+    CLOG_WARN("bench: %s", text);
+}
+
+/* Frames a second, in tenths, for `frames` frames taking `ticks`. */
+static long Fps10(long frames, long ticks)
+{
+    return ticks > 0 ? frames * 600L / ticks : 0;
+}
+
+static void SceneLine(const char *name, const Scene *s)
+{
+    char text[LINE_LEN];
+    long avg = Fps10(BENCH_FRAMES, s->ticks);
+    long worst = Fps10(BENCH_WINDOW, s->worstWindow);
+
+    sprintf(text, "%s: %ld.%ld fps, worst %ld.%ld, slowest frame %ld ms",
+            name, avg / 10, avg % 10, worst / 10, worst % 10,
+            s->worstFrame * 50 / 3);
+    AddLine(text);
+}
+
+static void PhaseLine(const char *name, short phase, const Scene *s)
+{
+    char text[LINE_LEN];
+
+    sprintf(text, "  %s: %ld.%ld / %ld.%ld", name,
+            (long)(s[0].us[phase] / 1000), (long)(s[0].us[phase] / 100 % 10),
+            (long)(s[1].us[phase] / 1000), (long)(s[1].us[phase] / 100 % 10));
+    AddLine(text);
+}
+
+/* The report as a text file beside the program, for reading later. */
+static int SaveReport(void)
+{
+#ifndef BT_CARBON
+    static const unsigned char kName[] = "\pFuseBots Bench";
+    short ref, i;
+    long n, cr;
+    char ret = '\r';
+    OSErr err;
+
+    err = Create(kName, 0, 'ttxt', 'TEXT');
+    if (err != noErr && err != dupFNErr) return 0;
+    if (FSOpen(kName, 0, &ref) != noErr) return 0;
+    err = SetEOF(ref, 0);
+    for (i = 0; i < gLines && err == noErr; i++) {
+        n = (long)strlen(gLine[i]);
+        err = FSWrite(ref, &n, gLine[i]);
+        cr = 1;
+        if (err == noErr) err = FSWrite(ref, &cr, &ret);
+    }
+    FSClose(ref);
+    FlushVol(NULL, 0);
+    return err == noErr;
+#else
+    return 0;
+#endif
+}
+
+static void BuildReport(const Scene *s)
+{
+    char text[LINE_LEN];
+    long total, contig, used, size, version = 0;
+
+    gLines = 0;
+#ifdef __powerpc__
+    sprintf(text, "FuseBots benchmark, PowerPC, %s, %d x %d",
+#else
+    sprintf(text, "FuseBots benchmark, 68K, %s, %d x %d",
+#endif
+            gGame.isMacSE ? "1-bit" : "colour",
+            (int)gGame.winWidth, (int)gGame.winHeight);
+    AddLine(text);
+    Gestalt(gestaltSystemVersion, &version);
+    sprintf(text, "System %lx.%lx.%lx, %d frames a scene",
+            (version >> 8) & 0xFF, (version >> 4) & 0xF, version & 0xF,
+            BENCH_FRAMES);
+    AddLine(text);
+    SceneLine("normal", &s[0]);
+    SceneLine("busy", &s[1]);
+    AddLine("ms a frame, normal / busy");
+    PhaseLine("events", PROF_EVENTS, s);
+    PhaseLine("net", PROF_NET, s);
+    PhaseLine("keys, sound", PROF_INPUT, s);
+    PhaseLine("update", PROF_UPDATE, s);
+    PhaseLine("  robots", PROF_BOTS, s);
+    PhaseLine("draw, all", PROF_DRAW, s);
+    PhaseLine("  restore", PROF_RESTORE, s);
+    PhaseLine("  sprites", PROF_SPRITES, s);
+    PhaseLine("  side panel", PROF_HUD, s);
+    PhaseLine("  to screen", PROF_PRESENT, s);
+    PurgeSpace(&total, &contig);
+    sprintf(text, "free memory %ld K, largest block %ld K", total / 1024,
+            contig / 1024);
+    AddLine(text);
+    StackUsed(&used, &size);
+    sprintf(text, "stack used %ld bytes of %ld", used, size);
+    AddLine(text);
+    AddLine(SaveReport() ? "Saved as FuseBots Bench. Key or click quits."
+                         : "Could not save the file. Key or click quits.");
+}
+
+/* The report is taller than the SE's game window. */
+static void ReportWindow(void)
+{
+#ifndef BT_CARBON
+    Rect screen = qd.screenBits.bounds;
+    short w = 400, h = (short)(REPORT_LINES * LINE_STEP + 8);
+
+    if (w > screen.right - 8) w = (short)(screen.right - 8);
+    if (h > screen.bottom - 30) h = (short)(screen.bottom - 30);
+    MoveWindow(gGame.window, (short)((screen.right - w) / 2), 24, false);
+    SizeWindow(gGame.window, w, h, false);
+#endif
+}
+
+static void ShowReport(void)
+{
+    Rect all;
+    short i;
+
+    BT_SetWindowPort(gGame.window);
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+    SetRect(&all, 0, 0, 1024, 1024);
+    EraseRect(&all);
+    TextFont(0);
+    TextSize(12);
+    TextFace(0);
+    for (i = 0; i < gLines; i++) {
+        MoveTo(8, (short)(14 + i * LINE_STEP));
+        DrawText(gLine[i], 0, (short)strlen(gLine[i]));
+    }
+}
+
+static void WaitForKey(void)
+{
+    EventRecord event;
+    long until = (long)TickCount() + QUIT_AFTER;
+
+    FlushEvents(everyEvent, 0);
+    ShowReport();
+    while ((long)TickCount() < until) {
+        if (!WaitNextEvent(everyEvent, &event, 10, NULL)) continue;
+        if (event.what == keyDown || event.what == mouseDown) return;
+        if (event.what == updateEvt) {
+            BeginUpdate((WindowPtr)event.message);
+            ShowReport();
+            EndUpdate((WindowPtr)event.message);
+        }
+    }
+}
+
+/* Report, save, wait, and leave the usual way. */
+static void Finish(void)
+{
+    gState = ST_DONE;
+    BuildReport(gScene);
+    ShowCursor();
+    ReportWindow();
+    WaitForKey();
+    Game_RequestQuit();
+}

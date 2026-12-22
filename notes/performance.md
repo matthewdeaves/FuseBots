@@ -28,7 +28,11 @@ step. It logs net, input with sound, update, bots, drawing and copy to screen
 game must share, then quits. Not built: the frame plan as its own figure, the
 other scenes, start-up and between-round times, memory and network counts.
 
-- Classic: `cmake -DFUSEBOTS_PROFILE=ON`, read `FuseBots Log`.
+- Classic: `cmake -DFUSEBOTS_PROFILE=ON` builds `src/bench.c` in place of
+  `profile.c`. It needs no network or keyboard: 200 frames of a round's start,
+  then 200 of a busy scene (four shields, long piercing blasts), then a screen
+  with average and worst frame rate, ms per phase, free memory and stack use,
+  also saved as `FuseBots Bench` beside the program. A key or click quits.
 - Linux: `PROFILE=1 OUT=build-profile bash tools/build-sdl.sh`, run it.
 - OS X PowerPC: `PROFILE=1 OUT=build-osx-profile bash tools/build-osx-ppc.sh`,
   read `~/Library/Logs/FuseBots Log`.
