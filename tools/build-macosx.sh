@@ -128,7 +128,7 @@ else
   echo "[osx] WARNING: Rez not found; app will use fallback graphics"
 fi
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -142,7 +142,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleSignature</key>         <string>BTLK</string>
     <key>CFBundleVersion</key>           <string>1.0</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>LSMinimumSystemVersion</key>    <string>10.3.9</string>
+    <key>LSMinimumSystemVersion</key>    <string>$MIN</string>
     <key>NSHighResolutionCapable</key>   <true/>
 </dict>
 </plist>

@@ -15,6 +15,8 @@
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
+#include "sound.h"
+#include "artdefs.h"
 #include "sdl_backend.h"
 #include <clog.h>
 #include <stdlib.h>
@@ -74,21 +76,30 @@ static void InitGameState(void)
 }
 
 /*
- * PumpEvents -- Drain the SDL event queue; window close / Cmd(Ctrl)-Q quit.
- * Movement/menu keys are read via SDL_GetKeyboardState in input_sdl.c.
+ * PumpEvents -- Drain the SDL event queue: quit, the window shortcuts
+ * (F or Alt/Cmd-Return fullscreen, F3 frame counter), focus and controllers.
+ * Keys for the game are read by input_sdl.c.
  */
 static void PumpEvents(void)
 {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        Input_HandleEvent(&e);
         switch (e.type) {
         case SDL_QUIT:
             gQuitting = TRUE;
             break;
         case SDL_KEYDOWN:
+            if (e.key.repeat) break;
             if (e.key.keysym.sym == SDLK_q &&
                 (e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {
                 gQuitting = TRUE;
+            } else if (e.key.keysym.sym == SDLK_f ||
+                       (e.key.keysym.sym == SDLK_RETURN &&
+                        (e.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))) {
+                Renderer_ToggleFullscreen();
+            } else if (e.key.keysym.sym == SDLK_F3) {
+                gGame.showFPS = !gGame.showFPS;
             }
             break;
         default:
@@ -100,10 +111,7 @@ static void PumpEvents(void)
 static void MainLoop(void)
 {
     long currentTick, elapsed;
-    /* Headless validation: BT_SCREENSHOT=<path> saves the first fully-drawn
-     * MENU frame to a BMP and quits. No effect in normal play. */
-    const char *shotPath = getenv("BT_SCREENSHOT");
-    short menuFrames = 0;
+    int shotDone = FALSE;
 
     gLastFrameTick = TickCount();
 
@@ -111,6 +119,7 @@ static void MainLoop(void)
         PumpEvents();
         Net_Poll();
         Input_Poll();
+        Sound_Idle();
 
         currentTick = TickCount();
         if (currentTick - gLastFrameTick >= FRAME_TICKS) {
@@ -119,26 +128,22 @@ static void MainLoop(void)
             gGame.deltaTicks = (short)elapsed;
             gLastFrameTick = currentTick;
 
-            if (Input_WasKeyPressed(KEY_F)) {
-                gGame.showFPS = !gGame.showFPS;
+            /* BT_SCREENSHOT: headless capture, see shot_sdl.c */
+            if (!Shot_Frame(&shotDone)) {
+                Screens_Update();
+                Screens_Draw(gGame.window);
             }
-
-            Screens_Update();
-            Screens_Draw(gGame.window);
-
-            if (shotPath != NULL && gGame.currentScreen == SCREEN_MENU) {
-                if (++menuFrames == 3) {
-                    Renderer_SaveScreenshot(shotPath);
-                    CLOG_INFO("Saved screenshot to %s", shotPath);
-                    gQuitting = TRUE;
-                }
-            }
+            if (shotDone) gQuitting = TRUE;
 
             gFPSFrameCount++;
             if (currentTick - gFPSLastTick >= 60) {
                 gGame.fpsValue = gFPSFrameCount;
                 gFPSFrameCount = 0;
                 gFPSLastTick = currentTick;
+            }
+
+            if (Input_WasKeyPressed(KEY_M)) {
+                Sound_SetEnabled(!Sound_IsEnabled());
             }
 
             if (gGame.showFPS) {
@@ -154,6 +159,25 @@ static void MainLoop(void)
     }
 }
 
+#ifndef CLOG_STRIP
+static void OpenLog(void)
+{
+    const char *file = "BomberTalk Log";
+#ifdef __APPLE__
+    /* Started from the Finder the working directory is "/". */
+    static char path[1024];
+    const char *home = getenv("HOME");
+    if (home != NULL) {
+        SDL_snprintf(path, sizeof(path), "%s/Library/Logs/%s", home, file);
+        file = path;
+    }
+#endif
+    clog_set_file(file);
+    clog_set_flush(CLOG_FLUSH_ERRORS);
+    clog_init("BomberTalk", CLOG_LVL_DBG);
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
@@ -164,27 +188,26 @@ int main(int argc, char *argv[])
     }
 
 #ifndef CLOG_STRIP
-    clog_set_file("BomberTalk Log");
-    clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("BomberTalk", CLOG_LVL_DBG);
+    OpenLog();
 #endif
 
     CLOG_INFO("BomberTalk starting (SDL2)");
 
-    /* SDL is always a colour target at the large tile size. */
+    /* SDL is always a colour target using the 64 px art. */
     gGame.isMacSE = FALSE;
-    gGame.tileSize = TILE_SIZE_LARGE;
+    gGame.tileSize = 64;
 
     TileMap_Init();
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
     gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
-    gGame.winWidth = gGame.playWidth;   /* the panel widens this in 2.0 */
+    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
     gGame.winHeight = gGame.playHeight;
 
     InitGameState();
 
     Input_Init();
     Renderer_Init(gGame.window);
+    Sound_Init();
     Net_Init("BomberTalk");
     Screens_Init();
 
@@ -193,6 +216,8 @@ int main(int argc, char *argv[])
 
     CLOG_INFO("Shutting down");
     Net_Shutdown();
+    Sound_Shutdown();
+    Input_Shutdown();
     Renderer_Shutdown();
 
 #ifndef CLOG_STRIP

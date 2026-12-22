@@ -30,9 +30,18 @@ static unsigned char  gBackR = 255, gBackG = 255, gBackB = 255; /* white */
  * screens center text by StringWidth, so the two MUST agree exactly). */
 #define SHIM_CELL 8
 
+static int gDirty = 0;
+
 void MacShim_SetTarget(SDL_Surface *surface)
 {
     gTarget = surface;
+}
+
+int MacShim_TakeDirty(void)
+{
+    int d = gDirty;
+    gDirty = 0;
+    return d;
 }
 
 /* Integer font scale from a QuickDraw point size (never below 1x). */
@@ -94,6 +103,7 @@ static void ShimFill(short left, short top, short right, short bottom,
     rc.y = top;
     rc.w = right - left;
     rc.h = bottom - top;
+    gDirty = 1;
     SDL_FillRect(gTarget, &rc, SDL_MapRGB(gTarget->format, r, g, b));
 }
 
