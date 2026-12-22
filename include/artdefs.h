@@ -17,26 +17,44 @@
 #define ART_TILE_BORDER     3   /* outer wall */
 #define ART_TILE_PILLAR     4   /* inner wall */
 #define ART_TILE_BLOCK      5
-#define ART_TILE_CRUMBLE    6   /* 6..9: block breaking up, drawn over floor */
-#define ART_CRUMBLE_FRAMES  4
-#define ART_TILE_COLS       10
+#define ART_TILE_CRUMBLE    6   /* 6..11: block breaking up, drawn over floor */
+#define ART_CRUMBLE_FRAMES  6
+#define ART_TILE_COLS       12
 
-/* players: one row per colour, cells T wide x 3T/2 tall, feet on the cell
- * bottom; the top T/2 overlaps the tile above. Masked. */
+/* players: cells T wide x 3T/2 tall, feet on the cell bottom; the top T/2
+ * overlaps the tile above. Masked. The poses of one colour fill ART_POSE_ROWS
+ * rows of ART_POSE_COLS, so the 64 px sheet stays under 2048 px wide, the
+ * texture limit of early OS X graphics cards. */
 #define ART_COLOURS         4   /* 0 white, 1 red, 2 blue, 3 yellow */
-#define ART_WALK_FRAMES     3   /* 0 stand, 1 left step, 2 right step */
-#define ART_POSE_WALK(dir, frame) (((dir) - 1) * ART_WALK_FRAMES + (frame))
-                                /* dir: DIR_UP..DIR_RIGHT, columns 0..11 */
-#define ART_POSE_DEATH      12  /* 12..17 */
-#define ART_DEATH_FRAMES    6
-#define ART_POSE_WIN        18  /* 18..19 */
-#define ART_WIN_FRAMES      2
-#define ART_POSES           20
+#define ART_WALK_FRAMES     6   /* one full cycle: two steps */
+#define ART_POSE_STAND(dir) (((dir) - 1) * (ART_WALK_FRAMES + 1))
+#define ART_POSE_WALK(dir, frame) (ART_POSE_STAND(dir) + 1 + (frame))
+                                /* dir: DIR_UP..DIR_RIGHT, poses 0..27 */
+#define ART_POSE_IDLE       28  /* 28..31: standing a while, facing down */
+#define ART_IDLE_FRAMES     4
+#define ART_POSE_DEATH      32  /* 32..39 */
+#define ART_DEATH_FRAMES    8
+#define ART_POSE_WIN        40  /* 40..45: a dance that loops */
+#define ART_WIN_FRAMES      6
+#define ART_POSE_SPAWN      46  /* 46..49: popping in at the round start */
+#define ART_SPAWN_FRAMES    4
+#define ART_POSES           50
+#define ART_POSE_COLS       25
+#define ART_POSE_ROWS       2
+#define ART_PLAYER_COL(pose)         ((pose) % ART_POSE_COLS)
+#define ART_PLAYER_ROW(colour, pose) \
+    ((colour) * ART_POSE_ROWS + (pose) / ART_POSE_COLS)
 
 /* bombs: one row, cells T x T, masked */
-#define ART_BOMB_FRAMES     4
+#define ART_BOMB_TICK       0   /* 0..5: looping pulse with a moving spark */
+#define ART_BOMB_TICK_FRAMES 6
+#define ART_BOMB_HOT        6   /* 6..7: about to explode, swapped quickly */
+#define ART_BOMB_HOT_FRAMES 2
+#define ART_BOMB_FRAMES     8
 
-/* flame: columns are pieces, rows are frames, cells T x T, masked */
+/* flame: columns are pieces, rows are frames, cells T x T, masked.
+ * 0..1 burst out, 2..5 burn (loop), 6..7 die into smoke. The flame fills the
+ * deadly tile for as long as it kills. */
 #define ART_FLAME_CENTRE    0
 #define ART_FLAME_H         1
 #define ART_FLAME_V         2
@@ -45,14 +63,27 @@
 #define ART_FLAME_END_L     5
 #define ART_FLAME_END_R     6
 #define ART_FLAME_PIECES    7
-#define ART_FLAME_FRAMES    4
+#define ART_FLAME_BURN      2
+#define ART_FLAME_BURN_FRAMES 4
+#define ART_FLAME_DIE       6
+#define ART_FLAME_FRAMES    8
 
-/* powerups: columns are types, rows are frames, cells T x T, masked */
+/* powerups: columns are types, rows are frames (bob and glint, a loop),
+ * cells T x T, masked */
 #define ART_POWER_FLAME     0
 #define ART_POWER_BOMB      1
 #define ART_POWER_SPEED     2
 #define ART_POWER_TYPES     3
-#define ART_POWER_FRAMES    2
+#define ART_POWER_FRAMES    6
+
+/* fx: columns are frames, rows are effects, cells T x T, masked. Played once,
+ * for show only: an effect never looks like flame and never hides a bomb. */
+#define ART_FX_DUST         0   /* feet, and a bomb being put down */
+#define ART_FX_PICKUP       1   /* sparkle when a power-up is taken */
+#define ART_FX_SMOKE        2   /* where flame was */
+#define ART_FX_CHIPS        3   /* pieces of a broken block */
+#define ART_FX_KINDS        4
+#define ART_FX_FRAMES       6
 
 /* icons: one row, cells T x T, masked. 0..3 player portraits by colour */
 #define ART_ICON_TROPHY     4

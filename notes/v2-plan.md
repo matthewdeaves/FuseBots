@@ -114,3 +114,5 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 - Real-hardware tests need the Macs switched on.
 - `books/*.txt` in this public repo look like full texts of copyrighted books. Left alone:
   Matt's decision.
+
+Animation: see [animation.md](animation.md). Its frame counts replace any smaller ones above.

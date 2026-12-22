@@ -48,4 +48,13 @@
 - P6.5 The next round or rematch takes longer or more keys than needed
 - P6.6 The same job has a different key, place or word on another screen or machine
 
+## P7 Animation (judge from frame strips and short captures, not single frames)
+- P7.1 ! An animation hides the field, delays a key press, or misstates what is deadly
+- P7.2 Walking slides, stutters or does not match the speed and direction of movement
+- P7.3 A loop has a visible jump, or everyone moves in perfect step
+- P7.4 An action lacks its beat: bomb down, fuse, burst, burn, smoke, block break, pickup, death, win
+- P7.5 A screen or round changes with a hard cut, or its transition makes players wait
+- P7.6 Menu, lobby or scores are lifeless; or a small tier lost an animation it could afford
+- P7.7 Motion has no weight: nothing squashes, stretches, eases or settles
+
 Proposals: `P<n> | area | smallest change | checks it clears | risk`. Not judged: personal taste with no player effect; features outside the plan.

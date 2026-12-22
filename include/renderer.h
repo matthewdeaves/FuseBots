@@ -68,6 +68,8 @@ void Renderer_DrawBombFrame(short col, short row, short frame);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
+/* ART_FX_*; pixel position of the cell's top left. */
+void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 
 /* Side panel during play. The renderer copies what it needs and redraws the
  * panel only when the contents differ from the last call. */
