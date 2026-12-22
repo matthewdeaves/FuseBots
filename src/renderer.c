@@ -23,6 +23,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "blit1.h"
+#include "frameplan.h"
 #include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
@@ -102,8 +103,8 @@ static int      gPicHas[ART_PICS];
 static int gReady = FALSE;
 
 /* ---- Frame state ---- */
-static unsigned char gDirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* to restore/show */
-static unsigned char gDrawn[MAX_GRID_ROWS][MAX_GRID_COLS];  /* had a sprite */
+static FramePlan *gPlan = NULL;          /* what to restore, draw and show */
+static int   gPlanned = TRUE;           /* this frame's sprites are drawn */
 static short gCols = 0;
 static short gRows = 0;
 static unsigned char gTileArt[MAX_GRID_ROWS][MAX_GRID_COLS]; /* column + 1 */
@@ -111,12 +112,10 @@ static int   gBgValid = FALSE;
 static int   gNeedRebuild = FALSE;
 static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
-static int   gFullPresent = TRUE;
 static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
 static HudState gHud;
-static int   gHudValid = FALSE;
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -920,57 +919,30 @@ static void DrawCell(short which, short col, short row, short x, short y,
     }
 }
 
-/* Something was drawn over this part of the field: show it this frame and
- * restore it the next. */
-static void MarkArea(short l, short t, short r, short b)
-{
-    short ts = gGame.tileSize;
-    short c, row, c1, r1;
-
-    if (r <= 0 || b <= 0) return;
-    c1 = (short)((r - 1) / ts);
-    r1 = (short)((b - 1) / ts);
-    if (c1 >= gCols) c1 = (short)(gCols - 1);
-    if (r1 >= gRows) r1 = (short)(gRows - 1);
-    for (row = (short)(t < 0 ? 0 : t / ts); row <= r1; row++) {
-        for (c = (short)(l < 0 ? 0 : l / ts); c <= c1; c++) {
-            gDrawn[row][c] = 1;
-            gDirty[row][c] = 1;
-        }
-    }
-}
-
-/* A sprite over the field, or anywhere on a screen. */
+/* A sprite over the field, collected until Plan_Resolve, or anywhere on a
+ * screen, drawn at once. */
 static void DrawSprite(short which, short col, short row, short x, short y)
 {
     PortSave save;
 
-    if (!gReady) return;
-    PROF_BEGIN(PROF_SPRITES);
+    if (!gReady || !gSheet[which].ok) return;
+    if (!gScreenInWork) {
+        Plan_Add(gPlan, which, col, row, x, y, gSheet[which].cellW,
+                 gSheet[which].cellH);
+        return;
+    }
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
-    DrawCell(which, col, row, x, y,
-             gScreenInWork ? gGame.winWidth : gGame.playWidth,
-             gScreenInWork ? gGame.winHeight : gGame.playHeight,
+    DrawCell(which, col, row, x, y, gGame.winWidth, gGame.winHeight,
              TRUE, FALSE);
     if (!gGame.isMacSE) RestorePort(&save);
-    if (!gScreenInWork) {
-        MarkArea(x, y, (short)(x + gSheet[which].cellW),
-                 (short)(y + gSheet[which].cellH));
-    }
-    PROF_END(PROF_SPRITES);
 }
 
 /* ==== Dirty tiles and background ==== */
 
 void Renderer_MarkDirty(short col, short row)
 {
-    if (col < 0 || col >= gCols || row < 0 || row >= gRows) return;
-    gDirty[row][col] = 1;
-}
-
-static void MarkAllDirty(void)
-{
-    memset(gDirty, 1, sizeof(gDirty));
+    if (!gReady || col < 0 || col >= gCols || row < 0 || row >= gRows) return;
+    gPlan->dirty[row][col] = 1;
 }
 
 static short TileColumn(const TileMap *map, short c, short r)
@@ -1001,6 +973,9 @@ void Renderer_RebuildBackground(void)
     if (!gReady) return;
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
+    gPlan->cols = gCols;
+    gPlan->rows = gRows;
+    gPlan->tile = ts;
 
     if (!gGame.isMacSE) EnterBuffer(&save, TRUE);
     for (r = 0; r < gRows; r++) {
@@ -1011,7 +986,7 @@ void Renderer_RebuildBackground(void)
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), gGame.playWidth, gGame.playHeight,
                      FALSE, TRUE);
-            gDirty[r][c] = 1;
+            gPlan->dirty[r][c] = 1;
         }
     }
     if (!gGame.isMacSE) RestorePort(&save);
@@ -1072,52 +1047,61 @@ static void EnterGameFrame(void)
 
     if (!gScreenInWork) return;
     gScreenInWork = FALSE;
-    gHudValid = FALSE;
-    gFullPresent = TRUE;
     gBandsValid = FALSE;
-    MarkAllDirty();
-    memset(gDrawn, 0, sizeof(gDrawn));
+    Plan_Reset(gPlan);
     EnterBuffer(&save, FALSE);
     FillBox(gGame.playWidth, 0, gGame.winWidth, gGame.winHeight);
     RestorePort(&save);
 }
 
-void Renderer_BeginFrame(void)
+/* Restore what has to be, then draw the sprites that stand on it. */
+static void FinishSprites(void)
 {
     PortSave save;
-    short r, c, pos, start, len;
+    const PlanSprite *q;
+    short r, i, pos, start, len;
 
-    if (!gReady) return;
+    if (gPlanned) return;
+    gPlanned = TRUE;
+
     PROF_BEGIN(PROF_RESTORE);
-    if (gNeedRebuild || !gBgValid) Renderer_RebuildBackground();
-    EnterGameFrame();
-
-    /* whatever had a sprite last frame must be restored too */
-    for (r = 0; r < gRows; r++) {
-        for (c = 0; c < gCols; c++) {
-            gDirty[r][c] |= gDrawn[r][c];
-        }
-    }
-    memset(gDrawn, 0, sizeof(gDrawn));
-
+    Plan_Resolve(gPlan);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
     for (r = 0; r < gRows; r++) {
         pos = 0;
-        while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
+        while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
             RestoreRun(r, start, len);
         }
     }
-    if (!gGame.isMacSE) RestorePort(&save);
     PROF_END(PROF_RESTORE);
+
+    PROF_BEGIN(PROF_SPRITES);
+    q = Plan_Sprites(gPlan);
+    for (i = 0; i < gPlan->count; i++) {
+        if (!gPlan->draw[i]) continue;
+        DrawCell(q[i].which, q[i].col, q[i].row, q[i].x, q[i].y,
+                 gGame.playWidth, gGame.playHeight, TRUE, FALSE);
+    }
+    if (!gGame.isMacSE) RestorePort(&save);
+    PROF_END(PROF_SPRITES);
 }
 
-/* Drawing enters and leaves the work port itself, so these have no work. */
+void Renderer_BeginFrame(void)
+{
+    if (!gReady) return;
+    if (gNeedRebuild || !gBgValid) Renderer_RebuildBackground();
+    EnterGameFrame();
+    Plan_Begin(gPlan);
+    gPlanned = FALSE;
+}
+
 void Renderer_BeginSpriteDraw(void)
 {
 }
 
 void Renderer_EndSpriteDraw(void)
 {
+    if (gReady) FinishSprites();
 }
 
 /* ==== Sprites ==== */
@@ -1320,7 +1304,7 @@ void Renderer_SetShake(short dx, short dy)
     if (dx == gShakeX && dy == gShakeY) return;
     gShakeX = dx;
     gShakeY = dy;
-    gFullPresent = TRUE;
+    if (gReady) gPlan->fullPresent = 1;
 }
 
 /* The whole window: update events and screen changes. */
@@ -1349,14 +1333,15 @@ void Renderer_EndFrame(void)
     short ts = gGame.tileSize;
 
     if (!gReady) return;
+    FinishSprites();
     PROF_BEGIN(PROF_PRESENT);
-    if (gFullPresent) {
+    if (gPlan->fullPresent) {
         Renderer_BlitToWindow();
-        gFullPresent = FALSE;
+        gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         for (r = 0; r < gRows; r++) {
             pos = 0;
-            while (Dirty_NextRun(gDirty[r], gCols, &pos, &start, &len)) {
+            while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
                 PresentField(&p, (short)(start * ts), (short)(r * ts),
                             (short)((start + len) * ts),
                             (short)((r + 1) * ts));
@@ -1371,7 +1356,7 @@ void Renderer_EndFrame(void)
         }
         PresentEnd(&p);
     }
-    memset(gDirty, 0, sizeof(gDirty));
+    Plan_End(gPlan);
     memset(gPanelDirty, 0, sizeof(gPanelDirty));
     PROF_END(PROF_PRESENT);
 }
@@ -1396,6 +1381,7 @@ void Renderer_DrawIris(short cx, short cy, short step)
                      : farX + farY);
     radius = (short)((long)radius * step / RENDERER_IRIS_STEPS);
 
+    if (!gScreenInWork) FinishSprites();
     EnterBuffer(&save, FALSE);
     ForeColor(blackColor);
     if (gGame.isMacSE) {
@@ -1421,11 +1407,7 @@ void Renderer_DrawIris(short cx, short cy, short step)
     }
     RestorePort(&save);
 
-    if (!gScreenInWork) {   /* all of it changed, the panel too */
-        MarkArea(0, 0, gGame.playWidth, gGame.playHeight);
-        gHudValid = FALSE;
-        gFullPresent = TRUE;
-    }
+    if (!gScreenInWork) Plan_Cover(gPlan);
 }
 
 /* ==== Text ==== */
@@ -1573,7 +1555,8 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
         short l = x;
         if (align == UI_CENTRE) l = (short)(x - w / 2);
         else if (align == UI_RIGHT) l = (short)(x - w);
-        MarkArea((short)(l - 2), (short)(y - 1), (short)(l + w + 2),
+        FinishSprites();    /* the text goes on top of them */
+        Plan_MarkArea(gPlan, (short)(l - 2), (short)(y - 1), (short)(l + w + 2),
                  (short)(y + Renderer_LineHeight(size) + 1));
     }
     EnterBuffer(&save, FALSE);
@@ -1813,19 +1796,19 @@ void Renderer_DrawHud(const HudState *hud)
     if (!gReady || hud == NULL) return;
     EnterGameFrame();
 
-    header = !gHudValid || hud->round != gHud.round
+    header = !gPlan->hudValid || hud->round != gHud.round
              || hud->bestOf != gHud.bestOf
              || hud->secondsLeft != gHud.secondsLeft;
     any = header;
     for (i = 0; i < MAX_PLAYERS; i++) {
-        slot[i] = !gHudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
+        slot[i] = !gPlan->hudValid || !SlotSame(&hud->slot[i], &gHud.slot[i]);
         any = any || slot[i];
     }
     if (!any) return;
 
     PROF_BEGIN(PROF_HUD);
     gHud = *hud;
-    gHudValid = TRUE;
+    gPlan->hudValid = 1;
     Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
@@ -2026,8 +2009,8 @@ void Renderer_Init(void *window)
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();
-    memset(gDirty, 0, sizeof(gDirty));
-    memset(gDrawn, 0, sizeof(gDrawn));
+    gPlan = (FramePlan *)NewPtrClear(sizeof(FramePlan));    /* 13 KB */
+    if (gPlan == NULL) Fatal("no memory for the frame plan");
 
     freeBefore = FreeMem();
 #ifndef BT_CARBON
@@ -2063,6 +2046,8 @@ void Renderer_Shutdown(void)
 
     if (!gReady) return;
     gReady = FALSE;
+    DisposePtr((Ptr)gPlan);
+    gPlan = NULL;
 
     /* Never dispose the current port: the Font Manager would keep pointers
      * into it and the next application crashes drawing text (Sex, Lies and
