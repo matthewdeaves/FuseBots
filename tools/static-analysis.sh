@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# tools/static-analysis.sh -- static analysis for BomberTalk.
+# tools/static-analysis.sh -- static analysis for FuseBots.
 # Standard tools only, host/SDL build, no network.  Every stage exits non-zero
 # on a finding.  Mirrors tools/build-sdl.sh's env (PEERTALK_DIR / CLOG_DIR).
 #

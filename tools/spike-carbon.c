@@ -1,5 +1,5 @@
 /*
- * spike-carbon.c -- Viability spike for the BomberTalk OS X Carbon build.
+ * spike-carbon.c -- Viability spike for the FuseBots OS X Carbon build.
  *
  * Proves the load-bearing assumptions of the 011 OS X plan on real hardware:
  *   1. A Carbon Mach-O built with gcc-4.0 against the 10.4u SDK launches on
@@ -40,7 +40,7 @@ int main(void)
     SetFrontProcess(&psn);
 
     SetRect(&bounds, 60, 60, 60 + 320, 60 + 240);
-    win = NewCWindow(NULL, &bounds, "\pBomberTalk Carbon Spike", true,
+    win = NewCWindow(NULL, &bounds, "\pFuseBots Carbon Spike", true,
                      documentProc, (WindowRef)-1L, false, 0);
     if (win == NULL) {
         printf("SPIKE_FAIL: NewCWindow returned NULL\n");

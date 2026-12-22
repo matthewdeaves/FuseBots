@@ -1,0 +1,20 @@
+[1][INF] BomberTalk starting (SDL2)
+[44][INF] SDL renderer: software
+[511][INF] Window 1280x832 game pixels, 64 screen pixels per tile
+[527][ERR] Failed to create TCP listener socket
+[536][ERR] PT_Init failed: 1
+[540][WRN] No audio device: Audio device already open
+[413][INF] Loading screen started
+[413][INF] Entering main loop
+[2413][INF] Screen transition: LOADING -> MENU
+[2413][INF] Screen transition: MENU -> LOBBY
+[2445][INF] Screen transition: LOBBY -> GAME
+[2779][INF] Screen transition: GAME -> GAME
+[2801][INF] Saved screenshot to /tmp/claude-1000/s/944657542404/scratchpad/shots/game.bmp
+[2803][INF] Shutting down
+eenshot to /tmp/claude-1000/s/944657542404/scratchpad/shots/match.bmp
+[2790][INF] Shutting down
+ved screenshot to /tmp/claude-1000/s/944657542404/scratchpad/shots/menu.bmp
+[2719][INF] Shutting down
+[2719][INF] Discovery broadcasting stopped (still listening)
+[2719][INF] PeerTalk shutdown complete

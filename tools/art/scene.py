@@ -1,5 +1,5 @@
 """
-scene.py -- every BomberTalk model, built from code and rendered with Cycles (CPU).
+scene.py -- every FuseBots model, built from code and rendered with Cycles (CPU).
 
   blender -b -P tools/art/scene.py -- OUTDIR [--ppt N] [--samples N] [--only PREFIX]
 

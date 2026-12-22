@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-icns.py -- draw the BomberTalk icon and write resources/osx/BomberTalk.icns.
+"""make-icns.py -- draw the FuseBots icon and write resources/osx/FuseBots.icns.
 
 Writes the classic RLE members Mac OS X 10.3 reads (16, 32, 48, 128 px) and PNG
 members for newer systems (256, 512). Needs Pillow; run from the repo root.
@@ -60,7 +60,7 @@ def main():
         art.resize((size, size), Image.LANCZOS).save(buf, "PNG", optimize=True)
         members.append((tag, buf.getvalue()))
     body = b"".join(t + struct.pack(">I", len(d) + 8) + d for t, d in members)
-    with open("resources/osx/BomberTalk.icns", "wb") as f:
+    with open("resources/osx/FuseBots.icns", "wb") as f:
         f.write(b"icns" + struct.pack(">I", len(body) + 8) + body)
 
 

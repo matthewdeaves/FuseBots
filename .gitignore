@@ -19,7 +19,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
-BomberTalk Log
+FuseBots Log
 logs/
 .env*
 .rtk/

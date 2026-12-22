@@ -118,7 +118,7 @@ static void Address(char *out, unsigned long ip)
 /* The player's own name where they have one, or the end of their address. */
 static void PeerLabel(char *out, const Peer *p)
 {
-    if (p->name[0] && strcmp(p->name, "BomberTalk") != 0) {
+    if (p->name[0] && strcmp(p->name, "FuseBots") != 0) {
         memcpy(out, p->name, NAME_LEN - 1);
         out[NAME_LEN - 1] = '\0';
     } else {
@@ -213,7 +213,7 @@ static void Gather(View *v)
     }
     if (!others) {
         static const char *const kJoin[5] = { "To play together,",
-            "start BomberTalk on", "another computer on",
+            "start FuseBots on", "another computer on",
             "this network. It", "shows up here." };
 
         for (i = 0; i < 5 && v->nlines < MAX_LINES; i++) {

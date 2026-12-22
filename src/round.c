@@ -333,22 +333,24 @@ static void TryPlaceBomb(int slot)
 static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
 static const short kDR[4] = { -1, 1, 0, 0 };
 
+/* Is `end` the cap of the straight piece `arm`? */
+static int CapOf(int arm, int end)
+{
+    if (arm == ART_FLAME_H)
+        return end == ART_FLAME_END_L || end == ART_FLAME_END_R;
+    if (arm == ART_FLAME_V)
+        return end == ART_FLAME_END_U || end == ART_FLAME_END_D;
+    return 0;
+}
+
 static void SetFlame(int col, int row, int piece)
 {
     int old = gC->flameT[row][col] ? gC->flamePiece[row][col] : -1;
 
     /* crossing flames read as a centre; a longer arm beats an end cap */
     if (old >= 0 && old != piece) {
-        if ((old == ART_FLAME_H && (piece == ART_FLAME_END_L ||
-                                    piece == ART_FLAME_END_R)) ||
-            (old == ART_FLAME_V && (piece == ART_FLAME_END_U ||
-                                    piece == ART_FLAME_END_D)))
-            piece = old;
-        else if (!((piece == ART_FLAME_H && (old == ART_FLAME_END_L ||
-                                             old == ART_FLAME_END_R)) ||
-                   (piece == ART_FLAME_V && (old == ART_FLAME_END_U ||
-                                             old == ART_FLAME_END_D))))
-            piece = ART_FLAME_CENTRE;
+        if (CapOf(old, piece)) piece = old;
+        else if (!CapOf(piece, old)) piece = ART_FLAME_CENTRE;
     }
     gC->flameT[row][col] = FLAME_TICKS;
     gC->flamePiece[row][col] = (unsigned char)piece;
@@ -362,12 +364,25 @@ void Round_Destroy(int col, int row)
     gC->bombSeq++;
 }
 
-void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
-                 int nblocks, const unsigned char *blocks)
+/* One of the four arms of a blast, `len` tiles long. */
+static void FlameArm(int col, int row, int d, int len, int range)
 {
     static const unsigned char kEnd[4] = { ART_FLAME_END_U, ART_FLAME_END_D,
                                            ART_FLAME_END_L, ART_FLAME_END_R };
-    int d, i, c, r;
+    int i, c, r;
+
+    for (i = 1; i <= len && i <= range; i++) {
+        c = col + kDC[d] * i;
+        r = row + kDR[d] * i;
+        if (!InMap(c, r)) break;
+        SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? ART_FLAME_V : ART_FLAME_H);
+    }
+}
+
+void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
+                 int nblocks, const unsigned char *blocks)
+{
+    int d, i;
 
     if (!InMap(col, row)) return;
     if (id >= 0 && id < MAX_BOMBS && gC->bombs[id].on &&
@@ -375,15 +390,7 @@ void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
         RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
     SetFlame(col, row, ART_FLAME_CENTRE);
-    for (d = 0; d < 4; d++) {
-        for (i = 1; i <= len[d] && i <= range; i++) {
-            c = col + kDC[d] * i;
-            r = row + kDR[d] * i;
-            if (!InMap(c, r)) break;
-            SetFlame(c, r, i == len[d] ? kEnd[d] :
-                           d < 2 ? ART_FLAME_V : ART_FLAME_H);
-        }
-    }
+    for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range);
     for (i = 0; i < nblocks && i < 4; i++)
         Round_Destroy(blocks[i * 2], blocks[i * 2 + 1]);
     EVENT(EV_EXPLODE);
@@ -637,13 +644,11 @@ static void RefereeResult(void)
         Session_EndRound(n == 1 ? last : WINNER_DRAW);
 }
 
-void Round_Tick(short dt)
+/* Flames and crumbling blocks: only shown, and only counted down. */
+static void FadeTimers(short dt)
 {
-    int i, c, r;
-    int playing = gC->phase == PHASE_PLAY;
-    int referee = Session_IsReferee();
+    int c, r;
 
-    /* timers for what is only shown */
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
             if (gC->flameT[r][c])
@@ -654,56 +659,84 @@ void Round_Tick(short dt)
                     (gC->crumbleT[r][c] > dt ? gC->crumbleT[r][c] - dt : 0);
         }
     }
+}
+
+/* An actor of this machine during play: ask its brain, then act. */
+static void Control(int slot, short dt)
+{
+    Actor *a = &gC->a[slot];
+    signed char dx = 0, dy = 0;
+    unsigned char bomb = 0;
+
+    if (a->kind == KIND_BOT || gC->autopilot) {
+        Bot_Think(slot, dt, &dx, &dy, &bomb);
+    } else {
+        dx = gC->inDx[a->localIdx & 1];
+        dy = gC->inDy[a->localIdx & 1];
+        bomb = gC->inBomb[a->localIdx & 1];
+    }
+    Move(a, dx, dy, dt);
+    if (bomb) TryPlaceBomb(slot);
+    Claim(slot);
+}
+
+static void ActorTick(int slot, short dt, int playing)
+{
+    Actor *a = &gC->a[slot];
+
+    if (a->kind == KIND_NONE) return;
+    if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
+    if (!a->alive) return;
+    if (!Session_SlotIsMine(slot)) {
+        Interpolate(a, dt);
+        return;
+    }
+    if (playing) Control(slot, dt);
+    SendPosition(slot);
+}
+
+static void BurnFuses(short dt, int playing)
+{
+    int i;
+
+    for (i = 0; i < MAX_BOMBS; i++) {
+        CBomb *b = &gC->bombs[i];
+        if (!b->on) continue;
+        if (b->fuse > 0) b->fuse = (short)(b->fuse - dt);
+        else if (playing) {
+            b->late = (short)(b->late + dt);
+            /* its BLAST is never coming: drop it */
+            if (b->late > GHOST_BOMB_TICKS) RemoveBomb(i);
+        }
+    }
+}
+
+static void CheckDeaths(void)
+{
+    int i;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        Actor *a = &gC->a[i];
-        signed char dx = 0, dy = 0;
-        unsigned char bomb = 0;
-
-        if (a->kind == KIND_NONE) continue;
-        if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
-        if (!a->alive) continue;
-        if (!Session_SlotIsMine(i)) {
-            Interpolate(a, dt);
-            continue;
-        }
-        if (playing) {
-            if (a->kind == KIND_BOT || gC->autopilot) {
-                Bot_Think(i, dt, &dx, &dy, &bomb);
-            } else {
-                dx = gC->inDx[a->localIdx & 1];
-                dy = gC->inDy[a->localIdx & 1];
-                bomb = gC->inBomb[a->localIdx & 1];
-            }
-            Move(a, dx, dy, dt);
-            if (bomb) TryPlaceBomb(i);
-            Claim(i);
-        }
-        SendPosition(i);
+        if (gC->a[i].kind != KIND_NONE && Session_SlotIsMine(i))
+            CheckDeath(i);
     }
+}
+
+void Round_Tick(short dt)
+{
+    int i;
+    int playing = gC->phase == PHASE_PLAY;
+    int referee = Session_IsReferee();
+
+    FadeTimers(dt);
+    for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
     if (playing) Bot_Plan();
-
-    if (playing || gC->phase == PHASE_SCORE) {
-        for (i = 0; i < MAX_BOMBS; i++) {
-            CBomb *b = &gC->bombs[i];
-            if (!b->on) continue;
-            if (b->fuse > 0) b->fuse = (short)(b->fuse - dt);
-            else if (playing) {
-                b->late = (short)(b->late + dt);
-                /* its BLAST is never coming: drop it */
-                if (b->late > GHOST_BOMB_TICKS) RemoveBomb(i);
-            }
-        }
-    }
+    if (playing || gC->phase == PHASE_SCORE) BurnFuses(dt, playing);
     if (!playing) return;
 
     if (referee) {
         RefereeClose();
         RefereeBlasts();
     }
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && Session_SlotIsMine(i))
-            CheckDeath(i);
-    }
+    CheckDeaths();
     if (referee) RefereeResult();
 }

@@ -1,5 +1,5 @@
 /*
- * main.c -- BomberTalk entry point
+ * main.c -- FuseBots entry point
  *
  * InitToolbox, window creation, main event loop with screen dispatch.
  * Source: Black Art of Macintosh Game Programming (1996) Ch. 2-3,
@@ -178,7 +178,7 @@ static void BT_GetScreenBounds(Rect *out)
  * A Mach-O app has no resource fork, so GetPicture() finds nothing and the
  * renderer falls back to colored shapes. We ship the classic PICTs (bomb
  * animation frames + colour splash) as a data-fork resource file at
- * Contents/Resources/BomberTalk.rsrc (built by Rez in tools/build-macosx.sh)
+ * Contents/Resources/FuseBots.rsrc (built by Rez in tools/build-macosx.sh)
  * and open it here, before Renderer_Init runs LoadPICTResources. Missing or
  * unopenable resources are non-fatal — the fallback path still works
  * (Constitution VI). Run either as the .app or as the inner binary; CFBundle
@@ -193,8 +193,8 @@ static void BT_OpenBundleResources(void)
     bundle = CFBundleGetMainBundle();
     if (bundle == NULL) { CLOG_WARN("No main bundle; PICT resources skipped"); return; }
 
-    url = CFBundleCopyResourceURL(bundle, CFSTR("BomberTalk"), CFSTR("rsrc"), NULL);
-    if (url == NULL) { CLOG_WARN("BomberTalk.rsrc not in bundle; using fallback graphics"); return; }
+    url = CFBundleCopyResourceURL(bundle, CFSTR("FuseBots"), CFSTR("rsrc"), NULL);
+    if (url == NULL) { CLOG_WARN("FuseBots.rsrc not in bundle; using fallback graphics"); return; }
 
     if (CFURLGetFSRef(url, &ref)) {
         HFSUniStr255    dataForkName;
@@ -205,7 +205,7 @@ static void BT_OpenBundleResources(void)
         err = FSOpenResourceFile(&ref, dataForkName.length, dataForkName.unicode,
                                  fsRdPerm, &refNum);
         if (err != noErr) {
-            CLOG_WARN("FSOpenResourceFile(BomberTalk.rsrc) failed: %d", (int)err);
+            CLOG_WARN("FSOpenResourceFile(FuseBots.rsrc) failed: %d", (int)err);
         } else {
             CLOG_INFO("Opened bundle PICT resources (refNum %d)", (int)refNum);
         }
@@ -333,13 +333,13 @@ static void CreateGameWindow(void)
             CreateBackdrop(&screenRect);
         }
         gGame.window = NewWindow(
-            0L, &bounds, (ConstStr255Param)"\pBomberTalk", TRUE,
+            0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             plainDBox, (WindowPtr)-1L, FALSE, 0L);
     } else
 #endif
     {
         gGame.window = (WindowPtr)NewCWindow(
-            0L, &bounds, (ConstStr255Param)"\pBomberTalk", TRUE,
+            0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
     }
 
@@ -604,15 +604,15 @@ int main(void)
     DetectMachine();
 
 #ifndef CLOG_STRIP
-    clog_set_file("BomberTalk Log");
+    clog_set_file("FuseBots Log");
     /* Warnings and errors go to disk at once so they survive a crash.
      * The Mac SE logs nothing below a warning: one File Manager write per
      * line is far too slow there. */
     clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("BomberTalk", gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
+    clog_init("FuseBots", gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
 #endif
 
-    CLOG_INFO("BomberTalk starting");
+    CLOG_INFO("FuseBots starting");
 
 #ifdef BT_CARBON
     /* OS X: pull PICT resources out of the app bundle into the resource
@@ -639,7 +639,7 @@ int main(void)
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-    Net_Init("BomberTalk");
+    Net_Init("FuseBots");
 
     Screens_Init();
 

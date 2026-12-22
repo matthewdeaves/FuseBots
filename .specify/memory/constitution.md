@@ -1,8 +1,8 @@
-# BomberTalk Constitution
+# FuseBots Constitution
 
 ## Project Overview
 
-### What BomberTalk Is
+### What FuseBots Is
 
 A networked Bomberman clone for Classic Macintosh, built as the
 flagship demo application proving the PeerTalk SDK works for
@@ -10,7 +10,7 @@ real-time multiplayer gaming across 68k and PowerPC hardware.
 
 ### What It's For
 
-BomberTalk exists to prove one thing: the PeerTalk SDK enables
+FuseBots exists to prove one thing: the PeerTalk SDK enables
 real-time multiplayer games on Classic Macintosh hardware spanning
 three decades of Apple networking stacks.
 
@@ -67,14 +67,14 @@ account for this machine. GWorld buffers, tile maps, network
 buffers — everything must fit in approximately 1 MB of
 application heap alongside PeerTalk's allocation.
 
-### VI. Simple Graphics, Never Blocking
+### VI. Rendered Graphics, Never Blocking
 
-v1.0-alpha uses basic PICT resource graphics: tile sheets,
-player sprites, bomb, explosion, and title graphic. AI-generated
-artwork scaled to exact pixel sizes and converted to PICT format.
-The renderer MUST fall back to colored rectangles if PICT
-resources fail to load — graphics never block gameplay. Art
-assets can be improved incrementally without changing game logic.
+The game has rendered, animated art and sound, built by scripts from
+sources in this repository into the sizes and depths each machine
+needs (down to 1-bit for the Mac SE). The renderer MUST fall back to
+simple shapes when art is missing, and sound or art MUST never block
+or slow gameplay below the frame-rate floor. Art changes need no change
+to game rules.
 
 ### VII. Fixed Frame Rate, Poll Everything
 
@@ -90,7 +90,9 @@ messages. Use PT_FAST (UDP) for position updates (Bomberman
 pattern from PeerTalk spec). Use PT_RELIABLE (TCP) for game
 events (bomb placed, block destroyed, player killed). The
 network protocol must handle disconnects without crashing
-remaining clients. Late joining is out of scope for v1.0-alpha.
+remaining clients. One machine of a match, the referee, decides
+blasts, pickups and results; the next in line takes over if it goes.
+A late joiner watches the round in progress and plays the next one.
 
 ### IX. The Books Are Gospel
 
@@ -116,7 +118,7 @@ Platform differences are handled by PeerTalk, not by the game.
 
 ### v1.0-alpha Delivers
 
-- Loading screen with BomberTalk title
+- Loading screen with FuseBots title
 - Main menu (Play, Quit)
 - Lobby screen showing discovered LAN players via PeerTalk
   (pure peer-to-peer — no host, any player can start)
@@ -126,27 +128,23 @@ Platform differences are handled by PeerTalk, not by the game.
 - Colored rectangle graphics (placeholder)
 - Builds for 68k MacTCP, PPC MacTCP, PPC Open Transport
 
-### v1.0-alpha Does NOT Deliver
+### 2.0 Delivers
 
-- Sprite-based graphics or animations
-- Sound effects or music
-- Power-ups (speed, extra bombs, fire range)
-- AI opponents
-- POSIX/modern Mac build
-- Score tracking, win/loss statistics, or results UI
-  (basic last-player-standing detection IS in scope — needed
-  to trigger lobby transition per FR-016)
+The plan is `notes/v2-plan.md`: rendered and animated art, sound and
+music, power-ups, chain reactions, three maps, rounds with scores,
+sudden death, bots, more than one player per machine, and SDL builds
+for modern computers.
 
-### Future Versions
+### 2.0 Does NOT Deliver
 
-- v1.1: Real sprite graphics, win/lose/respawn
-- v1.2: Power-ups, sound effects
-- v1.3: POSIX build for Linux/modern macOS
-- v2.0: AI opponents, multiple levels
+- Play beyond the local network (no internet matchmaking or relays)
+- More than 4 players in a match
+- Saved statistics or records across runs
+- Levels loaded from files (the maps are compiled in)
 
 ## Definition of Done
 
-BomberTalk v1.0-alpha is done when:
+FuseBots v1.0-alpha is done when:
 
 - Three Macs on the same LAN can discover each other, connect,
   and play a game of Bomberman together
@@ -159,7 +157,7 @@ BomberTalk v1.0-alpha is done when:
 ## Governance
 
 This constitution is the highest-authority document for
-BomberTalk development decisions. All implementation work MUST
+FuseBots development decisions. All implementation work MUST
 comply with these principles.
 
 - **Amendments** require documenting the change rationale,
@@ -178,4 +176,7 @@ comply with these principles.
 - **Scope disputes**: When uncertain whether a feature belongs,
   apply Principle I — does it help prove PeerTalk works?
 
-**Version**: 1.0.0 | **Ratified**: 2026-04-05 | **Last Amended**: 2026-04-05
+**Version**: 2.0.0 | **Ratified**: 2026-04-05 | **Last Amended**: 2026-12-22
+
+2.0.0: the owner asked for a finished game with excellent graphics, so
+Principle VI and the 1.0-alpha exclusions no longer describe the goal.

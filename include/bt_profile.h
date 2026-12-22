@@ -1,6 +1,6 @@
 /*
  * bt_profile.h -- Per-phase frame timing for the classic and Carbon builds.
- * Configure with -DBOMBERTALK_PROFILE=ON; averages go to the log as warnings
+ * Configure with -DFUSEBOTS_PROFILE=ON; averages go to the log as warnings
  * every 128 frames. Compiles to nothing otherwise. Code is in main.c.
  */
 #ifndef BT_PROFILE_H

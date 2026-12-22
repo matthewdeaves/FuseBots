@@ -47,7 +47,7 @@ def pict(data, tmp):
 
 
 def check_colour(tmp):
-    res = read_r('bombertalk_art_colour.r')
+    res = read_r('fusebots_art_colour.r')
     clut = res[('clut', 300)]
     _, _, last = struct.unpack('>IHH', clut[:8])
     assert last == 255 and len(clut) == 8 + 256 * 8
@@ -62,7 +62,7 @@ def check_colour(tmp):
 
 
 def check_se(tmp):
-    res = read_r('bombertalk_art_se.r')
+    res = read_r('fusebots_art_se.r')
     for name, _, pict_id, mask_id in PICTS:
         src = Image.open(os.path.join(RES, 'gfx', 'se', name + '.png')).convert('RGBA')
         px = src.load()
@@ -98,7 +98,7 @@ def wav(sub, name):
 
 
 def check_sounds():
-    for filename, sub, base in (('bombertalk_snd.r', '22k', 1000), ('bombertalk_snd_se.r', '11k', 1100)):
+    for filename, sub, base in (('fusebots_snd.r', '22k', 1000), ('fusebots_snd_se.r', '11k', 1100)):
         res = read_r(filename)
         total = 0
         for i, name in enumerate(SOUNDS):
@@ -122,7 +122,7 @@ def check_sizes():
     """The Mac SE keeps every sheet and picture unpacked in a 1.5 MB partition:
     one bit a pixel, rows rounded to 32 bits (the blitter pads cells, so allow
     twice the sheet for padded copies), masks included."""
-    size = sum(len(v) for f in ('bombertalk_art_se.r', 'bombertalk_snd_se.r') for v in read_r(f).values())
+    size = sum(len(v) for f in ('fusebots_art_se.r', 'fusebots_snd_se.r') for v in read_r(f).values())
     assert size < 256 * 1024, 'SE art and sound resources: %d bytes' % size
     unpacked = 0
     for name, _, _, mask_id in PICTS:
@@ -178,7 +178,7 @@ def check_sdl():
 
 
 def check_icons():
-    data = open(os.path.join(RES, 'gfx', 'icons', 'BomberTalk.icns'), 'rb').read()
+    data = open(os.path.join(RES, 'gfx', 'icons', 'FuseBots.icns'), 'rb').read()
     assert data[:4] == b'icns' and struct.unpack('>I', data[4:8])[0] == len(data)
     entries, p = {}, 8
     while p < len(data):
@@ -197,7 +197,7 @@ def check_icons():
                 out += d[i + 1:i + 2 + d[i]]
                 i += 2 + d[i]
         assert len(out) == 3 * size * size and len(entries[mask]) == size * size, kind
-    res = read_r('bombertalk_icons.r')
+    res = read_r('fusebots_icons.r')
     for kind, size in (('ICN#', 256), ('icl8', 1024), ('ics#', 64), ('ics8', 256)):
         assert len(res[(kind, 128)]) == size, kind
 
