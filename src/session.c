@@ -380,6 +380,18 @@ void Session_EndRound(int winner)
 }
 
 /* Take over a round: from a START, mine or the referee's. */
+/* A new round: five seconds of silence count from here, as for the referee.
+ * Otherwise a run of lost LOBBYs before START drops a live member at once. */
+static void FreshenMembers(void)
+{
+    int i;
+
+    for (i = 0; i < gC->nOrder; i++) {
+        Peer *p = FindPeer(gC->order[i]);
+        if (p) p->lastHeard = gC->now;
+    }
+}
+
 static void ApplyStart(const unsigned char *m)
 {
     int i, j, mine = 0;
@@ -425,6 +437,7 @@ static void ApplyStart(const unsigned char *m)
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
     gC->refHeard = gC->now;
+    FreshenMembers();
     gC->countAt = 0;
     gC->countShown = 0;
     Round_Setup();

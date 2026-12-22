@@ -802,7 +802,8 @@ static void Fuzz(long count)
             memset(lastTcp, 0, sizeof(lastTcp));
             nq = 0;
             t_now = 1000;
-            latency = jitter = lossPct = 0;
+            latency = 1;
+    jitter = lossPct = 0;
             for (i = 0; i < nm; i++) {
                 alive[i] = 1;
                 offset[i] = 0;
@@ -898,6 +899,57 @@ static void TestDiscoveryRetry(void)
     gC = was;
 }
 
+/* m1 has all but given m2 up (its LOBBYs were lost) when m0's START comes:
+ * the five seconds must start again, or the live referee is dropped at once. */
+static void TestQuietAtStart(void)
+{
+    int i, k, after = 0;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        Use(i);
+        Session_Init(Ip(i), "n", i == 2 ? 3 : 1, 7);
+    }
+    Connect(0, 1);
+    Connect(0, 2);
+    Connect(1, 2);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    while (after < 10 && t_now < 3000) {
+        t_now++;
+        for (k = 0; k < nq; k++) {
+            if (queue[k].src == 2 && queue[k].dst == 1)
+                queue[k--] = queue[--nq];
+        }
+        Use(1);
+        for (k = 0; k < MAX_PEERS; k++) {
+            if (gC->phase == PHASE_LOBBY && gC->peers[k].ip == Ip(2))
+                gC->peers[k].lastHeard = t_now - LIVENESS_TICKS + 2;
+        }
+        Deliver();
+        for (i = 0; i < nm; i++) {
+            Use(i);
+            Session_Tick(t_now, 1);
+        }
+        if (cores[1].phase == PHASE_WAIT) after++;
+    }
+    CHECK_EQ(after, 10, "the round started");
+    CHECK_EQ(cores[1].refIdx, 0, "the quiet member is still the referee");
+}
+
 int main(void)
 {
     const char *e;
@@ -908,6 +960,7 @@ int main(void)
     if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
     tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
     TestDiscoveryRetry();
+    TestQuietAtStart();
     printf("test_sim\n");
     for (i = 0; i < seeds && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
