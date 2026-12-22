@@ -250,33 +250,48 @@ static void Stage(const char *screen, int frame, int frames)
     done = 1;
 }
 
-int Shot_Frame(int *done)
+/* The set pieces, drawn straight: no session behind them. */
+static int Still(const char *path, const char *screen, int frames, int *done)
+{
+    static int frame = 0;
+    int last = ++frame >= frames;
+
+    if (last) Renderer_SaveScreenshot(path);
+    if (strcmp(screen, "stage") == 0) DrawStage();
+    else DrawUi();
+    *done = last;
+    return TRUE;
+}
+
+/* A match that has yet to start: draw it, but do not count the frame. */
+static int Waiting(const char *screen)
+{
+    return gC->ready && gC->phase < PHASE_PLAY &&
+           !Is(screen, " starting ready lobby ") &&
+           !(strcmp(screen, "count") == 0 && Session_Countdown());
+}
+
+/* Ask for this frame's capture if one is due; TRUE after the last one. */
+static int Due(const char *path, const char *screen, int frame, int frames)
+{
+    /* "end" follows the round's end, the others start at once */
+    int follows = strcmp(screen, "end") == 0;
+
+    if (getenv("BT_SHOT_SERIES") != NULL)
+        return (!follows || frame >= frames) && Series(path, frame) > 0;
+    if (follows || frame < frames) return 0;
+    /* screens redraw only on change, so ask for a fresh one */
+    Screens_Redraw();
+    Renderer_SaveScreenshot(path);
+    return 1;
+}
+
+/* One frame of a screen as the game runs it. */
+static int Live(const char *path, const char *screen, int frames, int *done)
 {
     static int frame = 0;
     static int entered = 0;
-    const char *path = getenv("BT_SCREENSHOT");
-    const char *screen = getenv("BT_SCREEN");
-    int frames = Number("BT_SHOT_FRAMES", 60);
-    int last, follows;
-
-    if (path == NULL) return FALSE;
-    if (screen == NULL) screen = "menu";
-
-    if (strcmp(screen, "stage") == 0 || strcmp(screen, "ui") == 0) {
-        last = ++frame >= frames;
-        if (last) Renderer_SaveScreenshot(path);
-        if (screen[0] == 's' && screen[1] == 't') DrawStage();
-        else DrawUi();
-        *done = last;
-        return TRUE;
-    }
-
-    if (strcmp(screen, "loading") == 0) {
-        Renderer_SaveScreenshot(path);
-        Screens_Draw();
-        *done = TRUE;
-        return TRUE;
-    }
+    int last = 0;
 
     if (entered)
         Pretend(Number("BT_PEERS", strcmp(screen, "ready") == 0 ? 1 : 0),
@@ -287,27 +302,31 @@ int Shot_Frame(int *done)
         if (strcmp(screen, "menu") != 0) SetUp(screen);
     }
     /* wait for the round to start before counting frames */
-    if (gC->ready && gC->phase < PHASE_PLAY &&
-        !Is(screen, " starting ready lobby ") &&
-        !(strcmp(screen, "count") == 0 && Session_Countdown())) {
+    if (Waiting(screen)) {
         Screens_Draw();
         return TRUE;
     }
     Stage(screen, frame, frames);
-    if (entered) ++frame;
-    /* "end" follows the round's end, the others start at once */
-    follows = strcmp(screen, "end") == 0;
-    last = 0;
-    if (getenv("BT_SHOT_SERIES") != NULL) {
-        if (entered && (!follows || frame >= frames))
-            last = Series(path, frame) > 0;
-    } else if (entered && !follows && frame >= frames) {
-        /* screens redraw only on change, so ask for a fresh one */
-        Screens_Redraw();
-        Renderer_SaveScreenshot(path);
-        last = 1;
-    }
+    if (entered) last = Due(path, screen, ++frame, frames);
     Screens_Draw();
     *done = last;
     return TRUE;
+}
+
+int Shot_Frame(int *done)
+{
+    const char *path = getenv("BT_SCREENSHOT");
+    const char *screen = getenv("BT_SCREEN");
+    int frames = Number("BT_SHOT_FRAMES", 60);
+
+    if (path == NULL) return FALSE;
+    if (screen == NULL) screen = "menu";
+    if (Is(screen, " stage ui ")) return Still(path, screen, frames, done);
+    if (strcmp(screen, "loading") == 0) {
+        Renderer_SaveScreenshot(path);
+        Screens_Draw();
+        *done = TRUE;
+        return TRUE;
+    }
+    return Live(path, screen, frames, done);
 }

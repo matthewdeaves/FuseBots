@@ -172,28 +172,12 @@ static void Seats(View *v)
     }
 }
 
-static void Gather(View *v)
+/* A line per other machine; returns how many there are. */
+static int PeerLines(View *v)
 {
-    const Peer *lead = Session_LeaderPeer();
     char addr[12];
     int i, others = 0;
 
-    memset(v, 0, sizeof(*v));
-    v->row = gRow;
-    v->leader = (unsigned char)(lead == 0);
-    v->soundOn = (unsigned char)Sound_IsEnabled();
-    v->mapId = lead ? lead->mapId : gC->mapId;
-    v->bestOf = lead ? lead->bestOf : gC->bestOf;
-    v->bots = lead ? lead->bots : gC->bots;
-    v->level = lead ? lead->botLevel : gC->botLevel;
-    v->ready = gC->ready;
-    v->colour = gC->colour;
-    v->nlocal = gC->nlocal;
-
-    sprintf(v->lines[0], "You: %s%s", gC->nlocal == 2 ? "2 players" :
-            kColour[gC->colour], gC->ready ? " - ready" : "");
-    v->lineColour[0] = (unsigned char)(UI_P0 + gC->colour);
-    v->nlines = 1;
     for (i = 0; i < MAX_PEERS && v->nlines < MAX_LINES; i++) {
         const Peer *p = &gC->peers[i];
         const char *state;
@@ -211,29 +195,67 @@ static void Gather(View *v)
         v->nlines++;
         others++;
     }
-    if (!others) {
-        static const char *const kJoin[5] = { "To play together,",
-            "start BomberTalk on", "another computer on",
-            "this network. It", "shows up here." };
+    return others;
+}
 
-        for (i = 0; i < 5 && v->nlines < MAX_LINES; i++) {
-            strcpy(v->lines[v->nlines], kJoin[i]);
-            v->lineColour[v->nlines++] = UI_WHITE;
-        }
+/* Alone, the panel says how the others get here. */
+static void JoinLines(View *v)
+{
+    static const char *const kJoin[5] = { "To play together,",
+        "start BomberTalk on", "another computer on",
+        "this network. It", "shows up here." };
+    int i;
+
+    for (i = 0; i < 5 && v->nlines < MAX_LINES; i++) {
+        strcpy(v->lines[v->nlines], kJoin[i]);
+        v->lineColour[v->nlines++] = UI_WHITE;
     }
+}
+
+static const char *Status(int others)
+{
+    if (gC->startAt) return "Here we go!";
+    if (Session_OtherVersion()) return "Someone runs another version";
+    if (Session_MatchElsewhere())
+        return gC->ready ? "You join at the next round"
+                         : "Match running: ready to join";
+    return others ? "Starts when all are ready"
+                  : "Alone: ready plays the bots";
+}
+
+/* The match settings are the leader's. */
+static void Rules(View *v)
+{
+    const Peer *lead = Session_LeaderPeer();
+
+    v->leader = (unsigned char)(lead == 0);
+    v->mapId = lead ? lead->mapId : gC->mapId;
+    v->bestOf = lead ? lead->bestOf : gC->bestOf;
+    v->bots = lead ? lead->bots : gC->bots;
+    v->level = lead ? lead->botLevel : gC->botLevel;
+}
+
+static void Gather(View *v)
+{
+    int others;
+
+    memset(v, 0, sizeof(*v));
+    v->row = gRow;
+    v->soundOn = (unsigned char)Sound_IsEnabled();
+    Rules(v);
+    v->ready = gC->ready;
+    v->colour = gC->colour;
+    v->nlocal = gC->nlocal;
+
+    sprintf(v->lines[0], "You: %s%s", gC->nlocal == 2 ? "2 players" :
+            kColour[gC->colour], gC->ready ? " - ready" : "");
+    v->lineColour[0] = (unsigned char)(UI_P0 + gC->colour);
+    v->nlines = 1;
+    others = PeerLines(v);
+    if (!others) JoinLines(v);
     Seats(v);
     v->iris = Screens_Iris();
-    if (gC->startAt)
-        v->status = "Here we go!";
-    else if (Session_OtherVersion())
-        v->status = "Someone runs another version";
-    else if (Session_MatchElsewhere())
-        v->status = gC->ready ? "You join at the next round"
-                              : "Match running: ready to join";
-    else if (!others)
-        v->status = "Alone: ready plays the bots";
-    else
-        v->status = "Starts when all are ready";
+    v->status = Status(others);
 }
 
 /* Cut a name from the end until it is no wider than `width`. */
@@ -266,14 +288,96 @@ static void Backing(short y, short textW, short h)
     Renderer_DrawPanelBox((short)((gGame.winWidth - w) / 2), y, w, h);
 }
 
+/* The choices, in a panel on the left. */
+static void DrawOptions(const View *v, short left, short width, short top,
+                        short line)
+{
+    short margin = (short)(gGame.winWidth / 20);
+    short y, i, colour;
+    char value[24];
+
+    for (i = 0; i < ROWS; i++) {
+        y = (short)(top + i * line);
+        colour = (short)(i == v->row ? UI_ACCENT :
+                         !v->leader && i >= ROW_MAP && i <= ROW_LEVEL
+                             ? UI_DIM : UI_WHITE);
+        if (i == v->row)
+            Renderer_DrawText((short)(left + margin / 4), y, ">", UI_NORMAL,
+                              UI_LEFT, colour);
+        Value(v, i, value);
+        Renderer_DrawText((short)(left + margin * 3 / 4), y,
+                          i == ROW_READY ? value : kLabel[i], UI_NORMAL,
+                          UI_LEFT, colour);
+        if (i != ROW_READY)
+            Renderer_DrawText((short)(left + width - margin / 3), y, value,
+                              UI_NORMAL, UI_RIGHT, colour);
+    }
+}
+
+/* Who is here, in the panel on the right. */
+static void DrawRoster(const View *v, short right, short width, short top,
+                       short line)
+{
+    short i;
+
+    Renderer_DrawText((short)(right + width / 2), top, "Players", UI_NORMAL,
+                      UI_CENTRE, UI_DIM);
+    for (i = 0; i < v->nlines; i++) {
+        Renderer_DrawText((short)(right + gGame.winWidth / 60),
+                          (short)(top + (i + 1) * line), v->lines[i],
+                          UI_SMALL, UI_LEFT, v->lineColour[i]);
+    }
+}
+
+/* The players along the bottom, inside the field's width: some renderers
+ * clip there. */
+static void DrawSeats(View *v)
+{
+    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
+    short floor = (short)(h * 4 / 5);       /* where their feet are */
+    short y = (short)(floor + h / 100);
+    short i, cx;
+
+    for (i = 0; i < SEATS; i++) {
+        if (v->seatPose[i] < 0) continue;
+        cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
+        Fit(v->seatName[i], (short)(w / 7 - ts / 4));
+        Renderer_DrawActorBig(v->seatColour[i], cx,
+                              (short)(floor -
+                                      (long)v->seatLift[i] * ts * 2 / UNIT),
+                              v->seatPose[i], 2);
+        Renderer_DrawPanelBox((short)(cx - w / 14 + 2), (short)(y - 2),
+                              (short)(w / 7 - 4),
+                              (short)(Renderer_LineHeight(UI_SMALL) + 4));
+        Renderer_DrawText(cx, y, v->seatName[i], UI_SMALL, UI_CENTRE,
+                          (short)(UI_P0 + v->seatColour[i]));
+    }
+}
+
+/* What happens next, and the keys. */
+static void DrawFooter(const View *v)
+{
+    short small = Renderer_LineHeight(UI_SMALL);
+    short y = (short)(gGame.winHeight - small * 2 - gGame.winHeight / 104);
+    const char *hint = v->soundOn ? "Return: ready  Esc: back  M: mute"
+                                  : "Return: ready  Esc: back  M: sound";
+    short widest = Renderer_TextWidth(hint, UI_SMALL);
+
+    if (Renderer_TextWidth(v->status, UI_SMALL) > widest)
+        widest = Renderer_TextWidth(v->status, UI_SMALL);
+    Backing((short)(y - 3), widest, (short)(small * 2 + 6));
+    Renderer_DrawText((short)(gGame.winWidth / 2), y, v->status, UI_SMALL,
+                      UI_CENTRE, UI_WHITE);
+    Renderer_DrawText((short)(gGame.winWidth / 2), (short)(y + small), hint,
+                      UI_SMALL, UI_CENTRE, UI_DIM);
+}
+
 /* The options on the left, who is here on the right, equally wide. */
 void Lobby_Draw(void)
 {
     View v;
-    char value[24];
-    short w = gGame.winWidth, h = gGame.winHeight, ts = gGame.tileSize;
-    short margin, line, y, i, colour, top, width, left, right, floor;
-    const char *hint;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short margin, line, top, width, left, right;
 
     Gather(&v);
     /* Gather() clears it first, so the padding compares equal too */
@@ -299,63 +403,10 @@ void Lobby_Draw(void)
                           (short)(line * ROWS + h / 35));
     Renderer_DrawPanelBox(right, (short)(top - h / 70), width,
                           (short)(line * ROWS + h / 35));
-    for (i = 0; i < ROWS; i++) {
-        y = (short)(top + i * line);
-        colour = (short)(i == v.row ? UI_ACCENT :
-                         !v.leader && i >= ROW_MAP && i <= ROW_LEVEL
-                             ? UI_DIM : UI_WHITE);
-        if (i == v.row)
-            Renderer_DrawText((short)(left + margin / 4), y, ">", UI_NORMAL,
-                              UI_LEFT, colour);
-        Value(&v, i, value);
-        Renderer_DrawText((short)(left + margin * 3 / 4), y,
-                          i == ROW_READY ? value : kLabel[i], UI_NORMAL,
-                          UI_LEFT, colour);
-        if (i != ROW_READY)
-            Renderer_DrawText((short)(left + width - margin / 3), y, value,
-                              UI_NORMAL, UI_RIGHT, colour);
-    }
-    Renderer_DrawText((short)(right + width / 2), top, "Players", UI_NORMAL,
-                      UI_CENTRE, UI_DIM);
-    /* no line wider than the panel */
-    for (i = 0; i < v.nlines; i++) {
-        Renderer_DrawText((short)(right + margin / 3),
-                          (short)(top + (i + 1) * line), v.lines[i], UI_SMALL,
-                          UI_LEFT, v.lineColour[i]);
-    }
-
-    /* the players, inside the field's width: some renderers clip there */
-    floor = (short)(h * 4 / 5);         /* where their feet are */
-    for (i = 0; i < SEATS; i++) {
-        short cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
-
-        if (v.seatPose[i] < 0) continue;
-        Fit(v.seatName[i], (short)(w / 7 - ts / 4));
-        Renderer_DrawActorBig(v.seatColour[i], cx,
-                              (short)(floor -
-                                      (long)v.seatLift[i] * ts * 2 / UNIT),
-                              v.seatPose[i], 2);
-        y = (short)(floor + h / 100);
-        Renderer_DrawPanelBox((short)(cx - w / 14 + 2), (short)(y - 2),
-                              (short)(w / 7 - 4),
-                              (short)(Renderer_LineHeight(UI_SMALL) + 4));
-        Renderer_DrawText(cx, y, v.seatName[i],
-                          UI_SMALL, UI_CENTRE,
-                          (short)(UI_P0 + v.seatColour[i]));
-    }
-
-    y = (short)(h - Renderer_LineHeight(UI_SMALL) * 2 - h / 104);
-    hint = v.soundOn ? "Return: ready  Esc: back  M: mute"
-                     : "Return: ready  Esc: back  M: sound";
-    i = Renderer_TextWidth(hint, UI_SMALL);
-    if (Renderer_TextWidth(v.status, UI_SMALL) > i)
-        i = Renderer_TextWidth(v.status, UI_SMALL);
-    Backing((short)(y - 3), i, (short)(Renderer_LineHeight(UI_SMALL) * 2 + 6));
-    Renderer_DrawText((short)(w / 2), y, v.status, UI_SMALL, UI_CENTRE,
-                      UI_WHITE);
-    Renderer_DrawText((short)(w / 2),
-                      (short)(y + Renderer_LineHeight(UI_SMALL)),
-                      hint, UI_SMALL, UI_CENTRE, UI_DIM);
+    DrawOptions(&v, left, width, top, line);
+    DrawRoster(&v, right, width, top, line);
+    DrawSeats(&v);
+    DrawFooter(&v);
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
