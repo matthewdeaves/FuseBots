@@ -24,7 +24,13 @@
 #define MUS_GAME        2
 
 #define SND_VOLUME_MAX     10   /* steps of 10%, on top of the Mac's own */
+/* A test build plays itself, often at night: silent, but every sound is still
+ * mixed and started, so its timings stay true. - and + work as usual. */
+#if defined(BT_PROFILE) || defined(BT_AUTOPLAY_TEXT)
+#define SND_VOLUME_DEFAULT 0
+#else
 #define SND_VOLUME_DEFAULT 5
+#endif
 
 void Sound_Init(void);
 void Sound_Shutdown(void);
