@@ -247,60 +247,72 @@ static int OldDriver(void)
 }
 #endif
 
-void Sound_Init(void)
+/* How many voices to ask for and which sample set to prefer. FALSE when
+ * this Mac can make no sound. */
+static int ChooseOutput(short *voices, short *base)
 {
-    short want = MAX_EFFECT_CH;
-    short base = ID_SND_22K;
-    short other = ID_SND_11K;
-    short i, loaded = 0;
-
+    *voices = MAX_EFFECT_CH;
+    *base = ID_SND_22K;
 #ifndef BT_CARBON
     gDriver = OldDriver();
-    if (!gDriver && !HaveSoundManager()) {
+    if (!gDriver && !HaveSoundManager()) return FALSE;
+    if (gDriver) CLOG_WARN("Sound: using the Sound Driver");
+    if (gGame.isMacSE || gDriver || !System7()) {
+        *voices = 1;
+        *base = ID_SND_11K;
+    }
+#endif
+    return TRUE;
+}
+
+/* A Sound Driver voice has no channel. */
+static int OpenVoice(Voice *v)
+{
+    v->chan = NULL;
+    v->start = v->end = 0;
+    v->id = -1;
+    v->priority = 0;
+#ifndef BT_CARBON
+    if (gDriver) return TRUE;
+#endif
+    v->chan = OpenChannel();
+    return v->chan != NULL;
+}
+
+static int LoadEffect(short i, short base)
+{
+    short other = (short)(base == ID_SND_22K ? ID_SND_11K : ID_SND_22K);
+
+    if (!LoadSample(&gSample[i], (short)(base + i))
+        && !LoadSample(&gSample[i], (short)(other + i))) return FALSE;
+#ifndef BT_CARBON
+    if (gDriver && !MakeFreeForm(&gSample[i])) {
+        FreeSample(&gSample[i]);
+        return FALSE;
+    }
+#endif
+    return TRUE;
+}
+
+void Sound_Init(void)
+{
+    short want, base;
+    short i, loaded = 0;
+
+    if (!ChooseOutput(&want, &base)) {
         CLOG_WARN("No Sound Manager: sound off");
         return;
     }
-    if (gDriver) CLOG_WARN("Sound: using the Sound Driver");
-    if (gGame.isMacSE || gDriver || !System7()) {
-        want = 1;
-        base = ID_SND_11K;
-        other = ID_SND_22K;
-    }
-#endif
-
-    for (gVoices = 0; gVoices < want; gVoices++) {
-#ifndef BT_CARBON
-        if (!gDriver)
-#endif
-        {
-            gVoice[gVoices].chan = OpenChannel();
-            if (gVoice[gVoices].chan == NULL) break;
-        }
-        gVoice[gVoices].end = 0;
-        gVoice[gVoices].start = 0;
-        gVoice[gVoices].id = -1;
-        gVoice[gVoices].priority = 0;
-    }
+    while (gVoices < want && OpenVoice(&gVoice[gVoices])) gVoices++;
     if (gVoices == 0) {
         CLOG_WARN("No sound channel: sound off");
         return;
     }
-
-    for (i = 0; i < SND_COUNT; i++) {
-        if (LoadSample(&gSample[i], (short)(base + i))
-            || LoadSample(&gSample[i], (short)(other + i))) {
-            loaded++;
-        }
-#ifndef BT_CARBON
-        if (gDriver && gSample[i].res != NULL && !MakeFreeForm(&gSample[i])) {
-            FreeSample(&gSample[i]);
-        }
-#endif
-    }
+    for (i = 0; i < SND_COUNT; i++) loaded = (short)(loaded + LoadEffect(i, base));
     if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
         gMusicChan = OpenChannel();
     }
-    CLOG_INFO("Sound: %d channels, %d of %d effects", (int)gVoices,
+    CLOG_WARN("Sound: %d voices, %d of %d effects", (int)gVoices,
               (int)loaded, (int)SND_COUNT);
     (void)loaded;   /* only logged: unused in a release build */
 }
@@ -342,35 +354,51 @@ void Sound_Idle(void)
     if (TickCount() >= gMusicEnd) StartMusic();
 }
 
-void Sound_Post(short id)
+/* All busy: the least important one that id may interrupt. */
+static Voice *StealVoice(short id)
 {
     Voice *pick = NULL;
-    unsigned long now;
     short i;
 
-    if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
-        || gSample[id].res == NULL) return;
+    for (i = 0; i < gVoices; i++) {
+        Voice *v = &gVoice[i];
+        if (v->priority > kPriority[id]) continue;
+        if (pick == NULL || v->priority < pick->priority
+            || (v->priority == pick->priority && v->end < pick->end)) {
+            pick = v;
+        }
+    }
+    return pick;
+}
 
-    now = TickCount();
+/* The voice to play id on, or NULL to drop it. */
+static Voice *PickVoice(short id, unsigned long now)
+{
+    Voice *pick = NULL;
+    short i;
+
     for (i = 0; i < gVoices; i++) {
         Voice *v = &gVoice[i];
         if (now >= v->end) {
             if (pick == NULL || now < pick->end) pick = v;
         } else if (v->id == id && now - v->start < RETRIGGER_TICKS) {
-            return;
+            return NULL;
         }
     }
-    if (pick == NULL) {     /* all busy: take the least important */
-        for (i = 0; i < gVoices; i++) {
-            Voice *v = &gVoice[i];
-            if (v->priority > kPriority[id]) continue;
-            if (pick == NULL || v->priority < pick->priority
-                || (v->priority == pick->priority && v->end < pick->end)) {
-                pick = v;
-            }
-        }
-        if (pick == NULL) return;
-    }
+    return pick != NULL ? pick : StealVoice(id);
+}
+
+void Sound_Post(short id)
+{
+    Voice *pick = NULL;
+    unsigned long now;
+
+    if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
+        || gSample[id].res == NULL) return;
+
+    now = TickCount();
+    pick = PickVoice(id, now);
+    if (pick == NULL) return;
 
     PlayVoice(pick, &gSample[id]);
     pick->id = id;
