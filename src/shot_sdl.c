@@ -63,10 +63,10 @@ static void DrawStage(void)
         Renderer_DrawPowerup((short)(5 + 2 * i), 7, i, 0);
     }
     for (i = 0; i < ART_BOMB_FRAMES; i++) {
-        Renderer_DrawBombFrame((short)(2 + i), 3, i);
+        Renderer_DrawBombFrame((short)(1 + i), 3, i);
     }
-    Renderer_DrawCrumble(9, 3, 1);
-    Renderer_DrawCrumble(11, 3, 3);
+    Renderer_DrawCrumble(10, 3, 1);
+    Renderer_DrawCrumble(12, 3, 4);
 
     /* a blast of range 2 */
     Renderer_DrawFlame(7, 5, ART_FLAME_CENTRE, 1);
@@ -80,12 +80,22 @@ static void DrawStage(void)
     Renderer_DrawFlame(7, 7, ART_FLAME_END_D, 1);
 
     Renderer_DrawActor(0, ts, ts, ART_POSE_WALK(DIR_DOWN, 0));
-    Renderer_DrawActor(1, (short)(13 * ts), ts, ART_POSE_WALK(DIR_LEFT, 1));
+    Renderer_DrawActor(1, (short)(13 * ts), ts, ART_POSE_WALK(DIR_LEFT, 2));
     Renderer_DrawActor(2, (short)(3 * ts + ts / 2), (short)(9 * ts),
-                       ART_POSE_WALK(DIR_RIGHT, 2));
+                       ART_POSE_WALK(DIR_RIGHT, 4));
     Renderer_DrawActor(3, (short)(11 * ts), (short)(11 * ts),
-                       ART_POSE_DEATH + 2);
-    Renderer_DrawActor(0, (short)(9 * ts), (short)(9 * ts), ART_POSE_WIN);
+                       ART_POSE_DEATH + 3);
+    Renderer_DrawActor(0, (short)(9 * ts), (short)(9 * ts), ART_POSE_WIN + 2);
+    Renderer_DrawActor(1, (short)(5 * ts), ts, ART_POSE_WALK(DIR_UP, 1));
+    Renderer_DrawActor(2, (short)(7 * ts), ts, ART_POSE_IDLE + 2);
+    Renderer_DrawActor(3, (short)(9 * ts), ts, ART_POSE_SPAWN + 1);
+
+    /* every effect, early and late */
+    for (i = 0; i < ART_FX_KINDS; i++) {
+        Renderer_DrawEffect((short)((2 + 2 * i) * ts), (short)(11 * ts), i, 1);
+        Renderer_DrawEffect((short)((2 + 2 * i) * ts + ts), (short)(11 * ts),
+                            i, 4);
+    }
 
     Renderer_EndSpriteDraw();
     StageHud();
