@@ -19,7 +19,10 @@ from test_png2pict import parse_pict  # noqa: E402  (the PICT reader)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 RES = os.path.join(ROOT, 'resources')
-NAMES = ['tiles', 'players', 'bombs', 'flame', 'powerups', 'icons', 'title', 'backdrop']
+# (name, colour PICT, Mac SE PICT, Mac SE mask)
+PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 402, 412),
+         ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
+         ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416)]
 SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
           'round_start', 'round_win', 'draw', 'hurry']
 
@@ -50,8 +53,8 @@ def check_colour(tmp):
     assert last == 255 and len(clut) == 8 + 256 * 8
     table = [tuple(v >> 8 for v in struct.unpack('>HHH', clut[10 + i * 8:16 + i * 8])) for i in range(256)]
     assert table[0] == (255, 255, 255) and table[255] == (0, 0, 0)
-    for n, name in enumerate(NAMES):
-        w, h, depth, palette, rows = pict(res[('PICT', 300 + n)], tmp)
+    for name, rid, _, _ in PICTS:
+        w, h, depth, palette, rows = pict(res[('PICT', rid)], tmp)
         src = Image.open(os.path.join(RES, 'gfx', 'colour', name + '.png'))
         assert (w, h) == src.size and depth == 8 and palette == table, name
         got = b''.join(r[:w] for r in rows)
@@ -60,11 +63,11 @@ def check_colour(tmp):
 
 def check_se(tmp):
     res = read_r('bombertalk_art_se.r')
-    for n, name in enumerate(NAMES):
+    for name, _, pict_id, mask_id in PICTS:
         src = Image.open(os.path.join(RES, 'gfx', 'se', name + '.png')).convert('RGBA')
         px = src.load()
-        for rid, is_mask in ((400 + n, False), (410 + n, True)):
-            if is_mask and n > 5:
+        for rid, is_mask in ((pict_id, False), (mask_id, True)):
+            if rid is None:
                 continue
             data = res[('PICT', rid)]
             assert data[10:12] == b'\x11\x01', '%d is not a version 1 picture' % rid
@@ -110,20 +113,65 @@ def check_sounds():
             assert total < 200 * 1024, 'colour sound total %d' % total
 
 
+def se_size(name):
+    with Image.open(os.path.join(RES, 'gfx', 'se', name + '.png')) as im:
+        return im.size
+
+
 def check_sizes():
+    """The Mac SE keeps every sheet and picture unpacked in a 1.5 MB partition:
+    one bit a pixel, rows rounded to 32 bits (the blitter pads cells, so allow
+    twice the sheet for padded copies), masks included."""
     size = sum(len(v) for f in ('bombertalk_art_se.r', 'bombertalk_snd_se.r') for v in read_r(f).values())
-    assert size < 256 * 1024, 'SE art and sound: %d bytes' % size
+    assert size < 256 * 1024, 'SE art and sound resources: %d bytes' % size
+    unpacked = 0
+    for name, _, _, mask_id in PICTS:
+        w, h = se_size(name)
+        plane = (w + 31) // 32 * 4 * h
+        unpacked += plane * (4 if mask_id else 1)
+    assert unpacked < 640 * 1024, 'SE art in memory: %d bytes' % unpacked
+
+
+def shapes(t):
+    a = artdefs()
+    return {'tiles': (a['ART_TILE_COLS'] * t, a['ART_THEMES'] * t),
+            'players': (a['ART_POSE_COLS'] * t, a['ART_COLOURS'] * a['ART_POSE_ROWS'] * t * 3 // 2),
+            'bombs': (a['ART_BOMB_FRAMES'] * t, t),
+            'flame': (a['ART_FLAME_PIECES'] * t, a['ART_FLAME_FRAMES'] * t),
+            'powerups': (a['ART_POWER_TYPES'] * t, a['ART_POWER_FRAMES'] * t),
+            'icons': (a['ART_ICONS'] * t, t),
+            'fx': (a['ART_FX_FRAMES'] * t, a['ART_FX_KINDS'] * t)}
+
+
+def artdefs():
+    text = open(os.path.join(ROOT, 'include', 'artdefs.h')).read()
+    return {m.group(1): int(m.group(2))
+            for m in re.finditer(r'#define[ \t]+(ART_\w+)[ \t]+(\d+)\b', text)}
+
+
+def check_tiers():
+    a = artdefs()
+    for sub, t in (('colour', 32), ('se', 24)):
+        for name, size in shapes(t).items():
+            with Image.open(os.path.join(RES, 'gfx', sub, name + '.png')) as im:
+                assert im.size == size, (sub, name, im.size, size)
+    for name in ('title', 'backdrop'):
+        assert se_size(name) == (a['ART_SE_WIN_W'], a['ART_SE_WIN_H']), name
+    # the middle of each title is left calm for the menu: no character pixels
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'title.png')) as im:
+        x, y, w, h = (a['ART_TITLE_FREE_SE_' + k] for k in 'XYWH')
+        assert im.convert('L').crop((x, y, x + w, y + h)).getextrema() == (0, 0), 'SE title free rect'
 
 
 def check_sdl():
-    want = {'tiles': (640, 192), 'players': (1280, 384), 'bombs': (256, 64), 'flame': (448, 256),
-            'powerups': (192, 128), 'icons': (512, 64), 'title': (1280, 832), 'backdrop': (1280, 832)}
+    want = dict(shapes(64), title=(1280, 832), backdrop=(1280, 832))
     for name, size in want.items():
         path = os.path.join(RES, 'gfx', 'sdl', name + '.bmp')
         head = open(path, 'rb').read(30)
         assert head[:2] == b'BM' and struct.unpack('<ii', head[18:26])[0] == size[0], name
         assert struct.unpack('<H', head[28:30])[0] == (24 if name in ('title', 'backdrop') else 32), name
-        assert Image.open(path).size == size, name
+        with Image.open(path) as im:
+            assert im.size == size, name
     for name in SOUNDS + ['mus_title', 'mus_game']:
         with wave.open(os.path.join(RES, 'sfx', 'sdl', name + '.wav'), 'rb') as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050), name
@@ -162,6 +210,7 @@ def main():
                          ('SE PICTs and masks match the art', lambda: check_se(tmp)),
                          ('snd resources match the samples and the budget', check_sounds),
                          ('SE art and sound fit', check_sizes),
+                         ('sheets have the shapes of artdefs.h', check_tiers),
                          ('SDL sheets and waves have the agreed shapes', check_sdl),
                          ('icons are well formed', check_icons)):
             try:

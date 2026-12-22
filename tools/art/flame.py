@@ -8,11 +8,17 @@ from PIL import Image
 
 from common import A, blank_sheet, put
 
-# half width of an arm (tiles), per animation frame
-WIDTH = [0.30, 0.43, 0.39, 0.25]
+# half width of an arm (tiles), per animation frame: burst, burn loop, die
+WIDTH = [0.20, 0.36, 0.44, 0.39, 0.43, 0.38, 0.36, 0.34]
 # depth thresholds (0 = outer edge, 1 = middle) and their colours
 BANDS = [(0.00, (196, 30, 10)), (0.14, (242, 84, 8)), (0.34, (255, 152, 12)),
          (0.54, (255, 214, 40)), (0.76, (255, 250, 190))]
+# the two dying frames: the same outline, so the deadly tile stays covered,
+# turning to smoke with a fading core
+SMOKE = [[(0.00, (84, 60, 66)), (0.14, (128, 96, 96)), (0.40, (172, 140, 134)),
+          (0.62, (240, 120, 30)), (0.84, (255, 200, 80))],
+         [(0.00, (90, 86, 104)), (0.14, (126, 122, 140)), (0.40, (160, 156, 174)),
+          (0.70, (192, 188, 204))]]
 
 
 def ripple(u, frame):
@@ -30,7 +36,7 @@ def arm(x, y, frame):
 def end_right(x, y, frame):
     """An arm coming in from the left and ending in a rounded, licking tip."""
     body = arm(x, y, frame)
-    tip = [0.72, 0.93, 0.90, 0.68][frame]
+    tip = [0.66, 0.82, 0.93, 0.89, 0.92, 0.86, 0.84, 0.80][frame]
     start = 0.45
     k = np.clip((x - start) / (tip - start), 0, None)
     lick = 0.09 * np.sin((y - 0.5) * 28 + frame * 2.0) * k
@@ -75,12 +81,13 @@ def colour_cell(piece, frame, t, ss=4, soft=False):
     x, y = grid(t * ss)
     d = depth(piece, x, y, frame)
     rgba = np.zeros((t * ss, t * ss, 4), np.float32)
-    for level, col in BANDS:
+    die = frame - A["ART_FLAME_DIE"]
+    for level, col in (SMOKE[die] if die >= 0 else BANDS):
         rgba[d > level] = col + (255,)
     if soft:
         # a faint glow outside the outer band, for the tier with real alpha
         glow = np.clip((d + 0.35) / 0.35, 0, 1) * (d <= 0)
-        rgba[d <= 0, :3] = (255, 110, 20)
+        rgba[d <= 0, :3] = (255, 110, 20) if die < 0 else (90, 70, 80)
         rgba[d <= 0, 3] = (glow * 110)[d <= 0]
     img = rgba.reshape(t, ss, t, ss, 4)
     alpha = img[..., 3].mean((1, 3))
@@ -91,27 +98,10 @@ def colour_cell(piece, frame, t, ss=4, soft=False):
     return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
-def mono_cell(piece, frame, t):
-    """1-bit: black rim, white body, a dotted middle ring and a white heart."""
-    x, y = grid(t)
-    d = depth(piece, x, y, frame)
-    inside = d > 0.02
-    yy, xx = np.mgrid[0:t, 0:t]
-    black = inside & (d <= 0.30)
-    black |= (d > 0.42) & (d <= 0.66) & (((xx + yy + frame) % 2) == 0)
-    out = np.zeros((t, t, 4), np.uint8)
-    out[inside] = (255, 255, 255, 255)
-    out[black] = (0, 0, 0, 255)
-    return Image.fromarray(out, "RGBA")
-
-
 def sheet(t, mode):
     s = blank_sheet("flame", t)
     for f in range(A["ART_FLAME_FRAMES"]):
         for p in range(A["ART_FLAME_PIECES"]):
-            if mode == "mono":
-                c = mono_cell(p, f, t)
-            else:
-                c = colour_cell(p, f, t, soft=(mode == "soft"))
+            c = colour_cell(p, f, t, soft=(mode == "soft"))
             put(s, "flame", t, p, f, c)
     return s

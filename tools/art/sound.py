@@ -379,7 +379,7 @@ def write_wav(path, x, rate, bits):
 def main():
     for d in ("sdl", "classic/22k", "classic/11k"):
         os.makedirs(os.path.join(SFX, d), exist_ok=True)
-    peaks = {"menu_move": 0.45, "menu_ok": 0.6, "place": 0.8, "explode": 0.97}
+    peaks = {"menu_move": 0.45, "menu_ok": 0.6, "place": 0.8, "explode": 0.97, "draw": 0.62, "hurry": 0.62}
     for name in EFFECTS:
         x = globals()["fx_" + name]()
         peak = peaks.get(name, 0.78)

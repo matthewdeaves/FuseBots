@@ -17,14 +17,16 @@ import wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-import pixel16
 from common import GFX, ROOT, SFX, SHEET_ORDER, load_render, resize
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import png2pict  # noqa: E402
 
 RES = os.path.join(ROOT, "resources")
-PICS = SHEET_ORDER + ["title", "backdrop"]
+# (name, colour PICT, Mac SE PICT, Mac SE mask): the ids of include/artdefs.h's
+# sheets are 300/400 plus the sheet number; fx came later and takes 308/408/416
+PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
+PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416)]
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
           "round_start", "round_win", "draw", "hurry"]
 
@@ -59,7 +61,7 @@ def clut(palette, seed=300):
 
 def colour_resources():
     blocks, palette = [], None
-    for n, name in enumerate(PICS):
+    for name, rid, _, _ in PICS:
         img = Image.open(os.path.join(GFX, "colour", name + ".png"))
         assert img.mode == "P", name
         raw = img.getpalette()
@@ -72,7 +74,7 @@ def colour_resources():
         idx = np.asarray(img).astype(np.uint8).tobytes()
         pict = png2pict.picture(img.width, img.height,
                                 png2pict.bits_pixmap8(img.width, img.height, idx, palette))
-        blocks.append(rez_data("PICT", 300 + n, name, pict))
+        blocks.append(rez_data("PICT", rid, name, pict))
     write_r("bombertalk_art_colour.r", "colour classic art, 32 pixel tiles", blocks)
 
 
@@ -85,17 +87,17 @@ def pict_1bit(rgba):
 
 def se_resources():
     blocks = []
-    for n, name in enumerate(PICS):
+    for name, _, rid, mask_id in PICS:
         img = Image.open(os.path.join(GFX, "se", name + ".png")).convert("RGBA")
-        blocks.append(rez_data("PICT", 400 + n, name, pict_1bit(img)))
-        if name in SHEET_ORDER:
+        blocks.append(rez_data("PICT", rid, name, pict_1bit(img)))
+        if mask_id:
             # black = draw
             alpha = np.asarray(img)[..., 3]
             m = np.zeros(alpha.shape + (4,), np.uint8)
             m[..., :3] = np.where(alpha > 127, 0, 255)[..., None]
             m[..., 3] = 255
-            blocks.append(rez_data("PICT", 410 + n, name + " mask", pict_1bit(Image.fromarray(m, "RGBA"))))
-    write_r("bombertalk_art_se.r", "Mac SE art, 16 pixel tiles, one bit", blocks)
+            blocks.append(rez_data("PICT", mask_id, name + " mask", pict_1bit(Image.fromarray(m, "RGBA"))))
+    write_r("bombertalk_art_se.r", "Mac SE art, 24 pixel tiles, one bit", blocks)
 
 
 # ---------------------------------------------------------------- sounds
@@ -217,16 +219,34 @@ def bits(a):
     return np.packbits(a.astype(np.uint8), axis=1).tobytes()
 
 
+# Pip's head, drawn for 16 x 16: # black, o white, e eye
+PIP = """
+................
+......####......
+.....#oo###.....
+.....######.....
+.......##.......
+.....######.....
+...##oooooo##...
+..#oooooooooo#..
+.#oooooooooooo#.
+##o##########o##
+##o##ee##ee##o##
+##o##ee##ee##o##
+##o##########o##
+.#oooooooooooo#.
+..##oooooooo##..
+....########....
+""".split()
+
+
 def mono_icon(size):
-    """Pip's head from the SE set, doubled for the large icon."""
-    cv = pixel16.Canvas(16, 16)
-    cv.stamp(pixel16.PIP_FRONT, 0, 0)
-    im = cv.image(halo=False)
-    if size == 32:
-        im = im.resize((32, 32), Image.NEAREST)
-    a = np.asarray(im)
-    black = (a[..., 3] > 127) & (a[..., 0] < 128)
-    return black, a[..., 3] > 127
+    """The hand drawn head, doubled for the large icon."""
+    black = np.array([[ch in "#" for ch in line] for line in PIP])
+    mask = np.array([[ch != "." for ch in line] for line in PIP])
+    k = size // 16
+    return (np.repeat(np.repeat(black, k, 0), k, 1),
+            np.repeat(np.repeat(mask, k, 0), k, 1))
 
 
 def icon_resources(master):
