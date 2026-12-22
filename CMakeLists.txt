@@ -67,6 +67,10 @@ endif()
 # Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
 option(FUSEBOTS_DEBUG "Enable clog debug logging" ON)
 
+# Also broadcast the log to the network, to watch a machine live. It slows
+# every slow Mac that hears it.
+option(FUSEBOTS_NETLOG "Broadcast the log to the network" OFF)
+
 # The timing build: a benchmark that runs by itself at launch (bench.c)
 option(FUSEBOTS_PROFILE "Benchmark and frame timing build" OFF)
 if(FUSEBOTS_PROFILE AND NOT FUSEBOTS_DEBUG)
@@ -105,7 +109,9 @@ set(GAME_SOURCES
     src/sound_mac.c
     src/sndres.c
 )
-if(FUSEBOTS_PROFILE)
+if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
+    list(APPEND GAME_SOURCES src/matchstat.c) # timing of a real match
+elseif(FUSEBOTS_PROFILE)
     list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
 endif()
 
@@ -152,6 +158,10 @@ target_include_directories(FuseBots PRIVATE
 # When debug logging is OFF, strip all CLOG_* macros to ((void)0)
 if(NOT FUSEBOTS_DEBUG)
     target_compile_definitions(FuseBots PRIVATE CLOG_STRIP)
+endif()
+
+if(FUSEBOTS_NETLOG)
+    target_compile_definitions(FuseBots PRIVATE BT_NETLOG)
 endif()
 
 if(FUSEBOTS_PROFILE)

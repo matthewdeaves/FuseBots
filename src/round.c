@@ -292,8 +292,11 @@ static void Burn(int slot)
 
 static int InFlame(const Actor *a)
 {
-    int c, r, col = a->x / UNIT, row = a->y / UNIT;
+    int c, r, col, row;
 
+    if (!gC->lit) return 0;
+    col = a->x / UNIT;
+    row = a->y / UNIT;
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
             if (gC->flameT[r][c] && Overlaps(a, c, r, HIT_INSET)) return 1;
@@ -418,6 +421,7 @@ static void SetFlame(int col, int row, int piece)
         else if (!CapOf(piece, old)) piece = ART_FLAME_CENTRE;
     }
     gC->flameT[row][col] = FLAME_TICKS;
+    gC->lit = 1;
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
 
@@ -426,6 +430,7 @@ void Round_Destroy(int col, int row)
     if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
     gC->map.tiles[row][col] = TILE_FLOOR;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
+    gC->lit = 1;
     gC->bombSeq++;
 }
 
@@ -713,6 +718,7 @@ void Round_Setup(void)
     memset(gC->bombGrid, 0, sizeof(gC->bombGrid));
     memset(gC->flameT, 0, sizeof(gC->flameT));
     memset(gC->crumbleT, 0, sizeof(gC->crumbleT));
+    gC->lit = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
     gC->bombSeq = 0;
@@ -800,14 +806,18 @@ static void FadeTimers(short dt)
 {
     unsigned char *flame = &gC->flameT[0][0];
     unsigned char *crumble = &gC->crumbleT[0][0];
+    unsigned char left = 0;
     int i;
 
+    if (!gC->lit) return; /* most frames: nothing is burning */
     for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
         if (*flame)
             *flame = (unsigned char)(*flame > dt ? *flame - dt : 0);
         if (*crumble)
             *crumble = (unsigned char)(*crumble > dt ? *crumble - dt : 0);
+        left |= (unsigned char)(*flame | *crumble);
     }
+    gC->lit = left != 0;
 }
 
 /* An actor of this machine during play: ask its brain, then act. */

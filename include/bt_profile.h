@@ -43,4 +43,17 @@ unsigned long Prof_Clock(void);       /* platform: microseconds, may wrap */
 #define PROF_FRAME()  ((void)0)
 #endif
 
+/* With FUSEBOTS_AUTOPLAY as well, the build times one real network match
+ * instead (matchstat.c). */
+#if defined(BT_PROFILE) && defined(BT_AUTOPLAY_TEXT)
+#define BT_MATCH_STATS
+void Prof_Message(short out, unsigned char type, long len);
+void Prof_Finish(void);               /* the report, once the log is closed */
+#define PROF_MESSAGE(o, t, n) Prof_Message(o, t, n)
+#define PROF_FINISH()         Prof_Finish()
+#else
+#define PROF_MESSAGE(o, t, n) ((void)0)
+#define PROF_FINISH()         ((void)0)
+#endif
+
 #endif /* BT_PROFILE_H */
