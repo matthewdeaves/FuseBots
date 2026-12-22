@@ -1,16 +1,21 @@
 /*
- * sound_mac.c -- Sound Manager effects for the classic and Carbon builds
+ * sound_mac.c -- sound effects for the classic and Carbon builds
  *
- * System 7 or later on a colour Mac: three effect channels, 22 kHz, plus a
- * channel for the title loop. Mac SE and System 6: one channel, 11 kHz.
+ * Sound Manager 3 on a colour Mac: three effect channels, 22 kHz, plus a
+ * channel for the title loop. Mac SE and System 6: one voice, 11 kHz.
  *
- * Everything is asynchronous (bufferCmd through SndDoImmediate) and every
+ * Without Sound Manager 3 the effects go straight to the Sound Driver (the
+ * free-form synthesiser: an asynchronous Write to .Sound, KillIO to stop).
+ * No channel and no command queue. See OldDriver().
+ *
+ * Everything is asynchronous and every
  * sound is loaded and locked at startup, so playing one costs a few traps
  * and never touches the disk. How long a channel stays busy is worked out
  * from the sample length, so no interrupt-time callbacks are needed. With no
  * Sound Manager, no channel or no resource, each call does nothing.
  *
- * Source: Inside Macintosh: Sound, chapter 2.
+ * Source: Inside Macintosh: Sound, chapter 2; volume II,
+ * chapter 8 (Sound Driver).
  */
 
 #include "game.h"
@@ -19,6 +24,7 @@
 #include <clog.h>
 
 #ifndef BT_CARBON
+#include <Devices.h>
 #include <Gestalt.h>
 #include <Patches.h>
 #endif
@@ -28,11 +34,15 @@
 #define ID_SND_TITLE    1020
 #define MAX_EFFECT_CH   3
 #define RETRIGGER_TICKS 4       /* same sound again this soon is dropped */
+#define SOUND_REFNUM    (-4)    /* the .Sound driver */
+#define FF_OFFSET       16      /* free-form record, over the header's tail */
+#define FF_RATE         22255   /* Hz at which the free-form step is 1.0 */
 
 typedef struct {
     Handle res;
     Ptr    header;              /* SoundHeader inside the locked resource */
     long   ticks;               /* playing time */
+    long   bytes;               /* Sound Driver: size of the free-form record */
 } Sample;
 
 typedef struct {
@@ -65,6 +75,10 @@ static SndChannelPtr gMusicChan = NULL;
 static unsigned long gMusicEnd = 0;
 static short  gTrack = MUS_NONE;
 static int    gEnabled = TRUE;
+#ifndef BT_CARBON
+static int    gDriver = FALSE;  /* play through the Sound Driver */
+static ParamBlockRec gWrite;    /* its one outstanding request */
+#endif
 
 static int LoadSample(Sample *s, short id)
 {
@@ -72,9 +86,9 @@ static int LoadSample(Sample *s, short id)
 
     s->res = GetResource('snd ', id);
     if (s->res == NULL) return FALSE;
+    HNoPurge(s->res);           /* first: moving it up may purge others */
     MoveHHi(s->res);
-    HLock(s->res);
-    HNoPurge(s->res);
+    HLock(s->res);              /* stays locked until FreeSample() */
     offset = SndRes_Header((const unsigned char *)*s->res,
                            GetHandleSize(s->res), &s->ticks);
     if (offset < 0) {
@@ -114,6 +128,86 @@ static void Silence(SndChannelPtr chan)
     Command(chan, flushCmd, NULL);
 }
 
+#ifndef BT_CARBON
+/*
+ * The Sound Driver wants a free-form record: a mode word, a Fixed step and
+ * the samples. The six bytes before a SoundHeader's samples (loop end,
+ * encoding, base note) are not needed once loaded, so it is built in place.
+ */
+static int MakeFreeForm(Sample *s)
+{
+    Ptr ff = s->header + FF_OFFSET;
+    long length, rate;
+
+    if (((long)s->header & 1) != 0) return FALSE;   /* 68000: even only */
+    length = *(long *)(s->header + 4);
+    rate = *(long *)(s->header + 8);                /* Fixed Hz */
+    *(short *)ff = 0;                              /* ffMode */
+    *(long *)(ff + 2) = rate / FF_RATE;
+    s->header = ff;
+    s->bytes = (length + 6) & ~1L;
+    return TRUE;
+}
+
+/*
+ * StopSound: ends the request in progress, if there is one. gWrite is static
+ * and every sample stays locked, so both outlive a request whose ioResult is
+ * still positive.
+ */
+static void DriverStop(void)
+{
+    if (gWrite.ioParam.ioResult > 0) KillIO(SOUND_REFNUM);
+}
+
+/* FALSE if the driver will not let go of its buffer within a second. */
+static int DriverDrain(void)
+{
+    unsigned long limit = TickCount() + 60;
+
+    DriverStop();
+    while (gWrite.ioParam.ioResult > 0) {
+        if (TickCount() > limit) return FALSE;
+    }
+    return TRUE;
+}
+
+static void DriverPlay(const Sample *s)
+{
+    DriverStop();
+    if (gWrite.ioParam.ioResult > 0) return;    /* still busy: stay silent */
+    gWrite.ioParam.ioCompletion = NULL;
+    gWrite.ioParam.ioRefNum = SOUND_REFNUM;
+    gWrite.ioParam.ioBuffer = s->header;
+    gWrite.ioParam.ioReqCount = s->bytes;
+    gWrite.ioParam.ioPosMode = fsAtMark;
+    gWrite.ioParam.ioPosOffset = 0;
+    PBWriteAsync(&gWrite);
+}
+#endif
+
+static void StopVoice(const Voice *v)
+{
+#ifndef BT_CARBON
+    if (gDriver) {
+        DriverStop();
+        return;
+    }
+#endif
+    Silence(v->chan);
+}
+
+static void PlayVoice(const Voice *v, const Sample *s)
+{
+    StopVoice(v);
+#ifndef BT_CARBON
+    if (gDriver) {
+        DriverPlay(s);
+        return;
+    }
+#endif
+    Command(v->chan, bufferCmd, s->header);
+}
+
 static SndChannelPtr OpenChannel(void)
 {
     SndChannelPtr chan = NULL;
@@ -140,50 +234,85 @@ static int System7(void)
     return Gestalt(gestaltSystemVersion, &version) == noErr
         && version >= 0x0700;
 }
+
+/*
+ * TRUE without Sound Manager 3, where one channel would be interrupted by the
+ * next sound. NOT proven to be the cause of the System 6 freeze.
+ */
+static int OldDriver(void)
+{
+    if (NGetTrapAddress(0xA800, ToolTrap)           /* _SoundDispatch */
+        == NGetTrapAddress(0xA89F, ToolTrap)) return TRUE;
+    return SndSoundManagerVersion().majorRev < 3;
+}
 #endif
+
+/* How many voices to ask for and which sample set to prefer. FALSE when
+ * this Mac can make no sound. */
+static int ChooseOutput(short *voices, short *base)
+{
+    *voices = MAX_EFFECT_CH;
+    *base = ID_SND_22K;
+#ifndef BT_CARBON
+    gDriver = OldDriver();
+    if (!gDriver && !HaveSoundManager()) return FALSE;
+    if (gDriver) CLOG_WARN("Sound: using the Sound Driver");
+    if (gGame.isMacSE || gDriver || !System7()) {
+        *voices = 1;
+        *base = ID_SND_11K;
+    }
+#endif
+    return TRUE;
+}
+
+/* A Sound Driver voice has no channel. */
+static int OpenVoice(Voice *v)
+{
+    v->chan = NULL;
+    v->start = v->end = 0;
+    v->id = -1;
+    v->priority = 0;
+#ifndef BT_CARBON
+    if (gDriver) return TRUE;
+#endif
+    v->chan = OpenChannel();
+    return v->chan != NULL;
+}
+
+static int LoadEffect(short i, short base)
+{
+    short other = (short)(base == ID_SND_22K ? ID_SND_11K : ID_SND_22K);
+
+    if (!LoadSample(&gSample[i], (short)(base + i))
+        && !LoadSample(&gSample[i], (short)(other + i))) return FALSE;
+#ifndef BT_CARBON
+    if (gDriver && !MakeFreeForm(&gSample[i])) {
+        FreeSample(&gSample[i]);
+        return FALSE;
+    }
+#endif
+    return TRUE;
+}
 
 void Sound_Init(void)
 {
-    short want = MAX_EFFECT_CH;
-    short base = ID_SND_22K;
-    short other = ID_SND_11K;
+    short want, base;
     short i, loaded = 0;
 
-#ifndef BT_CARBON
-    if (!HaveSoundManager()) {
+    if (!ChooseOutput(&want, &base)) {
         CLOG_WARN("No Sound Manager: sound off");
         return;
     }
-    if (gGame.isMacSE || !System7()) {
-        want = 1;
-        base = ID_SND_11K;
-        other = ID_SND_22K;
-    }
-#endif
-
-    for (gVoices = 0; gVoices < want; gVoices++) {
-        gVoice[gVoices].chan = OpenChannel();
-        if (gVoice[gVoices].chan == NULL) break;
-        gVoice[gVoices].end = 0;
-        gVoice[gVoices].start = 0;
-        gVoice[gVoices].id = -1;
-        gVoice[gVoices].priority = 0;
-    }
+    while (gVoices < want && OpenVoice(&gVoice[gVoices])) gVoices++;
     if (gVoices == 0) {
         CLOG_WARN("No sound channel: sound off");
         return;
     }
-
-    for (i = 0; i < SND_COUNT; i++) {
-        if (LoadSample(&gSample[i], (short)(base + i))
-            || LoadSample(&gSample[i], (short)(other + i))) {
-            loaded++;
-        }
-    }
+    for (i = 0; i < SND_COUNT; i++) loaded = (short)(loaded + LoadEffect(i, base));
     if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
         gMusicChan = OpenChannel();
     }
-    CLOG_INFO("Sound: %d channels, %d of %d effects", (int)gVoices,
+    CLOG_WARN("Sound: %d voices, %d of %d effects", (int)gVoices,
               (int)loaded, (int)SND_COUNT);
     (void)loaded;   /* only logged: unused in a release build */
 }
@@ -193,8 +322,12 @@ void Sound_Shutdown(void)
 {
     short i;
 
-    /* channels first: they are reading the sample data */
+    /* output first: it is reading the sample data */
+#ifndef BT_CARBON
+    if (gDriver && !DriverDrain()) return;  /* leave it all for ExitToShell */
+#endif
     for (i = 0; i < gVoices; i++) {
+        if (gVoice[i].chan == NULL) continue;       /* Sound Driver voice */
         SndDisposeChannel(gVoice[i].chan, TRUE);
         gVoice[i].chan = NULL;
     }
@@ -221,38 +354,53 @@ void Sound_Idle(void)
     if (TickCount() >= gMusicEnd) StartMusic();
 }
 
-void Sound_Post(short id)
+/* All busy: the least important one that id may interrupt. */
+static Voice *StealVoice(short id)
 {
     Voice *pick = NULL;
-    unsigned long now;
     short i;
 
-    if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
-        || gSample[id].res == NULL) return;
+    for (i = 0; i < gVoices; i++) {
+        Voice *v = &gVoice[i];
+        if (v->priority > kPriority[id]) continue;
+        if (pick == NULL || v->priority < pick->priority
+            || (v->priority == pick->priority && v->end < pick->end)) {
+            pick = v;
+        }
+    }
+    return pick;
+}
 
-    now = TickCount();
+/* The voice to play id on, or NULL to drop it. */
+static Voice *PickVoice(short id, unsigned long now)
+{
+    Voice *pick = NULL;
+    short i;
+
     for (i = 0; i < gVoices; i++) {
         Voice *v = &gVoice[i];
         if (now >= v->end) {
             if (pick == NULL || now < pick->end) pick = v;
         } else if (v->id == id && now - v->start < RETRIGGER_TICKS) {
-            return;
+            return NULL;
         }
     }
-    if (pick == NULL) {     /* all busy: take the least important */
-        for (i = 0; i < gVoices; i++) {
-            Voice *v = &gVoice[i];
-            if (v->priority > kPriority[id]) continue;
-            if (pick == NULL || v->priority < pick->priority
-                || (v->priority == pick->priority && v->end < pick->end)) {
-                pick = v;
-            }
-        }
-        if (pick == NULL) return;
-    }
+    return pick != NULL ? pick : StealVoice(id);
+}
 
-    Silence(pick->chan);
-    Command(pick->chan, bufferCmd, gSample[id].header);
+void Sound_Post(short id)
+{
+    Voice *pick = NULL;
+    unsigned long now;
+
+    if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
+        || gSample[id].res == NULL) return;
+
+    now = TickCount();
+    pick = PickVoice(id, now);
+    if (pick == NULL) return;
+
+    PlayVoice(pick, &gSample[id]);
     pick->id = id;
     pick->priority = kPriority[id];
     pick->start = now;
@@ -281,7 +429,7 @@ void Sound_SetEnabled(int on)
         return;
     }
     for (i = 0; i < gVoices; i++) {
-        Silence(gVoice[i].chan);
+        StopVoice(&gVoice[i]);
         gVoice[i].end = 0;
     }
     if (gMusicChan != NULL) Silence(gMusicChan);

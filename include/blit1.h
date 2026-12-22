@@ -20,11 +20,18 @@ typedef struct {
 
 #define BLIT1_PITCH 32      /* pixels from one sheet cell to the next */
 
-/* dst = (dst & ~mask) | (src & mask) for a w x h cell (w <= 32) at any pixel
- * x, y. A NULL mask copies the cell opaque. Clipped on all four sides. */
-void Blit1_Cell(const Blit1Surf *dst, short x, short y,
-                const unsigned short *src, const unsigned short *mask,
-                short srcRowWords, short w, short h);
+/* One cell of a sheet: w x h pixels (w <= 32), rows rowWords apart. A NULL
+ * mask copies the cell opaque. */
+typedef struct {
+    const unsigned short *bits;
+    const unsigned short *mask;
+    short rowWords;
+    short w, h;
+} Blit1Src;
+
+/* dst = (dst & ~mask) | (src & mask) at any pixel x, y, clipped on all four
+ * sides. */
+void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src);
 
 /* Copy bytes [first, end) of a row, from the same offsets in src. Both rows
  * start on even addresses; words are only touched at even offsets, so a
@@ -40,10 +47,14 @@ short Iris_Half(short radius, short dy);
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
                   short *start, short *len);
 
-/* Clip a w x h blit at dx, dy to 0,0..boundW,boundH, moving the source
- * origin to match. FALSE when nothing is left. */
-int Clip_Cell(short *dx, short *dy, short *sx, short *sy,
-              short *w, short *h, short boundW, short boundH);
+/* A blit from sx, sy to dx, dy. */
+typedef struct {
+    short dx, dy, sx, sy, w, h;
+} CellClip;
+
+/* Clip it to 0,0..boundW,boundH, moving the source origin to match. FALSE
+ * when nothing is left. */
+int Clip_Cell(CellClip *c, short boundW, short boundH);
 
 /* Side panel: a header, then four equal player slots. */
 void Hud_Layout(short tile, short rows, short *headerH, short *slotH);

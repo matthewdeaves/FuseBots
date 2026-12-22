@@ -89,20 +89,10 @@ void Plan_Begin(FramePlan *p)
     p->count = 0;
 }
 
-void Plan_Add(FramePlan *p, short which, short col, short row, short x,
-              short y, short w, short h)
+void Plan_Add(FramePlan *p, const PlanSprite *sprite)
 {
-    PlanSprite *q;
-
     if (p->count >= PLAN_SPRITES) return;
-    q = &p->list[p->now][p->count++];
-    q->x = x;
-    q->y = y;
-    q->w = (unsigned char)w;
-    q->h = (unsigned char)h;
-    q->which = (unsigned char)which;
-    q->col = (unsigned char)col;
-    q->row = (unsigned char)row;
+    p->list[p->now][p->count++] = *sprite;
 }
 
 static int Same(const PlanSprite *a, const PlanSprite *b)
