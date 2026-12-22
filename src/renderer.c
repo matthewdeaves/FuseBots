@@ -1321,7 +1321,8 @@ static void RestoreRun(short row, short start, short len)
         short first = (short)((start * ts) >> 3);
         short end = (short)(((start + len) * ts) >> 3);
 
-        Copy_Rect(dst, src, gWorkBits.rowBytes, first, end, ts);
+        Copy_Rect(dst, gWorkBits.rowBytes, src, gBgBits.rowBytes,
+                  first, end, ts);
         return;
     }
 #endif

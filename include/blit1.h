@@ -33,11 +33,12 @@ typedef struct {
  * sides. */
 void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src);
 
-/* Copy bytes [first, end) of each of so many rows, rowBytes apart, from the
- * same places in src. rowBytes is a multiple of 4 and both start on even
- * addresses; words and longs are only touched at even ones, so a 68000 never
- * sees an odd access. */
-void Copy_Rect(unsigned char *dst, const unsigned char *src, short rowBytes,
+/* Copy bytes [first, end) of each of so many rows from the same places in src.
+ * The two sides have their own row bytes (the SE's field is narrower than its
+ * frame), each a multiple of 4, and both start on even addresses; words and
+ * longs are only touched at even ones, so a 68000 never sees an odd access. */
+void Copy_Rect(unsigned char *dst, short dstRowBytes,
+               const unsigned char *src, short srcRowBytes,
                short first, short end, short rows);
 
 /* Half the width of a circle of this radius, dy rows from its centre;
