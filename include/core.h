@@ -73,6 +73,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_ROUND_WIN, EV_DRAW, EV_HURRY,
        EV_COUNTDOWN,    /* each number of the 3-2-1 */
        EV_SHIELD_HIT,   /* a shield broke */
+       EV_BURN,         /* a blast destroyed pickups: see burnCell */
        EV_COUNT };      /* how many there are */
 
 /* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
@@ -93,6 +94,10 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_FIRST   MSG_LOBBY
 #define MSG_LAST    MSG_HIT
 #define MSG_MAXLEN  256
+/* BLAST: 11 bytes, then a byte for each tile whose pickup it destroys */
+#define BLAST_HEAD  11
+#define BLAST_MAX   (BLAST_HEAD + 1 + 4 * RANGE_MAX)
+#define BURN_MAX    8      /* pickups burnt that the screens can be told of */
 
 /* A place in a round, as START hands them out. */
 typedef struct {
@@ -202,6 +207,9 @@ typedef struct {
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
     unsigned char lit;           /* flameT or crumbleT may be nonzero */
+    /* For EV_BURN: the tile (row * MAP_COLS + col) and PW_* of each pickup
+     * burnt since the screens last drained the events. */
+    unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];
     short         closed;        /* sudden death tiles closed */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
 
@@ -290,6 +298,7 @@ int  Round_HasGhost(int slot);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
 void Round_Destroy(int col, int row);
+void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);
 void Round_SlotGone(int slot);
 int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */

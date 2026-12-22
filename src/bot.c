@@ -289,34 +289,6 @@ static int NearestRival(int slot, int col, int row, int hunted)
     return near;
 }
 
-/* What a bomb here would reach: blocks, and rivals the bot hunts. */
-static void Aim(int slot, int col, int row, int *blocks, int *enemy)
-{
-    const Actor *a = &gC->a[slot];
-    const unsigned char *t;
-    short hunted[MAX_PLAYERS];
-    int dir, i, k, n = 0, cell, step, reach;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (Hunts(slot, i)) hunted[n++] = (short)Cell(&gC->a[i]);
-    }
-    for (dir = 0; dir < 4; dir++) {
-        reach = Round_Reach(col, row, dir, a->range, a->pierce);
-        t = &gC->map.tiles[row][col];
-        cell = row * MAP_COLS + col;
-        step = kDR[dir] * (int)sizeof(gC->map.tiles[0]) + kDC[dir];
-        for (i = 0; i < reach; i++) {
-            t += step;
-            cell += kStep[dir];
-            if (*t == TILE_BLOCK) (*blocks)++;
-            for (k = 0; k < n; k++) {
-                if (hunted[k] == cell) *enemy = 1;
-            }
-        }
-    }
-    if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
-}
-
 /* How much is this item worth walking to?  0: not at all. */
 static int Wants(int slot, int item)
 {
@@ -331,6 +303,45 @@ static int Wants(int slot, int item)
     case PW_PIERCE: return Round_HasPierce(slot) ? 0 : 120;
     default:        return Round_HasGhost(slot) ? 0 : 120;
     }
+}
+
+/* An uncovered pickup on this cell that the bot wants?  drop[] is filled for
+ * every crate broken, so this is a byte to look at on most tiles. */
+static int Loot(int slot, int cell)
+{
+    if (gC->drop[cell] < 2 || MASK_GET(gC->taken, cell)) return 0;
+    return Wants(slot, gC->drop[cell] - 1);
+}
+
+/* What a bomb here would reach: blocks, and rivals the bot hunts.  Crates
+ * can wait while the blast would burn a pickup it could take instead. */
+static void Aim(int slot, int col, int row, int *blocks, int *enemy)
+{
+    const Actor *a = &gC->a[slot];
+    const unsigned char *t;
+    short hunted[MAX_PLAYERS];
+    int dir, i, k, n = 0, spoil = 0, cell, step, reach;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (Hunts(slot, i)) hunted[n++] = (short)Cell(&gC->a[i]);
+    }
+    for (dir = 0; dir < 4; dir++) {
+        reach = Round_Reach(col, row, dir, a->range, a->pierce);
+        t = &gC->map.tiles[row][col];
+        cell = row * MAP_COLS + col;
+        step = kDR[dir] * (int)sizeof(gC->map.tiles[0]) + kDC[dir];
+        for (i = 0; i < reach; i++) {
+            t += step;
+            cell += kStep[dir];
+            if (*t == TILE_BLOCK) (*blocks)++;
+            else if (gC->drop[cell] > 1 && Loot(slot, cell)) spoil = 1;
+            for (k = 0; k < n; k++) {
+                if (hunted[k] == cell) *enemy = 1;
+            }
+        }
+    }
+    if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
+    if (spoil && !gC->plan.press) *blocks = 0;
 }
 
 /* NearestRival to hunt, worked out once a tile.  *near starts at -1. */
@@ -459,6 +470,31 @@ static int Consider(Planner *p, int c)
     return 0;
 }
 
+/* A wanted pickup that a blast will reach, but not before the bot could be
+ * there and one step out again: worth the dash. */
+static int Snatch(Planner *p, int c, int speed)
+{
+    const Actor *a = &gC->a[p->slot];
+    int i, n, want, ticks = p->age + (short)p->dist[c] * (short)speed;
+
+    want = Loot(p->slot, c);
+    /* the spare 14 is the longest a bot pauses before planning again */
+    if (!want || p->escaping || !Passable(p->danger, c, ticks + 14, speed))
+        return 0;
+    for (i = 0; i < 4; i++) {
+        n = c + kStep[i];
+        if (!p->danger[n] && Open(a, n)) break;
+    }
+    if (i == 4) return 0;
+    want -= p->dist[c] * 3;
+    if (want > p->bestScore) {
+        p->bestScore = (short)want;
+        p->best = (short)c;
+        p->bestBomb = 0;
+    }
+    return 1;
+}
+
 /* Queue the neighbours of `c` that can be walked to. */
 static void Expand(Planner *p, int c, int speed)
 {
@@ -514,6 +550,7 @@ void Bot_Plan(void)
             FinishPlan();
             return;
         }
+        else if (gC->drop[c] > 1) Snatch(p, c, speed);
         Expand(p, c, speed);
     }
     if (Settled(p)) FinishPlan();

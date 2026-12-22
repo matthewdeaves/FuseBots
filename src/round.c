@@ -428,6 +428,8 @@ static void SetFlame(int col, int row, int piece)
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
 
+static int PowerupAt(int col, int row);
+
 void Round_Destroy(int col, int row)
 {
     if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
@@ -435,6 +437,7 @@ void Round_Destroy(int col, int row)
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
     gC->lit = 1;
     gC->bombSeq++;
+    PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
 }
 
 int Round_Reach(int col, int row, int d, int range, int pierce)
@@ -481,8 +484,6 @@ void Round_Blast(int id, int col, int row, int range,
     EVENT(EV_EXPLODE);
 }
 
-#define BLAST_LEN 10
-
 /* Add to the queue every bomb lying on this tile. */
 static void QueueAt(int col, int row, unsigned char *queue,
                     unsigned char *queued, int *tail)
@@ -499,6 +500,17 @@ static void QueueAt(int col, int row, unsigned char *queue,
     }
 }
 
+/* List the pickup on a tile in a BLAST, if the blast destroys it: one lying
+ * uncovered that the flames of its own crate have left.  A crate this chain
+ * breaks is still standing while the chain is planned. */
+static void PlanBurn(unsigned char *m, int col, int row)
+{
+    if (Round_Powerup(col, row) == PW_NONE || gC->flameT[row][col] ||
+        gC->crumbleT[row][col])
+        return;
+    m[BLAST_HEAD + m[10]++] = (unsigned char)(row * MAP_COLS + col);
+}
+
 /* The BLAST for bomb `id`, adding the bombs it reaches to the queue. */
 static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
                       unsigned char *queued, int *tail)
@@ -511,13 +523,18 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
     m[3] = b->col;
     m[4] = b->row;
     m[5] = b->range;
+    m[10] = 0;
+    PlanBurn(m, b->col, b->row);
     QueueAt(b->col, b->row, queue, queued, tail);
     for (d = 0; d < 4; d++) {
         len = Round_Reach(b->col, b->row, d, b->range, b->pierce);
         m[6 + d] = (unsigned char)len;
-        for (i = 1; i <= len; i++)
-            QueueAt(b->col + kDC[d] * i, b->row + kDR[d] * i,
-                    queue, queued, tail);
+        for (i = 1; i <= len; i++) {
+            int c = b->col + kDC[d] * i, r = b->row + kDR[d] * i;
+
+            PlanBurn(m, c, r);
+            QueueAt(c, r, queue, queued, tail);
+        }
     }
 }
 
@@ -528,7 +545,7 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
 static void RefereeBlasts(void)
 {
     unsigned char queue[MAX_BOMBS], queued[MAX_BOMBS];
-    static unsigned char msg[MAX_BOMBS][BLAST_LEN];
+    static unsigned char msg[MAX_BOMBS][BLAST_MAX];
     int head, tail = 0, i;
 
     memset(queued, 0, sizeof(queued));
@@ -543,7 +560,10 @@ static void RefereeBlasts(void)
     for (head = 0; head < tail; head++) {
         unsigned char *m = msg[head];
         Round_Blast(m[2], m[3], m[4], m[5], m + 6);
-        Session_Send(0, MSG_BLAST, m, BLAST_LEN);
+        for (i = 0; i < m[10]; i++)
+            Round_Burn(m[BLAST_HEAD + i] % MAP_COLS,
+                       m[BLAST_HEAD + i] / MAP_COLS);
+        Session_Send(0, MSG_BLAST, m, BLAST_HEAD + m[10]);
     }
 }
 
@@ -616,6 +636,22 @@ int Round_Powerup(int col, int row)
         MASK_GET(gC->taken, row * MAP_COLS + col))
         return PW_NONE;
     return PowerupAt(col, row);
+}
+
+void Round_Burn(int col, int row)
+{
+    int type;
+
+    if (!InMap(col, row) || MASK_GET(gC->taken, row * MAP_COLS + col)) return;
+    type = PowerupAt(col, row);
+    MASK_SET(gC->taken, row * MAP_COLS + col);
+    if (type == PW_NONE) return;
+    if (!(gC->events & (1 << EV_BURN))) gC->nBurnt = 0;
+    if (gC->nBurnt < BURN_MAX) {
+        gC->burnCell[gC->nBurnt] = (unsigned char)(row * MAP_COLS + col);
+        gC->burnItem[gC->nBurnt++] = (unsigned char)type;
+        EVENT(EV_BURN);
+    }
 }
 
 /* One more of a counted power, up to its limit. */
@@ -722,6 +758,7 @@ void Round_Setup(void)
     memset(gC->flameT, 0, sizeof(gC->flameT));
     memset(gC->crumbleT, 0, sizeof(gC->crumbleT));
     gC->lit = 0;
+    gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
     gC->bombSeq = 0;

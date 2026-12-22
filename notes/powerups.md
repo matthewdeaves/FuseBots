@@ -17,6 +17,13 @@ frame rate, tile size, colour or sound.
 There is no animal to ride: the shield does that job, and is simpler.
 
 ## Rules
+- **Blasts destroy pickups.** One lying uncovered on a tile a blast reaches
+  is destroyed, and the flame carries on past it. The one whose crate that
+  blast (or the same chain) breaks survives, and stays safe while those flames
+  burn. The referee decides: BLAST lists the tiles whose pickup it destroys,
+  SYNC carries them as taken, and a pickup is granted or destroyed, never both.
+  Bots dash for one a coming blast would burn when they can get there and out,
+  and don't bomb crates where that would burn one they want.
 - All last until the end of the round. A pickup you already have at its limit
   still disappears and still plays its sound.
 - **Shield.** A hit breaks it instead of killing. For SHIELD_SAFE_TICKS (90)
@@ -40,6 +47,9 @@ There is no animal to ride: the shield does that job, and is simpler.
   median 4-player round ran into sudden death.
 
 ## Events
+`EV_BURN`: pickups destroyed. `gC->nBurnt` of them, each with `burnCell[k]`
+(row * MAP_COLS + col) and `burnItem[k]` (PW_*).
+
 `EV_SHIELD_HIT`: a shield broke. Sound `SND_SHIELD`, a short glassy break; the
 other three new pickups use the pickup sound.
 
