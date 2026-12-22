@@ -328,6 +328,11 @@ static void RemoveBomb(int id)
     gC->bombSeq++;
 }
 
+void Round_RemoveBomb(int id)
+{
+    if (id >= 0 && id < MAX_BOMBS) RemoveBomb(id);
+}
+
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;

@@ -266,6 +266,7 @@ void Round_Setup(void);
 void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
+void Round_RemoveBomb(int id);   /* gone without a blast */
 void Round_Blast(int id, int col, int row, int range,
                  const unsigned char *len);
 /* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */

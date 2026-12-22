@@ -1183,7 +1183,8 @@ static void TestLobbySeats(void)
 static void Regressions(void)
 {
     static const unsigned long kSeeds[] = {
-        518, 890, 1085, 6793, 22852, 9628, 40621
+        518, 890, 1085, 6793, 22852, 9628, 40621,
+        102033, 102251, 103172, 109412, 109425, 112864, 116969, 117655
     };
     int i;
 
