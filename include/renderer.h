@@ -115,7 +115,14 @@ void Renderer_DrawHud(const HudState *hud);
  *
  * Renderer_DrawText may also be called inside a field frame, after
  * Renderer_EndSpriteDraw (the 3, 2, 1, GO count). The screen redraws the
- * whole field while such text is up or moving. */
+ * whole field while such text is up or moving.
+ *
+ * Renderer_DrawActor may also be called in a screen draw, between
+ * Renderer_BeginScreenDraw and Renderer_EndScreenDraw (characters in the
+ * lobby, the winner on the score card). pixelX and pixelY are then window
+ * pixels, with the same meaning (the top left of the tile under the feet),
+ * and actors are drawn in the order of the calls. Such a screen redraws
+ * whole whenever a pose changes, as it does for any other change. */
 #define RENDERER_IRIS_STEPS 16
 
 void Renderer_DrawIris(short cx, short cy, short step);
