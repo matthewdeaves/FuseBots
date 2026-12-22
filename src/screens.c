@@ -86,6 +86,13 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
+const char *Screens_BotName(short colour)
+{
+    static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
+
+    return kName[colour & 3];
+}
+
 void Screens_Podium(short cx, short top, short width, short height)
 {
     short slab = (short)(gGame.tileSize / 6 + 2);

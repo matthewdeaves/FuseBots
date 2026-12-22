@@ -301,6 +301,54 @@ static void TestCount(void)
     CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_NONE, "no count outside a round");
 }
 
+static void TestShield(void)
+{
+    static const short kDt[] = { 1, 3, 10 };
+    int k, n, f, last, seen, hidden, shown;
+
+    Setup(ANIM_TIER_FULL);
+    CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "no shield, no bubble");
+    CHECK_EQ(Anim_Blink(&c, 0), 0, "no blink unless safe");
+    c.a[0].shields = 1;
+    seen = 0;
+    for (n = 0; n < 500; n++) {
+        Anim_Tick(&c, 3);
+        f = Anim_ShieldFrame(&c, 0) - ART_SHIELD_LOOP;
+        CHECK(f >= 0 && f < ART_SHIELD_LOOP_FRAMES, "bubble loop frame");
+        seen |= 1 << f;
+    }
+    CHECK_EQ(seen, (1 << ART_SHIELD_LOOP_FRAMES) - 1, "bubble loop wraps");
+
+    for (k = 0; k < 3; k++) {
+        Setup(ANIM_TIER_FULL);
+        c.a[0].shields = c.a[0].broken = 1;
+        c.round++;      /* broken before we were watching */
+        Anim_Tick(&c, 1);
+        CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "an old break is not replayed");
+        c.a[0].shields = c.a[0].broken = 2;
+        last = ART_SHIELD_BREAK;
+        for (n = 0; n < 100; n++) {
+            Anim_Tick(&c, kDt[k]);
+            f = Anim_ShieldFrame(&c, 0);
+            if (f < 0) break;
+            CHECK(f >= last && f < ART_SHIELD_FRAMES, "break runs forward");
+            last = f;
+        }
+        CHECK(n > 0 && n < 100, "break ends");
+    }
+
+    hidden = shown = 0;
+    for (n = 90; n > 0; n--) {
+        c.a[0].safeT = (short)n;
+        if (Anim_Blink(&c, 0)) hidden++;
+        else shown++;
+    }
+    CHECK(hidden >= 30 && shown >= 30, "blinks while safe");
+    c.a[0].alive = 0;
+    CHECK_EQ(Anim_Blink(&c, 0), 0, "the dead do not blink");
+    CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "or carry a shield");
+}
+
 int main(void)
 {
     printf("test_anim\n");
@@ -312,5 +360,6 @@ int main(void)
     TestFlame();
     TestMoments();
     TestEasing();
+    TestShield();
     return TEST_RESULT();
 }

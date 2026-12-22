@@ -246,7 +246,7 @@ void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_Blast(int id, int col, int row, int range,
                  const unsigned char *len);
 /* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */
-int  Round_Reach(int col, int row, int dir, int range, int pierce);
+int  Round_Reach(int col, int row, int d, int range, int pierce);
 void Round_Grant(int slot, int col, int row, int shields);
 /* `broken` shields of this slot have broken; `tell`: show and sound it. */
 void Round_ShieldBroke(int slot, int broken, int tell);

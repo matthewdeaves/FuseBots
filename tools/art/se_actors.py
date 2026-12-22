@@ -135,6 +135,7 @@ class Pose(object):
         self.swing = 0              # hand swing
         self.mood = "open"
         self.invert = False
+        self.flick = 0              # which way the fuse sparks
         self.__dict__.update(kw)
 
 
@@ -278,6 +279,45 @@ def head(cv, c, cx, cy, p):
     cv.part(m, FILL[c], (cx, cy))
     visor(cv, c, cx, cy, p, m)
     loose_front(cv, c, cx, cy, a, b, p)
+    fuse(cv, c, cx, cy - b, p)
+
+
+def fuse(cv, c, cx, top, p):
+    """A cord out of the top of the head and a spark that flickers and sways."""
+    lx, ly = p.lag
+    if c == PIP:
+        pts = [(cx + 4, top + 1), (cx + 6.5, top - 3), (cx + 8 + lx * 0.5, top - 4.5 + ly * 0.5)]
+    elif c == RUSTY:
+        pts = [(cx, top + 1), (cx - 1, top - 3), (cx + lx, top - 6 + ly * 0.5)]
+    elif c == BOLT:
+        pts = [(cx + 1, top - 3), (cx + 2, top - 6), (cx + 5 + lx, top - 7 + ly * 0.5)]
+    else:
+        tx, ty = cx + lx * 1.6, top - 9 + ly
+        pts = [(tx + 1.5, ty), (tx + 4, ty - 1), (tx + 6 + lx * 0.5, ty + 1.5)]
+    sx = min(max(pts[-1][0], 3.0), W - 4.0)
+    sy = max(pts[-1][1], 3.5)
+    pts[-1] = (sx, sy)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        cv.paint(line(x0, y0, x1, y1, 3.6), False)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        cv.paint(line(x0, y0, x1, y1, 1.8), True)
+    spark(cv, int(sx) + 0.5, int(sy) + 0.5, p.flick % 3)
+
+
+SPARKS = [                     # '#' black, 'o' white, '.' as it is
+    ["...#...", "..#o#..", "###o###", "#ooooo#", "###o###", "..#o#..", "...#..."],
+    ["##...##", "#o#.#o#", ".#o#o#.", "..#o#..", ".#o#o#.", "#o#.#o#", "##...##"],
+    ["..###..", ".#ooo#.", "#oo#oo#", "#o###o#", "#oo#oo#", ".#ooo#.", "..###.."],
+]
+
+
+def spark(cv, x, y, k):
+    """A solid star on a white patch, so it never turns to noise."""
+    cv.paint(superellipse(x, y, 3.2, 3.2, 1.3), False)
+    for j, row in enumerate(SPARKS[k]):
+        for i, ch in enumerate(row):
+            if ch != ".":
+                cv.paint(rect(x - 3.5 + i, y - 3.5 + j, x - 2.5 + i, y - 2.5 + j), ch == "#")
 
 
 def figure(c, p):
@@ -396,7 +436,7 @@ def heap(c, k):
     torso_y = [23, 25, 27, 28, 28][t]
     cv.part(polygon([(8, torso_y), (16, torso_y - [3, 1, 0, 0, 0][t]), (18, torso_y + 6), (6, torso_y + 6)]),
             FILL[c], (12, torso_y))
-    p = Pose(mood="dead", sq=[0, 0, 5, -1, 1][t], lag=(0, [1, 2, -3, 1, 0][t]))
+    p = Pose(flick=k, mood="dead", sq=[0, 0, 5, -1, 1][t], lag=(0, [1, 2, -3, 1, 0][t]))
     h = Layers()
     head(h, c, 12, 18.5, p)
     q = h.p
@@ -440,26 +480,31 @@ def _unsquare(s):
     return out[r:r + CH, r:r + CW]
 
 
+def flicked(p, pose):
+    p.flick = pose
+    return p
+
+
 def pose_image(c, pose):
     if pose < A["ART_POSE_IDLE"]:
         d, f = pose // 7 + 1, pose % 7
-        return figure(c, walk_pose(d, None if f == 0 else f - 1)).image()
+        return figure(c, flicked(walk_pose(d, None if f == 0 else f - 1), pose)).image()
     if pose < A["ART_POSE_DEATH"]:
-        return figure(c, IDLE[pose - A["ART_POSE_IDLE"]]).image()
+        return figure(c, flicked(IDLE[pose - A["ART_POSE_IDLE"]], pose)).image()
     if pose < A["ART_POSE_WIN"]:
         k = pose - A["ART_POSE_DEATH"]
         if k == 0:
-            return figure(c, Pose(mood="dead", hands="out", dy=-2, lag=(-3, -1),
+            return figure(c, Pose(flick=pose, mood="dead", hands="out", dy=-2, lag=(-3, -1),
                                   feet=((-1, 2), (1, 2)))).image(invert=True)
         if k == 1:
-            return figure(c, Pose(mood="dead", hands="out", sq=5, lag=(0, -3))).image()
+            return figure(c, Pose(flick=pose, mood="dead", hands="out", sq=5, lag=(0, -3))).image()
         if k == 2:
-            cv = figure(c, Pose(mood="dead", hands="up", sq=-3, dy=-4, lag=(2, 2),
+            cv = figure(c, Pose(flick=pose, mood="dead", hands="up", sq=-3, dy=-4, lag=(2, 2),
                                 feet=((-2, 1), (2, 1))))
             return cv.image()
         return heap(c, k).image()
     if pose < A["ART_POSE_SPAWN"]:
-        return figure(c, WIN[pose - A["ART_POSE_WIN"]]).image()
+        return figure(c, flicked(WIN[pose - A["ART_POSE_WIN"]], pose)).image()
     k = pose - A["ART_POSE_SPAWN"]
     if k == 0:
         cv = Layers()
@@ -468,13 +513,13 @@ def pose_image(c, pose):
             star(cv, x, y, 3)
         return cv.image()
     if k == 1:
-        cv = figure(c, Pose(sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
+        cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
         for x, y in ((2.5, 32), (21.5, 32)):
             poof(cv, x, y, 2.8)
         return cv.image()
     if k == 2:
-        return figure(c, Pose(mood="blink", sq=6, hands="out", lag=(0, -3), feet=((-2, 0), (2, 0)))).image()
-    return figure(c, Pose(mood="happy", sq=-1, hands="out", lag=(0, 1))).image()
+        return figure(c, Pose(flick=pose, mood="blink", sq=6, hands="out", lag=(0, -3), feet=((-2, 0), (2, 0)))).image()
+    return figure(c, Pose(flick=pose, mood="happy", sq=-1, hands="out", lag=(0, 1))).image()
 
 
 def players():

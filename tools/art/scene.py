@@ -276,6 +276,31 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
             sphere(1.0, (x, y + 0.012, fz), glow, (0.043, 0.024, 0.072), head, seg=16)
 
 
+FLICKER = [0]          # which way the fuse sparks in this picture
+
+
+def spark(at, parent, size):
+    """A spark that reads from any side: a white-hot core and short rays."""
+    k = FLICKER[0] % 3
+    sphere(size * (0.50, 0.42, 0.56)[k], at, mat("fff2a0", 0.4, emit=2.0), parent=parent, seg=12)
+    rays = 6
+    for i in range(rays):
+        a = 2 * math.pi * i / rays + k * 0.45
+        n = size * ((1.5, 1.1)[(i + k) % 2])
+        d = Vector((math.cos(a), 0.45 * math.sin(2 * a + k), math.sin(a))).normalized() * n
+        tip = (at[0] + d.x, at[1] + d.y, at[2] + d.z)
+        rod(at, tip, size * 0.22, mat("ff6a00" if i % 2 else "ffc000", 0.5, emit=1.1), parent)
+
+
+def fuse(points, parent, size=0.16):
+    """A short cord through `points` with a spark at its end."""
+    cord, twist = mat("8a5a20", 0.8), mat("2a1a0c", 0.8)
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        rod(a, b, 0.048, cord if i % 2 == 0 else twist, parent)
+        sphere(0.05, b, cord, parent=parent, seg=10)
+    spark(points[-1], parent, size)
+
+
 def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
     """Head group with its origin at the neck. lag = (sideways, backwards, up)
     trails the loose parts (antenna, ears, cups, cone) behind the movement."""
@@ -295,6 +320,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         sphere(0.095, (tip[0], tip[1], tip[2] + 0.03), accent, parent=head)
         for s in (-1, 1):
             cyl(0.085, 0.07, (s * 0.355, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0))
+        fuse([(0.16, -0.02, 0.60), (0.29 + ls, lb * 0.5, 0.82 + lz), (0.42 + ls * 2.0, lb, 0.87 + lz * 1.5)], head)
     elif c == 1:
         box((0.68, 0.56, 0.56), (0, 0, 0.32), shell, 0.16, head)
         face(head, c, mood, -0.265, 0.30, 0.16, 0)
@@ -305,6 +331,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
             lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
                   4, head, False, (1, 0.3, 1), (-lb * 2.5, splay, 0))
         box((0.16, 0.05, 0.05), (0, -0.265, 0.09), trim, 0.015, head)
+        fuse([(0.0, 0.0, 0.58), (-0.04 + ls, lb * 0.5, 0.82 + lz), (0.05 + ls * 2.2, lb, 0.98 + lz * 1.5)], head)
     elif c == 2:
         cyl(0.33, 0.42, (0, 0, 0.27), shell, head, bevel=0.11)
         face(head, c, mood, -0.29, 0.27, 0.15, 0)
@@ -315,6 +342,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
             cyl(0.185, 0.14, (cx, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
             cyl(0.10, 0.05, (cx + s * 0.075, lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
         cyl(0.055, 0.06, (ls * 0.3, lb * 0.3, 0.64 + lz * 0.5), accent, head)
+        fuse([(0.0, 0.0, 0.64), (0.05 + ls, lb * 0.5, 0.86 + lz), (0.22 + ls * 2.2, lb, 0.96 + lz * 1.5)], head)
     else:
         sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
         face(head, c, mood, -0.29, 0.27, 0.148, 0)
@@ -327,6 +355,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         for i in range(3):
             lathe(prof[i:i + 2], (0, 0, 0.02), cols[i], 28, hat)
         sphere(0.082, (0, 0, 0.55), accent, parent=hat)
+        fuse([(0.04, 0, 0.57), (0.20 + ls, lb * 0.5, 0.66 + lz), (0.36 + ls * 2.0, lb, 0.58 + lz * 1.2)], hat, 0.14)
     return head
 
 
@@ -416,6 +445,7 @@ WALK_SWAY = [0.030, 0.055, 0.020, -0.030, -0.055, -0.020]
 
 def actor(c, pose):
     def build():
+        FLICKER[0] = pose
         actor_stage()
         if pose < ART_POSE_IDLE:
             d, f = pose // 7 + 1, pose % 7
@@ -1115,21 +1145,55 @@ def title():
                               (3, 4.20, -0.10, -0.42, dict(mood="happy", arms="out", lift=0.12))):
         r = make_bot(c, rz, loc=(x, y, 0.0), **pose)
         r.scale = (1.4, 1.4, 1.4)
-    make_bomb(2, (-3.6, Y_LOGO, 3.2), 0.85)
-    # logo: BOMBER in bold yellow, TALK inside a speech bubble
-    face_y = mat("ffcb1f", 0.3, emit=0.0)
-    edge = mat("8c1d12", 0.5)
-    Y = 2.3
-    D = -0.16
-    text3d("BOMBER", 1.55, (-0.25, Y, 3.72 + D), face_y, edge, offset=0.014, spacing=1.04)
-    bub = mat("f2f5ff", 0.35)
-    rimm = mat("2a57c8", 0.4)
-    for dy, grow, m in ((0.30, 0.0, bub), (0.40, 0.12, rimm)):
-        box((3.55 + grow * 2, 0.16, 1.32 + grow * 2), (0.85, Y + dy, 2.38 + D), m, min(0.5, 0.42 + grow))
-        mesh_obj("tail", [(-0.55 - grow, Y + dy, 1.82 + D), (0.20 + grow, Y + dy, 1.82 + D), (-1.00 - grow * 1.6, Y + dy, 1.45 + D - grow)],
-                 [(0, 1, 2)], m)
-    text3d("TALK", 1.22, (0.85, Y + 0.08, 2.38 + D), mat("e0362c", 0.35), mat("24102a", 0.5), offset=0.012, spacing=1.06)
-    make_bomb(1, (3.55, Y_LOGO, 3.25), 1.15)
+    logo()
+
+
+def rope(pts, r, m):
+    """A smooth cord through the points."""
+    cu = bpy.data.curves.new("rope", "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = r
+    cu.bevel_resolution = 6
+    cu.resolution_u = 32
+    sp = cu.splines.new("BEZIER")
+    sp.bezier_points.add(len(pts) - 1)
+    for bp, p in zip(sp.bezier_points, pts):
+        bp.co = p
+        bp.handle_left_type = bp.handle_right_type = "AUTO"
+    cu.materials.append(m)
+    return link(bpy.data.objects.new("rope", cu))
+
+
+def logo():
+    """FUSEBOTS on one line, a lit fuse running out of the S to a bomb."""
+    Y, mid, z = Y_LOGO, -0.72, 3.22
+    face_a = mat("ffc414", 0.3)
+    face_b = mat("fff6e0", 0.3)
+    obs = text3d("FUSEBOTS", 1.3, (mid, Y, z), face_a, mat("8c1d12", 0.5), offset=0.02, spacing=1.05)
+    bpy.context.view_layer.update()
+    k = 7.0 / obs[1].dimensions.x
+    for ob in obs:
+        ob.scale = (k, k * 1.38, k)
+    obs[0].data.materials.append(face_b)
+    for i in range(4, 8):
+        obs[0].data.body_format[i].material_index = 1
+    # the bomb, and the fuse that leads to it: it ends at the tip of the bomb's
+    # own fuse, so the spark there is the one burning both
+    bx, bz, size = 4.02, 2.30, 1.55
+    make_bomb(1, (bx, Y - 0.15, bz), size)
+    tip = (bx + 0.22 * size, Y - 0.2, bz + 0.85 * size)
+    cord = mat("e2c58a", 0.8)
+    rope([(2.55, Y + 0.05, z + 0.50), (3.05, Y - 0.05, z + 1.02), (3.55, Y - 0.1, z + 0.72),
+          (3.95, Y - 0.12, z + 0.98), (4.45, Y - 0.15, z + 0.90), tip], 0.052, cord)
+    hot, warm = mat("fff6b0", 0.4, emit=3.0), mat("ffa416", 0.4, emit=2.2)
+    rnd = random.Random(31)
+    for i in range(13):
+        a = i * 2 * math.pi / 13 + 0.2
+        r = rnd.uniform(0.30, 0.55) if i % 2 else rnd.uniform(0.16, 0.28)
+        end = (tip[0] + r * math.cos(a), tip[1] - 0.1, tip[2] + r * math.sin(a))
+        rod(tip, end, 0.022, hot if i % 2 else warm)
+        if i % 3 == 0:
+            sphere(0.035, (tip[0] + 1.35 * r * math.cos(a), tip[1] - 0.1, tip[2] + 1.35 * r * math.sin(a)), warm, seg=8)
 
 
 def backdrop():
@@ -1140,16 +1204,27 @@ def backdrop():
     for i in range(-11, 12):
         for j in range(-8, 9):
             box((0.47, 0.47, 0.1), (i * 0.5, j * 0.5, -0.05), a if (i + j) % 2 else b, 0.06)
-    # a few faint speech bubbles and bombs around the edges, clear in the middle
-    dim = mat("26315c", 0.6)
-    rnd = random.Random(8)
-    for x, y, s in ((-4.4, 2.5, 0.55), (4.35, 2.35, 0.42), (-4.25, -2.45, 0.40), (4.3, -2.3, 0.6),
-                    (-2.1, 2.85, 0.24), (2.4, -2.9, 0.24)):
-        box((s * 1.6, s, 0.08), (x, y, 0.04), dim, s * 0.3)
-        mesh_obj("tail", [(x - s * 0.4, y - s * 0.4, 0.06), (x, y - s * 0.4, 0.06), (x - s * 0.55, y - s * 0.85, 0.06)],
-                 [(0, 1, 2)], dim)
-        for k in (-1, 0, 1):
-            sphere(s * 0.11, (x + k * s * 0.4, y, 0.11), mat("39467a", 0.5))
+    # quiet fuses winding in from the corners to sleeping bombs, clear in the middle
+    cord, shell = mat("3a4676", 0.6), mat("2a335c", 0.35, 0.3)
+    ember, glow = mat("ff9a20", 0.5, emit=0.8), mat("ffd86a", 0.5, emit=1.2)
+    for pts, size in (([(-5.3, 1.75), (-4.55, 2.15), (-4.6, 2.75), (-3.7, 2.7)], 0.34),
+                      ([(5.3, 1.9), (4.6, 1.75), (4.5, 2.45), (3.75, 2.75)], 0.25),
+                      ([(-5.3, -2.0), (-4.6, -1.8), (-4.5, -2.55), (-3.7, -2.65)], 0.25),
+                      ([(5.3, -1.6), (4.7, -2.15), (3.9, -1.95), (3.6, -2.6)], 0.36),
+                      ([(-1.9, 3.4), (-1.6, 2.95), (-0.9, 3.05), (-0.4, 3.4)], 0.0),
+                      ([(0.6, -3.4), (1.1, -2.95), (1.8, -3.05), (2.3, -3.4)], 0.0)):
+        rope([(x, y, 0.06) for x, y in pts], 0.035, cord)
+        x, y = pts[-1]
+        if not size:
+            continue
+        sphere(size, (x, y, size * 0.5), shell)
+        cyl(size * 0.32, size * 0.3, (x, y, size * 1.45), mat("66708f", 0.4, 0.6))
+        sx, sy = pts[1]
+        sphere(0.045, (sx, sy, 0.12), glow, seg=10)
+        for i in range(8):
+            a = i * math.pi / 4 + 0.3
+            r = 0.13 if i % 2 else 0.20
+            rod((sx, sy, 0.12), (sx + r * math.cos(a), sy + r * math.sin(a), 0.12), 0.01, ember)
 
 
 # ----------------------------------------------------------------
