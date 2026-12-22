@@ -1,76 +1,68 @@
 name: Release
+# A tag builds the classic Mac downloads into a DRAFT release. The Mac OS X disk
+# image is signed and notarised on a Mac (tools/release-mac.sh), added by hand,
+# and then the draft is published.
 on:
   push:
     tags: ['v*']
 
 jobs:
-  release:
+  classic:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:11bc3005f2cd602ad311ab98d91e3999239648d89b1f6413810eafe93a2a145c
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Fetch the pinned clog and PeerTalk
+        run: |
+          pin() { grep -A3 "matthewdeaves/$1.git" CMakeLists.txt | sed -n 's/.*GIT_TAG *\([^ ]*\).*/\1/p' | head -1; }
+          for lib in clog peertalk; do
+            git clone -q --depth 1 --branch "$(pin $lib)" "https://github.com/matthewdeaves/$lib.git" "/tmp/$lib"
+          done
+
+      - name: Build the four classic versions
+        env:
+          RETRO68_TOOLCHAIN: /Retro68-build/toolchain
+          PEERTALK_DIR: /tmp/peertalk
+          CLOG_DIR: /tmp/clog
+          CMAKE_ARGS: -DFUSEBOTS_DEBUG=OFF
+        run: bash tools/build-classic.sh
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          fetch-depth: 0
+          name: classic
+          path: dist/*/FuseBots.bin
 
-      - name: Build all targets
-        run: |
-          cmake -B build-68k \
-            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
-          cmake --build build-68k
+  release:
+    needs: classic
+    runs-on: ubuntu-latest      # djjr does not run in the Retro68 image
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-          cmake -B build-ppc-ot \
-            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
-            -DPT_PLATFORM=OT
-          cmake --build build-ppc-ot
-
-          cmake -B build-ppc-mactcp \
-            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
-            -DPT_PLATFORM=MACTCP
-          cmake --build build-ppc-mactcp
-
-      - name: Package binaries
-        run: |
-          mkdir -p release
-          cp build-68k/FuseBots.bin release/FuseBots-68k.bin
-          cp build-ppc-ot/FuseBots.bin release/FuseBots-ppc-ot.bin
-          cp build-ppc-mactcp/FuseBots.bin release/FuseBots-ppc-mactcp.bin
-
-      - name: Generate release notes
-        id: notes
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log --oneline "$PREV_TAG"..HEAD^ | head -50)
-          else
-            NOTES=$(git log --oneline -20 HEAD^)
-          fi
-          {
-            echo "notes<<ENDOFNOTES"
-            echo "## Binaries"
-            echo ""
-            echo "| File | Target | Hardware |"
-            echo "|------|--------|----------|"
-            echo "| \`FuseBots-68k.bin\` | 68k MacTCP | Mac SE |"
-            echo "| \`FuseBots-ppc-ot.bin\` | PPC Open Transport | Performa 6400 |"
-            echo "| \`FuseBots-ppc-mactcp.bin\` | PPC MacTCP | Performa 6200 |"
-            echo ""
-            echo "Transfer any \`.bin\` file to your Classic Mac via FTP or disk image."
-            echo ""
-            echo "## Changes since last release"
-            echo ""
-            echo "$NOTES"
-            echo "ENDOFNOTES"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Create Release
-        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          body: ${{ steps.notes.outputs.notes }}
-          files: |
-            release/FuseBots-68k.bin
-            release/FuseBots-ppc-ot.bin
-            release/FuseBots-ppc-mactcp.bin
+          name: classic
+          path: dist
+
+      - name: Install hfsutils and djjr
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq hfsutils
+          curl -fsSL -o /tmp/djjr.tgz https://diskjockey.onegeekarmy.eu/files/djjr/djjr-linux-x86_64.tar.gz
+          echo "45d1ab19c431c9bef47ff8d289b65ac5cce71363de5e17ecbfacae1c08753106  /tmp/djjr.tgz" | sha256sum -c
+          sudo tar xzf /tmp/djjr.tgz -C /usr/local/bin djjr
+
+      - name: Make the floppy, startup disk and BlueSCSI images
+        run: bash tools/make-classic-disks.sh dist release
+
+      - name: Draft the release
+        run: |
+          (cd release && sha256sum * > SHA256SUMS-classic.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "FuseBots ${GITHUB_REF_NAME#v}" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md" release/*
