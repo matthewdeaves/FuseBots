@@ -96,9 +96,16 @@ static int         gSpriteBracket;
 static short gJoltX, gJoltY;                 /* Renderer_SetShake */
 static short gIrisX, gIrisY, gIris = RENDERER_IRIS_STEPS;
 
+/* Text: every one at 4.5:1 or better on a panel box over any backdrop.
+ * The players' colours are lighter tints than their characters wear. */
 static const SDL_Color kUiColour[] = {
-    { 255, 255, 255, 255 }, { 150, 162, 184, 255 },
-    { 255, 204, 64, 255 },  { 255, 100, 76, 255 },
+    { 255, 255, 255, 255 }, { 188, 200, 222, 255 },
+    { 255, 204, 64, 255 },  { 255, 156, 138, 255 },
+    { 242, 242, 242, 255 }, { 255, 160, 150, 255 },
+    { 150, 192, 255, 255 }, { 250, 212, 48, 255 }
+};
+
+static const SDL_Color kBodyColour[4] = {
     { 242, 242, 242, 255 }, { 236, 72, 60, 255 },
     { 84, 142, 255, 255 },  { 250, 212, 48, 255 }
 };
@@ -870,7 +877,7 @@ static void ShapeActor(int x, int y, int pose, const SDL_Color *body,
 static void PaintActor(const QueuedActor *a)
 {
     int ts = gGame.tileSize;
-    SDL_Color body = kUiColour[UI_P0 + (a->colour & 3)];
+    SDL_Color body = kBodyColour[a->colour & 3];
     SDL_Color dark = { 24, 24, 32, 255 };
     SDL_Color skin = { 246, 206, 170, 255 };
 
@@ -1218,6 +1225,16 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
         SDL_SetTextureAlphaMod(gFontTex, 170);
     }
     TextRun(x + drop, y + drop, text, size, &black);
+    if (size == UI_BIG) {
+        /* titles and counts stand on pictures and the field: outline them */
+        static const signed char kX[4] = { -3, 3, 0, 0 };
+        static const signed char kY[4] = { 0, 0, -3, 3 };
+        int i;
+
+        if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
+        for (i = 0; i < 4; i++)
+            TextRun(x + kX[i], y + kY[i], text, size, &black);
+    }
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);
         SDL_SetTextureAlphaMod(gFontTex, 255);
@@ -1259,7 +1276,7 @@ static void IconAt(int x, int y, int size, short icon)
 
     if (icon < 0 || icon >= ART_ICONS) return;
     if (Blit(SHEET_ICONS, icon, 0, x, y, size, size)) return;
-    if (icon < ART_COLOURS) c = kUiColour[UI_P0 + icon];
+    if (icon < ART_COLOURS) c = kBodyColour[icon];
     else if (icon == ART_ICON_TROPHY) c = kUiColour[UI_ACCENT];
     Disc(x + size / 2, y + size / 2, size * 7 / 16, &dark);
     Disc(x + size / 2, y + size / 2, size * 3 / 8, &c);
