@@ -28,3 +28,6 @@ build-osx-ppc/
 build-macos/
 tools/art/out/
 dist/
+build-osx-*/
+build-profile/
+build-linux/

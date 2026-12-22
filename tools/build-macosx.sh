@@ -62,6 +62,7 @@ INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core -isy
 #            the Mac SE monochrome fallback path, which never runs on OS X).
 # PT_PLATFORM_POSIX: PeerTalk BSD-sockets backend.
 DEFS="-DBT_CARBON -DPT_PLATFORM_POSIX"
+if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
 FRAMEWORKS="-framework Carbon"
 
 GAME_SOURCES="
@@ -69,7 +70,7 @@ GAME_SOURCES="
   src/screen_lobby.c src/screen_game.c src/anim.c src/tilemap.c src/session.c
   src/round.c src/bot.c
   src/raycast.c src/renderer.c src/movement.c
-  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/frameplan.c src/sndres.c
+  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/frameplan.c src/sndres.c src/profile.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c

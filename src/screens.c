@@ -8,6 +8,7 @@
 #include "core.h"
 #include "input.h"
 #include "sound.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
 #include <string.h>
@@ -242,7 +243,8 @@ void Screens_Update(void)
     }
 
     Autoplay();
-    Session_Tick(App_Ticks(), gGame.deltaTicks);
+    PROF_SCENE();
+    Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);
     LogResult();
     FollowSession();
     Sounds();

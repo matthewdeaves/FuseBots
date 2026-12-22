@@ -144,6 +144,17 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            short times);
 /* The size Renderer_DrawActorBig really draws when asked for `times`. */
 short Renderer_ActorScale(short times);
+/* For a renderer with the big art (artdefs.h ART_BIG_*): the column that
+ * shows a player pose in Renderer_DrawActorBig, or -1 where only the player
+ * sheet has it. Shared code (anim.c), so every renderer animates alike. */
+short Renderer_BigColumn(short pose);
+
+/* A piece of confetti, a filled w x h slip with its top left at (x, y), in
+ * window pixels; colour UI_P0 + 0..3 (black or white on a 1-bit screen). */
+void Renderer_DrawPaper(short x, short y, short w, short h, short colour);
+/* A soft pool of light in the w x h box centred on (cx, cy), drawn over the
+ * backdrop and behind the winner. A renderer without one draws nothing. */
+void Renderer_DrawSpotlight(short cx, short cy, short w, short h);
 
 #define RENDERER_IRIS_STEPS 16
 

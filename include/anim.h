@@ -96,9 +96,10 @@ int Anim_TrophyLift(void);              /* the trophy drops in and settles */
 int Anim_Score(const Core *c, int slot, short *lift);
 
 /* Confetti over a winner's card. Piece i (0 on) is at (*x, *y), each in
- * thousandths of the window; returns 0 past the last piece this machine
- * affords. Anim_ConfettiStep changes when any piece has moved. */
-int Anim_Confetti(int i, short *x, short *y);
+ * thousandths of the window, *width quarters (1..4) of its full width as it
+ * tumbles; FALSE past the last one the machine can
+ * afford. Anim_ConfettiStep changes when any piece has moved. */
+int Anim_Confetti(int i, short *x, short *y, short *width);
 int Anim_ConfettiStep(void);
 
 /* ---- Menu and lobby ---- */
