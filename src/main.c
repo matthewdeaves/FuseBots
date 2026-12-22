@@ -260,6 +260,13 @@ static void PaintBackdrop(void)
 
 #endif
 
+/* Full screen on the classic Mac OS, so no title bar; Carbon keeps one. */
+#ifdef BT_CARBON
+#define kWindowProc noGrowDocProc
+#else
+#define kWindowProc plainDBox
+#endif
+
 /*
  * CreateGameWindow -- Open the game window sized to play area
  *
@@ -272,36 +279,33 @@ static void CreateGameWindow(void)
     Rect screenRect;
     short screenW, screenH;
     short winLeft, winTop;
-    int plain = FALSE;          /* no title bar, over the backdrop */
 
     BT_GetScreenBounds(&screenRect);
     screenW = screenRect.right - screenRect.left;
     screenH = screenRect.bottom - screenRect.top;
 
     winLeft = (screenW - gGame.winWidth) / 2;
-#ifndef BT_CARBON
-    plain = TRUE;
-#endif
     if (gGame.isMacSE) {
         /* centred in what the menu bar leaves */
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
-    } else if (plain) {
-        winTop = (screenH - gGame.winHeight) / 2;
     } else {
+#ifndef BT_CARBON
+        winTop = (screenH - gGame.winHeight) / 2;   /* the menu bar is away */
+#else
         winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
         if (winTop < 39) winTop = 39;           /* menu bar and title bar */
         if (winTop + gGame.winHeight > screenH) {
             winTop = screenH - gGame.winHeight;
         }
+#endif
     }
 
     SetRect(&bounds, winLeft, winTop,
             winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
 #ifndef BT_CARBON
-    if (plain && (screenW > gGame.winWidth ||
-                  screenH - 20 > gGame.winHeight)) {
+    if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
         CreateBackdrop(&screenRect);
     }
     if (gGame.isMacSE) {
@@ -314,7 +318,7 @@ static void CreateGameWindow(void)
     {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
-            plain ? plainDBox : noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
+            kWindowProc, (WindowPtr)-1L, FALSE, 0L);
     }
 
     if (gGame.window == NULL) {

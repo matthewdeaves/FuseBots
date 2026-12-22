@@ -74,7 +74,8 @@ fi
 
 export PATH="/opt/ppc-darwin/bin:$PATH"
 CC=powerpc-apple-darwin8-gcc
-# built again when the source is not the one the library came from
+# built again when the source or our patch is not the one the library came from
+SDL_ID="$SDL_ID $(cksum < /bt/tools/sdl2-ppc-window.patch)"
 if [ ! -f /out/sdl2/lib/libSDL2.a ] ||
    [ "$(cat /out/sdl2/source-commit 2>/dev/null)" != "$SDL_ID" ]; then
   echo "[ppc] building SDL 2.0.3"

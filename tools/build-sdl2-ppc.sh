@@ -37,6 +37,7 @@ chmod +x "$W/cc"
 
 cp -R "$SRC" "$W/src"
 rm -rf "$W/src/.git"
+patch -d "$W/src" -p1 < "$(dirname "$0")/sdl2-ppc-window.patch"
 mkdir -p "$W/b"
 cd "$W/b"
 CC="$W/cc" CFLAGS="-O2 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -w" \
