@@ -1260,6 +1260,13 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
                (short)(row * gGame.tileSize));
 }
 
+/* The classic blink is a gap: anim.c never leaves two slow frames empty. */
+void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
+                             short pose)
+{
+    (void)colour; (void)pixelX; (void)pixelY; (void)pose;
+}
+
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
 {
     if (frame < 0 || frame >= ART_SHIELD_FRAMES) return;

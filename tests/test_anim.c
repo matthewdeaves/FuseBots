@@ -301,6 +301,28 @@ static void TestCount(void)
     CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_NONE, "no count outside a round");
 }
 
+static void TestShieldMark(void)
+{
+    int n, biggest = 0, p;
+
+    Setup(ANIM_TIER_FULL);
+    CHECK_EQ(Anim_HudPop(0), 0, "the mark is at rest");
+    c.a[0].shields = 1;
+    for (n = 0; n < 20; n++) {
+        Anim_Tick(&c, 3);
+        p = Anim_HudPop(0);
+        if (p > biggest) biggest = p;
+    }
+    CHECK(biggest > 0 && p == 0, "pops when won, then rests");
+    c.a[0].broken = 1;
+    for (biggest = n = 0; n < 20; n++) {
+        Anim_Tick(&c, 3);
+        p = Anim_HudPop(0);
+        if (p > biggest) biggest = p;
+    }
+    CHECK(biggest > 0 && p == 0, "and when lost");
+}
+
 static void TestShield(void)
 {
     static const short kDt[] = { 1, 3, 10 };
@@ -344,6 +366,18 @@ static void TestShield(void)
         else shown++;
     }
     CHECK(hidden >= 30 && shown >= 30, "blinks while safe");
+    /* frames as long as a blink: never two dark ones running */
+    last = hidden = 0;
+    for (n = 200; n > 0; n -= 20) {
+        c.a[0].safeT = (short)n;
+        Anim_Tick(&c, 20);
+        c.a[0].safeT = (short)n;
+        f = Anim_Blink(&c, 0);
+        CHECK(!(f && last), "slow frames never stay dark");
+        hidden += f;
+        last = f;
+    }
+    CHECK(hidden > 0, "slow frames still blink");
     c.a[0].alive = 0;
     CHECK_EQ(Anim_Blink(&c, 0), 0, "the dead do not blink");
     CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "or carry a shield");
@@ -361,5 +395,6 @@ int main(void)
     TestMoments();
     TestEasing();
     TestShield();
+    TestShieldMark();
     return TEST_RESULT();
 }

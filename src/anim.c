@@ -51,6 +51,9 @@ typedef struct {
     short sinceDust;
     short lift[3];              /* ticks left of each HUD bounce */
     short breakT;               /* ticks left of a shield shattering */
+    short markT;                /* ticks left of the HUD shield mark's pop */
+    unsigned char held;         /* had a shield last frame */
+    unsigned char rest;         /* a long frame: do not blink it out */
     unsigned char bombs, range, speed, moved, broken;
 } Track;
 
@@ -198,6 +201,7 @@ static void Snapshot(const Core *c)
         p->range = a->range;
         p->speed = a->speed;
         p->broken = a->broken;
+        p->held = a->shields > a->broken;
     }
 }
 
@@ -231,6 +235,11 @@ static void TrackShield(const Actor *a, Track *p, short dt)
     p->breakT = (short)(p->breakT > dt ? p->breakT - dt : 0);
     if (a->broken > p->broken) p->breakT = BREAK_TICKS;
     p->broken = a->broken;
+    p->markT = (short)(p->markT > dt ? p->markT - dt : 0);
+    if ((a->shields > a->broken) != p->held) p->markT = LIFT_TICKS;
+    p->held = a->shields > a->broken;
+    /* a frame as long as a blink could land on the dark beat every time */
+    p->rest = dt >= BLINK_TICKS && !p->rest;
 }
 
 static void TrackPlayer(const Core *c, int i, short dt)
@@ -451,7 +460,8 @@ int Anim_Blink(const Core *c, int slot)
 {
     const Actor *a = &c->a[slot];
 
-    return a->alive && a->safeT > 0 && (((a->safeT - 1) / BLINK_TICKS) & 1);
+    return a->alive && a->safeT > 0 && !g.p[slot].rest &&
+           (((a->safeT - 1) / BLINK_TICKS) & 1);
 }
 
 int Anim_BombFrame(const CBomb *b)
@@ -513,6 +523,12 @@ int Anim_HudLift(int slot, int stat)
 {
     if (slot < 0 || slot >= MAX_PLAYERS || stat < 0 || stat > 2) return 0;
     return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
+}
+
+int Anim_HudPop(int slot)
+{
+    if (slot < 0 || slot >= MAX_PLAYERS) return 0;
+    return Anim_Arc(LIFT_TICKS - g.p[slot].markT, LIFT_TICKS, UNIT / 6);
 }
 
 void Anim_Count(int count)
