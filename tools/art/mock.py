@@ -128,9 +128,32 @@ def panel(tier, img, x0):
                                                           int((10 + k // 3 * 1.2) * t)))
 
 
+def contact(sub):
+    """Every finished sheet of a tier but the two full screens, on one page."""
+    parts = []
+    for n in ("tiles", "players", "bigbots", "bombs", "flame", "powerups", "shield", "icons", "fx"):
+        raw = Image.open(os.path.join(GFX, sub, n + (".bmp" if sub == "sdl" else ".png")))
+        im = raw.convert("RGBA")
+        if sub == "colour":              # index 1 is transparent
+            im.putalpha(raw.point(lambda v: 0 if v == 1 else 255, "L"))
+        if sub == "sdl":                 # half size keeps the page small
+            im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
+        parts.append((n, im))
+    w = max(im.width for _, im in parts) + 16
+    page = Image.new("RGB", (w, sum(im.height + 24 for _, im in parts) + 8), (112, 120, 144))
+    draw = ImageDraw.Draw(page)
+    y = 8
+    for n, im in parts:
+        draw.text((8, y), n, fill=(255, 255, 255))
+        page.paste(im, (8, y + 14), im)
+        y += im.height + 24
+    page.save(os.path.join(OUT, "contact_%s.png" % sub), optimize=True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for sub, t in (("sdl", 64), ("colour", 32), ("se", 24)):
+        contact(sub)
         tier = Tier(sub, t)
         for theme, name in enumerate(("garden", "factory", "ice")):
             screen(tier, theme).convert("RGB").save(os.path.join(OUT, "mock_%s_%s.png" % (sub, name)), optimize=True)

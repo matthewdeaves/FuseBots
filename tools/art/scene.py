@@ -1105,7 +1105,7 @@ def text3d(body, size, loc, face_mat, edge_mat, rot=(math.pi / 2, 0, 0), offset=
 
 def appicon():
     """Pip, arms wide, behind a lit bomb: the face of the application."""
-    stage(1.75, 1.75, (0, 0, 0.66), math.radians(72), 1024, 1024, ambient=0.7)
+    stage(1.98, 1.98, (0, 0, 0.76), math.radians(72), 1024, 1024, ambient=0.7)
     make_bot(0, 0.12, 0, "open", "out", loc=(-0.06, 0.1, 0.02))
     make_bomb(2, (0.30, -0.45, 0.02), 0.78, spark=False)
     # the warm flame on the bomb's fuse too, drawn by resources.py

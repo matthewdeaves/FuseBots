@@ -20,7 +20,7 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | `reduce.py` | The three tiers and the shared 8-bit palette |
 | `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
-| `mock.py` | Mock game screens in `notes/art/`, for judging the art in place |
+| `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
 
 ## Outputs
 
