@@ -1,0 +1,916 @@
+"""
+scene.py -- every BomberTalk model, built from code and rendered with Cycles (CPU).
+
+  blender -b -P tools/art/scene.py -- OUTDIR [--ppt N] [--samples N] [--only PREFIX]
+
+One world unit is one tile. Renders are RGBA PNGs at N pixels per tile (supersampled;
+reduce.py makes the three tiers). The light comes from the top left of the screen.
+"""
+import bpy
+import math
+import os
+import random
+import sys
+from mathutils import Vector, Matrix
+
+ARGS = sys.argv[sys.argv.index("--") + 1:]
+OUT = ARGS[0]
+
+
+def opt(name, default):
+    return ARGS[ARGS.index(name) + 1] if name in ARGS else default
+
+
+PPT = int(opt("--ppt", "192"))
+SAMPLES = int(opt("--samples", "24"))
+ONLY = opt("--only", "")
+
+TILE_TILT = math.radians(30)     # tiles: stretched back to square by reduce.py
+ACTOR_TILT = math.radians(34)
+
+# ---------------------------------------------------------------- basics
+
+_mats = {}
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _mats.clear()
+
+
+def srgb(c):
+    return tuple((x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c)
+
+
+def hexc(h):
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def mat(colour, rough=0.55, metal=0.0, emit=0.0, noise=0.0, noise_scale=6.0):
+    """A material from an sRGB hex colour, optionally mottled."""
+    key = (colour, rough, metal, emit, noise, noise_scale)
+    if key in _mats:
+        return _mats[key]
+    m = bpy.data.materials.new(colour)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    lin = srgb(hexc(colour)) + (1.0,)
+    b.inputs["Base Color"].default_value = lin
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = metal
+    if emit:
+        b.inputs["Emission Color"].default_value = lin
+        b.inputs["Emission Strength"].default_value = emit
+        b.inputs["Base Color"].default_value = (0, 0, 0, 1)
+    if noise:
+        tc = nt.nodes.new("ShaderNodeNewGeometry")
+        tx = nt.nodes.new("ShaderNodeTexNoise")
+        tx.inputs["Scale"].default_value = noise_scale
+        tx.inputs["Detail"].default_value = 3.0
+        nt.links.new(tc.outputs["Position"], tx.inputs["Vector"])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = 0.35
+        mr.inputs["From Max"].default_value = 0.65
+        mr.inputs["To Min"].default_value = 1.0 - noise
+        mr.inputs["To Max"].default_value = 1.0 + noise
+        nt.links.new(tx.outputs["Fac"], mr.inputs["Value"])
+        mix = nt.nodes.new("ShaderNodeVectorMath")
+        mix.operation = "SCALE"
+        mix.inputs[0].default_value = lin[:3]
+        nt.links.new(mr.outputs["Result"], mix.inputs["Scale"])
+        nt.links.new(mix.outputs["Vector"], b.inputs["Base Color"])
+    _mats[key] = m
+    return m
+
+
+def link(ob, parent=None):
+    bpy.context.scene.collection.objects.link(ob)
+    if parent:
+        ob.parent = parent
+    return ob
+
+
+def mesh_obj(name, verts, faces, m, parent=None, smooth=False):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    if smooth:
+        for p in me.polygons:
+            p.use_smooth = True
+    me.materials.append(m)
+    return link(bpy.data.objects.new(name, me), parent)
+
+
+def empty(loc=(0, 0, 0), parent=None):
+    ob = bpy.data.objects.new("e", None)
+    ob.location = loc
+    return link(ob, parent)
+
+
+def box(size, loc, m, bevel=0.0, parent=None, rot=(0, 0, 0)):
+    sx, sy, sz = (s / 2.0 for s in size)
+    v = [(x, y, z) for x in (-sx, sx) for y in (-sy, sy) for z in (-sz, sz)]
+    f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    ob = mesh_obj("box", v, f, m, parent)
+    ob.location = loc
+    ob.rotation_euler = rot
+    if bevel:
+        md = ob.modifiers.new("b", "BEVEL")
+        md.width = bevel
+        md.segments = 3
+        for p in ob.data.polygons:
+            p.use_smooth = True
+    return ob
+
+
+def lathe(profile, loc, m, seg=32, parent=None, smooth=True, scale=(1, 1, 1), rot=(0, 0, 0)):
+    """Surface of revolution: profile is [(radius, z), ...] bottom to top."""
+    verts, faces = [], []
+    for r, z in profile:
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            verts.append((r * math.cos(a), r * math.sin(a), z))
+    for j in range(len(profile) - 1):
+        for i in range(seg):
+            a = j * seg + i
+            b = j * seg + (i + 1) % seg
+            faces.append((a, b, b + seg, a + seg))
+    ob = mesh_obj("lathe", verts, faces, m, parent, smooth)
+    ob.location = loc
+    ob.scale = scale
+    ob.rotation_euler = rot
+    return ob
+
+
+def sphere(r, loc, m, scale=(1, 1, 1), parent=None, seg=32, rot=(0, 0, 0)):
+    n = seg // 2
+    prof = [(max(r * math.sin(math.pi * i / n), 1e-4), -r * math.cos(math.pi * i / n)) for i in range(n + 1)]
+    return lathe(prof, loc, m, seg, parent, True, scale, rot)
+
+
+def cyl(r, h, loc, m, parent=None, rot=(0, 0, 0), bevel=0.02, seg=32, r2=None, scale=(1, 1, 1)):
+    r2 = r if r2 is None else r2
+    b = min(bevel, h / 3.0, r / 3.0)
+    prof = [(1e-4, -h / 2), (r - b, -h / 2), (r, -h / 2 + b), (r2, h / 2 - b),
+            (max(r2 - b, 1e-4), h / 2), (1e-4, h / 2)]
+    ob = lathe(prof, loc, m, seg, parent, True, scale, rot)
+    md = ob.modifiers.new("e", "EDGE_SPLIT")
+    md.split_angle = math.radians(50)
+    return ob
+
+
+def rod(a, b, r, m, parent=None):
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    ob = cyl(r, d.length, (a + b) / 2, m, parent, bevel=0.0, seg=12)
+    ob.rotation_mode = "QUATERNION"
+    ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    return ob
+
+
+def rock(r, loc, m, jitter, seed, scale=(1, 1, 1), parent=None):
+    """A lumpy faceted blob."""
+    rnd = random.Random(seed)
+    ob = sphere(r, loc, m, scale, parent, seg=14)
+    for v in ob.data.vertices:
+        v.co *= 1.0 + rnd.uniform(-jitter, jitter)
+    for p in ob.data.polygons:
+        p.use_smooth = False
+    return ob
+
+
+# ---------------------------------------------------------------- stage
+
+def stage(w_units, h_units, look, tilt, res_w, res_h, transparent=True, exposure=0.0, ambient=0.55):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = SAMPLES
+    sc.cycles.use_denoising = False   # the container build has no denoiser; supersampling covers it
+    sc.cycles.max_bounces = 4
+    sc.cycles.seed = 1
+    sc.render.threads_mode = "FIXED"
+    sc.render.threads = 2
+    sc.render.film_transparent = transparent
+    sc.render.resolution_x = res_w
+    sc.render.resolution_y = res_h
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGBA"
+    sc.view_settings.view_transform = "Standard"
+    sc.view_settings.exposure = exposure
+
+    cam = bpy.data.cameras.new("cam")
+    cam.type = "ORTHO"
+    cam.sensor_fit = "HORIZONTAL" if res_w >= res_h else "VERTICAL"
+    cam.ortho_scale = w_units if res_w >= res_h else h_units
+    ob = link(bpy.data.objects.new("cam", cam))
+    ob.rotation_euler = (tilt, 0, 0)
+    fwd = Vector((0, math.sin(tilt), -math.cos(tilt)))
+    ob.location = Vector(look) - fwd * 20
+    sc.camera = ob
+
+    def sun(vec, strength, colour, angle):
+        light = bpy.data.lights.new("s", "SUN")
+        light.energy = strength
+        light.color = colour
+        light.angle = math.radians(angle)
+        o = link(bpy.data.objects.new("s", light))
+        o.rotation_mode = "QUATERNION"
+        o.rotation_quaternion = Vector(vec).normalized().to_track_quat("Z", "Y")
+
+    sun((-0.60, 0.20, 0.72), 3.1, (1.0, 0.95, 0.86), 12)    # key: top left
+    sun((0.55, -0.75, 0.35), 0.8, (0.72, 0.82, 1.0), 30)    # cool front fill
+    wd = bpy.data.worlds.new("w")
+    sc.world = wd
+    wd.use_nodes = True
+    bg = wd.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = (0.75, 0.80, 0.92, 1)
+    bg.inputs["Strength"].default_value = ambient
+
+
+def render(name):
+    bpy.context.scene.render.filepath = os.path.join(OUT, name + ".png")
+    bpy.ops.render.render(write_still=True)
+
+
+def job(name, fn):
+    if ONLY and not any(name.startswith(p) for p in ONLY.split(",")):
+        return
+    reset()
+    fn()
+    render(name)
+
+
+# ---------------------------------------------------------------- characters
+#
+# Four little chatter bots. Each has its own silhouette, so they can be told
+# apart with no colour at all:
+#   0 Pip   (white)  egg head, one tall antenna with a ball
+#   1 Rusty (red)    square head, two pointed ears
+#   2 Bolt  (blue)   wide drum head, big side ear-cups and a flat cap
+#   3 Zig   (yellow) round head under a tall cone hat with a bobble
+
+SHELL = ["e9ebf2", "e0362c", "2f6fe8", "ffc61a"]
+TRIM = ["8e9ab4", "7c1512", "16307e", "c8730a"]
+ACCENT = ["ff7a1a", "ffd23a", "58e0ff", "e8402a"]
+
+
+def face(head, c, mood, fy, fz, spread, tilt_back):
+    """Visor and glowing eyes on the front (-y) of the head."""
+    dark = mat("10162c", 0.12)
+    glow = mat("7ff6ff", 0.4, emit=1.6)
+    sphere(1.0, (0, fy + 0.035, fz), mat(TRIM[c], 0.4), (spread * 2.05, 0.085, 0.175), head)
+    sphere(1.0, (0, fy, fz), dark, (spread * 1.85, 0.08, 0.148), head)
+    for s in (-1, 1):
+        x, y = s * spread * 0.82, fy - 0.078
+        if mood == "dead":
+            rod((x - 0.05, y, fz - 0.055), (x + 0.05, y, fz + 0.055), 0.017, glow, head)
+            rod((x - 0.05, y, fz + 0.055), (x + 0.05, y, fz - 0.055), 0.017, glow, head)
+        elif mood == "happy":
+            rod((x - 0.055, y, fz - 0.035), (x, y, fz + 0.045), 0.02, glow, head)
+            rod((x, y, fz + 0.045), (x + 0.055, y, fz - 0.035), 0.02, glow, head)
+        else:
+            sphere(1.0, (x, y + 0.012, fz), glow, (0.043, 0.024, 0.072), head, seg=16)
+
+
+def make_head(c, mood, parent):
+    """Head group with its origin at the neck."""
+    head = empty((0, 0, 0), parent)
+    shell = mat(SHELL[c], 0.34)
+    trim = mat(TRIM[c], 0.4)
+    accent = mat(ACCENT[c], 0.3)
+    metal = mat("9aa3b5", 0.3, 0.8)
+    if c == 0:
+        sphere(1.0, (0, 0, 0.34), shell, (0.36, 0.33, 0.36), head)
+        face(head, c, mood, -0.295, 0.31, 0.155, 0)
+        cyl(0.075, 0.07, (0, 0, 0.70), trim, head)
+        rod((0, 0, 0.70), (0.0, 0, 0.98), 0.028, metal, head)
+        sphere(0.095, (0, 0, 1.01), accent, parent=head)
+        for s in (-1, 1):
+            cyl(0.085, 0.07, (s * 0.355, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0))
+    elif c == 1:
+        box((0.68, 0.56, 0.56), (0, 0, 0.32), shell, 0.16, head)
+        face(head, c, mood, -0.265, 0.30, 0.16, 0)
+        for s in (-1, 1):
+            ear = lathe([(0.17, 0.0), (0.12, 0.13), (0.015, 0.36)], (s * 0.22, 0.02, 0.54), shell,
+                        4, head, False, (1, 0.6, 1), (0, s * 0.36, 0))
+            lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
+                  4, head, False, (1, 0.3, 1), (0, s * 0.36, 0))
+        box((0.16, 0.05, 0.05), (0, -0.265, 0.09), trim, 0.015, head)
+    elif c == 2:
+        cyl(0.33, 0.42, (0, 0, 0.27), shell, head, bevel=0.11)
+        face(head, c, mood, -0.29, 0.27, 0.15, 0)
+        cyl(0.34, 0.09, (0, 0, 0.50), trim, head, bevel=0.03)
+        sphere(0.20, (0, 0, 0.52), shell, (1, 1, 0.55), head)
+        for s in (-1, 1):
+            cyl(0.185, 0.14, (s * 0.385, 0, 0.30), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
+            cyl(0.10, 0.05, (s * 0.46, 0, 0.30), accent, head, rot=(0, math.pi / 2, 0))
+        cyl(0.055, 0.06, (0, 0, 0.64), accent, head)
+    else:
+        sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
+        face(head, c, mood, -0.29, 0.27, 0.148, 0)
+        hat = empty((0, 0.02, 0.50), head)
+        hat.rotation_euler = (math.radians(-8), 0, 0)
+        cyl(0.31, 0.05, (0, 0, 0.0), accent, hat)
+        prof = [(0.245, 0.0), (0.175, 0.17), (0.105, 0.34), (0.035, 0.50)]
+        cols = [shell, accent, shell]
+        for i in range(3):
+            lathe(prof[i:i + 2], (0, 0, 0.02), cols[i], 28, hat)
+        sphere(0.082, (0, 0, 0.55), accent, parent=hat)
+    return head
+
+
+def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1.0,
+             lean=0.0, headoff=(0, 0, 0), headrot=(0, 0, 0), loc=(0, 0, 0)):
+    root = empty(loc)
+    root.rotation_euler = (0, 0, facing)
+    root.scale = (1.0 + (1.0 - squash) * 0.6, 1.0 + (1.0 - squash) * 0.6, squash)
+    shell = mat(SHELL[c], 0.34)
+    trim = mat(TRIM[c], 0.4)
+    foot = mat("2a3044", 0.45)
+    lf = step == 1
+    rf = step == 2
+    for s, fwd, back in ((-1, rf, lf), (1, lf, rf)):
+        y = -0.11 if fwd else (0.11 if back else -0.015)
+        z = 0.085 + (0.085 if fwd else 0.0) + lift
+        sphere(1.0, (s * 0.165, y, z), foot, (0.125, 0.17, 0.09), root)
+    bob = 0.03 if step else 0.0
+    body = empty((0, 0, lift + bob), root)
+    body.rotation_euler = (0, lean, 0)
+    cyl(0.215, 0.26, (0, 0, 0.27), shell, body, bevel=0.09, r2=0.175)
+    cyl(0.222, 0.055, (0, 0, 0.20), trim, body, bevel=0.015)
+    sphere(0.055, (0, -0.185, 0.30), mat(ACCENT[c], 0.3, emit=0.8), (1, 0.6, 1), body)
+    for s in (-1, 1):
+        if arms == "up":
+            hand = (s * 0.43, -0.02, 0.66)
+        elif arms == "out":
+            hand = (s * 0.46, -0.02, 0.38)
+        else:
+            swing = 0.0
+            if step:
+                swing = 0.14 if (step == 1) == (s < 0) else -0.14
+            hand = (s * 0.31, -swing, 0.22 + abs(swing) * 0.4)
+        rod((s * 0.17, 0, 0.36), hand, 0.045, foot, body)
+        sphere(0.082, hand, shell, parent=body)
+    neck = empty((headoff[0], headoff[1], 0.38 + headoff[2]), body)
+    neck.rotation_euler = headrot
+    make_head(c, mood, neck)
+    return root
+
+
+FACING = {1: math.pi, 2: 0.0, 3: -0.88, 4: 0.88}   # up down left right; 3/4 profiles keep one eye in view
+
+ACTOR_W = 1.0
+ACTOR_H = 1.5
+
+
+def actor_stage():
+    # bottom of the cell is just in front of the feet (ground point y = -0.22)
+    v_bottom = -0.235 * math.cos(ACTOR_TILT)
+    look_v = v_bottom + ACTOR_H / 2.0
+    look = (0, look_v * math.cos(ACTOR_TILT), look_v * math.sin(ACTOR_TILT))
+    stage(ACTOR_W, ACTOR_H, look, ACTOR_TILT, PPT, int(PPT * 1.5), ambient=0.6)
+
+
+def puffs(seed, n, spread, z, r):
+    rnd = random.Random(seed)
+    for i in range(n):
+        a = 2 * math.pi * i / n + rnd.uniform(-0.3, 0.3)
+        sphere(r * rnd.uniform(0.7, 1.2), (spread * math.cos(a), spread * math.sin(a) * 0.6,
+                                           z + rnd.uniform(-0.08, 0.12)), mat("c9ccd8", 0.9))
+
+
+def actor(c, pose):
+    def build():
+        actor_stage()
+        if pose < 12:
+            d, f = pose // 3 + 1, pose % 3
+            make_bot(c, FACING[d], f, lean=0.0)
+        elif pose >= 18:
+            k = pose - 18
+            make_bot(c, 0.0, 0, "happy", "up", lift=0.16 * k, squash=0.94 + 0.08 * k,
+                     lean=0.10 * (1 - 2 * k))
+        else:
+            k = pose - 12
+            fit = empty()
+            fit.scale = (0.86, 0.86, 0.86)
+            before = set(bpy.context.scene.collection.objects)
+            death(c, k)
+            for ob in set(bpy.context.scene.collection.objects) - before:
+                if ob.parent is None:
+                    ob.parent = fit
+    return build
+
+
+def death(c, k):
+            if k == 0:
+                make_bot(c, 0.0, 0, "dead", "out", lift=0.05, lean=0.22, headrot=(0, 0.25, 0))
+            elif k == 1:
+                make_bot(c, 0.0, 0, "dead", "out", squash=0.68)
+            elif k == 2:
+                make_bot(c, 0.0, 1, "dead", "up", lift=0.10, headoff=(0.0, -0.03, 0.22),
+                         headrot=(0.25, -0.45, 0.2))
+            else:
+                # the head flies off and lands in a heap of spare parts
+                t = k - 3
+                drop = [0.30, -0.16, -0.30][t]
+                make_head_at = empty((0.0, -0.04, 0.34 + drop))
+                make_head_at.rotation_euler = [(0.3, 0.8, 0.3), (0.2, 0.25, 0.1), (0.1, 0.12, 0.0)][t]
+                s = [0.85, 0.82, 0.78][t]
+                make_head_at.scale = (s, s, s)
+                make_head(c, "dead", make_head_at)
+                rnd = random.Random(40 + c)
+                spread = [0.20, 0.30, 0.33][t]
+                for i, col in enumerate([SHELL[c], "2a3044", TRIM[c], "2a3044", "9aa3b5"]):
+                    a = 2 * math.pi * i / 5 + 0.5
+                    z = [0.28, 0.12, 0.06][t] + rnd.uniform(0, [0.2, 0.08, 0.02][t])
+                    box((0.11, 0.09, 0.08), (spread * math.cos(a) * 1.15, spread * math.sin(a) * 0.55, z),
+                        mat(col, 0.4), 0.025, rot=(rnd.random() * 3, rnd.random() * 3, rnd.random() * 3))
+                puffs(7 + t, [7, 6, 3][t], [0.27, 0.34, 0.37][t], [0.28, 0.16, 0.08][t], [0.13, 0.09, 0.05][t])
+
+
+# ---------------------------------------------------------------- tiles
+THEMES = ["garden", "factory", "ice"]
+
+
+def tile_stage():
+    stage(1.0, math.cos(TILE_TILT), (0, 0, 0), TILE_TILT, PPT,
+          int(round(PPT * math.cos(TILE_TILT))), transparent=False, ambient=0.62)
+
+
+def plane(m, z=0.0, size=3.0):
+    s = size / 2
+    mesh_obj("pl", [(-s, -s, z), (s, -s, z), (s, s, z), (-s, s, z)], [(0, 1, 2, 3)], m)
+
+
+def floor(theme, variant):
+    """Calm ground: detail stays low in contrast so actors stand out."""
+    rnd = random.Random(theme * 10 + variant)
+    if theme == 0:
+        base = "5f9e45" if variant == 0 else "579440"
+        plane(mat(base, 0.95, noise=0.16, noise_scale=7))
+        blade = mat("74b552" if variant == 0 else "6aaa4b", 0.9)
+        for _ in range(16):
+            x, y = rnd.uniform(-0.4, 0.4), rnd.uniform(-0.4, 0.4)
+            for j in (-1, 0, 1):
+                rod((x, y, 0), (x + j * 0.028 + rnd.uniform(-0.01, 0.01), y + 0.02, 0.06), 0.008, blade)
+        if variant == 1:
+            for x, y in ((-0.22, 0.2), (0.25, -0.18)):
+                for k in range(5):
+                    a = k * 2 * math.pi / 5
+                    sphere(0.022, (x + 0.028 * math.cos(a), y + 0.028 * math.sin(a), 0.02), mat("d9e8c0", 0.7), seg=10)
+                sphere(0.018, (x, y, 0.035), mat("f2c230", 0.7), seg=10)
+    elif theme == 1:
+        base = "6c7486" if variant == 0 else "656d80"
+        plane(mat("3c4252", 0.6), -0.02)
+        box((0.97, 0.97, 0.04), (0, 0, -0.02), mat(base, 0.5, 0.35, noise=0.07, noise_scale=3), 0.015)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                sphere(0.032, (sx * 0.40, sy * 0.40, 0.0), mat("8992a6", 0.35, 0.6), (1, 1, 0.6), seg=12)
+        if variant == 1:
+            for i in range(-2, 3):
+                for j in range(-2, 3):
+                    box((0.11, 0.028, 0.012), (i * 0.13, j * 0.13, 0.004), mat("7b8498", 0.45, 0.4),
+                        rot=(0, 0, math.pi / 4 if (i + j) % 2 else -math.pi / 4))
+    else:
+        base = "a9cfe8" if variant == 0 else "9fc6e2"
+        plane(mat(base, 0.22, noise=0.09, noise_scale=3.2))
+        streak = mat("d2ecfa", 0.2)
+        for _ in range(3 if variant == 0 else 4):
+            x, y = rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3)
+            ln = rnd.uniform(0.08, 0.2)
+            rod((x, y, 0.0), (x + ln, y + ln * 0.8, 0.0), 0.007, streak)
+        if variant == 1:
+            for _ in range(10):
+                sphere(rnd.uniform(0.008, 0.018), (rnd.uniform(-.4, .4), rnd.uniform(-.4, .4), 0), mat("eef8ff", 0.5), seg=8)
+
+
+# A solid tile: top face 0.75 deep at the back, front face 0.433 high, so the
+# two together exactly fill the cell.
+TOP_H = 0.433
+FRONT_Y = -0.5
+BACK_Y = 0.25
+MID_Y = (FRONT_Y + BACK_Y) / 2
+
+
+def border(theme):
+    rnd = random.Random(100 + theme)
+    if theme == 0:       # clipped hedge
+        box((1.02, 0.75, 0.36), (0, MID_Y, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
+        greens = ["2f6b31", "3a7d36", "48903c", "2b6030"]
+        for i in range(110):
+            x = rnd.uniform(-0.5, 0.5)
+            if i % 3:
+                p = (x, rnd.uniform(FRONT_Y + 0.05, BACK_Y - 0.02), rnd.uniform(0.33, 0.39))
+            else:
+                p = (x, FRONT_Y + 0.04, rnd.uniform(0.05, 0.36))
+            rock(rnd.uniform(0.045, 0.085), p, mat(rnd.choice(greens), 0.85), 0.25, i, (1, 1, 0.75))
+        for x, y in ((-0.22, -0.05), (0.27, 0.12)):
+            sphere(0.035, (x, y, 0.44), mat("f4e9ff", 0.6), seg=10)
+    elif theme == 1:     # brick wall with a steel cap
+        box((1.04, 0.70, 0.40), (0, MID_Y + 0.025, 0.20), mat("3a2b2a", 0.9))
+        for row in range(3):
+            off = 0.25 if row % 2 else 0.0
+            for i in range(-2, 3):
+                box((0.47, 0.06, 0.112), (i * 0.5 + off, FRONT_Y + 0.02, 0.07 + row * 0.13),
+                    mat(["9c4a34", "8a3f2e", "a8563a"][(i + row) % 3], 0.85, noise=0.12, noise_scale=12), 0.012)
+        for i in range(-2, 3):
+            box((0.485, 0.73, 0.07), (i * 0.5 + 0.25, MID_Y + 0.005, 0.425), mat("525a6c", 0.45, 0.5), 0.022)
+        cyl(0.085, 1.1, (0, MID_Y - 0.02, 0.50), mat("2f9a8c", 0.3, 0.6), rot=(0, math.pi / 2, 0))
+        for x in (-0.25, 0.25):
+            cyl(0.115, 0.09, (x, MID_Y - 0.02, 0.50), mat("c9a04a", 0.3, 0.8), rot=(0, math.pi / 2, 0))
+    else:                # packed ice bricks
+        box((1.04, 0.70, 0.40), (0, MID_Y + 0.025, 0.20), mat("3c6c9c", 0.4))
+        for row in range(2):
+            off = 0.25 if row else 0.0
+            for i in range(-2, 3):
+                box((0.475, 0.09, 0.19), (i * 0.5 + off, FRONT_Y + 0.035, 0.10 + row * 0.205),
+                    mat(["6fa6d2", "7db4da"][(i + row) % 2], 0.25, noise=0.1, noise_scale=5), 0.035)
+        for i in range(-2, 3):
+            box((0.48, 0.73, 0.09), (i * 0.5 + 0.25, MID_Y + 0.005, 0.43), mat("d4ecfb", 0.55, noise=0.06), 0.04)
+
+
+def pillar(theme):
+    rnd = random.Random(200 + theme)
+    if theme == 0:       # mossy stone block
+        box((0.94, 0.72, 0.42), (0, MID_Y, 0.21), mat("8d8f94", 0.85, noise=0.18, noise_scale=8), 0.09)
+        box((0.62, 0.46, 0.07), (0, MID_Y, 0.43), mat("a6a8ac", 0.8, noise=0.14, noise_scale=10), 0.035)
+        for i in range(16):
+            x = rnd.uniform(-0.45, -0.2) if i < 11 else rnd.uniform(0.2, 0.42)
+            rock(rnd.uniform(0.035, 0.07), (x, rnd.uniform(-0.48, -0.28), rnd.uniform(0.37, 0.43) if i % 2 else rnd.uniform(0.3, 0.42)),
+                 mat("5c8a3a", 0.95), 0.3, i, (1, 1, 0.55))
+    elif theme == 1:     # riveted steel column with hazard front
+        box((0.90, 0.70, 0.40), (0, MID_Y, 0.20), mat("8c95a8", 0.38, 0.65), 0.07)
+        box((0.66, 0.46, 0.06), (0, MID_Y, 0.41), mat("aab3c6", 0.32, 0.7), 0.025)
+        box((0.82, 0.03, 0.22), (0, FRONT_Y + 0.012, 0.19), mat("f2bc18", 0.5), 0.006)
+        for i in range(-2, 3):
+            mesh_obj("stripe", [(i * 0.18 - 0.07, FRONT_Y - 0.006, 0.085), (i * 0.18 + 0.01, FRONT_Y - 0.006, 0.085),
+                                (i * 0.18 + 0.08, FRONT_Y - 0.006, 0.295), (i * 0.18 + 0.0, FRONT_Y - 0.006, 0.295)],
+                     [(0, 1, 2, 3)], mat("22252e", 0.6))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                sphere(0.04, (sx * 0.37, MID_Y + sy * 0.27, 0.40), mat("c3cad8", 0.3, 0.8), (1, 1, 0.6), seg=12)
+    else:                # dark rock under snow
+        rock(0.47, (0, MID_Y, 0.14), mat("4a5874", 0.7, noise=0.15), 0.13, 5, (1.05, 0.82, 0.8))
+        box((0.9, 0.68, 0.24), (0, MID_Y, 0.12), mat("404c68", 0.75), 0.09)
+        rock(0.36, (-0.02, MID_Y + 0.03, 0.42), mat("eef7ff", 0.6), 0.09, 9, (1.12, 0.85, 0.42))
+        for i, x in enumerate((-0.31, -0.11, 0.17, 0.33)):
+            sphere(0.075, (x, FRONT_Y + 0.13, 0.36), mat("e4f2fd", 0.6), (1, 0.8, 1.15 + 0.3 * (i % 2)), seg=14)
+
+
+def block_parts(theme):
+    """The breakable block as a list of (object) so crumble can scatter it."""
+    obs = []
+    if theme == 0:       # wooden crate with a cross brace
+        wood = mat("c28a45", 0.7, noise=0.18, noise_scale=10)
+        frame = mat("8a5626", 0.65, noise=0.15, noise_scale=12)
+        W, D, H = 0.86, 0.66, 0.38
+        obs.append(box((W - 0.05, D - 0.05, H - 0.04), (0, MID_Y, H / 2), wood, 0.02))
+        for y in (MID_Y - D / 2 + 0.05, MID_Y + D / 2 - 0.05):
+            obs.append(box((W, 0.11, 0.07), (0, y, H), frame, 0.015))
+        for x in (-W / 2 + 0.06, W / 2 - 0.06):
+            obs.append(box((0.12, D, 0.07), (x, MID_Y, H + 0.006), frame, 0.015))
+        ang = math.atan2(D - 0.18, W - 0.2)
+        obs.append(box((math.hypot(W - 0.2, D - 0.18), 0.095, 0.05), (0, MID_Y, H), frame, 0.012, rot=(0, 0, ang)))
+        obs.append(box((W, 0.04, 0.08), (0, MID_Y - D / 2, H - 0.04), frame, 0.01))
+        obs.append(box((W, 0.04, 0.07), (0, MID_Y - D / 2, 0.05), frame, 0.01))
+        for x in (-W / 2 + 0.05, W / 2 - 0.05):
+            obs.append(box((0.1, 0.04, H), (x, MID_Y - D / 2, H / 2), frame, 0.01))
+    elif theme == 1:     # orange drum
+        orange = mat("e2701c", 0.42, 0.2)
+        rim = mat("8d3f10", 0.4, 0.4)
+        obs.append(cyl(0.355, 0.42, (0, MID_Y, 0.21), orange, bevel=0.03))
+        for z in (0.09, 0.30, 0.43):
+            obs.append(cyl(0.375, 0.05, (0, MID_Y, z), rim, bevel=0.015))
+        obs.append(cyl(0.30, 0.03, (0, MID_Y, 0.445), orange, bevel=0.01))
+        obs.append(cyl(0.085, 0.04, (-0.11, MID_Y + 0.09, 0.47), mat("30343e", 0.4, 0.6)))
+        obs.append(box((0.30, 0.07, 0.03), (0.04, MID_Y - 0.08, 0.465), mat("ffe05a", 0.5), 0.008, rot=(0, 0, 0.6)))
+    else:                # snowy crystal cube of ice
+        ice = mat("58d0e6", 0.12, noise=0.12, noise_scale=4)
+        obs.append(box((0.82, 0.64, 0.38), (0, MID_Y, 0.20), ice, 0.11))
+        obs.append(box((0.56, 0.40, 0.04), (0, MID_Y, 0.40), mat("a4ecf6", 0.1), 0.018))
+        white = mat("f4fdff", 0.3)
+        obs.append(rod((-0.24, MID_Y - 0.02, 0.428), (-0.05, MID_Y + 0.15, 0.428), 0.022, white))
+        obs.append(rod((-0.23, MID_Y - 0.13, 0.428), (-0.16, MID_Y - 0.07, 0.428), 0.02, white))
+        obs.append(rod((0.05, MID_Y - 0.12, 0.428), (0.22, MID_Y + 0.02, 0.428), 0.012, mat("2a8fae", 0.3)))
+        obs.append(rod((0.22, MID_Y + 0.02, 0.428), (0.17, MID_Y + 0.14, 0.428), 0.012, mat("2a8fae", 0.3)))
+    return obs
+
+
+CHUNK = [["c28a45", "8a5626", "d9a35c"], ["e2701c", "8d3f10", "ffa040"], ["58d0e6", "a4ecf6", "f4fdff"]]
+
+
+def crumble(theme, frame):
+    rnd = random.Random(300 + theme)
+    spread = [0.07, 0.19, 0.30, 0.39][frame]
+    size = [0.27, 0.20, 0.14, 0.08][frame]
+    height = [0.22, 0.30, 0.18, 0.04][frame]
+    cells = [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+    for n, (i, j) in enumerate(cells):
+        jx, jy = rnd.uniform(-0.05, 0.05), rnd.uniform(-0.05, 0.05)
+        p = (i * (0.2 + spread * 0.55) + jx, -0.05 + j * (0.17 + spread * 0.45) + jy,
+             height * rnd.uniform(0.4, 1.4))
+        s = size * rnd.uniform(0.75, 1.2)
+        m = mat(CHUNK[theme][n % 3], 0.3 if theme == 2 else 0.6)
+        rot = (rnd.uniform(-1.2, 1.2) * (frame + 1) * 0.4, rnd.uniform(-1.2, 1.2) * (frame + 1) * 0.4, rnd.uniform(0, 3))
+        if theme == 0:
+            box((s * 1.3, s * 0.55, s * 0.45), p, m, 0.012, rot=rot)
+        elif theme == 1:
+            box((s * 1.1, s * 0.95, s * 0.22), p, m, 0.012, rot=rot)
+        else:
+            rock(s * 0.7, p, m, 0.3, n)
+    if frame < 3:
+        puffs(11 + frame, 7, 0.16 + spread * 0.55, 0.10, [0.11, 0.09, 0.055][frame])
+
+
+def tile_job(theme, col):
+    def build():
+        tile_stage()
+        if col < 2:
+            floor(theme, col)
+            return
+        floor(theme, 0)
+        if col == 3:
+            border(theme)
+        elif col == 4:
+            pillar(theme)
+        else:
+            block_parts(theme)
+    return build
+
+
+def crumble_job(theme, frame):
+    def build():
+        stage(1.0, math.cos(TILE_TILT), (0, 0, 0), TILE_TILT, PPT,
+              int(round(PPT * math.cos(TILE_TILT))), ambient=0.62)
+        crumble(theme, frame)
+    return build
+
+
+# ---------------------------------------------------------------- bombs, power-ups, icons
+
+def obj_stage(w=1.0, look_z=0.34, res=None, ambient=0.6):
+    stage(w, w, (0, 0, look_z), ACTOR_TILT, res or PPT, res or PPT, ambient=ambient)
+
+
+def make_bomb(frame, loc=(0, 0, 0), scale=1.0):
+    """A squat riveted 'word bomb': band, brass cap, curled fuse with a spark."""
+    root = empty(loc)
+    pulse = [1.0, 1.06, 1.11, 1.04][frame]
+    root.scale = (scale, scale, scale)
+    g = empty((0, 0, 0), root)
+    g.scale = (pulse, pulse, 2.0 - pulse)
+    shell = mat(["2b3350", "333558", "55304c", "333558"][frame], 0.22, 0.35)
+    sphere(0.34, (0, 0, 0.34), shell, (1, 1, 0.94), g)
+    cyl(0.343, 0.07, (0, 0, 0.30), mat("8f9ab8", 0.3, 0.8), g, bevel=0.02)
+    for k in range(8):
+        a = k * math.pi / 4 + 0.39
+        sphere(0.024, (0.343 * math.cos(a), 0.343 * math.sin(a), 0.30), mat("e8ecf8", 0.3, 0.8), parent=g, seg=10)
+    cyl(0.115, 0.11, (0.04, 0, 0.68), mat("d8a030", 0.3, 0.9), g)
+    pts = [(0.04, 0, 0.72), (0.07, -0.01, 0.82), (0.15, -0.02, 0.86), (0.22, -0.03, 0.83)]
+    for a, b in zip(pts, pts[1:]):
+        rod(a, b, 0.028, mat("d9c7a0", 0.8), g)
+    tip = Vector(pts[-1])
+    rnd = random.Random(frame)
+    hot = mat("fff2a0", 0.5, emit=4.0)
+    mid = mat("ff8a10", 0.5, emit=2.5)
+    r = [0.10, 0.15, 0.18, 0.13][frame]
+    sphere(r * 0.45, tip, hot, parent=g, seg=12)
+    for k in range(7):
+        a = k * 2 * math.pi / 7 + frame * 0.45
+        d = Vector((math.cos(a), -0.3, math.sin(a)))
+        rod(tip, tip + d * r * rnd.uniform(0.8, 1.15), 0.016, mid if k % 2 else hot, g)
+
+
+def bomb_job(frame):
+    def build():
+        obj_stage(1.0, 0.40)
+        make_bomb(frame)
+    return build
+
+
+def symbol_flame(root, s=1.0):
+    prof = [(0.001, -0.20), (0.13, -0.17), (0.20, -0.05), (0.17, 0.07), (0.09, 0.17), (0.001, 0.32)]
+    lathe([(r * s, z * s) for r, z in prof], (0, -0.02, 0), mat("ff4a12", 0.4, emit=1.0), 28, root, scale=(1, 0.55, 1))
+    lathe([(r * 0.62 * s, z * 0.62 * s) for r, z in prof], (0.01, -0.13, -0.055 * s),
+          mat("ffd21c", 0.4, emit=1.2), 28, root, scale=(1, 0.55, 1))
+
+
+def power_job(kind, frame):
+    def build():
+        obj_stage(1.0, 0.36)
+        root = empty((0, 0, 0.05 + 0.04 * frame))
+        base = ["b8321e", "24408e", "1d7a44"][kind]
+        rim = mat("ffe27a" if frame else "f0b93a", 0.25, 0.7)
+        # a tilted badge, so it reads as "take me" and never as a wall
+        badge = empty((0, 0.02, 0.36), root)
+        badge.rotation_euler = (ACTOR_TILT, 0, 0)
+        box((0.80, 0.80, 0.12), (0, 0, -0.07), rim, 0.16, badge)
+        box((0.66, 0.66, 0.12), (0, 0, -0.035), mat(base, 0.4), 0.13, badge)
+        sym = empty((0, 0, 0.10), badge)
+        sym.rotation_euler = (-math.pi / 2, 0, 0)
+        if kind == 0:
+            symbol_flame(sym, 1.06)
+        elif kind == 1:
+            sphere(0.185, (-0.04, 0, -0.05), mat("12162a", 0.18, 0.4), parent=sym)
+            sphere(0.045, (-0.10, -0.17, 0.02), mat("ffffff", 0.5, emit=1.0), parent=sym, seg=10)
+            cyl(0.065, 0.07, (0.05, 0, 0.13), mat("d8a030", 0.3, 0.9), sym, rot=(0, 0.6, 0))
+            white = mat("ffffff", 0.4, emit=0.9)
+            box((0.21, 0.07, 0.07), (0.16, -0.17, -0.12), white, 0.012, sym)
+            box((0.07, 0.07, 0.21), (0.16, -0.17, -0.12), white, 0.012, sym)
+        else:
+            bolt = [(0.07, 0.27), (-0.16, -0.02), (-0.01, -0.02), (-0.09, -0.27), (0.17, 0.05), (0.02, 0.05), (0.14, 0.27)]
+            n = len(bolt)
+            v = [(x, -0.08, z) for x, z in bolt] + [(x, 0.04, z) for x, z in bolt]
+            f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+            f += [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+            mesh_obj("bolt", v, f, mat("ffe63a", 0.35, emit=0.9), sym)
+    return build
+
+
+def portrait_job(c):
+    def build():
+        look_z = [0.82, 0.74, 0.68, 0.80][c]
+        width = [1.0, 0.98, 1.06, 1.06][c]
+        stage(width, width, (0, 0, look_z), math.radians(68), PPT, PPT, ambient=0.65)
+        root = empty((0, 0, 0.38))
+        make_head(c, "open", root)
+    return build
+
+
+def icon_job(i):
+    def build():
+        if i == 4:        # trophy
+            obj_stage(1.0, 0.40)
+            gold = mat("ffc02a", 0.25, 0.85)
+            lathe([(0.001, 0.0), (0.22, 0.0), (0.22, 0.08), (0.07, 0.11), (0.055, 0.28), (0.15, 0.36),
+                   (0.27, 0.55), (0.30, 0.78), (0.25, 0.78), (0.001, 0.68)], (0, 0, 0), gold, 36)
+            for s in (-1, 1):
+                pts = [(s * 0.27, 0, 0.72), (s * 0.43, 0, 0.67), (s * 0.40, 0, 0.50), (s * 0.20, 0, 0.42)]
+                for a, b in zip(pts, pts[1:]):
+                    rod(a, b, 0.038, gold)
+        elif i == 5:      # bot (computer player): a gear-headed chip
+            obj_stage(1.0, 0.40)
+            body = mat("9aa6bc", 0.3, 0.7)
+            g = empty((0, 0, 0.42))
+            box((0.60, 0.34, 0.50), (0, 0, 0), body, 0.09, g)
+            for x in (-0.14, 0.14):
+                sphere(0.085, (x, -0.18, 0.05), mat("ff5040", 0.4, emit=1.8), (1, 0.5, 1), g)
+            box((0.34, 0.04, 0.07), (0, -0.175, -0.13), mat("161c30", 0.5), 0.012, g)
+            for s in (-1, 1):
+                for k in (-1, 0, 1):
+                    box((0.13, 0.09, 0.07), (s * 0.36, 0, k * 0.15), mat("e0b040", 0.3, 0.8), 0.015, g)
+            rod((0, 0, 0.25), (0, 0, 0.38), 0.03, body, g)
+            sphere(0.06, (0, 0, 0.40), mat("ff5040", 0.4, emit=1.2), parent=g)
+        elif i == 6:      # ready: tick
+            obj_stage(1.0, 0.40)
+            g = empty((0, 0, 0.40))
+            g.rotation_euler = (ACTOR_TILT, 0, 0)
+            cyl(0.43, 0.12, (0, 0, -0.08), mat("20a048", 0.4), g, bevel=0.05)
+            w = mat("ffffff", 0.4, emit=0.8)
+            rod((-0.23, 0.01, 0.04), (-0.06, -0.17, 0.04), 0.07, w, g)
+            rod((-0.06, -0.17, 0.04), (0.25, 0.17, 0.04), 0.07, w, g)
+            for p in ((-0.23, 0.01), (-0.06, -0.17), (0.25, 0.17)):
+                sphere(0.07, (p[0], p[1], 0.04), w, parent=g)
+        else:             # net: three linked machines
+            obj_stage(1.0, 0.40)
+            pts = [(-0.30, 0, 0.18), (0.30, 0, 0.18), (0, 0, 0.66)]
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                rod(pts[a], pts[b], 0.045, mat("e8ecf8", 0.4))
+            for p, c in zip(pts, ("ffc61a", "2f8fe8", "30c060")):
+                sphere(0.16, p, mat(c, 0.3))
+    return build
+
+
+# ---------------------------------------------------------------- title and backdrop
+
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def text3d(body, size, loc, face_mat, edge_mat, rot=(math.pi / 2, 0, 0), offset=0.0, spacing=1.0):
+    obs = []
+    font = bpy.data.fonts.load(FONT)
+    for k, (m, extr, off, dy, bev) in enumerate(((face_mat, 0.08, offset, 0.0, 0.018),
+                                               (edge_mat, 0.06, offset + 0.045 * size, 0.14, 0.01))):
+        cu = bpy.data.curves.new("t", "FONT")
+        cu.body = body
+        cu.font = font
+        cu.size = size
+        cu.align_x = "CENTER"
+        cu.align_y = "CENTER"
+        cu.extrude = extr
+        cu.offset = off
+        cu.bevel_depth = bev
+        cu.space_character = spacing
+        cu.materials.append(m)
+        ob = link(bpy.data.objects.new("t", cu))
+        ob.location = (loc[0], loc[1] + dy, loc[2])
+        ob.rotation_euler = rot
+        obs.append(ob)
+    return obs
+
+
+def appicon():
+    """Pip, arms wide, behind a lit bomb: the face of the application."""
+    stage(1.75, 1.75, (0, 0, 0.66), math.radians(72), 1024, 1024, ambient=0.7)
+    make_bot(0, 0.12, 0, "open", "out", loc=(-0.06, 0.1, 0.02))
+    make_bomb(2, (0.30, -0.45, 0.02), 0.78)
+
+
+def tile_field(cols, rows, theme, hole, seed, y0=0.0):
+    """A dim arena floor with a few blocks, used behind the title."""
+    rnd = random.Random(seed)
+    floors = [mat("39663a", 0.95, noise=0.14, noise_scale=5), mat("315c34", 0.95, noise=0.14, noise_scale=5)]
+    for i in range(-cols // 2, cols // 2 + 1):
+        for j in range(rows):
+            box((0.99, 0.99, 0.1), (i, y0 + j, -0.05), floors[(i + j) % 2], 0.02)
+            if hole(i, j):
+                continue
+            if i % 2 == 0 and j % 2 == 0:
+                box((0.82, 0.82, 0.55), (i, y0 + j, 0.27), mat("787c88", 0.85, noise=0.15), 0.09)
+            elif rnd.random() < 0.34:
+                box((0.8, 0.8, 0.6), (i, y0 + j, 0.30), mat("b67f3e", 0.7, noise=0.18), 0.05)
+                for dy in (-0.33, 0.33):
+                    box((0.84, 0.1, 0.05), (i, y0 + j + dy, 0.61), mat("7d4c22", 0.7), 0.012)
+
+
+def title():
+    tilt = math.radians(62)
+    look = (0, 0.6, 1.55)
+    stage(10.0, 6.5, look, tilt, 1280 if PPT < 150 else 1920, 832 if PPT < 150 else 1248,
+          transparent=False, ambient=0.72)
+    bpy.context.scene.cycles.samples = max(SAMPLES, 32)
+    tile_field(16, 11, 0, lambda i, j: j < 5 or (abs(i) < 4 and j < 7), 4, y0=-3.4)
+    plane(mat("141a36", 0.95), -0.2, 80)
+    # cast: the four bots and a bomb, front row
+    for c, x, y, rz, pose in ((1, -3.45, -0.25, 0.40, dict(step=1)),
+                              (0, -1.45, -0.85, 0.18, dict(arms="up", mood="happy")),
+                              (2, 1.45, -0.85, -0.18, dict(step=2)),
+                              (3, 3.45, -0.25, -0.40, dict(mood="happy", arms="out", lift=0.12))):
+        r = make_bot(c, rz, loc=(x, y, 0.0), **pose)
+        r.scale = (1.55, 1.55, 1.55)
+    make_bomb(2, (0.0, -0.55, 0.0), 1.45)
+    # logo: BOMBER in bold yellow, TALK inside a speech bubble
+    face_y = mat("ffcb1f", 0.3, emit=0.0)
+    edge = mat("8c1d12", 0.5)
+    Y = 2.3
+    D = -0.16
+    text3d("BOMBER", 1.55, (-0.25, Y, 3.72 + D), face_y, edge, offset=0.014, spacing=1.04)
+    bub = mat("f2f5ff", 0.35)
+    rimm = mat("2a57c8", 0.4)
+    for dy, grow, m in ((0.30, 0.0, bub), (0.40, 0.12, rimm)):
+        box((3.55 + grow * 2, 0.16, 1.32 + grow * 2), (0.85, Y + dy, 2.38 + D), m, min(0.5, 0.42 + grow))
+        mesh_obj("tail", [(-0.55 - grow, Y + dy, 1.82 + D), (0.20 + grow, Y + dy, 1.82 + D), (-0.75 - grow * 1.6, Y + dy, 1.22 + D - grow * 1.8)],
+                 [(0, 1, 2)], m)
+    text3d("TALK", 1.22, (0.85, Y + 0.08, 2.38 + D), mat("e0362c", 0.35), mat("24102a", 0.5), offset=0.012, spacing=1.06)
+    make_bomb(1, (3.55, Y, 3.25), 1.15)
+
+
+def backdrop():
+    stage(10.0, 6.5, (0, 0, 0), math.radians(0.001), 1280, 832, transparent=False, ambient=0.55)
+    plane(mat("121833", 0.9), -0.3, 40)
+    a = mat("1a2245", 0.75, noise=0.06, noise_scale=2)
+    b = mat("171e3e", 0.75, noise=0.06, noise_scale=2)
+    for i in range(-11, 12):
+        for j in range(-8, 9):
+            box((0.47, 0.47, 0.1), (i * 0.5, j * 0.5, -0.05), a if (i + j) % 2 else b, 0.06)
+    # a few faint speech bubbles and bombs around the edges, clear in the middle
+    dim = mat("26315c", 0.6)
+    rnd = random.Random(8)
+    for x, y, s in ((-4.4, 2.5, 0.55), (4.35, 2.35, 0.42), (-4.25, -2.45, 0.40), (4.3, -2.3, 0.6),
+                    (-2.1, 2.85, 0.24), (2.4, -2.9, 0.24)):
+        box((s * 1.6, s, 0.08), (x, y, 0.04), dim, s * 0.3)
+        mesh_obj("tail", [(x - s * 0.4, y - s * 0.4, 0.06), (x, y - s * 0.4, 0.06), (x - s * 0.55, y - s * 0.85, 0.06)],
+                 [(0, 1, 2)], dim)
+        for k in (-1, 0, 1):
+            sphere(s * 0.11, (x + k * s * 0.4, y, 0.11), mat("39467a", 0.5))
+
+
+# ----------------------------------------------------------------
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    for t in range(3):
+        for col in (0, 1, 3, 4, 5):
+            job("tile_%d_%d" % (t, col), tile_job(t, col))
+        for f in range(4):
+            job("crumble_%d_%d" % (t, f), crumble_job(t, f))
+    for c in range(4):
+        for p in range(20):
+            job("actor_%d_%02d" % (c, p), actor(c, p))
+    for f in range(4):
+        job("bomb_%d" % f, bomb_job(f))
+    for k in range(3):
+        for f in range(2):
+            job("power_%d_%d" % (k, f), power_job(k, f))
+    for c in range(4):
+        job("icon_%d" % c, portrait_job(c))
+    for i in range(4, 8):
+        job("icon_%d" % i, icon_job(i))
+    job("appicon", appicon)
+    job("title", title)
+    job("backdrop", backdrop)
+
+
+main()

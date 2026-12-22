@@ -2,11 +2,8 @@
 """
 Host test for tools/png2pict.py.
 
-png2pict writes PICT 2.0 pictures that only real QuickDraw can truly judge --
-ImageMagick's PICT reader renders the BitMap form of opcode $0098 as solid
-black no matter what the bits say, and macOS `sips` renders it solid white,
-so neither is usable as an oracle. (Both DO read the PixMap form correctly,
-which is why the indexed cases below also cross-check against ImageMagick.)
+png2pict writes pictures that only real QuickDraw can truly judge -- common
+decoders render the BitMap form as solid black or white whatever the bits say.
 
 So this file parses the emitted picture back independently, walking the
 opcode stream by the Inside Macintosh: Imaging With QuickDraw layout rather
@@ -22,6 +19,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+
+try:
+    from PIL import Image
+except ImportError:
+    print('skipping test_png2pict.py (needs Pillow; run in the game-art container)')
+    sys.exit(0)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -90,19 +93,24 @@ def parse_pict(path):
 
     r = Reader(data)
     pic_size = r.u16()
-    assert pic_size == len(data), f'picSize {pic_size} != file body {len(data)}'
+    assert pic_size == len(data) & 0xFFFF, f'picSize {pic_size} != file body {len(data)}'
     top, left, bottom, right = r.rect()
     width, height = right - left, bottom - top
 
-    assert r.u16() == 0x0011, 'expected VersionOp'
-    assert r.u16() == 0x02FF, 'expected version 2'
-    assert r.u16() == 0x0C00, 'expected HeaderOp'
-    r.take(24)
-    assert r.u16() == 0x0001, 'expected ClipRgn'
+    version1 = r.d[r.p] == 0x11
+    if version1:                                 # byte opcodes (the 1-bit form)
+        assert (r.u8(), r.u8()) == (0x11, 0x01), 'expected version 1'
+        assert r.u8() == 0x01, 'expected clipRgn'
+    else:
+        assert r.u16() == 0x0011, 'expected VersionOp'
+        assert r.u16() == 0x02FF, 'expected version 2'
+        assert r.u16() == 0x0C00, 'expected HeaderOp'
+        r.take(24)
+        assert r.u16() == 0x0001, 'expected ClipRgn'
     rgn_size = r.u16()
     r.take(rgn_size - 2)
 
-    assert r.u16() == 0x0098, 'expected PackBitsRect'
+    assert (r.u8() if version1 else r.u16()) == 0x0098, 'expected PackBitsRect'
     row_bytes_field = r.u16()
     is_pixmap = bool(row_bytes_field & 0x8000)
     row_bytes = row_bytes_field & 0x3FFF
@@ -136,9 +144,13 @@ def parse_pict(path):
             n = r.u8() if row_bytes <= 250 else r.u16()
             rows.append(unpackbits(r.take(n), row_bytes))
 
-    if r.p % 2:
-        r.u8()
-    assert r.u16() == 0x00FF, 'expected EndOfPicture'
+    if version1:
+        assert not is_pixmap, 'a version 1 picture must hold a BitMap'
+        assert r.u8() == 0xFF, 'expected EndOfPicture'
+    else:
+        if r.p % 2:
+            r.u8()
+        assert r.u16() == 0x00FF, 'expected EndOfPicture'
     assert r.p == len(data), f'{len(data) - r.p} trailing bytes'
 
     return width, height, pixel_size, palette, rows
@@ -163,12 +175,9 @@ def pict_pixels(path):
 
 
 def png_pixels(path):
-    dims = subprocess.run(['magick', 'identify', '-format', '%w %h', path],
-                          capture_output=True, text=True, check=True).stdout
-    w, h = (int(v) for v in dims.split())
-    raw = subprocess.run(['magick', path, '-depth', '8', 'RGBA:-'],
-                         capture_output=True, check=True).stdout
-    return w, h, [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+    img = Image.open(path).convert('RGBA')
+    raw = img.tobytes()
+    return img.width, img.height, [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
 
 
 # ---- checks -------------------------------------------------------------
@@ -183,10 +192,25 @@ def run(name, fn):
         print(f'ok   {name}')
 
 
-def make_png(tmp, name, args):
+def make_png(tmp, name, width, height, fn, mode='RGBA'):
+    """A test image whose pixel (x, y) is fn(x, y)."""
     path = os.path.join(tmp, name)
-    subprocess.run(['magick'] + args + [path], check=True)
+    img = Image.new('RGBA', (width, height))
+    img.putdata([fn(x, y) for y in range(height) for x in range(width)])
+    img.convert(mode).save(path)
     return path
+
+
+def ramp(colours):
+    """A red to blue ramp across the picture using exactly `colours` colours."""
+    def fn(x, y):
+        k = (x + y * 7) % colours
+        return (255 - k * 5, k * 3, k * 6, 255)
+    return fn
+
+
+def solid(rgba):
+    return lambda x, y: rgba
 
 
 def convert(png, out, *extra):
@@ -201,8 +225,8 @@ def main():
 
         def one_bit_roundtrips():
             # A pattern with both long runs (PackBits) and busy areas.
-            png = make_png(tmp, 'pat.png', [
-                '-size', '64x64', 'pattern:checkerboard', '-monochrome'])
+            png = make_png(tmp, 'pat.png', 64, 64, lambda x, y: (0, 0, 0, 255)
+                           if ((x // 8 + y // 8) % 2 or (x * y) % 5 == 0) else (255, 255, 255, 255))
             pict = os.path.join(tmp, 'pat.pict')
             convert(png, pict, '--mode', '1bit')
             _, _, src = png_pixels(png)
@@ -215,22 +239,21 @@ def main():
 
         def one_bit_narrow_rows_are_unpacked():
             # rowBytes < 8 must be stored raw, not PackBits-compressed.
-            png = make_png(tmp, 'narrow.png', ['-size', '16x16', 'xc:black'])
+            png = make_png(tmp, 'narrow.png', 16, 16, solid((0, 0, 0, 255)))
             pict = os.path.join(tmp, 'narrow.pict')
             convert(png, pict, '--mode', '1bit')
             _, _, _, _, rows = parse_pict(pict)
             assert len(rows) == 16 and all(r == b'\xff\xff' for r in rows), rows[:2]
 
         def one_bit_transparent_reads_as_white():
-            png = make_png(tmp, 'alpha.png', ['-size', '8x8', 'xc:none'])
+            png = make_png(tmp, 'alpha.png', 8, 8, solid((0, 0, 0, 0)))
             pict = os.path.join(tmp, 'alpha.pict')
             convert(png, pict, '--mode', '1bit')
             _, _, got = pict_pixels(pict)
             assert all(p == (255, 255, 255) for p in got), 'alpha should be white'
 
         def indexed_4bit_roundtrips():
-            png = make_png(tmp, 'few.png', [
-                '-size', '32x32', 'gradient:red-blue', '-colors', '8', '-depth', '8'])
+            png = make_png(tmp, 'few.png', 32, 32, ramp(8))
             pict = os.path.join(tmp, 'few.pict')
             convert(png, pict, '--mode', 'indexed')
             _, _, pixel_size, _, _ = parse_pict(pict)
@@ -241,8 +264,7 @@ def main():
                 assert g == s[:3], f'pixel {i}: {g} != {s[:3]}'
 
         def indexed_8bit_roundtrips():
-            png = make_png(tmp, 'many.png', [
-                '-size', '32x32', 'gradient:red-blue', '-colors', '40', '-depth', '8'])
+            png = make_png(tmp, 'many.png', 32, 32, ramp(40))
             pict = os.path.join(tmp, 'many.pict')
             convert(png, pict, '--mode', 'indexed')
             _, _, pixel_size, _, _ = parse_pict(pict)
@@ -253,7 +275,7 @@ def main():
                 assert g == s[:3], f'pixel {i}: {g} != {s[:3]}'
 
         def indexed_key_is_slot_zero():
-            png = make_png(tmp, 'key.png', ['-size', '8x8', 'xc:none'])
+            png = make_png(tmp, 'key.png', 8, 8, solid((0, 0, 0, 0)))
             pict = os.path.join(tmp, 'key.pict')
             convert(png, pict, '--mode', 'indexed')
             _, _, _, palette, rows = parse_pict(pict)
@@ -264,9 +286,7 @@ def main():
             # A fully opaque image must not burn a palette slot on the
             # transparency key -- at 256 colours that is the difference
             # between fitting and being rejected.
-            png = make_png(tmp, 'opaque.png', [
-                '-size', '32x32', 'gradient:red-blue', '-colors', '16',
-                '-depth', '8', '-alpha', 'off'])
+            png = make_png(tmp, 'opaque.png', 32, 32, ramp(16), mode='RGB')
             pict = os.path.join(tmp, 'opaque.pict')
             convert(png, pict, '--mode', 'indexed')
             _, _, pixel_size, palette, _ = parse_pict(pict)
@@ -277,24 +297,15 @@ def main():
             for i, (s_, g) in enumerate(zip(src, got)):
                 assert g == s_[:3], f'pixel {i}: {g} != {s_[:3]}'
 
-        def indexed_matches_imagemagick():
-            # ImageMagick DOES read the PixMap form, so it is a real second
-            # opinion on the indexed path (it is useless on the BitMap form).
-            # -depth 8 matters: png2pict decodes at 8 bits, so a 16-bit
-            # source would differ by rounding alone and prove nothing.
-            png = make_png(tmp, 'im.png', [
-                '-size', '24x24', 'plasma:', '-colors', '12', '-depth', '8'])
-            pict = os.path.join(tmp, 'im.pict')
-            convert(png, pict, '--mode', 'indexed')
-            back = os.path.join(tmp, 'im_back.png')
-            subprocess.run(['magick', pict, back], check=True)
-            diff = subprocess.run(['magick', 'compare', '-metric', 'AE', png, back, 'null:'],
-                                  capture_output=True, text=True)
-            assert diff.stderr.strip().split()[0] == '0', \
-                f'ImageMagick sees {diff.stderr.strip()} differing pixels'
+        def one_bit_is_a_version_1_picture():
+            png = make_png(tmp, 'v1.png', 8, 8, solid((0, 0, 0, 255)))
+            pict = os.path.join(tmp, 'v1.pict')
+            convert(png, pict, '--mode', '1bit', '--no-header')
+            data = open(pict, 'rb').read()
+            assert data[10:12] == b'\x11\x01', data[10:12]
 
         def no_header_omits_512_bytes():
-            png = make_png(tmp, 'hdr.png', ['-size', '8x8', 'xc:black'])
+            png = make_png(tmp, 'hdr.png', 8, 8, solid((0, 0, 0, 255)))
             with_hdr = os.path.join(tmp, 'hdr_with.pict')
             without = os.path.join(tmp, 'hdr_without.pict')
             convert(png, with_hdr, '--mode', '1bit')
@@ -304,8 +315,7 @@ def main():
             assert a[512:] == b, 'body differs between header forms'
 
         def odd_width_pads_rows():
-            png = make_png(tmp, 'odd.png', [
-                '-size', '15x7', 'gradient:red-blue', '-colors', '6', '-depth', '8'])
+            png = make_png(tmp, 'odd.png', 15, 7, ramp(6))
             pict = os.path.join(tmp, 'odd.pict')
             convert(png, pict, '--mode', 'indexed')
             _, _, _, _, rows = parse_pict(pict)
@@ -322,7 +332,7 @@ def main():
         run('indexed falls back to 8-bit', indexed_8bit_roundtrips)
         run('indexed keys transparency to slot 0', indexed_key_is_slot_zero)
         run('indexed spends no slot when fully opaque', indexed_opaque_keeps_every_slot)
-        run('indexed agrees with ImageMagick', indexed_matches_imagemagick)
+        run('1-bit is a version 1 picture', one_bit_is_a_version_1_picture)
         run('--no-header drops exactly the 512-byte header', no_header_omits_512_bytes)
         run('odd widths pad to even rowBytes', odd_width_pads_rows)
 

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Regenerate every picture, sound and resource from the scripts in tools/art.
+# Nothing here is needed to build the game: the outputs are committed.
+#
+#   tools/art/build.sh              everything, run from the repository root or anywhere
+#   tools/art/build.sh --no-render  reuse the Blender frames in tools/art/out
+#
+# Needs Blender 4.3, python3 with Pillow and numpy, and the DejaVu fonts. When
+# blender is not on the PATH the script re-runs itself in the game-art container
+# through $GAME_ART (the path of home-server's tools/game-art.sh).
+set -eu
+cd "$(dirname "$0")/../.."
+
+if ! command -v blender >/dev/null 2>&1; then
+    : "${GAME_ART:?blender not found: set GAME_ART to the game-art.sh wrapper}"
+    CPUS="${CPUS:-2}" exec bash "$GAME_ART" -C . sh tools/art/build.sh "$@"
+fi
+
+if [ "${1:-}" != "--no-render" ]; then
+    rm -rf tools/art/out/render
+    mkdir -p tools/art/out/render
+    blender -b -P tools/art/scene.py -- "$PWD/tools/art/out/render" \
+        --ppt 192 --samples 32 > tools/art/out/render.log 2>&1 ||
+        { tail -40 tools/art/out/render.log; exit 1; }
+    if grep -q "^Traceback" tools/art/out/render.log; then
+        tail -40 tools/art/out/render.log
+        exit 1
+    fi
+fi
+
+export PYTHONDONTWRITEBYTECODE=1
+python3 tools/art/reduce.py
+python3 tools/art/sound.py
+python3 tools/art/resources.py
+python3 tools/art/mock.py
+python3 tests/test_art_resources.py
+python3 tests/test_png2pict.py

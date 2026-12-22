@@ -1,0 +1,128 @@
+"""
+mock.py -- compose a game screen for each tier from the FINISHED sheets, the
+way a renderer would, so the art can be judged in place. Writes notes/art/.
+"""
+import os
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from common import GFX, ROOT, artdefs
+
+OUT = os.path.join(ROOT, "notes", "art")
+def level():
+    """A 15 x 13 arena: border, pillars, blocks, clear corners."""
+    rng = np.random.RandomState(7)
+    g = np.full((13, 15), ".", dtype="<U1")
+    g[0, :] = g[-1, :] = "B"
+    g[:, 0] = g[:, -1] = "B"
+    g[2:-1:2, 2:-1:2] = "P"
+    for r in range(1, 12):
+        for c in range(1, 14):
+            if g[r, c] == "." and rng.rand() < 0.55:
+                g[r, c] = "X"
+    for r, c in ((1, 1), (1, 2), (2, 1), (1, 13), (1, 12), (2, 13), (11, 1), (10, 1), (11, 2),
+                 (11, 13), (10, 13), (11, 12), (5, 3), (5, 4), (5, 5), (5, 6), (5, 7), (4, 5),
+                 (3, 5), (6, 5), (7, 5), (9, 7), (9, 8), (9, 9), (7, 11), (7, 10), (3, 9), (9, 3)):
+        g[r, c] = "."
+    return g
+
+
+class Tier:
+    def __init__(self, sub, t):
+        self.t = t
+        self.sub = sub
+        self.sheets = {}
+        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons"):
+            if sub == "sdl":
+                im = Image.open(os.path.join(GFX, "sdl", n + ".bmp")).convert("RGBA")
+            else:
+                im = Image.open(os.path.join(GFX, sub, n + ".png")).convert("RGBA")
+                if sub == "colour":
+                    a = np.array(im)
+                    key = (a[..., 0] == 255) & (a[..., 1] == 0) & (a[..., 2] == 255)
+                    a[key] = 0
+                    im = Image.fromarray(a, "RGBA")
+            self.sheets[n] = im
+
+    def cell(self, sheet, col, row, h=None):
+        t = self.t
+        h = h or t
+        return self.sheets[sheet].crop((col * t, row * h, (col + 1) * t, (row + 1) * h))
+
+
+def screen(tier, theme):
+    d = artdefs()
+    t = tier.t
+    g = level()
+    img = Image.new("RGBA", (20 * t, 13 * t), (255, 255, 255, 255) if tier.sub == "se" else (16, 18, 40, 255))
+
+    def put(cell, x, y):
+        img.alpha_composite(cell, (int(x), int(y)))
+
+    for r in range(13):
+        for c in range(15):
+            x, y = c * t, r * t
+            ch = g[r, c]
+            if ch == "B":
+                put(tier.cell("tiles", d["ART_TILE_BORDER"], theme), x, y)
+            elif ch == "P":
+                put(tier.cell("tiles", d["ART_TILE_PILLAR"], theme), x, y)
+            elif ch == "X":
+                put(tier.cell("tiles", d["ART_TILE_BLOCK"], theme), x, y)
+            else:
+                col = d["ART_TILE_FLOOR_A"] if (r + c) % 2 == 0 else d["ART_TILE_FLOOR_B"]
+                if r > 0 and g[r - 1, c] in "BPX" and tier.sub != "se":
+                    col = d["ART_TILE_FLOOR_SHADE"]
+                put(tier.cell("tiles", col, theme), x, y)
+    # a blast with its centre at (5, 5)
+    pieces = [(5, 5, 0), (4, 5, 1), (3, 5, 5), (6, 5, 1), (7, 5, 6), (5, 4, 2), (5, 3, 3), (5, 6, 2), (5, 7, 4)]
+    for c, r, p in pieces:
+        put(tier.cell("flame", p, 1), c * t, r * t)
+    for k, (c, r) in enumerate(((3, 9), (9, 7))):
+        put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + k, theme), c * t, r * t)
+    put(tier.cell("bombs", 0, 0), 8 * t, 9 * t)
+    put(tier.cell("bombs", 2, 0), 11 * t, 7 * t)
+    for k in range(3):
+        put(tier.cell("powerups", k, k % 2), (7 + k) * t, 9 * t if k else 3 * t + 0)
+    # bombers: (colour, pose, x, y)
+    actors = [(0, 0, 1, 1), (1, 10, 12.6, 1), (2, 4, 1.4, 11), (3, 6, 13, 11), (2, 14, 9, 3)]
+    ch = t * 3 // 2
+    for colour, pose, c, r in sorted(actors, key=lambda a: a[3]):
+        put(tier.cell("players", pose, colour, ch), c * t, r * t - (ch - t))
+    panel(tier, img, 15 * t)
+    return img
+
+
+def panel(tier, img, x0):
+    t = tier.t
+    dr = ImageDraw.Draw(img)
+    se = tier.sub == "se"
+    ink = (0, 0, 0, 255) if se else (245, 245, 255, 255)
+    accent = ink if se else (255, 204, 51, 255)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", max(8, t * 9 // 16))
+    dr.fontmode = "1" if se else "L"
+    dr.line([(x0, 0), (x0, 13 * t)], fill=ink, width=max(1, t // 16))
+    dr.text((x0 + t // 2, t // 4), "ROUND 2", font=font, fill=accent)
+    for i, name in enumerate(("Pip", "Rusty", "Bolt", "Zig")):
+        y = int((1.3 + i * 1.6) * t)
+        img.alpha_composite(tier.cell("icons", i, 0), (x0 + t // 3, y))
+        dr.text((x0 + t * 3 // 2 + 2, y), name, font=font, fill=ink)
+        for k in range(3 - i % 3):
+            img.alpha_composite(tier.cell("icons", 4, 0), (x0 + t * 7 // 2 + k * t * 3 // 8, y))
+    for k, icon in enumerate((5, 6, 7)):
+        img.alpha_composite(tier.cell("icons", icon, 0), (x0 + t // 2 + k * t * 3 // 2, int(8.2 * t)))
+    for k in range(3):
+        img.alpha_composite(tier.cell("powerups", k, 0), (x0 + t // 2 + k * t * 3 // 2, int(10 * t)))
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    for sub, t in (("sdl", 64), ("colour", 32), ("se", 16)):
+        tier = Tier(sub, t)
+        for theme, name in enumerate(("garden", "factory", "ice")):
+            screen(tier, theme).convert("RGB").save(os.path.join(OUT, "mock_%s_%s.png" % (sub, name)), optimize=True)
+
+
+if __name__ == "__main__":
+    main()
