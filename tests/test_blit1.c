@@ -99,24 +99,30 @@ static void TestBlit(void)
     }
 }
 
-static void TestCopyBytes(void)
+/* Every start and end in a row, several rows, against a byte at a time. */
+static void TestCopyRect(void)
 {
-    static unsigned short a[24], b[24], c[24];
-    int first, end, i;
+    static unsigned int a[64], b[64], c[64];
+    int first, end, rows, rowBytes, i, y;
 
-    for (first = 0; first < 20; first++) {
-        for (end = first; end < 40; end++) {
-            unsigned char *got = (unsigned char *)a;
-            const unsigned char *from = (const unsigned char *)b;
-            for (i = 0; i < 24; i++) {
-                a[i] = c[i] = (unsigned short)(i * 257);
-                b[i] = (unsigned short)(i * 1031 + 7);
-            }
-            Copy_Bytes(got, from, (short)first, (short)end);
-            for (i = 0; i < 48; i++) {
-                unsigned char want = (i >= first && i < end)
-                    ? from[i] : ((const unsigned char *)c)[i];
-                CHECK(got[i] == want);
+    for (rowBytes = 4; rowBytes <= 48; rowBytes += 4) {
+        for (first = 0; first <= rowBytes; first++) {
+            for (end = first - 1; end <= rowBytes; end++) {
+                unsigned char *got = (unsigned char *)a;
+                const unsigned char *from = (const unsigned char *)b;
+                const unsigned char *was = (const unsigned char *)c;
+                rows = 1 + (first + end + 1) % 3;
+                for (i = 0; i < 64; i++) {
+                    a[i] = c[i] = (unsigned int)i * 0x01010101U;
+                    b[i] = (unsigned int)i * 0x9E3779B9U + 7U;
+                }
+                Copy_Rect(got, from, (short)rowBytes, (short)first,
+                          (short)end, (short)rows);
+                for (i = 0; i < 4 * rowBytes; i++) {
+                    y = i / rowBytes;
+                    CHECK(got[i] == (y < rows && i % rowBytes >= first
+                                     && i % rowBytes < end ? from[i] : was[i]));
+                }
             }
         }
     }
@@ -233,7 +239,7 @@ static void TestSnd(void)
 int main(void)
 {
     TestBlit();
-    TestCopyBytes();
+    TestCopyRect();
     TestIris();
     TestRuns();
     TestClipAndLayout();

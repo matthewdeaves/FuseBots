@@ -95,22 +95,53 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src)
     }
 }
 
-void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
-                short end)
+void Copy_Rect(unsigned char *dst, const unsigned char *src, short rowBytes,
+               short first, short end, short rows)
 {
-    unsigned short *d;
-    const unsigned short *s;
-    short n;
+    short n = (short)(end - first);
+    short odd, pair, rest, fours, ones, tail, k, skip;
+    unsigned int *d;
+    const unsigned int *s;
 
-    if (end <= first) return;
-    if (first & 1) {
-        dst[first] = src[first];
-        first++;
+    if (n <= 0 || rows <= 0) return;
+    /* a byte to get even, a word to get to a long boundary */
+    odd = (short)(first & 1);
+    rest = (short)(n - odd);
+    pair = (short)((((first + odd) & 2) && rest >= 2) ? 2 : 0);
+    rest = (short)(rest - pair);
+    tail = (short)(rest & 3);
+    fours = (short)(rest >> 4);
+    ones = (short)((rest >> 2) & 3);
+    skip = (short)(rowBytes - n);
+    dst += first;
+    src += first;
+    for (; rows > 0; rows--) {
+        if (odd) *dst++ = *src++;
+        if (pair) {
+            *(unsigned short *)dst = *(const unsigned short *)src;
+            dst += 2;
+            src += 2;
+        }
+        d = (unsigned int *)dst;
+        s = (const unsigned int *)src;
+        for (k = fours; k > 0; k--) {
+            *d++ = *s++;
+            *d++ = *s++;
+            *d++ = *s++;
+            *d++ = *s++;
+        }
+        for (k = ones; k > 0; k--) *d++ = *s++;
+        dst = (unsigned char *)d;
+        src = (const unsigned char *)s;
+        if (tail & 2) {
+            *(unsigned short *)dst = *(const unsigned short *)src;
+            dst += 2;
+            src += 2;
+        }
+        if (tail & 1) *dst++ = *src++;
+        dst += skip;
+        src += skip;
     }
-    d = (unsigned short *)(dst + first);
-    s = (const unsigned short *)(src + first);
-    for (n = (short)((end - first) >> 1); n > 0; n--) *d++ = *s++;
-    if ((end - first) & 1) dst[end - 1] = src[end - 1];
 }
 
 short Iris_Half(short radius, short dy)
