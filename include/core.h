@@ -29,6 +29,7 @@
 #define RANGE_MAX       8
 #define BOMBS_MAX       6
 #define SPEED_MAX       3
+#define HIT_INSET           32    /* a flame kills this far into a tile */
 #define SHIELD_SAFE_TICKS 90  /* no flame hurts just after a shield breaks */
 
 /* ticks */
@@ -46,6 +47,8 @@
 #define SUSPECT_TICKS       120
 #define STALL_TICKS         900  /* in a match, nothing from the referee */
 #define LOBBY_SEND_TICKS    60
+#define MATCH_BEAT_TICKS    30  /* oftener in a match: a run of lost UDP LOBBYs
+                                 * must not look like a dead machine */
 #define LOBBY_FORGET_TICKS  600  /* ten lost datagrams in a row */
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
@@ -90,6 +93,12 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_FIRST   MSG_LOBBY
 #define MSG_LAST    MSG_HIT
 #define MSG_MAXLEN  256
+
+/* A place in a round, as START hands them out. */
+typedef struct {
+    unsigned long ip;
+    unsigned char localIdx, kind, colour, cls;
+} Seat;
 
 typedef struct {
     unsigned long ip;
@@ -149,6 +158,7 @@ typedef struct {
     short         best, bestScore;
     unsigned char bestBomb, escaping;
     unsigned char turn;          /* which way this search looks first */
+    unsigned char press;         /* this search is out to finish a rival */
     unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
@@ -157,6 +167,8 @@ typedef struct {
 
 typedef struct {
     /* identity */
+    unsigned char netPending;    /* discovery not up yet */
+    long          netRetryAt;
     unsigned long myIp;
     unsigned char myClass;
     char          myName[NAME_LEN];
@@ -193,6 +205,7 @@ typedef struct {
     long          now;
     long          phaseStart, playStart, lastLobby, lastSync, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
+    unsigned long startedBy;     /* whose START the round in progress is */
     long          refHeard;      /* last round message from the referee */
     long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
     unsigned char countShown;    /* the number last announced */
@@ -202,6 +215,8 @@ typedef struct {
     signed char   inDx[2], inDy[2];
     unsigned char inBomb[2];
 
+    short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 
@@ -231,9 +246,16 @@ int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
 int  Session_Leader(void);       /* lobby settings are mine */
+/* MAX_PLAYERS seats as the leader's START will fill them. */
+void Session_LobbySeats(Seat *seats);
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_OtherVersion(void);
+/* Discovery may fail for a moment (MacTCP): the transport says how it went,
+ * and asks when to try again.  netPending is for the lobby to show. */
+#define NET_RETRY_TICKS     120
+void Session_NetStarted(int ok, long now);
+int  Session_NetRetryDue(long now);
 void Session_Send(unsigned long ip, unsigned char type,
                   const unsigned char *data, int len);
 void Session_SendSync(unsigned long ip);
@@ -241,6 +263,7 @@ void Session_EndRound(int winner);
 
 /* ---- round.c ---- */
 void Round_Setup(void);
+void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_Blast(int id, int col, int row, int range,

@@ -41,6 +41,17 @@ static void OnLost(PT_Peer *peer, void *user)
     Session_PeerDown(PeerIp(peer));
 }
 
+/* On MacTCP this can fail for a moment, leaving us seen but not joinable:
+ * Net_Poll tries again until it works. */
+static void StartDiscovery(void)
+{
+    PT_Status status = PT_StartDiscovery(gPTCtx);
+
+    if (status != PT_OK)
+        CLOG_WARN("PT_StartDiscovery failed: %d, will retry", (int)status);
+    Session_NetStarted(status == PT_OK, App_Ticks());
+}
+
 /* One handler for every type: the type travels as the user data. */
 static void OnMessage(PT_Peer *peer, const void *data, size_t len, void *user)
 {
@@ -117,7 +128,7 @@ void Net_Init(const char *playerName)
     PT_OnDisconnected(gPTCtx, OnDown, NULL);
     PT_OnPeerLost(gPTCtx, OnLost, NULL);
     PT_EnableAutoMesh(gPTCtx, 1);
-    PT_StartDiscovery(gPTCtx);
+    StartDiscovery();
 
     CLOG_INFO("Net initialized: %s", PT_LocalAddress(gPTCtx));
 }
@@ -139,5 +150,7 @@ void Net_Shutdown(void)
 
 void Net_Poll(void)
 {
-    if (gPTCtx) PT_Poll(gPTCtx);
+    if (!gPTCtx) return;
+    PT_Poll(gPTCtx);
+    if (Session_NetRetryDue(App_Ticks())) StartDiscovery();
 }

@@ -41,8 +41,8 @@ static void Death(int slot)
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
             int dx = a->x - c * UNIT, dy = a->y - r * UNIT;
-            if (!gC->flameT[r][c] || dx <= -(UNIT - 64) || dx >= UNIT - 64 ||
-                dy <= -(UNIT - 64) || dy >= UNIT - 64)
+            if (!gC->flameT[r][c] || dx <= -(UNIT - HIT_INSET) || dx >= UNIT - HIT_INSET ||
+                dy <= -(UNIT - HIT_INSET) || dy >= UNIT - HIT_INSET)
                 continue;
             if (owners[r][c] & (1 << slot)) own = 1;
             if (owners[r][c] & ~(1 << slot)) others = 1;

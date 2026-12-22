@@ -30,8 +30,14 @@ There is no animal to ride: the shield does that job, and is simpler.
   SYNC. Bots must know that they may pass.
 - Carried in SYNC, so a late joiner and a new referee know them.
 - Bots want them, value a shield most when they have none, and don't waste one.
-- Drop rates, of 100 crates: flame 12, bomb 12, speed 7, shield 5, pierce 3,
-  ghost 3. Tune by simulation: shields must not make rounds drag.
+- Every round hides exactly 2 shields under crates (1 with two players), placed
+  from the round seed, so they are never missing and every machine, late
+  joiners too, agrees where they are.
+- Drop rates for the rest, of 100 crates: flame 12, bomb 12, speed 7, pierce 3,
+  ghost 3. With 72 to 84 crates a map that is about 9 flame, 9 bomb, 5 speed,
+  2 pierce and 2 ghost hidden per round; not all are uncovered.
+- Tuned by simulation (`make -C tests balance`): at shield 5 per 100 crates the
+  median 4-player round ran into sudden death.
 
 ## Events
 `EV_SHIELD_HIT`: a shield broke. Sound `SND_SHIELD`, a short glassy break; the

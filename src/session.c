@@ -236,11 +236,6 @@ void Session_Changed(void)
     SendLobby();
 }
 
-typedef struct {
-    unsigned long ip;
-    unsigned char localIdx, kind, colour, cls;
-} Seat;
-
 /* What a START says besides the seats and the scores. */
 typedef struct {
     unsigned short round;
@@ -376,7 +371,22 @@ void Session_EndRound(int winner)
          gC->matchRound >= gC->mBestOf + 4 || ActorsStaying() < 2);
     gC->resultRef = gC->refIdx;
     EnterResult();
+    /* A machine that had not yet seen the last referee go ignored what I
+     * gave since: settle the powers before the round closes. */
+    Session_SendSync(0);
     SendEnd(0);
+}
+
+/* A new round: five seconds of silence count from here, as for the referee.
+ * Otherwise a run of lost LOBBYs before START drops a live member at once. */
+static void FreshenMembers(void)
+{
+    int i;
+
+    for (i = 0; i < gC->nOrder; i++) {
+        Peer *p = FindPeer(gC->order[i]);
+        if (p) p->lastHeard = gC->now;
+    }
 }
 
 /* Take over a round: from a START, mine or the referee's. */
@@ -425,6 +435,7 @@ static void ApplyStart(const unsigned char *m)
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
     gC->refHeard = gC->now;
+    FreshenMembers();
     gC->countAt = 0;
     gC->countShown = 0;
     Round_Setup();
@@ -525,17 +536,19 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
     r.seed = Random() ^ ((unsigned long)gC->now << 12);
     PutStart(m, s, &r);
     Session_Send(0, MSG_START, m, START_LEN);
+    gC->startedBy = gC->myIp;
     ApplyStart(m);
 }
 
-static int ReadyInLobby(const Peer *p)
+static int LobbyPeer(const Peer *p)
 {
     return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
-           p->phase == PHASE_LOBBY && p->ready;
+           p->phase == PHASE_LOBBY;
 }
 
-/* Everyone who is ready, me included, in address order. */
-static void SeatReady(Seat *s)
+/* The machines in the lobby, me included, in address order: all of them,
+ * or only those that are ready. */
+static void SeatLobby(Seat *s, int readyOnly)
 {
     unsigned long last = 0, best;
     Peer *p;
@@ -547,7 +560,7 @@ static void SeatReady(Seat *s)
         if (gC->myIp > last) best = gC->myIp;
         for (i = 0; i < MAX_PEERS; i++) {
             Peer *q = &gC->peers[i];
-            if (ReadyInLobby(q) && q->ip > last &&
+            if (LobbyPeer(q) && (q->ready || !readyOnly) && q->ip > last &&
                 (best == 0 || q->ip < best)) {
                 best = q->ip;
                 p = q;
@@ -563,12 +576,11 @@ static void SeatReady(Seat *s)
 }
 
 /* The bots asked for, and enough for a match of two. */
-static void SeatBots(Seat *s)
+static void SeatBots(Seat *s, int bots)
 {
-    int i, bots, humans;
+    int i, humans;
 
     humans = Seated(s, 1 << KIND_HUMAN);
-    bots = gC->bots;
     if (humans + bots < 2) bots = 2 - humans;
     for (i = 0; i < MAX_PLAYERS && bots > 0; i++) {
         if (s[i].kind == KIND_NONE) {
@@ -585,8 +597,8 @@ static void StartMatch(void)
     Seat s[MAX_PLAYERS];
 
     memset(s, 0, sizeof(s));
-    SeatReady(s);
-    SeatBots(s);
+    SeatLobby(s, 1);
+    SeatBots(s, gC->bots);
     memset(gC->scores, 0, sizeof(gC->scores));
     SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel);
 }
@@ -768,6 +780,14 @@ static int JoinStart(unsigned short round, int mine)
     return mine || gC->ready;
 }
 
+/* Two machines, each believing it led, started a match at once (one had
+ * missed the other's LOBBYs): everyone takes the lower address's. */
+static int BetterStart(unsigned long ip, unsigned short round, int mine)
+{
+    return mine && gC->phase == PHASE_WAIT && gC->matchRound == 1 &&
+           ip < gC->startedBy && (short)(round - gC->round) >= 0;
+}
+
 static void OnStart(unsigned long ip, const unsigned char *m)
 {
     unsigned short round;
@@ -776,13 +796,14 @@ static void OnStart(unsigned long ip, const unsigned char *m)
     if (!ValidStart(m)) return;
     round = NetWire_GetU16(m + 1);
     mine = SeatsMe(m);
-    if (InMatch()) {
+    if (!InMatch()) {
+        if (!JoinStart(round, mine)) return;
+    } else if (!BetterStart(ip, round, mine)) {
         if ((short)(round - gC->round) <= 0 || !FromReferee(ip)) return;
         /* FromReferee may have dropped a stale watch */
         if (!InMatch()) return;
-    } else if (!JoinStart(round, mine)) {
-        return;
     }
+    gC->startedBy = ip;
     ApplyStart(m);
 }
 
@@ -1048,12 +1069,6 @@ void Session_PeerDown(unsigned long ip)
 
 /* ---- Lobby ---- */
 
-static int LobbyPeer(const Peer *p)
-{
-    return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
-           p->phase == PHASE_LOBBY;
-}
-
 const Peer *Session_LeaderPeer(void)
 {
     const Peer *lead = 0;
@@ -1071,6 +1086,15 @@ int Session_Leader(void)
     return Session_LeaderPeer() == 0;
 }
 
+void Session_LobbySeats(Seat *s)
+{
+    const Peer *lead = Session_LeaderPeer();
+
+    memset(s, 0, MAX_PLAYERS * sizeof(*s));
+    SeatLobby(s, 0);
+    SeatBots(s, lead ? lead->bots : gC->bots);
+}
+
 int Session_MatchElsewhere(void)
 {
     int i;
@@ -1083,6 +1107,27 @@ int Session_MatchElsewhere(void)
             return 1;
     }
     return 0;
+}
+
+void Session_NetStarted(int ok, long now)
+{
+    gC->netPending = (unsigned char)!ok;
+    gC->netRetryAt = now + NET_RETRY_TICKS;
+}
+
+/* Trying again drops every stream, so never under a match, nor while some
+ * machine is connected to us. */
+int Session_NetRetryDue(long now)
+{
+    int i;
+
+    if (!gC->netPending || gC->phase >= PHASE_WAIT ||
+        now - gC->netRetryAt < 0)
+        return 0;
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used) return 0;
+    }
+    return 1;
 }
 
 int Session_OtherVersion(void)
@@ -1319,7 +1364,9 @@ static void RefereeUpkeep(void)
 void Session_Tick(long now, short dt)
 {
     gC->now = now;
-    if (now - gC->lastLobby >= LOBBY_SEND_TICKS) SendLobby();
+    if (now - gC->lastLobby >=
+        (InMatch() ? MATCH_BEAT_TICKS : LOBBY_SEND_TICKS))
+        SendLobby();
     Liveness();
     if (Stalled()) Session_LeaveMatch();
 
