@@ -23,17 +23,11 @@
 #define TILE_SIZE_LARGE 32
 #define TILE_SIZE_SMALL 16
 
-#define PLAY_WIDTH_LARGE  (GRID_COLS * TILE_SIZE_LARGE)  /* 480 */
-#define PLAY_HEIGHT_LARGE (GRID_ROWS * TILE_SIZE_LARGE)  /* 416 */
-#define PLAY_WIDTH_SMALL  (GRID_COLS * TILE_SIZE_SMALL)  /* 240 */
-#define PLAY_HEIGHT_SMALL (GRID_ROWS * TILE_SIZE_SMALL)  /* 208 */
 
 /* ---- Tile Types ---- */
 #define TILE_FLOOR      0
 #define TILE_WALL       1
 #define TILE_BLOCK      2
-#define TILE_SPAWN      3
-#define TILE_BOMB       4
 
 /* ---- Directions ---- */
 #define DIR_NONE        0
@@ -48,7 +42,6 @@
 
 /* ---- Player / Bomb Limits ---- */
 #define MAX_PLAYERS     4
-#define PLAYER_NAME_MAX 31  /* max chars in player name (matches PT_NAME_MAX) */
 #define MAX_BOMBS       32  /* bomb id = slot * 8 + n */
 
 /* ---- Tile grid ---- */

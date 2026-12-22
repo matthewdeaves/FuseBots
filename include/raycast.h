@@ -70,21 +70,4 @@ short Blast_Plan(short originCol, short originRow, short range,
                  short mapCols, short mapRows, const unsigned char *tiles,
                  BlastCell *cells, BlastCell *blocks, short *numBlocksOut);
 
-/*
- * Blast_CellHitsBox -- Does tile (col,row), tileSize square, overlap the box
- * [left,right) x [top,bottom)? Strict AABB: touching edges do not overlap.
- */
-int Blast_CellHitsBox(short col, short row, short tileSize,
-                      short left, short top, short right, short bottom);
-
-/* Same test as an expression macro, for the per-frame explosion loop on the
- * 68k where 008 FR-002 deliberately avoids a call per cell. Arguments are
- * evaluated more than once: pass plain variables. Blast_CellHitsBox is a thin
- * wrapper over this, so the host tests cover the macro. */
-#define BLAST_CELL_HITS_BOX(col, row, ts, left, top, right, bottom) \
-    (!((right) <= (short)((col) * (ts)) || \
-       (left)  >= (short)((short)((col) * (ts)) + (ts)) || \
-       (bottom) <= (short)((row) * (ts)) || \
-       (top)   >= (short)((short)((row) * (ts)) + (ts))))
-
 #endif /* RAYCAST_H */
