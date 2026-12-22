@@ -14,6 +14,8 @@
  *                   drawn and the match won;
  *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
  *                   so that the dance, iris and card can be followed;
+ *                   shield: as game, with shields, pierce and ghost held;
+ *                   break: the same, and player 1's shield breaks at frame 20;
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
  *   BT_PEERS        0..3 pretend machines in the lobby and the match
@@ -56,6 +58,7 @@ static void StageHud(void)
         h.slot[i].bombs = (short)(1 + i);
         h.slot[i].range = (short)(2 + i);
         h.slot[i].speed = (short)(i & 3);
+        h.slot[i].marks = (short)(i == 3 ? 7 : (1 << i) & 7);
         SDL_strlcpy(h.slot[i].name, kName[i], sizeof(h.slot[i].name));
     }
     Renderer_DrawHud(&h);
@@ -73,7 +76,8 @@ static void DrawStage(void)
     Renderer_BeginSpriteDraw();
 
     for (i = 0; i < ART_POWER_TYPES; i++) {
-        Renderer_DrawPowerup((short)(5 + 2 * i), 7, i, 0);
+        /* either side of the blast */
+        Renderer_DrawPowerup((short)(1 + 2 * i + (i < 3 ? 0 : 2)), 7, i, 0);
     }
     for (i = 0; i < ART_BOMB_FRAMES; i++) {
         Renderer_DrawBombFrame((short)(1 + i), 3, i);
@@ -102,6 +106,13 @@ static void DrawStage(void)
     Renderer_DrawActor(1, (short)(5 * ts), ts, ART_POSE_WALK(DIR_UP, 1));
     Renderer_DrawActor(2, (short)(7 * ts), ts, ART_POSE_IDLE + 2);
     Renderer_DrawActor(3, (short)(9 * ts), ts, ART_POSE_SPAWN + 1);
+    /* a shield held, one cracking and one gone to pieces */
+    Renderer_DrawActor(0, (short)(3 * ts), (short)(5 * ts), ART_POSE_IDLE);
+    Renderer_DrawShield((short)(3 * ts), (short)(5 * ts), ART_SHIELD_LOOP);
+    Renderer_DrawActor(1, (short)(11 * ts), (short)(5 * ts), ART_POSE_IDLE);
+    Renderer_DrawShield((short)(11 * ts), (short)(5 * ts), ART_SHIELD_BREAK);
+    Renderer_DrawShield((short)(13 * ts), (short)(5 * ts),
+                        ART_SHIELD_BREAK + 2);
 
     /* every effect, early and late */
     for (i = 0; i < ART_FX_KINDS; i++) {
@@ -251,6 +262,24 @@ static void Stage(const char *screen, int frame, int frames)
     done = 1;
 }
 
+/* Hand out the newer power-ups once the round is on, and break a shield. */
+static void StageShield(const char *screen, int frame)
+{
+    static int given = 0;
+    int i;
+
+    if (!Is(screen, " shield break ") || gC->phase != PHASE_PLAY) return;
+    if (!given) {
+        given = 1;
+        for (i = 0; i < MAX_PLAYERS; i++)
+            gC->a[i].shields = (unsigned char)(gC->a[i].broken + 1);
+        gC->a[0].pierce = 1;
+        gC->a[1].ghost = 1;
+    }
+    if (strcmp(screen, "break") == 0 && frame == 20)
+        Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
+}
+
 /* The set pieces, drawn straight: no session behind them. */
 static int Still(const char *path, const char *screen, int frames, int *done)
 {
@@ -308,6 +337,7 @@ static int Live(const char *path, const char *screen, int frames, int *done)
         return TRUE;
     }
     Stage(screen, frame, frames);
+    StageShield(screen, frame);
     if (entered) last = Due(path, screen, ++frame, frames);
     Screens_Draw();
     *done = last;

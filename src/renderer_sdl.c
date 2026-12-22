@@ -26,7 +26,7 @@
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
-    SHEET_ICONS, SHEET_FX, SHEET_COUNT
+    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_COUNT
 };
 
 typedef struct {
@@ -47,7 +47,8 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_KINDS, 64, 64, NULL, NULL, NULL, 0, 0 }
+    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_KINDS, 64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -60,7 +61,8 @@ static Picture gPic[ART_PICS] = {
     { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL }
 };
 
-typedef struct { short colour, x, y, pose; } QueuedActor;
+/* pose or shield -1: none of that to draw */
+typedef struct { short colour, x, y, pose, shield; } QueuedActor;
 
 static SDL_Window   *gWindow;
 static SDL_Renderer *gSDL;
@@ -964,7 +966,36 @@ static void ShapeActor(int x, int y, int pose, const SDL_Color *body,
     }
 }
 
-static void PaintActor(const QueuedActor *a)
+/* Without art: a ring of dots, flying apart as it breaks. */
+static void ShieldShape(int x, int y, int ts, int frame)
+{
+    static const signed char kRing[12][2] = {
+        { 0, -16 }, { 8, -14 }, { 14, -8 }, { 16, 0 }, { 14, 8 }, { 8, 14 },
+        { 0, 16 }, { -8, 14 }, { -14, 8 }, { -16, 0 }, { -14, -8 }, { -8, -14 }
+    };
+    int out = frame < ART_SHIELD_BREAK ? 32
+                                       : 32 + (frame - ART_SHIELD_BREAK) * 6;
+    int i, size = ts / 12 + 1;
+
+    for (i = 0; i < 12; i++) {
+        int lit = frame < ART_SHIELD_BREAK && i == (frame * 2) % 12;
+
+        Fill(x + ts / 2 + kRing[i][0] * ts * out / 1024 - size / 2,
+             y + ts / 4 + kRing[i][1] * ts * out * 5 / 4096 - size / 2,
+             size, size, lit ? 255 : 120, lit ? 255 : 220, 255, 255);
+    }
+}
+
+static void PaintShield(const QueuedActor *a)
+{
+    int ts = gGame.tileSize;
+
+    if (!Blit(SHEET_SHIELD, a->shield, 0, a->x, a->y - ts / 2,
+              ts, ts * 3 / 2))
+        ShieldShape(a->x, a->y, ts, a->shield);
+}
+
+static void PaintBody(const QueuedActor *a)
 {
     int ts = gGame.tileSize;
     SDL_Color body = kBodyColour[a->colour & 3];
@@ -977,6 +1008,12 @@ static void PaintActor(const QueuedActor *a)
         return;
     }
     ShapeActor(a->x, a->y, a->pose, &body, &dark, &skin);
+}
+
+static void PaintActor(const QueuedActor *a)
+{
+    if (a->pose >= 0) PaintBody(a);
+    if (a->shield >= 0) PaintShield(a);
 }
 
 static void FlushActors(void)
@@ -1013,7 +1050,29 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
     a.x = pixelX;
     a.y = pixelY;
     a.pose = (pose >= 0 && pose < ART_POSES) ? pose : 0;
+    a.shield = -1;
     Shadow(a.x + ts / 2, a.y + ts * 7 / 8, ts * 7 / 8, ts * 3 / 8);
+    if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
+    else PaintActor(&a);
+}
+
+/* Goes with the actor just queued, so that it sorts with it; a player who
+ * is blinking has none, and the bubble queues on its own. */
+void Renderer_DrawShield(short pixelX, short pixelY, short frame)
+{
+    QueuedActor a;
+
+    if (gSDL == NULL || frame < 0 || frame >= ART_SHIELD_FRAMES) return;
+    if (gSpriteBracket && gQueued > 0 && gQueue[gQueued - 1].x == pixelX &&
+        gQueue[gQueued - 1].y == pixelY && gQueue[gQueued - 1].shield < 0) {
+        gQueue[gQueued - 1].shield = frame;
+        return;
+    }
+    a.colour = 0;
+    a.x = pixelX;
+    a.y = pixelY;
+    a.pose = -1;
+    a.shield = frame;
     if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
     else PaintActor(&a);
 }
@@ -1161,32 +1220,62 @@ void Renderer_DrawExplosion(short col, short row)
     Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
 }
 
+/* The mark on a pickup when there is no art: a different shape for each. */
+static void PowerupMark(int x, int y, int size, short type)
+{
+    SDL_Color white = { 255, 255, 255, 255 };
+    SDL_Color dark = { 24, 24, 32, 255 };
+    int mid = x + size / 2, row = y + size / 2;
+
+    switch (type) {
+    case ART_POWER_FLAME:
+        Disc(mid, row, size / 6, &white);
+        break;
+    case ART_POWER_BOMB:
+        Fill(x + size * 3 / 10, y + size * 9 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+        Fill(x + size * 9 / 20, y + size * 3 / 10, size / 10, size * 2 / 5,
+             255, 255, 255, 255);
+        break;
+    case ART_POWER_SPEED:
+        Fill(x + size * 3 / 10, y + size * 7 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+        Fill(x + size * 3 / 10, y + size * 11 / 20, size * 2 / 5, size / 10,
+             255, 255, 255, 255);
+        break;
+    case ART_POWER_SHIELD:
+        Disc(mid, row, size / 4, &white);
+        Disc(mid, row, size / 7, &dark);
+        break;
+    case ART_POWER_PIERCE:
+        Fill(x + size / 5, y + size * 9 / 20, size * 3 / 5, size / 10,
+             255, 255, 255, 255);
+        Disc(x + size * 7 / 10, row, size / 8, &white);
+        break;
+    default:        /* ghost */
+        Disc(mid, row - size / 16, size / 4, &white);
+        Fill(mid - size / 4, row - size / 16, size / 2, size / 4,
+             255, 255, 255, 255);
+        Disc(mid - size / 10, row - size / 12, size / 16, &dark);
+        Disc(mid + size / 10, row - size / 12, size / 16, &dark);
+        break;
+    }
+}
+
 /* A powerup picture of any size, also used by the panel. */
 static void PowerupAt(int x, int y, int size, short type, short frame)
 {
     static const SDL_Color kType[ART_POWER_TYPES] = {
-        { 240, 96, 40, 255 }, { 48, 48, 64, 255 }, { 60, 180, 240, 255 }
+        { 240, 96, 40, 255 }, { 48, 48, 64, 255 }, { 60, 180, 240, 255 },
+        { 40, 160, 150, 255 }, { 190, 70, 190, 255 }, { 110, 110, 160, 255 }
     };
-    SDL_Color white = { 255, 255, 255, 255 };
 
     if (Blit(SHEET_POWERUPS, type, frame, x, y, size, size)) return;
     Fill(x + size / 10, y + size / 10, size * 8 / 10, size * 8 / 10,
          255, 255, 255, 255);
     Fill(x + size / 6, y + size / 6, size * 2 / 3, size * 2 / 3,
          kType[type].r, kType[type].g, kType[type].b, 255);
-    if (type == ART_POWER_FLAME) {
-        Disc(x + size / 2, y + size / 2, size / 6, &white);
-    } else if (type == ART_POWER_BOMB) {
-        Fill(x + size * 3 / 10, y + size * 9 / 20, size * 2 / 5, size / 10,
-             255, 255, 255, 255);
-        Fill(x + size * 9 / 20, y + size * 3 / 10, size / 10, size * 2 / 5,
-             255, 255, 255, 255);
-    } else {
-        Fill(x + size * 3 / 10, y + size * 7 / 20, size * 2 / 5, size / 10,
-             255, 255, 255, 255);
-        Fill(x + size * 3 / 10, y + size * 11 / 20, size * 2 / 5, size / 10,
-             255, 255, 255, 255);
-    }
+    PowerupMark(x, y, size, type);
 }
 
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
@@ -1233,6 +1322,7 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
 
     if (gSDL == NULL || kind < 0 || kind >= ART_FX_KINDS ||
         frame < 0 || frame >= ART_FX_FRAMES) return;
+    FlushActors();      /* an effect drawn after the players lies over them */
     if (Blit(SHEET_FX, frame, kind, pixelX, pixelY, ts, ts)) return;
     size = ts * (ART_FX_FRAMES - frame) / 40 + 1;
     for (i = 0; i < 4; i++) {
@@ -1445,6 +1535,22 @@ static void Num(char *out, const char *prefix, int v)
     SDL_snprintf(out, 24, "%s%d", prefix, v);
 }
 
+/* Shield, pierce and ghost under the player's face: lit when held. */
+static void PanelMarks(int x, int y, short marks)
+{
+    static const short kBit[3] = {
+        HUD_MARK_SHIELD, HUD_MARK_PIERCE, HUD_MARK_GHOST
+    };
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        int mx = x + i * 27;
+
+        PowerupAt(mx, y, 26, (short)(ART_POWER_SHIELD + i), 0);
+        if (!(marks & kBit[i])) Fill(mx, y, 26, 26, 24, 30, 52, 205);
+    }
+}
+
 static void PaintPanel(void)
 {
     int x = gGame.playWidth, w = gGame.winWidth - gGame.playWidth;
@@ -1497,6 +1603,7 @@ static void PaintPanel(void)
         Renderer_DrawText((short)(cx + 122), (short)(y + 48), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         if (s->isBot) IconAt(cx + 168, y + 50, 36, ART_ICON_BOT);
+        PanelMarks(cx, y + 74, s->marks);
         if (!s->alive) {
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);

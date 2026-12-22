@@ -65,6 +65,14 @@ enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO,
 void Anim_Count(int count);
 int Anim_Banner(short *lift);
 
+/* ---- Shields ---- */
+
+/* The ART_SHIELD_* frame to draw over a slot's player, or -1: the bubble
+ * loops while the shield is held, then shatters once. */
+int Anim_ShieldFrame(const Core *c, int slot);
+/* 1 on the frames a player, safe after a break, is left undrawn. */
+int Anim_Blink(const Core *c, int slot);
+
 /* ---- Transitions ---- */
 
 enum { ANIM_IRIS_NONE = 0, ANIM_IRIS_AT, ANIM_IRIS_CENTRE };

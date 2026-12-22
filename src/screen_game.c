@@ -103,6 +103,14 @@ static void DrawEffects(int under)
     }
 }
 
+/* What the panel marks as held. */
+static short Marks(int slot)
+{
+    return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
+                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
+                   (Round_HasGhost(slot) ? HUD_MARK_GHOST : 0));
+}
+
 static void UpdateHud(void)
 {
     HudState h;
@@ -122,6 +130,7 @@ static void UpdateHud(void)
         s->bombs = a->bombsMax;
         s->range = a->range;
         s->speed = a->speed;
+        s->marks = Marks(i);
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
@@ -231,7 +240,11 @@ static void DrawPlayers(void)
     }
     for (i = 0; i < n; i++) {
         const Sprite *s = &gSprite[order[i]];
-        Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
+        int shield = Anim_ShieldFrame(gC, order[i]);
+
+        if (!Anim_Blink(gC, order[i]))
+            Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
+        if (shield >= 0) Renderer_DrawShield(s->px, s->py, (short)shield);
     }
 }
 

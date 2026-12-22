@@ -28,6 +28,10 @@
 #define FX_LIFE         (ART_FX_FRAMES * FX_STEP)
 #define LIFT_TICKS      24
 #define SHAKE_TICKS     14
+#define SHIELD_STEP     8       /* ticks per frame of the bubble */
+#define BREAK_STEP      5
+#define BREAK_TICKS     (ART_SHIELD_BREAK_FRAMES * BREAK_STEP)
+#define BLINK_TICKS     10      /* three flashes a second at most */
 #define IRIS_TICKS      32
 #define CLOSE_TICKS_A   24      /* the iris closing before the card */
 #define GO_TICKS        40
@@ -46,7 +50,8 @@ typedef struct {
     short walked;               /* units into the stride */
     short sinceDust;
     short lift[3];              /* ticks left of each HUD bounce */
-    unsigned char bombs, range, speed, moved;
+    short breakT;               /* ticks left of a shield shattering */
+    unsigned char bombs, range, speed, moved, broken;
 } Track;
 
 static struct {
@@ -192,6 +197,7 @@ static void Snapshot(const Core *c)
         p->bombs = a->bombsMax;
         p->range = a->range;
         p->speed = a->speed;
+        p->broken = a->broken;
     }
 }
 
@@ -218,6 +224,13 @@ static void NewRound(const Core *c)
             g.iy = (short)(c->a[i].y + UNIT / 2);
         }
     }
+}
+
+static void TrackShield(const Actor *a, Track *p, short dt)
+{
+    p->breakT = (short)(p->breakT > dt ? p->breakT - dt : 0);
+    if (a->broken > p->broken) p->breakT = BREAK_TICKS;
+    p->broken = a->broken;
 }
 
 static void TrackPlayer(const Core *c, int i, short dt)
@@ -351,7 +364,10 @@ void Anim_Tick(const Core *c, short dt)
     g.phase = c->phase;
     g.closeLeft = TICKS_MAX;
 
-    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        TrackPlayer(c, i, dt);
+        TrackShield(&c->a[i], &g.p[i], dt);
+    }
     TrackField(c);
 
     card = c->phase == PHASE_MATCH ||
@@ -415,6 +431,29 @@ int Anim_PlayerPose(const Core *c, int slot)
     }
     if (p->still >= IDLE_AFTER) return Idle(slot, p->still - IDLE_AFTER);
     return ART_POSE_STAND(a->facing);
+}
+
+int Anim_ShieldFrame(const Core *c, int slot)
+{
+    const Actor *a;
+
+    if (slot < 0 || slot >= MAX_PLAYERS) return -1;
+    a = &c->a[slot];
+    if (a->kind == KIND_NONE || a->left || !a->alive) return -1;
+    if (g.p[slot].breakT > 0)
+        return ART_SHIELD_BREAK +
+               (BREAK_TICKS - g.p[slot].breakT) / BREAK_STEP;
+    if (a->shields <= a->broken) return -1;
+    /* players side by side glint out of step */
+    return ART_SHIELD_LOOP +
+           (g.loop / SHIELD_STEP + slot * 2) % ART_SHIELD_LOOP_FRAMES;
+}
+
+int Anim_Blink(const Core *c, int slot)
+{
+    const Actor *a = &c->a[slot];
+
+    return a->alive && a->safeT > 0 && (((a->safeT - 1) / BLINK_TICKS) & 1);
 }
 
 int Anim_BombFrame(const CBomb *b)
