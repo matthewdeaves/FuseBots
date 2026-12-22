@@ -5,9 +5,8 @@ cast from the game's own sprites, and hard edges everywhere. The rectangle
 ART_TITLE_FREE_* of artdefs.h is left black for the menu.
 """
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageFilter, Image, ImageDraw, ImageFont
 
-import se_actors
 import se_art
 from common import A
 
@@ -191,19 +190,112 @@ def floor(img):
     return dither(img, light)
 
 
+BOT_W, BOT_H = 72, 120                 # the title's own robots, larger than any sprite
+
+
+def big_bot(c):
+    """One bomber for the title: white, with a few bold black shapes, so that it
+    reads at a glance on the black screen. (image, spark position)."""
+    k = 4
+    im = Image.new("L", (BOT_W * k, BOT_H * k), 0)
+    mask = Image.new("L", im.size, 0)
+    d, m = ImageDraw.Draw(im), ImageDraw.Draw(mask)
+
+    def q(v):
+        return [n * k for n in v]
+
+    def shape(kind, box, fill=255, line=3, r=0):
+        for draw, colour, edge in ((d, fill, 0), (m, 255, 255)):
+            if kind == "oval":
+                draw.ellipse(q(box), fill=colour, outline=edge, width=line * k)
+            elif kind == "box":
+                draw.rounded_rectangle(q(box), radius=r * k, fill=colour, outline=edge, width=line * k)
+            else:
+                pts = [(x * k, y * k) for x, y in box]
+                draw.polygon(pts, fill=colour)
+                if line:
+                    draw.line(pts + pts[:2], fill=edge, width=line * k, joint="curve")
+
+    def cord_(pts):
+        for width, colour in ((7, 255), (3, 0)):
+            d.line([(x * k, y * k) for x, y in pts], fill=colour, width=width * k, joint="curve")
+        m.line([(x * k, y * k) for x, y in pts], fill=255, width=7 * k, joint="curve")
+
+    # fuse first: the head stands in front of its foot
+    fuse = (((45, 44), (50, 28), (59, 19)), ((36, 46), (33, 30), (40, 19)),
+            ((40, 42), (44, 24), (55, 18)), ((38, 14), (48, 8), (57, 16)))[c]
+    if c != 3:
+        cord_(fuse)
+    for x in (14, 39):                          # feet
+        shape("box", (x, 106, x + 19, 119), r=6)
+    shape("box", (19, 82, 53, 111), r=9)        # body
+    shape("oval", (32, 92, 40, 100), 0)
+    for x in (7, 52):                           # hands
+        shape("oval", (x, 87, x + 13, 101))
+    if c == 0:                                  # Pip: egg head, antenna and ball
+        d.line(q((36, 42, 36, 18)), fill=255, width=5 * k)
+        m.line(q((36, 42, 36, 18)), fill=255, width=5 * k)
+        shape("oval", (28, 6, 44, 22))
+        shape("oval", (33, 11, 39, 17), 0)
+        shape("oval", (8, 36, 64, 88))
+    elif c == 1:                                # Rusty: square head, black-hearted ears
+        for flip in (False, True):
+            def ear(pts, flip=flip):
+                return [(72 - x, y) if flip else (x, y) for x, y in pts]
+            shape("poly", ear(((9, 54), (11, 16), (33, 44))))
+            shape("poly", ear(((14, 44), (15, 27), (25, 42))), 0, 0)
+        shape("box", (9, 40, 63, 87), r=7)
+    elif c == 2:                                # Bolt: drum head, black cap and cups
+        shape("box", (11, 42, 61, 87), r=17)
+        shape("box", (20, 34, 52, 47), 0, 3, r=4)
+        d.rounded_rectangle(q((20, 34, 52, 47)), radius=4 * k, outline=255, width=2 * k)
+        for x in (1, 57):
+            shape("box", (x, 53, x + 14, 77), r=6)
+            shape("box", (x + 4, 58, x + 10, 72), 0, 0, r=3)
+    else:                                       # Zig: cone hat with two broad bands
+        shape("oval", (11, 46, 61, 88))
+        cone = ((12, 57), (36, 8), (60, 57))
+        shape("poly", cone)
+        for y0, y1 in ((24, 33), (43, 52)):
+            a, b = (y0 - 8) * 24 / 49.0, (y1 - 8) * 24 / 49.0
+            shape("poly", ((36 - a, y0), (36 + a, y0), (36 + b, y1), (36 - b, y1)), 0, 0)
+        shape("oval", (29, 2, 43, 16))
+        cord_(((52, 45), (62, 34), (60, 22)))
+        fuse = ((60, 22), (60, 22))
+
+    shape("box", (16, 56, 56, 80), 0, 0, r=10)  # visor
+    for x in (24, 40):
+        if c in (0, 2):                         # open eyes, with a glint
+            d.ellipse(q((x, 61, x + 8, 74)), fill=255)
+            d.ellipse(q((x + 4, 63, x + 7, 67)), fill=0)
+        else:                                   # happy ones
+            d.line(q((x - 1, 71, x + 4, 63, x + 9, 71)), fill=255, width=4 * k, joint="curve")
+
+    def down(v):
+        return v.resize((BOT_W, BOT_H), Image.BOX).point(lambda p: 255 if p >= 128 else 0)
+
+    ink, solid = down(im), down(mask)
+    out = Image.merge("RGBA", (ink, ink, ink, solid))
+    return out, fuse[-1]
+
+
 def title(size):
     w, h = size
     img = Image.new("RGBA", size, BK)
     stars(ImageDraw.Draw(img), w, h, 12, 150)
     img = floor(logo(img))
     d = ImageDraw.Draw(img)
-    down = 7                                      # standing, facing down
-    cast = ((1, 6, 182, down), (0, 74, 196, A["ART_POSE_WIN"] + 1),
-            (2, 366, 196, down), (3, 434, 182, A["ART_POSE_WIN"] + 3))
-    for colour, x, y, pose in cast:
-        d.ellipse([x + 8, y + 96, x + 64, y + 111], fill=BK)     # their shadows
-    for colour, x, y, pose in cast:
-        paste(img, scale3(se_actors.pose_image(colour, pose)), x, y)
+    ground = 305                                  # one ground line for all four
+    cast = ((1, 3), (0, 76), (2, 364), (3, 437))
+    for colour, x in cast:
+        d.ellipse([x + 6, ground - 8, x + 66, ground + 4], fill=BK)     # their shadows
+    for colour, x in cast:
+        bot, (sx, sy) = big_bot(colour)
+        top = ground - BOT_H
+        rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))     # a black gap to the floor
+        img.paste(Image.new("RGBA", bot.size, BK), (x, top), rim)
+        img.alpha_composite(bot, (x, top))
+        sparkle(ImageDraw.Draw(img), x + int(sx), top + int(sy), 13)
     return img
 
 
