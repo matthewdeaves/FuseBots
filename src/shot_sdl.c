@@ -17,6 +17,8 @@
  *                   shields: as game, all four shielded, pierce and ghost
  *                   held; player 4's shield breaks at frame 4 (it is blinking
  *                   after) and player 1's at frame 20 (breaking);
+ *                   burn: as game, pickups opened at frame 2 and burnt at
+ *                   frame 10;
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
  *   BT_PEERS        0..3 pretend machines in the lobby and the match
@@ -282,6 +284,32 @@ static void StageShield(const char *screen, int frame)
     if (frame == 20) Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
 }
 
+/* Pickups a blast destroys: opened up, then burnt with flame on them. */
+static void StageBurn(const char *screen, int frame)
+{
+    int col, row, n = 0;
+
+    if (strcmp(screen, "burn") != 0 || gC->phase != PHASE_PLAY) return;
+    if (frame != 2 && frame != 10) return;
+    for (row = 5; row < MAP_ROWS - 1 && n < 4; row++) {
+        for (col = 3; col < MAP_COLS - 1 && n < 4; col += 2) {
+            if (gC->map.tiles[row][col] == TILE_WALL) continue;
+            if (frame == 2) {
+                if (gC->map.tiles[row][col] != TILE_BLOCK) continue;
+                gC->map.tiles[row][col] = TILE_FLOOR;
+                if (Round_Powerup(col, row) == PW_NONE) continue;
+                Renderer_RequestRebuildBackground();
+            } else {
+                if (Round_Powerup(col, row) == PW_NONE) continue;
+                gC->flameT[row][col] = FLAME_TICKS;
+                gC->lit = 1;
+                Round_Burn(col, row);
+            }
+            n++;
+        }
+    }
+}
+
 /* The set pieces, drawn straight: no session behind them. */
 static int Still(const char *path, const char *screen, int frames, int *done)
 {
@@ -340,6 +368,7 @@ static int Live(const char *path, const char *screen, int frames, int *done)
     }
     Stage(screen, frame, frames);
     StageShield(screen, frame);
+    StageBurn(screen, frame);
     if (entered) last = Due(path, screen, ++frame, frames);
     Screens_Draw();
     *done = last;

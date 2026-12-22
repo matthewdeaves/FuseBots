@@ -547,6 +547,28 @@ static void TextureLimits(const SDL_RendererInfo *info)
         gMaxW = gMaxH = SDL_atoi(stand);
 }
 
+/* The game opens full screen; BT_WINDOW=off and captures open a window. */
+static Uint32 WindowFlags(void)
+{
+    const char *size = SDL_getenv("BT_WINDOW");
+    Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
+                   SDL_WINDOW_ALLOW_HIGHDPI;
+
+    if (SDL_getenv("BT_SCREENSHOT") == NULL &&
+        (size == NULL || SDL_strcmp(size, "off") != 0)) {
+        flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    }
+    return flags;
+}
+
+/* No pointer over a full-screen game. */
+static void PointerForWindow(void)
+{
+    int full = (SDL_GetWindowFlags(gWindow) & SDL_WINDOW_FULLSCREEN) != 0;
+
+    SDL_ShowCursor(full ? SDL_DISABLE : SDL_ENABLE);
+}
+
 void Renderer_Init(void *window)
 {
     SDL_RendererInfo info;
@@ -566,8 +588,7 @@ void Renderer_Init(void *window)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     gWindow = SDL_CreateWindow("FuseBots", SDL_WINDOWPOS_CENTERED,
                                SDL_WINDOWPOS_CENTERED, cols * s, rows * s,
-                               SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE |
-                               SDL_WINDOW_ALLOW_HIGHDPI);
+                               WindowFlags());
     if (gWindow == NULL) {
         CLOG_ERR("SDL_CreateWindow failed: %s", SDL_GetError());
         return;
@@ -593,6 +614,7 @@ void Renderer_Init(void *window)
         CLOG_INFO("SDL renderer: %s, textures to %dx%d", info.name,
                   gMaxW, gMaxH);
     }
+    PointerForWindow();
     LoadArt();
     gShadowTex = MakeBlob(0, 0, 0, 170);
     gSpotTex = MakeBlob(255, 214, 130, 120);
