@@ -43,8 +43,8 @@ crumbling crates; sudden death; bots planning at the hardest level.
 | Build | Machine | Target in the busy scene |
 |---|---|---|
 | 68k MacTCP, SE | Mac SE, 8 MHz, 4 MB | 10 fps at worst, 15 typical |
-| PPC MacTCP | 6200, 6400 | 30 fps (the `FRAME_TICKS` rate) |
-| PPC Open Transport | Mac OS 8/9 | 30 fps |
+| PPC MacTCP | 6200, 6400 | 60 fps (the `FRAME_TICKS` cap) |
+| PPC Open Transport | Mac OS 8/9 | 60 fps |
 | OS X PowerPC | G4 10.4; G5 10.3, 10.4, 10.5 | display rate, spare CPU |
 | Modern Mac, Linux | | display rate, low CPU when idle |
 
@@ -81,3 +81,36 @@ The board is already flat byte arrays in one static `Core`. Look at:
 3. A read-only review per repo ranks hot spots against the timings.
 4. Fix the largest first, one change at a time, all gates green.
 5. Real Macs again; before and after figures go in this file.
+
+## Results, 22 December 2026
+
+Real machines, the `bench.c` self-test, average frames a second in the quiet
+scene and in the busy one.
+
+| Machine | Before | Now | Notes |
+|---|---|---|---|
+| Mac SE | 3.5 / 1.7 | 12.0 / 6.6 | slowest single frames 8.1 / 4.7 |
+| Power Mac 6400 | 29.5 / 26.6 | 50.6 / 38.9 | "before" was capped at 30 |
+| Performa 6200 | 27.2 / 20.6 | 40.6 / 25.0 | "before" was capped at 30 |
+
+The PowerPC figures predate the kick and the row masks. The targets above are
+not all met: the SE is near 15 in the quiet scene but under 10 in the busy one.
+
+What an SE frame costs now, in ms, quiet / busy:
+
+| Drawing, all | of it: restoring floor | sprites | side panel | to screen | Rules | of it: robots | Events |
+|---|---|---|---|---|---|---|---|
+| 46.1 / 96.4 | 8.8 / 22.1 | 6.0 / 23.0 | 4.8 / 7.3 | 7.8 / 15.3 | 30.5 / 42.6 | 15.0 / 21.1 | 4.4 / 8.1 |
+
+What paid off:
+
+- Changed tiles as one bit mask per row, and `Core.lit` for rows with flames.
+- Copying rows of the 1-bit field directly, with no CopyBits in play.
+- Asking for events twice a second in a round, or at once when a key waits:
+  every WaitNextEvent on an SE under MultiFinder gave away about 20 ms.
+- Fewer datagrams. MacTCP on the SE takes about 15 ms to receive one and 10 to
+  send one, whatever its size, so a slow Mac hears positions from the referee
+  only, five times a second, and few lobby messages.
+
+What did not: nothing is left above 10% in a sample of the SE's time. The two
+largest are the row copy and the sprite blit, both already in assembler.
