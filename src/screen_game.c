@@ -336,6 +336,16 @@ static void DrawCard(void)
                               ART_ICON_TROPHY);
         row = (short)(row + line);
     }
+    /* the winner, large, beside the table: on both sides for the match */
+    if (winner < MAX_PLAYERS) {
+        short bottom = (short)(top + line * n / 2 + ts * 3 / 2);
+
+        Renderer_DrawActorBig(gC->a[winner].colour, (short)(w / 12), bottom,
+                              now.dance, 3);
+        if (over)
+            Renderer_DrawActorBig(gC->a[winner].colour,
+                                  (short)(w - w / 12), bottom, now.dance, 3);
+    }
     Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
                           (short)(w * 2 / 3), (short)(small * 5 / 2));
     Renderer_DrawText((short)(w / 2), (short)(h - small * 3),

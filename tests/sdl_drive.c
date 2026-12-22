@@ -1,0 +1,397 @@
+/*
+ * sdl_drive.c -- drive the SDL build's window and input paths under a real X
+ * server: fullscreen, resizing, controllers coming and going, two players on
+ * one keyboard, focus loss. Keys are sent as X events, pads are SDL virtual
+ * joysticks. Built and run by tools/test-sdl.sh (needs SDL 2.0.14 or later
+ * and libX11; not part of the game).
+ */
+#define main Game_Main
+#include "../src/main_posix.c"
+#undef main
+
+#include "core.h"
+#include <SDL2/SDL_syswm.h>
+#include <X11/Xlib.h>
+#include <X11/keysym.h>
+#include <stdio.h>
+#include <string.h>
+
+static SDL_Window *gWin;
+static Display    *gDpy;
+static Window      gXWin;
+static int         gChecks, gFailed;
+static const char *gOut;
+
+#define CHECK(cond, what) Check((cond) != 0, what, __LINE__)
+
+static void Check(int ok, const char *what, int line)
+{
+    gChecks++;
+    if (!ok) {
+        gFailed++;
+        printf("FAIL line %d: %s\n", line, what);
+    }
+}
+
+/* One frame of the main loop. */
+static void Frame(void)
+{
+    SDL_Delay(1000 / 30);
+    PumpEvents();
+    Net_Poll();
+    Input_Poll();
+    gGame.deltaTicks = 2;
+    Screens_Update();
+    Screens_Draw();
+    Input_ConsumeFrame();
+}
+
+static void Frames(int n)
+{
+    while (n-- > 0) Frame();
+}
+
+static void Key(KeySym sym, int down)
+{
+    XEvent e;
+
+    memset(&e, 0, sizeof(e));
+    e.xkey.type = down ? KeyPress : KeyRelease;
+    e.xkey.display = gDpy;
+    e.xkey.window = gXWin;
+    e.xkey.root = DefaultRootWindow(gDpy);
+    e.xkey.same_screen = True;
+    e.xkey.time = SDL_GetTicks();
+    e.xkey.keycode = XKeysymToKeycode(gDpy, sym);
+    XSendEvent(gDpy, gXWin, True, down ? KeyPressMask : KeyReleaseMask, &e);
+    XSync(gDpy, False);
+}
+
+static void Tap(KeySym sym)
+{
+    Key(sym, 1);
+    Frames(2);
+    Key(sym, 0);
+    Frames(2);
+}
+
+static void Focus(int mine)
+{
+    XSetInputFocus(gDpy, mine ? gXWin : PointerRoot,
+                   mine ? RevertToParent : RevertToNone, CurrentTime);
+    XSync(gDpy, False);
+    Frames(4);
+}
+
+/* Read the intents as the game would, with the keys as they are now. */
+static void Intents(InputIntent *a, InputIntent *b)
+{
+    SDL_Delay(20);
+    PumpEvents();
+    Input_Poll();
+    Input_GetIntent(0, a);
+    Input_GetIntent(1, b);
+    Input_ConsumeFrame();
+}
+
+/* A capture of the next frame that the game draws by itself. */
+static int Capture(const char *name)
+{
+    char path[512];
+    FILE *f;
+
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, name);
+    remove(path);
+    Renderer_SaveScreenshot(path);
+    Screens_Draw();
+    f = fopen(path, "rb");
+    if (f != NULL) fclose(f);
+    return f != NULL;
+}
+
+/* Is the capture drawn at (x, y), given in hundredths of its size? */
+static int Lit(const char *name, int x, int y)
+{
+    char path[512];
+    SDL_Surface *s;
+    const Uint8 *p;
+    int lit = 0;
+
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, name);
+    s = SDL_LoadBMP(path);
+    if (s == NULL) return 0;
+    p = (const Uint8 *)s->pixels + (s->h * y / 100) * s->pitch +
+        (s->w * x / 100) * s->format->BytesPerPixel;
+    lit = p[0] + p[1] + p[2] > 30;
+    SDL_FreeSurface(s);
+    return lit;
+}
+
+static void Windows(void)
+{
+    int w, h, fw, fh;
+    Uint32 full = SDL_WINDOW_FULLSCREEN_DESKTOP;
+
+    SDL_GetWindowSize(gWin, &w, &h);
+    printf("window %dx%d\n", w, h);
+
+    /* a still menu draws nothing until something happens */
+    CHECK(!Capture("still"), "a still menu is not redrawn");
+    Renderer_SaveScreenshot("/dev/null");
+
+    SDL_SetWindowSize(gWin, 900, 700);
+    XSync(gDpy, False);
+    SDL_Delay(50);
+    PumpEvents();
+    CHECK(Capture("narrow"), "a resize redraws the menu");
+
+    SDL_SetWindowSize(gWin, 1500, 600);
+    XSync(gDpy, False);
+    SDL_Delay(50);
+    PumpEvents();
+    CHECK(Capture("wide"), "a second resize redraws the menu");
+    CHECK(Lit("wide", 50, 5) && Lit("wide", 50, 95) && !Lit("wide", 3, 50),
+          "a wide window: full height, bars at the sides");
+
+    Tap(XK_f);
+    SDL_GetWindowSize(gWin, &fw, &fh);
+    CHECK((SDL_GetWindowFlags(gWin) & full) == full, "F goes fullscreen");
+    printf("fullscreen %dx%d\n", fw, fh);
+    CHECK(fw == DisplayWidth(gDpy, 0) && fh == DisplayHeight(gDpy, 0),
+          "fullscreen covers the screen");
+    /* Xvfb has no window manager to grant the request: do its part, or the
+     * X window keeps its old size under a fullscreen SDL */
+    XMoveResizeWindow(gDpy, gXWin, 0, 0, fw, fh);
+    XSync(gDpy, False);
+    Frames(4);
+    Screens_Redraw();
+    CHECK(Capture("full"), "fullscreen picture");
+    CHECK(Lit("full", 50, 5) && Lit("full", 50, 95) && Lit("full", 6, 50) &&
+          Lit("full", 94, 50), "fullscreen: the picture fills the screen");
+    Tap(XK_f);
+    CHECK((SDL_GetWindowFlags(gWin) & full) == 0, "F comes back");
+    XMoveResizeWindow(gDpy, gXWin, 0, 0, 1500, 600);    /* as a WM would */
+    XSync(gDpy, False);
+    Frames(4);
+    SDL_GetWindowSize(gWin, &w, &h);
+    CHECK(w == 1500 && h == 600, "the old size is taken up again");
+    Screens_Redraw();
+    CHECK(Capture("back") && !Lit("back", 3, 50) && Lit("back", 50, 95),
+          "windowed picture after fullscreen");
+
+    Key(XK_Alt_L, 1);
+    Tap(XK_Return);
+    Key(XK_Alt_L, 0);
+    Frames(2);
+    CHECK((SDL_GetWindowFlags(gWin) & full) == full, "Alt-Return fullscreen");
+    CHECK(gGame.currentScreen == SCREEN_MENU, "Alt-Return is not Return");
+    Key(XK_Super_L, 1);
+    Tap(XK_Return);
+    Key(XK_Super_L, 0);
+    Frames(2);
+    CHECK((SDL_GetWindowFlags(gWin) & full) == 0, "Cmd-Return comes back");
+    CHECK(gGame.currentScreen == SCREEN_MENU, "Cmd-Return is not Return");
+}
+
+static SDL_Joystick *Plug(void)
+{
+    int i = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+                                      SDL_CONTROLLER_AXIS_MAX,
+                                      SDL_CONTROLLER_BUTTON_MAX, 0);
+
+    if (i < 0) {
+        printf("no virtual pad: %s\n", SDL_GetError());
+        return NULL;
+    }
+    return SDL_JoystickOpen(i);
+}
+
+static void Unplug(SDL_Joystick *j)
+{
+    SDL_JoystickID id = SDL_JoystickInstanceID(j);
+    int i;
+
+    SDL_JoystickClose(j);
+    for (i = 0; i < SDL_NumJoysticks(); i++) {
+        if (SDL_JoystickGetDeviceInstanceID(i) == id) {
+            SDL_JoystickDetachVirtual(i);
+            return;
+        }
+    }
+}
+
+static void Stick(SDL_Joystick *j, int x, int y)
+{
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTX, (Sint16)x);
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTY, (Sint16)y);
+}
+
+static void Pads(void)
+{
+    SDL_Joystick *one, *two;
+    InputIntent a, b;
+    int round;
+
+    Input_SetLocalPlayers(1);
+    for (round = 0; round < 3; round++) {
+        one = Plug();
+        if (one == NULL) { CHECK(0, "virtual pad"); return; }
+        Frames(3);
+        Stick(one, -32000, 0);
+        Intents(&a, &b);
+        CHECK(a.dx == -1 && a.dy == 0, "a plugged pad moves player 1");
+        Unplug(one);
+        Intents(&a, &b);
+        CHECK(a.dx == 0 && a.dy == 0, "a pulled pad lets go");
+        Frames(3);
+    }
+
+    one = Plug();
+    Frames(3);
+    Input_SetLocalPlayers(2);
+    Stick(one, 32000, 0);
+    Intents(&a, &b);
+    CHECK(a.dx == 0 && b.dx == 1, "with two players one pad is player 2's");
+    two = Plug();
+    Frames(3);
+    Stick(two, 0, 32000);
+    Intents(&a, &b);
+    CHECK(a.dx == 1 && b.dy == 1, "two pads go in order");
+    SDL_JoystickSetVirtualButton(two, SDL_CONTROLLER_BUTTON_A, 1);
+    Intents(&a, &b);
+    CHECK(!a.bomb && b.bomb, "a pad's A drops its player's bomb");
+    SDL_JoystickSetVirtualButton(two, SDL_CONTROLLER_BUTTON_A, 0);
+    Unplug(one);
+    Frames(3);
+    Intents(&a, &b);
+    CHECK(a.dx == 0 && b.dy == 1, "the pad left over is player 2's");
+    Unplug(two);
+    Frames(3);
+    Input_SetLocalPlayers(1);
+
+    /* the menu from a pad */
+    one = Plug();
+    Frames(3);
+    SDL_JoystickSetVirtualButton(one, SDL_CONTROLLER_BUTTON_A, 1);
+    Frames(2);
+    SDL_JoystickSetVirtualButton(one, SDL_CONTROLLER_BUTTON_A, 0);
+    Frames(20);
+    CHECK(gGame.currentScreen == SCREEN_LOBBY, "A chooses Play");
+    SDL_JoystickSetVirtualButton(one, SDL_CONTROLLER_BUTTON_BACK, 1);
+    Frames(2);
+    SDL_JoystickSetVirtualButton(one, SDL_CONTROLLER_BUTTON_BACK, 0);
+    Frames(20);
+    CHECK(gGame.currentScreen == SCREEN_MENU, "Back leaves the lobby");
+    Unplug(one);
+    Frames(3);
+}
+
+static void Keyboard(void)
+{
+    InputIntent a, b;
+    short x0, y0, x1, y1;
+    int i;
+
+    Input_SetLocalPlayers(2);
+    Key(XK_Right, 1);
+    Key(XK_a, 1);
+    Intents(&a, &b);
+    CHECK(a.dx == 1 && b.dx == -1, "arrows and WASD at once, apart");
+    Key(XK_space, 1);
+    Intents(&a, &b);
+    CHECK(a.bomb && !b.bomb, "Space is player 1's bomb");
+    Key(XK_space, 0);
+    Key(XK_Tab, 1);
+    Intents(&a, &b);
+    CHECK(!a.bomb && b.bomb, "Tab is player 2's bomb");
+    Key(XK_Tab, 0);
+
+    Focus(0);
+    Intents(&a, &b);
+    CHECK(a.dx == 0 && b.dx == 0, "losing focus lets go of the keys");
+    Focus(1);
+    Intents(&a, &b);
+    CHECK(a.dx == 0 && b.dx == 0, "a key held across focus stays let go");
+    Key(XK_Right, 0);
+    Key(XK_a, 0);
+    Intents(&a, &b);
+    Key(XK_a, 1);
+    Intents(&a, &b);
+    CHECK(b.dx == -1, "pressed again, it works");
+    Key(XK_a, 0);
+    Intents(&a, &b);
+
+    /* a real round with both at this keyboard */
+    Tap(XK_Return);
+    Frames(20);
+    CHECK(gGame.currentScreen == SCREEN_LOBBY, "Return chooses Play");
+    gC->nlocal = 2;
+    gC->bots = 0;
+    gC->ready = 1;
+    Session_Changed();
+    for (i = 0; i < 600 && gC->phase != PHASE_PLAY; i++) Frame();
+    CHECK(gC->phase == PHASE_PLAY, "the round starts");
+    if (gC->phase != PHASE_PLAY) return;
+    Screens_Redraw();
+    x0 = gC->a[0].x; y0 = gC->a[0].y;
+    x1 = gC->a[1].x; y1 = gC->a[1].y;
+    /* towards the middle, whichever corner each has */
+    Key(x0 < 7 * UNIT ? XK_Right : XK_Left, 1);
+    Key(x1 < 7 * UNIT ? XK_d : XK_a, 1);
+    Frames(12);
+    CHECK(gC->a[0].x != x0 && gC->a[0].y == y0, "player 1 walks");
+    CHECK(gC->a[1].x != x1 && gC->a[1].y == y1, "player 2 walks too");
+    CHECK((gC->a[0].x > x0) == (x0 < 7 * UNIT), "player 1 the right way");
+    CHECK((gC->a[1].x > x1) == (x1 < 7 * UNIT), "player 2 the right way");
+    CHECK(Capture("twoplayers"), "a picture of the two");
+    Key(XK_Right, 0); Key(XK_Left, 0); Key(XK_d, 0); Key(XK_a, 0);
+    Frames(2);
+}
+
+int main(int argc, char *argv[])
+{
+    SDL_SysWMinfo info;
+
+    gOut = argc > 1 ? argv[1] : ".";
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_EVENTS) != 0) {
+        printf("SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    gGame.tileSize = 64;
+    TileMap_Init();
+    gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
+    gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
+    gGame.winWidth = gGame.playWidth + ART_PANEL_TILES * gGame.tileSize;
+    gGame.winHeight = gGame.playHeight;
+    InitGameState();
+    Input_Init();
+    Renderer_Init(gGame.window);
+    Sound_Init();
+    Net_Init("BomberTalk");
+    Screens_Init();
+
+    gWin = SDL_GetWindowFromID(1);
+    SDL_VERSION(&info.version);
+    if (gWin == NULL || !SDL_GetWindowWMInfo(gWin, &info)) {
+        printf("no X window: %s\n", SDL_GetError());
+        return 1;
+    }
+    gDpy = info.info.x11.display;
+    gXWin = info.info.x11.window;
+    Focus(1);
+    Frames(100);
+    CHECK(gGame.currentScreen == SCREEN_MENU, "the menu after loading");
+
+    Windows();
+    Pads();
+    Keyboard();
+
+    printf("sdl_drive: %d checks, %d failed\n", gChecks, gFailed);
+    Net_Shutdown();
+    Sound_Shutdown();
+    Input_Shutdown();
+    Renderer_Shutdown();
+    SDL_Quit();
+    return gFailed != 0;
+}

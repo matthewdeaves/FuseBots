@@ -249,6 +249,9 @@ static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                      SDL_Surface *dst, int dx, int dy, int dw, int dh)
 {
     int x, y, i, j;
+    /* the colour sums reach sw * sh * 255 * 255 >> shift: a whole picture
+     * needs the larger shift to stay inside 32 bits */
+    int shift = (Uint32)sw * (Uint32)sh > 0x100000u ? 8 : 4;
 
     for (y = 0; y < dh; y++) {
         Uint32 *out = (Uint32 *)((Uint8 *)dst->pixels +
@@ -275,16 +278,15 @@ static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                     Uint32 wa = wgt * (p >> 24);
                     total += wgt;
                     a += wa;
-                    /* >> 4 keeps the sums inside 32 bits for big ratios */
-                    r += (wa >> 4) * ((p >> 16) & 255);
-                    g += (wa >> 4) * ((p >> 8) & 255);
-                    b += (wa >> 4) * (p & 255);
+                    r += (wa >> shift) * ((p >> 16) & 255);
+                    g += (wa >> shift) * ((p >> 8) & 255);
+                    b += (wa >> shift) * (p & 255);
                 }
             }
             if (a == 0 || total == 0) {
                 out[x] = 0;
             } else {
-                Uint32 d = a >> 4;
+                Uint32 d = a >> shift;
                 if (d == 0) d = 1;
                 out[x] = ((a / total) << 24) |
                          (SDL_min(r / d, 255u) << 16) |
@@ -446,6 +448,8 @@ static void UpdateLayout(void)
     if (w == gOutW && h == gOutH) return;
     gOutW = w;
     gOutH = h;
+    /* some back ends keep the old window's viewport across fullscreen */
+    SDL_RenderSetViewport(gSDL, NULL);
     cols = gGame.winWidth / gGame.tileSize;
     rows = gGame.winHeight / gGame.tileSize;
     s = SDL_min(w / cols, h / rows);
@@ -926,6 +930,22 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
     Shadow(a.x + ts / 2, a.y + ts * 7 / 8, ts * 7 / 8, ts * 3 / 8);
     if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
     else PaintActor(&a);
+}
+
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times)
+{
+    int w = gGame.tileSize * (times > 0 ? times : 1);
+    int x = cx - w / 2;
+
+    if (gSDL == NULL) return;
+    if (pose < 0 || pose >= ART_POSES) pose = 0;
+    Shadow(cx, bottom - w / 8, w * 7 / 8, w * 3 / 8);
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+              ART_PLAYER_ROW(colour & 3, pose), x, bottom - w * 3 / 2, w,
+              w * 3 / 2))
+        Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
+                           (short)(bottom - gGame.tileSize), pose);
 }
 
 /* Old call: pick a walk pose from the distance moved. */

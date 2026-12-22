@@ -323,16 +323,17 @@ void Lobby_Draw(void)
     }
 
     /* the players, inside the field's width: some renderers clip there */
-    floor = (short)(h * 7 / 10);
+    floor = (short)(h * 4 / 5);         /* where their feet are */
     for (i = 0; i < SEATS; i++) {
         short cx = (short)(w / 2 + (2 * i - (SEATS - 1)) * w / 14);
 
         if (v.seatPose[i] < 0) continue;
         Fit(v.seatName[i], (short)(w / 7 - ts / 4));
-        Renderer_DrawActor(v.seatColour[i], (short)(cx - ts / 2),
-                           (short)(floor - (long)v.seatLift[i] * ts / UNIT),
-                           v.seatPose[i]);
-        y = (short)(floor + ts + h / 100);
+        Renderer_DrawActorBig(v.seatColour[i], cx,
+                              (short)(floor -
+                                      (long)v.seatLift[i] * ts * 2 / UNIT),
+                              v.seatPose[i], 2);
+        y = (short)(floor + h / 100);
         Renderer_DrawPanelBox((short)(cx - w / 14 + 2), (short)(y - 2),
                               (short)(w / 7 - 4),
                               (short)(Renderer_LineHeight(UI_SMALL) + 4));
