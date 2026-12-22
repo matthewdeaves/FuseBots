@@ -32,7 +32,7 @@ LAYERS = {
         False),
     'backends': (
         ['renderer', 'renderer_sdl', 'input', 'input_sdl', 'sound_mac', 'sound_sdl', 'mac_shim', 'platform_posix', 'assets_sdl',
-         'shot_sdl', 'pixfmt', 'blit1', 'dirty', 'panel', 'sndres'],
+         'shot_sdl', 'blit1', 'dirty', 'panel', 'sndres'],
         {'peertalk.h', 'net.h'},
         True),
     'main': (['main', 'main_posix'], {'peertalk.h'}, True),

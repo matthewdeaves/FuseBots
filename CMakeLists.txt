@@ -100,13 +100,19 @@ set(GAME_SOURCES
 )
 
 # Resource files. The art and sound files are generated (tools/art); the game
-# draws shapes and stays silent for whatever is not there.
+# draws shapes and stays silent for whatever is not there. One application
+# serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.
+# BOMBERTALK_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
+option(BOMBERTALK_SE_ONLY "Build without the colour-tier resources" OFF)
 set(GAME_RESOURCES
     resources/bombertalk.r
     resources/bombertalk_size.r
 )
-foreach(BT_RSRC bombertalk_art_colour bombertalk_art_se
-                bombertalk_snd bombertalk_snd_se)
+set(BT_ART bombertalk_art_se bombertalk_snd_se)
+if(NOT BOMBERTALK_SE_ONLY)
+    list(APPEND BT_ART bombertalk_art_colour bombertalk_snd)
+endif()
+foreach(BT_RSRC ${BT_ART})
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${BT_RSRC}.r)
         list(APPEND GAME_RESOURCES resources/${BT_RSRC}.r)
     else()
