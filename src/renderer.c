@@ -1312,11 +1312,18 @@ static void RestoreRun(short row, short start, short len)
     }
 #endif
     {
-        Rect rc;
-        SetRect(&rc, (short)(start * ts), (short)(row * ts),
-                (short)((start + len) * ts), (short)((row + 1) * ts));
-        CopyBits(WorldBits(gBgWorld), WorldBits(gWorkWorld), &rc, &rc,
-                 srcCopy, NULL);
+        /* a byte a pixel, and both have our colours */
+        PixMapHandle from = GetGWorldPixMap(gBgWorld);
+        PixMapHandle to = GetGWorldPixMap(gWorkWorld);
+        short fromRow = (short)((**from).rowBytes & 0x3FFF);
+        short toRow = (short)((**to).rowBytes & 0x3FFF);
+
+        Copy_Rect((unsigned char *)GetPixBaseAddr(to) + (long)row * ts * toRow,
+                  toRow,
+                  (const unsigned char *)GetPixBaseAddr(from)
+                      + (long)row * ts * fromRow,
+                  fromRow, (short)(start * ts), (short)((start + len) * ts),
+                  ts);
     }
 }
 
@@ -1782,7 +1789,8 @@ void Renderer_EndFrame(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
     Present p;
-    short r, pos, start, len, i, headerH, slotH;
+    DirtyBlock block;
+    short i, headerH, slotH;
     short ts = gGame.tileSize;
 
     if (!gReady) return;
@@ -1792,13 +1800,12 @@ void Renderer_EndFrame(void)
         Renderer_BlitToWindow();
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
-        for (r = 0; r < gRows; r++) {
-            pos = 0;
-            while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
-                PresentField(&p, (short)(start * ts), (short)(r * ts),
-                            (short)((start + len) * ts),
-                            (short)((r + 1) * ts));
-            }
+        block.row = 0;
+        while (Dirty_TakeBlock(gPlan->dirty[0], MAX_GRID_COLS, gRows, gCols,
+                               &block)) {
+            PresentField(&p, (short)(block.col * ts), (short)(block.row * ts),
+                         (short)((block.col + block.width) * ts),
+                         (short)((block.row + block.height) * ts));
         }
         Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
         PresentHeader(&p, gPanelDirty[0], headerH);

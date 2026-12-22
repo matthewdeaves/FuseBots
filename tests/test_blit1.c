@@ -176,6 +176,45 @@ static void TestRuns(void)
     }
 }
 
+/* Every set cell is taken exactly once, and a solid patch is one block. */
+static void TestBlocks(void)
+{
+    unsigned char grid[25][31], was[25][31];
+    int n, i, j, left;
+
+    srand(3);
+    for (n = 0; n < 2000; n++) {
+        DirtyBlock b;
+        int rows = 1 + rand() % 25, cols = 1 + rand() % 31;
+        int solid = 1 + rand() % 4;
+
+        for (i = 0; i < 25; i++)
+            for (j = 0; j < 31; j++)
+                grid[i][j] = (unsigned char)(rand() % solid == 0);
+        memcpy(was, grid, sizeof(was));
+        b.row = 0;
+        left = 0;
+        while (Dirty_TakeBlock(grid[0], 31, (short)rows, (short)cols, &b)) {
+            left++;
+            CHECK(b.width > 0 && b.height > 0);
+            CHECK(b.row + b.height <= rows && b.col + b.width <= cols);
+            for (i = b.row; i < b.row + b.height; i++) {
+                for (j = b.col; j < b.col + b.width; j++) {
+                    CHECK(was[i][j] == 1);
+                    was[i][j] = 2;
+                }
+            }
+        }
+        if (solid == 1) CHECK(left == 1);
+        for (i = 0; i < 25; i++) {
+            for (j = 0; j < 31; j++) {
+                if (i < rows && j < cols) CHECK(was[i][j] != 1);
+                else CHECK(grid[i][j] == was[i][j]);
+            }
+        }
+    }
+}
+
 static void TestClipAndLayout(void)
 {
     CellClip c = { -4, 10, 32, 0, 32, 48 };
@@ -254,6 +293,7 @@ int main(void)
     TestCopyRect();
     TestIris();
     TestRuns();
+    TestBlocks();
     TestClipAndLayout();
     TestSum();
     TestSnd();

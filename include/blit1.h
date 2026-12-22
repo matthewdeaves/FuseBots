@@ -49,6 +49,18 @@ short Iris_Half(short radius, short dy);
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
                   short *start, short *len);
 
+/* A rectangle of set cells: rows [row, row + height), columns likewise. */
+typedef struct {
+    short row, col, height, width;
+} DirtyBlock;
+
+/* Take the next block out of a grid of rows x cols cells, rows stride cells
+ * apart: a run, and the same run in the rows under it, so that a tall patch is
+ * one copy. The cells taken are cleared. Start with row = 0; FALSE when none
+ * is left. */
+int Dirty_TakeBlock(unsigned char *cells, short stride, short rows,
+                    short cols, DirtyBlock *b);
+
 /* A blit from sx, sy to dx, dy. */
 typedef struct {
     short dx, dy, sx, sy, w, h;
