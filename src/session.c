@@ -236,11 +236,6 @@ void Session_Changed(void)
     SendLobby();
 }
 
-typedef struct {
-    unsigned long ip;
-    unsigned char localIdx, kind, colour, cls;
-} Seat;
-
 /* What a START says besides the seats and the scores. */
 typedef struct {
     unsigned short round;
@@ -545,14 +540,15 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
     ApplyStart(m);
 }
 
-static int ReadyInLobby(const Peer *p)
+static int LobbyPeer(const Peer *p)
 {
     return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
-           p->phase == PHASE_LOBBY && p->ready;
+           p->phase == PHASE_LOBBY;
 }
 
-/* Everyone who is ready, me included, in address order. */
-static void SeatReady(Seat *s)
+/* The machines in the lobby, me included, in address order: all of them,
+ * or only those that are ready. */
+static void SeatLobby(Seat *s, int readyOnly)
 {
     unsigned long last = 0, best;
     Peer *p;
@@ -564,7 +560,7 @@ static void SeatReady(Seat *s)
         if (gC->myIp > last) best = gC->myIp;
         for (i = 0; i < MAX_PEERS; i++) {
             Peer *q = &gC->peers[i];
-            if (ReadyInLobby(q) && q->ip > last &&
+            if (LobbyPeer(q) && (q->ready || !readyOnly) && q->ip > last &&
                 (best == 0 || q->ip < best)) {
                 best = q->ip;
                 p = q;
@@ -580,12 +576,11 @@ static void SeatReady(Seat *s)
 }
 
 /* The bots asked for, and enough for a match of two. */
-static void SeatBots(Seat *s)
+static void SeatBots(Seat *s, int bots)
 {
-    int i, bots, humans;
+    int i, humans;
 
     humans = Seated(s, 1 << KIND_HUMAN);
-    bots = gC->bots;
     if (humans + bots < 2) bots = 2 - humans;
     for (i = 0; i < MAX_PLAYERS && bots > 0; i++) {
         if (s[i].kind == KIND_NONE) {
@@ -602,8 +597,8 @@ static void StartMatch(void)
     Seat s[MAX_PLAYERS];
 
     memset(s, 0, sizeof(s));
-    SeatReady(s);
-    SeatBots(s);
+    SeatLobby(s, 1);
+    SeatBots(s, gC->bots);
     memset(gC->scores, 0, sizeof(gC->scores));
     SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel);
 }
@@ -1074,12 +1069,6 @@ void Session_PeerDown(unsigned long ip)
 
 /* ---- Lobby ---- */
 
-static int LobbyPeer(const Peer *p)
-{
-    return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
-           p->phase == PHASE_LOBBY;
-}
-
 const Peer *Session_LeaderPeer(void)
 {
     const Peer *lead = 0;
@@ -1095,6 +1084,15 @@ const Peer *Session_LeaderPeer(void)
 int Session_Leader(void)
 {
     return Session_LeaderPeer() == 0;
+}
+
+void Session_LobbySeats(Seat *s)
+{
+    const Peer *lead = Session_LeaderPeer();
+
+    memset(s, 0, MAX_PLAYERS * sizeof(*s));
+    SeatLobby(s, 0);
+    SeatBots(s, lead ? lead->bots : gC->bots);
 }
 
 int Session_MatchElsewhere(void)

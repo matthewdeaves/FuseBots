@@ -116,51 +116,42 @@ static const char *PeerName(const Peer *p, const char *otherwise)
                                                            : otherwise;
 }
 
-/* `who` follows the robot's name: "" or which player at this computer. */
-static void Sit(View *v, int colour, int ready, const char *who)
-{
-    int i, k, taken;
-
-    for (i = 0; i < SEATS && v->seatUsed[i]; i++) { }
-    if (i == SEATS) return;
-    if (colour < 0) {       /* no colour of their own yet: a free one */
-        for (colour = 0; colour < 3; colour++) {
-            taken = 0;
-            for (k = 0; k < SEATS; k++) {
-                if (v->seatUsed[k] && v->seatColour[k] == colour) taken = 1;
-            }
-            if (!taken) break;
-        }
-    }
-    v->seatUsed[i] = 1;
-    v->seatColour[i] = (unsigned char)colour;
-    v->seatReady[i] = (unsigned char)ready;
-    sprintf(v->seatName[i], "%s%s", Screens_RobotName((short)colour), who);
-}
-
-static void Seats(View *v)
+static int MachineReady(unsigned long ip)
 {
     int i;
 
-    Sit(v, v->colour & 3, v->ready, " (you)");
-    if (v->nlocal == 2) Sit(v, -1, v->ready, " (you 2)");
+    if (ip == gC->myIp) return gC->ready;
     for (i = 0; i < MAX_PEERS; i++) {
-        const Peer *p = &gC->peers[i];
-
-        if (!p->used || !p->lobbyAt || p->version != BT_PROTOCOL_VERSION ||
-            (p->phase & 0x7F) != PHASE_LOBBY)
-            continue;
-        Sit(v, p->colour & 3, p->ready, "");
-        if (p->nlocal == 2) Sit(v, -1, p->ready, "");
+        if (gC->peers[i].used && gC->peers[i].ip == ip)
+            return gC->peers[i].ready;
     }
-    for (i = 0; i < v->bots; i++) {
-        int k;
+    return 0;
+}
 
-        for (k = 0; k < SEATS && v->seatUsed[k]; k++) { }
-        Sit(v, -1, 0, "");
-        if (k < SEATS) v->seatBot[k] = 1;
+/* One podium: the robot's name, and which player at this computer. */
+static void Sit(View *v, int i, const Seat *s)
+{
+    const char *who = "";
+
+    if (s->kind == KIND_BOT) v->seatBot[i] = 1;
+    else {
+        v->seatReady[i] = (unsigned char)MachineReady(s->ip);
+        if (s->ip == gC->myIp) who = s->localIdx ? " (you 2)" : " (you)";
     }
+    v->seatUsed[i] = 1;
+    v->seatColour[i] = s->colour;
+    sprintf(v->seatName[i], "%s%s", Screens_RobotName((short)s->colour), who);
+}
+
+/* The seats and colours START will give. */
+static void Seats(View *v)
+{
+    Seat s[MAX_PLAYERS];
+    int i;
+
+    Session_LobbySeats(s);
     for (i = 0; i < SEATS; i++) {
+        if (s[i].kind != KIND_NONE) Sit(v, i, &s[i]);
         v->seatPose[i] = (short)Anim_SeatPose(i, v->seatUsed[i],
                                               v->seatReady[i],
                                               &v->seatLift[i]);

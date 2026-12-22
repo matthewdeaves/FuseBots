@@ -94,6 +94,12 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_LAST    MSG_HIT
 #define MSG_MAXLEN  256
 
+/* A place in a round, as START hands them out. */
+typedef struct {
+    unsigned long ip;
+    unsigned char localIdx, kind, colour, cls;
+} Seat;
+
 typedef struct {
     unsigned long ip;
     long          lastHeard;
@@ -240,6 +246,8 @@ int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
 int  Session_Leader(void);       /* lobby settings are mine */
+/* MAX_PLAYERS seats as the leader's START will fill them. */
+void Session_LobbySeats(Seat *seats);
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_OtherVersion(void);

@@ -1109,6 +1109,76 @@ static void TestIdenticalSync(void)
     nq = 0;
 }
 
+/* What the lobby shows is what START gives, whatever colours were picked. */
+static void LobbySeats(unsigned long seed)
+{
+    Seat shown[MAXM][MAX_PLAYERS];
+    int i, k, waiting;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    simRng = seed * 2654435761UL + 1;
+    nm = 2 + Rnd(3);
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        Use(i);
+        Session_Init(Ip(i), "n", 1 + Rnd(3), seed);
+        gC->colour = (unsigned char)Rnd(2);
+        gC->nlocal = (unsigned char)(Rnd(3) == 0 ? 2 : 1);
+        gC->bots = (unsigned char)Rnd(4);
+    }
+    for (i = 0; i < nm; i++) {
+        for (k = i + 1; k < nm; k++) Connect(i, k);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+    }
+    for (waiting = 1; waiting && t_now < 2000; t_now++) {
+        if (t_now == 1200) {
+            for (i = 0; i < nm; i++) {
+                Use(i);
+                Session_LobbySeats(shown[i]);
+                gC->ready = 1;
+                Session_Changed();
+            }
+        }
+        Deliver();
+        waiting = 0;
+        for (i = 0; i < nm; i++) {
+            Use(i);
+            Session_Tick(t_now, 1);
+            if (gC->phase < PHASE_WAIT) waiting = 1;
+        }
+    }
+    CHECK(!waiting, "lobby seats: the match started");
+    for (i = 0; i < nm; i++) {
+        for (k = 0; k < MAX_PLAYERS; k++) {
+            const Actor *a = &cores[i].a[k];
+            const Seat *s = &shown[i][k];
+            CHECK(s->kind == a->kind &&
+                  (a->kind == KIND_NONE ||
+                   (s->colour == a->colour && s->ip == a->ip &&
+                    s->localIdx == a->localIdx)),
+                  "the lobby showed the seat START gave");
+        }
+    }
+    nq = 0;
+}
+
+static void TestLobbySeats(void)
+{
+    unsigned long seed;
+
+    for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1133,6 +1203,7 @@ int main(void)
     TestDiscoveryRetry();
     TestQuietAtStart();
     TestIdenticalSync();
+    TestLobbySeats();
     printf("test_sim\n");
     if (!getenv("SIM_SEED")) Regressions();
     for (i = 0; i < seeds && g_fails < 20; i++)
