@@ -1,0 +1,283 @@
+/*
+ * test_anim.c -- The animation layer on its own: frames stay in range, loops
+ * wrap, the pool holds, and flame shows exactly while it can kill.
+ */
+#include <limits.h>
+#include <string.h>
+#include "anim.h"
+#include "artdefs.h"
+#include "test_util.h"
+
+static Core c;
+
+static void Setup(int tier)
+{
+    int i;
+
+    memset(&c, 0, sizeof(c));
+    c.myIp = 1;
+    c.round = 1;
+    c.phase = PHASE_PLAY;
+    c.winner = WINNER_DRAW;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Actor *a = &c.a[i];
+        a->kind = KIND_HUMAN;
+        a->ip = (unsigned long)(i + 1);
+        a->alive = 1;
+        a->facing = DIR_DOWN;
+        a->range = 1;
+        a->bombsMax = 1;
+        a->x = (short)(UNIT + i * 2 * UNIT);
+        a->y = UNIT;
+    }
+    Anim_Init(tier);
+    Anim_Tick(&c, 1);
+}
+
+static int PoseOk(int pose) { return pose >= -1 && pose < ART_POSES; }
+
+static void TestWalk(void)
+{
+    static const short kDt[] = { 1, 2, 3, 7, 30 };
+    int k, n, seen, pose, first;
+
+    Setup(ANIM_TIER_FULL);
+    /* one frame per sixth of a stride, whatever the time between frames */
+    for (k = 0; k < 5; k++) {
+        seen = 0;
+        for (n = 0; n < 200; n++) {
+            c.a[0].x = (short)(c.a[0].x + (n < 100 ? 20 : -20));
+            Anim_Tick(&c, kDt[k]);
+            pose = Anim_PlayerPose(&c, 0);
+            CHECK(PoseOk(pose), "walk pose in range");
+            first = ART_POSE_WALK(DIR_DOWN, 0);
+            CHECK(pose >= first && pose < first + ART_WALK_FRAMES,
+                  "moving shows a walk frame");
+            seen |= 1 << (pose - first);
+        }
+        CHECK_EQ(seen, (1 << ART_WALK_FRAMES) - 1, "walk loop wraps");
+    }
+    /* the frame does not change while the feet do not move */
+    Anim_Tick(&c, 1);
+    pose = Anim_PlayerPose(&c, 0);
+    Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_PlayerPose(&c, 0), pose, "no sliding feet");
+}
+
+static void TestIdle(void)
+{
+    int n, i, pose, differ = 0, idle[MAX_PLAYERS];
+
+    Setup(ANIM_TIER_FULL);
+    for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_PlayerPose(&c, 0), ART_POSE_STAND(DIR_DOWN), "stands first");
+    for (n = 0; n < 200; n++) Anim_Tick(&c, 1);
+    for (n = 0; n < 2000; n++) {
+        Anim_Tick(&c, 7);
+        for (i = 0; i < MAX_PLAYERS; i++) {
+            pose = Anim_PlayerPose(&c, i);
+            CHECK(pose >= ART_POSE_IDLE &&
+                  pose < ART_POSE_IDLE + ART_IDLE_FRAMES, "idle frame");
+            idle[i] = pose;
+        }
+        if (idle[0] != idle[1] || idle[1] != idle[2]) differ = 1;
+    }
+    CHECK(differ, "players idle out of step");
+}
+
+static void TestEveryTick(void)
+{
+    static const short kDt[] = { 0, 1, 2, 5, 13, 61, 1000, 32000 };
+    long n;
+    int k, i, v;
+    short x, y, step, lift;
+    CBomb b;
+    AnimFx fx;
+
+    Setup(ANIM_TIER_FULL);
+    c.now = LONG_MAX - 500;
+    c.phaseStart = c.now;
+    memset(&b, 0, sizeof(b));
+    for (n = 0; n < 20000; n++) {
+        k = (int)(n % 8);
+        c.now = (long)((unsigned long)c.now + (unsigned long)kDt[k]);
+        if (n % 400 == 0) c.round++;
+        if (n % 90 == 0) c.phase = (unsigned char)(PHASE_WAIT + n / 90 % 4);
+        if (n % 37 == 0) {
+            c.a[1].alive = 0;
+            c.a[1].deathT = DEATH_TICKS;
+        }
+        if (n % 111 == 0) c.a[1].alive = 1;
+        if (c.a[1].deathT > 0) c.a[1].deathT--;
+        c.a[2].x = (short)(UNIT + n % 900);
+        c.winner = (unsigned char)(n % 5 == 4 ? WINNER_DRAW : n % 5);
+        Anim_Tick(&c, kDt[k]);
+        for (i = 0; i < MAX_PLAYERS; i++) {
+            CHECK(PoseOk(Anim_PlayerPose(&c, i)), "pose in range");
+            v = Anim_SeatPose(i, (int)((n / 50 + i) & 1), (int)(n / 300 & 1),
+                              &lift);
+            CHECK(PoseOk(v), "seat pose");
+            CHECK(lift >= 0 && lift <= UNIT * 3, "seat lift");
+        }
+        v = Anim_PowerFrame((int)(n % MAP_COLS), (int)(n % MAP_ROWS));
+        CHECK(v >= 0 && v < ART_POWER_FRAMES, "power-up frame");
+        v = Anim_DancePose();
+        CHECK(v >= ART_POSE_WIN && v < ART_POSE_WIN + ART_WIN_FRAMES, "dance");
+        b.fuse = (short)(FUSE_TICKS - n % (FUSE_TICKS + 40));
+        v = Anim_BombFrame(&b);
+        CHECK(v >= 0 && v < ART_BOMB_FRAMES, "bomb frame");
+        Anim_Iris(&x, &y, &step);
+        CHECK(step >= 0 && step <= 16, "iris step");
+        Anim_Banner(&lift);
+        CHECK(lift >= 0 && lift <= UNIT * 2, "banner lift");
+        Anim_Shake(&x, &y);
+        CHECK(x >= -25 && x <= 25 && y >= -25 && y <= 25,
+              "shake under a tenth of a tile");
+        CHECK(Anim_TrophyLift() >= 0, "trophy");
+        for (i = 0; i < ANIM_FX_MAX; i++) {
+            if (!Anim_Effect(i, &fx)) continue;
+            CHECK(fx.kind >= 0 && fx.kind < ART_FX_KINDS, "effect kind");
+            CHECK(fx.frame >= 0 && fx.frame < ART_FX_FRAMES, "effect frame");
+        }
+    }
+}
+
+static int Effects(void)
+{
+    AnimFx fx;
+    int i, n = 0;
+
+    for (i = -2; i < ANIM_FX_MAX + 2; i++) n += Anim_Effect(i, &fx);
+    return n;
+}
+
+static void TestPool(void)
+{
+    static const int kMax[3] = { 4, 16, 48 };
+    int tier, col, row, i, pickups;
+    AnimFx fx;
+
+    for (tier = 0; tier < 3; tier++) {
+        Setup(tier);
+        for (row = 0; row < MAP_ROWS; row++)
+            for (col = 0; col < MAP_COLS; col++)
+                c.crumbleT[row][col] = CRUMBLE_TICKS;
+        Anim_Tick(&c, 1);
+        CHECK_EQ(Effects(), kMax[tier], "a full pool stays its size");
+        /* a pickup pushes chips out */
+        MASK_SET(c.taken, 20);
+        Anim_Tick(&c, 1);
+        pickups = 0;
+        for (i = 0; i < ANIM_FX_MAX; i++)
+            if (Anim_Effect(i, &fx) && fx.kind == ART_FX_PICKUP) pickups++;
+        CHECK_EQ(pickups, 1, "pickup always shows");
+        CHECK_EQ(Effects(), kMax[tier], "still full");
+        for (i = 0; i < 100; i++) Anim_Tick(&c, 1);
+        CHECK_EQ(Effects(), 0, "effects end");
+    }
+}
+
+static void TestFlame(void)
+{
+    static const short kDt[] = { 1, 2, 3, 4, 7, 29, 30, 100 };
+    int k, f, t, burn;
+
+    Setup(ANIM_TIER_FULL);
+    for (t = 0; t <= FLAME_TICKS; t++) {
+        c.flameT[3][3] = (unsigned char)t;
+        f = Anim_FlameFrame(&c, 3, 3);
+        CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
+        CHECK(f < ART_FLAME_FRAMES, "flame frame in range");
+    }
+    /* the same, counted down as round.c does it */
+    for (k = 0; k < 8; k++) {
+        c.flameT[3][3] = FLAME_TICKS;
+        burn = 0;
+        while (c.flameT[3][3]) {
+            f = Anim_FlameFrame(&c, 3, 3);
+            CHECK(f >= 0, "live flame is drawn");
+            if (f >= ART_FLAME_BURN && f < ART_FLAME_DIE) burn = 1;
+            c.flameT[3][3] = (unsigned char)
+                (c.flameT[3][3] > kDt[k] ? c.flameT[3][3] - kDt[k] : 0);
+        }
+        CHECK_EQ(Anim_FlameFrame(&c, 3, 3), -1, "dead flame is not drawn");
+        if (k < 4) CHECK(burn, "the burn frames are reached");
+    }
+    for (t = 0; t <= CRUMBLE_TICKS; t++) {
+        c.crumbleT[3][3] = (unsigned char)t;
+        f = Anim_CrumbleFrame(&c, 3, 3);
+        CHECK_EQ(f >= 0, t > 0, "crumble shows while it lasts");
+        CHECK(f < ART_CRUMBLE_FRAMES, "crumble frame in range");
+    }
+}
+
+static void TestMoments(void)
+{
+    short x, y, step, lift;
+    int n;
+
+    Setup(ANIM_TIER_FULL);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_AT, "a round opens");
+    CHECK_EQ(x, c.a[0].x + UNIT / 2, "on my own player");
+    CHECK_EQ(step, 0, "from black");
+    for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_NONE, "and is open");
+
+    c.a[0].range = 2;
+    for (n = 0; n < 8; n++) Anim_Tick(&c, 1);
+    CHECK(Anim_HudLift(0, 1) > 0, "a count that went up bounces");
+    CHECK_EQ(Anim_HudLift(0, 0), 0, "the others rest");
+
+    /* round over: close on the winner, then count up on the card */
+    c.phase = PHASE_SCORE;
+    c.winner = 2;
+    c.scores[2] = 1;
+    c.phaseStart = c.now = 1000;
+    Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_NONE, "winner dances first");
+    CHECK(Anim_PlayerPose(&c, 2) >= ART_POSE_WIN, "on the field");
+    c.now = 1000 + ROUND_SETTLE_TICKS - 1;
+    Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_AT, "closes");
+    CHECK_EQ(x, c.a[2].x + UNIT / 2, "on the winner");
+    c.now++;
+    Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_CENTRE, "card opens");
+    CHECK_EQ(Anim_Score(&c, 2, &lift), 0, "old score first");
+    for (n = 0; n < 50; n++) Anim_Tick(&c, 1);
+    CHECK_EQ(Anim_Score(&c, 2, &lift), 1, "then the new one");
+    CHECK(lift > 0, "with a bounce");
+
+    Anim_OpenScreen();
+    Anim_Tick(NULL, 1);
+    CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_CENTRE, "a screen opens");
+}
+
+static void TestEasing(void)
+{
+    int t;
+
+    for (t = -5; t <= 65; t++) {
+        int a = Anim_EaseIn(t, 60, 1000), b = Anim_EaseOut(t, 60, 1000);
+        int h = Anim_Arc(t, 60, 1000), s = Anim_Settle(t, 60, 1000);
+        CHECK(a >= 0 && a <= 1000 && b >= 0 && b <= 1000, "ease range");
+        CHECK(h >= 0 && h <= 1000 && s >= 0 && s <= 1000, "arc range");
+    }
+    CHECK_EQ(Anim_EaseIn(60, 60, 1000), 1000, "ease in ends");
+    CHECK_EQ(Anim_EaseOut(0, 60, 1000), 0, "ease out starts");
+    CHECK_EQ(Anim_Settle(0, 60, 1000), 1000, "settle starts high");
+    CHECK_EQ(Anim_Settle(60, 60, 1000), 0, "and rests");
+}
+
+int main(void)
+{
+    printf("test_anim\n");
+    TestWalk();
+    TestIdle();
+    TestEveryTick();
+    TestPool();
+    TestFlame();
+    TestMoments();
+    TestEasing();
+    return TEST_RESULT();
+}

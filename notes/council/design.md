@@ -1,7 +1,7 @@
 # Design checks
 
 `!` = serious. Answer `<id> pass|fail|n/a <frame or file:line> <8 words>`. Judge each tier as its own machine: SDL (64 px), colour classic
-(32 px, 256 colours), Mac SE (16 px, black and white). Most effort goes to P1, P2 and P6.
+(32 px, 256 colours), Mac SE (24 px, black and white; see ../mac-se-art.md). Most effort goes to P1, P2 and P6.
 
 ## P1 Reading the field at a glance
 - P1.1 ! In a busy frame a player cannot be told from the floor, blocks or another player, at real size, including in 1-bit
@@ -30,6 +30,7 @@
 ## P4 Craft
 - P4.1 Light, outline or perspective differs between sprites that share a screen
 - P4.2 A small tier looks like a shrunken render, not pixels made for that size
+- P4.6 The SE shows a grey mush, flicker or unused screen where black, white and pattern could be bold
 - P4.3 Tile seams, repeated patterns or halos show
 - P4.4 Theme, characters, title and type do not look like one game
 - P4.5 ! A character, tune, logo or layout is recognisably another game's
@@ -47,5 +48,14 @@
 - P6.4 A step asks for something the game could know
 - P6.5 The next round or rematch takes longer or more keys than needed
 - P6.6 The same job has a different key, place or word on another screen or machine
+
+## P7 Animation (judge from frame strips and short captures, not single frames)
+- P7.1 ! An animation hides the field, delays a key press, or misstates what is deadly
+- P7.2 Walking slides, stutters or does not match the speed and direction of movement
+- P7.3 A loop has a visible jump, or everyone moves in perfect step
+- P7.4 An action lacks its beat: bomb down, fuse, burst, burn, smoke, block break, pickup, death, win
+- P7.5 A screen or round changes with a hard cut, or its transition makes players wait
+- P7.6 Menu, lobby or scores are lifeless; or a small tier lost an animation it could afford
+- P7.7 Motion has no weight: nothing squashes, stretches, eases or settles
 
 Proposals: `P<n> | area | smallest change | checks it clears | risk`. Not judged: personal taste with no player effect; features outside the plan.
