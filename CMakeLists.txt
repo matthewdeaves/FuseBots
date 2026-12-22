@@ -79,22 +79,16 @@ set(GAME_SOURCES
     src/screen_lobby.c
     src/screen_game.c
     src/tilemap.c
-    src/tilemap_parse.c
-    src/player.c
-    src/collision.c
-    src/bomb.c
+    src/session.c
+    src/round.c
+    src/bot.c
     src/raycast.c
     src/renderer.c
     src/pixfmt.c
     src/movement.c
     src/input.c
     src/net.c
-    src/netcoord.c
     src/net_wire.c
-    src/net_auth.c
-    src/net_handlers.c
-    src/net_send.c
-    src/wincond.c
     src/sound_mac.c
 )
 

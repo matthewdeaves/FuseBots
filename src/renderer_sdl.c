@@ -10,6 +10,7 @@
  *
  * Only SDL 2.0.3 calls (the OS X PowerPC build links that version).
  */
+#include "game.h"
 #include "renderer.h"
 #include "tilemap.h"
 #include "artdefs.h"
@@ -457,7 +458,7 @@ static void UpdateLayout(void)
 
 /* ==== Init / Shutdown ==== */
 
-void Renderer_Init(WindowPtr window)
+void Renderer_Init(void *window)
 {
     SDL_RendererInfo info;
     SDL_DisplayMode mode;
@@ -1222,9 +1223,8 @@ static void Present(void)
     SDL_RenderPresent(gSDL);
 }
 
-void Renderer_EndFrame(WindowPtr window)
+void Renderer_EndFrame(void)
 {
-    (void)window;
     if (gSDL == NULL) return;
     FlushActors();
     gSpriteBracket = 0;
@@ -1239,7 +1239,7 @@ void Renderer_EndFrame(WindowPtr window)
 }
 
 /* Every frame is drawn whole, so there is nothing to copy again. */
-void Renderer_BlitToWindow(WindowPtr window) { (void)window; }
+void Renderer_BlitToWindow(void) { }
 
 /* The counter is shown by the next presented frame. */
 void Renderer_DrawFPS(short fps) { gFps = fps; }
@@ -1264,9 +1264,8 @@ void Renderer_BeginScreenDraw(void)
     }
 }
 
-void Renderer_EndScreenDraw(WindowPtr window)
+void Renderer_EndScreenDraw(void)
 {
-    (void)window;
     if (gSDL == NULL) return;
     MacShim_SetTarget(NULL);
     FlushActors();

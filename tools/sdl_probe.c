@@ -53,7 +53,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "save failed: %s\n", SDL_GetError());
         return 1;
     }
-    Renderer_EndFrame(NULL);
+    Renderer_EndFrame();
     printf("wrote %s\n", argv[1]);
 
     Renderer_Shutdown();

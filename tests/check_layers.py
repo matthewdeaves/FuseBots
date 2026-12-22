@@ -18,7 +18,7 @@ PLATFORM_IF = re.compile(r'^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*\b(BT_CARBON|BT_P
 # layer: (source files, headers it must never reach, may it test for a platform)
 LAYERS = {
     'rules': (
-        ['bot', 'movement', 'net_wire', 'raycast', 'round', 'session', 'tilemap', 'wincond'],
+        ['bot', 'movement', 'net_wire', 'raycast', 'round', 'session', 'tilemap'],
         TOOLBOX | SDL | {'peertalk.h', 'clog.h', 'net.h', 'game.h', 'renderer.h', 'input.h', 'sound.h', 'screens.h', 'stdio.h',
                          'stdlib.h', 'time.h'},
         False),

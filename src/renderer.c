@@ -21,6 +21,7 @@
  *         Macintosh Game Programming Techniques (1996) Ch.7 LockPixels.
  */
 
+#include "game.h"
 #include "renderer.h"
 #include "tilemap.h"
 #include "pixfmt.h"
@@ -764,7 +765,7 @@ static int AllocOffscreenBitMap(GrafPort *port, BitMap *bits, Ptr *storage,
 
 /* ==== Init / Shutdown ==== */
 
-void Renderer_Init(WindowPtr window)
+void Renderer_Init(void *window)
 {
     Rect bounds;
 
@@ -1435,17 +1436,19 @@ static void Renderer_ClearWork(void)
     RestorePort();
 }
 
-void Renderer_EndFrame(WindowPtr window)
+void Renderer_EndFrame(void)
 {
     /* Unlock all sprite GWorlds (T014) */
     UnlockAllSprites();
 
     UnlockWork();
-    Renderer_BlitToWindow(window);
+    Renderer_BlitToWindow();
 }
 
-void Renderer_BlitToWindow(WindowPtr window)
+void Renderer_BlitToWindow(void)
 {
+    WindowPtr window = (WindowPtr)gGame.window;
+
     GrafPtr savePort;
 
     if (window == NULL) return;
@@ -1551,7 +1554,7 @@ void Renderer_BeginScreenDraw(void)
     }
 }
 
-void Renderer_EndScreenDraw(WindowPtr window)
+void Renderer_EndScreenDraw(void)
 {
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
@@ -1567,7 +1570,7 @@ void Renderer_EndScreenDraw(WindowPtr window)
 
     /* For screen draws, mark all dirty so full blit happens */
     Renderer_MarkAllDirty();
-    Renderer_BlitToWindow(window);
+    Renderer_BlitToWindow();
 }
 
 void Renderer_DrawFPS(short fps)

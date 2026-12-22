@@ -1,393 +1,389 @@
 /*
- * screen_game.c -- Gameplay screen
+ * screen_game.c -- The field during a round, and the score / match screens
+ * between rounds. Reads the game state (core.h); decides nothing.
  *
- * Tile map, player movement, bombs, multiplayer rendering.
- * Source: BOMBERMAN_CLONE_PLAN.md Phase 2-6.
+ * Dirty tiles: every frame each cell gets a signature of everything drawn on
+ * it (an actor also covers the row above its feet). A cell whose signature
+ * changed is marked dirty, and whatever touches a dirty cell is drawn again.
  */
-
 #include "screens.h"
+#include "core.h"
 #include "tilemap.h"
-#include "player.h"
-#include "bomb.h"
 #include "renderer.h"
+#include "artdefs.h"
 #include "input.h"
-#include "net.h"
-#include "wincond.h"
-#include <clog.h>
+#include <stdio.h>
+#include <string.h>
 
-static short gLastSentPX = -1;
-static short gLastSentPY = -1;
-static short gLastSentFacing = -1;
-static long  gHeartbeatTimer = 0;
-static long  gPosSendTimer = 0;
+typedef struct {
+    short on, colour, pose, px, py;
+    short c0, c1, r0, r1;        /* cells covered */
+} Sprite;
 
-#define POS_SEND_INTERVAL   4  /* ticks between position sends (~15/sec max) */
+static unsigned short gSig[MAP_ROWS][MAP_COLS], gOldSig[MAP_ROWS][MAP_COLS];
+static unsigned char gDirtyCell[MAP_ROWS][MAP_COLS];
+static unsigned char gBack[MAP_ROWS][MAP_COLS];
+static Sprite gSprite[MAX_PLAYERS];
+static HudState gHud;
+static short gTheme;
+static int gFull;                /* redraw the whole field */
+static long gCardShown;          /* signature of the score card on screen */
 
 void Game_Init(void)
 {
-    short i;
-
-    /* Restore tilemap from cached initial state (no Resource Manager calls) */
-    TileMap_Reset();
-    Bomb_Init();
-
-    /* Initialize players at map-derived spawn positions (T026) */
-    for (i = 0; i < gGame.numPlayers; i++) {
-        Player_Init(i, TileMap_GetSpawnCol(i), TileMap_GetSpawnRow(i));
-    }
-
-    /* Set local player */
-    gGame.players[gGame.localPlayerID].active = TRUE;
-    gGame.players[gGame.localPlayerID].alive = TRUE;
-
-    gGame.gameRunning = TRUE;
-    gGame.roundStartTick = TickCount();
-
-    gLastSentPX = -1;
-    gLastSentPY = -1;
-    gLastSentFacing = -1;
-    gHeartbeatTimer = 0;
-    gPosSendTimer = 0;
-
-    /* Build initial background tilemap rendering */
-    Renderer_RebuildBackground();
-
-    CLOG_INFO("Game started: %d players, local=%d",
-              gGame.numPlayers, gGame.localPlayerID);
-}
-
-/*
- * EndRound -- Stop the simulation and start the disconnect grace period.
- */
-static void EndRound(void)
-{
-    gGame.gameRunning = FALSE;
-    gGame.disconnectGraceStart = TickCount();
-    CLOG_INFO("Game over: starting grace period (%d ticks)",
-              DISCONNECT_GRACE_TICKS);
-}
-
-/*
- * UpdateRoundEnd -- Tally the players and run the round-end flow.
- * The decisions (failsafe, pending remote game over, last player standing,
- * authority) live in wincond.c and are host tested; this does the I/O.
- */
-static void UpdateRoundEnd(void)
-{
-    short i;
-    short aliveCount = 0;
-    short lastAlive = -1;
-    int anyDying = FALSE;
-    int action;
-    unsigned char winner;
-
-    for (i = 0; i < gGame.numPlayers; i++) {
-        if (gGame.players[i].active && gGame.players[i].alive) {
-            if (gGame.players[i].deathTimer > 0) {
-                anyDying = TRUE;
-            } else {
-                aliveCount++;
-                lastAlive = i;
-            }
-        }
-    }
-
-    action = Win_RoundEndStep(&gGame.roundEnd, anyDying, aliveCount,
-                              lastAlive, gGame.numPlayers, TickCount(),
-                              GAME_OVER_FAILSAFE_TICKS,
-                              GAME_OVER_TIMEOUT_TICKS,
-                              Net_IsLowestRankConnected, &winner);
-
-    switch (action) {
-    case WIN_ACT_END_FAILSAFE_GONE:
-    case WIN_ACT_END_FAILSAFE_TIME:
-        /* Non-authority machine detected game over but the authority's
-         * MSG_GAME_OVER never came (005): send it as a backup. */
-        CLOG_WARN("Game over failsafe: %s, sending as backup",
-                  action == WIN_ACT_END_FAILSAFE_GONE
-                      ? "authority disconnected" : "authority timeout");
-        Net_SendGameOver(winner);
-        EndRound();
-        break;
-
-    case WIN_ACT_END_REMOTE_TIME:
-    case WIN_ACT_END_REMOTE:
-        if (action == WIN_ACT_END_REMOTE_TIME) {
-            CLOG_WARN("Game over timeout, forcing transition");
-        }
-        CLOG_INFO("Game over (remote): winner=%d", winner);
-        EndRound();
-        break;
-
-    case WIN_ACT_END_AUTHORITY:
-    case WIN_ACT_WAIT_NONAUTH:
-        CLOG_INFO("Game over! Winner: %d (alive=%d dying=%d)",
-                  winner, aliveCount, anyDying);
-        for (i = 0; i < gGame.numPlayers; i++) {
-            CLOG_INFO("  P%d: active=%d alive=%d death=%d",
-                      i, gGame.players[i].active,
-                      gGame.players[i].alive,
-                      gGame.players[i].deathTimer);
-        }
-        /* Authority-based game over (005): only lowest-rank connected
-         * player broadcasts MSG_GAME_OVER. */
-        if (action == WIN_ACT_END_AUTHORITY) {
-            CLOG_INFO("Game over authority: sending MSG_GAME_OVER");
-            Net_SendGameOver(winner);
-            EndRound();
-        } else {
-            CLOG_INFO("Game over non-authority: starting failsafe timer");
-            Win_RoundEndArmFailsafe(&gGame.roundEnd, TickCount());
-        }
-        break;
-
-    default:
-        break;
-    }
-}
-
-/*
- * Grace period: wait for TCP buffers to flush before disconnect (005).
- * Net_Poll() runs in MainLoop() before Screens_Update(), so TCP delivery
- * continues during this wait without additional code. Uses TickCount()
- * wall-clock timing (007) -- immune to the deltaTicks cap.
- * Returns TRUE while a grace period is running (caller skips the frame).
- */
-static int RunGracePeriod(void)
-{
-    if (gGame.disconnectGraceStart == 0) return FALSE;
-    if (TickCount() - gGame.disconnectGraceStart >= DISCONNECT_GRACE_TICKS) {
-        CLOG_INFO("Grace period complete, disconnecting");
-        gGame.gameStartReceived = FALSE;
-        Win_RoundEndClear(&gGame.roundEnd);
-        Net_StopDiscovery();
-        Net_DisconnectAllPeers();
-        Screens_TransitionTo(SCREEN_LOBBY);
-    }
-    return TRUE;
-}
-
-/* Reactivate remote players that received position data while inactive.
- * Handles transient disconnect/reconnect: net layer delivers coords to
- * inactive player (setting targetPixelX/Y), detected here by target
- * diverging from current position. */
-static void ReactivateRemotePlayers(void)
-{
-    short i;
-    for (i = 0; i < gGame.numPlayers; i++) {
-        if (i == gGame.localPlayerID) continue;
-        if (Win_ShouldReactivate(gGame.players[i].active,
-                                 gGame.players[i].targetPixelX,
-                                 gGame.players[i].targetPixelY,
-                                 gGame.players[i].pixelX,
-                                 gGame.players[i].pixelY)) {
-            gGame.players[i].active = TRUE;
-            gGame.players[i].alive = TRUE;
-            gGame.players[i].deathTimer = 0;
-            CLOG_INFO("P%d reactivated via network data", i);
-        }
-    }
-}
-
-/* Send the local position when it changed (rate limited) or as a heartbeat. */
-static void SendLocalPosition(const Player *local)
-{
-    gHeartbeatTimer += gGame.deltaTicks;
-    gPosSendTimer += gGame.deltaTicks;
-    if ((local->pixelX != gLastSentPX ||
-         local->pixelY != gLastSentPY ||
-         local->facing != gLastSentFacing) &&
-        gPosSendTimer >= POS_SEND_INTERVAL) {
-        Net_SendPosition(local->pixelX, local->pixelY, local->facing);
-        gLastSentPX = local->pixelX;
-        gLastSentPY = local->pixelY;
-        gLastSentFacing = local->facing;
-        gHeartbeatTimer = 0;
-        gPosSendTimer = 0;
-    } else if (gHeartbeatTimer >= HEARTBEAT_TICKS) {
-        Net_SendPosition(local->pixelX, local->pixelY, local->facing);
-        gLastSentPX = local->pixelX;
-        gLastSentPY = local->pixelY;
-        gLastSentFacing = local->facing;
-        gHeartbeatTimer = 0;
-        gPosSendTimer = 0;
-    }
-}
-
-/* Bomb placement (T012: use center-derived gridCol/gridRow). */
-static void PlaceLocalBomb(Player *local)
-{
-    if (Input_WasKeyPressed(KEY_SPACE) && local->bombsAvailable > 0) {
-        if (Bomb_PlaceAt(local->gridCol, local->gridRow,
-                         local->stats.bombRange, local->playerID)) {
-            /* Set pass-through for the just-placed bomb (T016) */
-            short bi;
-            for (bi = 0; bi < MAX_BOMBS; bi++) {
-                if (gGame.bombs[bi].active &&
-                    gGame.bombs[bi].gridCol == local->gridCol &&
-                    gGame.bombs[bi].gridRow == local->gridRow) {
-                    local->passThroughBombIdx = bi;
-                    break;
-                }
-            }
-            local->bombsAvailable--;
-            Net_SendBombPlaced(local->gridCol, local->gridRow,
-                               local->stats.bombRange);
-        }
-    }
-}
-
-/* Mark dirty only for players that moved or are dying (flash). */
-static void MarkPlayersDirty(const short *oldPX, const short *oldPY)
-{
-    short i;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (!gGame.players[i].active) continue;
-        if (gGame.players[i].deathTimer > 0) {
-            Player_MarkDirtyTiles(i);
-            continue;
-        }
-        if (!gGame.players[i].alive) continue;
-        if (gGame.players[i].pixelX == oldPX[i] &&
-            gGame.players[i].pixelY == oldPY[i]) continue;
-        /* Player moved: mark both old and new positions dirty */
-        {
-            short newPX = gGame.players[i].pixelX;
-            short newPY = gGame.players[i].pixelY;
-            gGame.players[i].pixelX = oldPX[i];
-            gGame.players[i].pixelY = oldPY[i];
-            Player_MarkDirtyTiles(i);
-            gGame.players[i].pixelX = newPX;
-            gGame.players[i].pixelY = newPY;
-            Player_MarkDirtyTiles(i);
-        }
-    }
-}
-
-/* Mark active bombs and explosions dirty (sprites drawn into work). */
-static void MarkBombsDirty(void)
-{
-    short i, expCount;
-    const Explosion *exps;
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (gGame.bombs[i].active) {
-            Renderer_MarkDirty(gGame.bombs[i].gridCol,
-                               gGame.bombs[i].gridRow);
-        }
-    }
-    exps = Bomb_GetExplosions(&expCount);
-    for (i = 0; i < expCount; i++) {
-        Renderer_MarkDirty(exps[i].col, exps[i].row);
-    }
-}
-
-/* Tick death timers (tick-based, not frame-based). */
-static void TickDeathTimers(void)
-{
-    short i;
-    for (i = 0; i < gGame.numPlayers; i++) {
-        if (gGame.players[i].deathTimer > 0) {
-            gGame.players[i].deathTimer -= gGame.deltaTicks;
-            if (gGame.players[i].deathTimer <= 0) {
-                gGame.players[i].alive = FALSE;
-                CLOG_INFO("P%d death animation complete", i);
-            }
-        }
-    }
+    gFull = TRUE;
+    gCardShown = -1;
+    memset(&gHud, 0, sizeof(gHud));
+    Input_SetLocalPlayers(gC->nlocal);
 }
 
 void Game_Update(void)
 {
     short i;
-    Player *local;
-    short oldPX[MAX_PLAYERS], oldPY[MAX_PLAYERS];
+    InputIntent in;
 
-    if (RunGracePeriod()) return;
-    if (!gGame.gameRunning) return;
-
-    /* Save positions before update for moved-player dirty optimization */
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        oldPX[i] = gGame.players[i].pixelX;
-        oldPY[i] = gGame.players[i].pixelY;
+    if (Input_WasKeyPressed(KEY_ESCAPE)) {
+        Session_LeaveMatch();
+        return;
     }
-
-    ReactivateRemotePlayers();
-
-    /* Update all players (local moves, remotes interpolate) */
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gGame.players[i].active) {
-            Player_Update(i);
-        }
+    if (Input_WasKeyPressed(KEY_RETURN)) Session_Continue();
+    for (i = 0; i < 2; i++) {
+        gC->inDx[i] = 0;
+        gC->inDy[i] = 0;
+        gC->inBomb[i] = 0;
+        if (i >= gC->nlocal) continue;
+        Input_GetIntent(i, &in);
+        gC->inDx[i] = (signed char)in.dx;
+        gC->inDy[i] = (signed char)in.dy;
+        gC->inBomb[i] = (unsigned char)(in.bomb != 0);
     }
-
-    /* Check if local player moved and send position */
-    local = Player_GetLocal();
-    if (local && local->active && local->alive && local->deathTimer <= 0) {
-        SendLocalPosition(local);
-        PlaceLocalBomb(local);
-    }
-
-    MarkPlayersDirty(oldPX, oldPY);
-    MarkBombsDirty();
-
-    /* Update bombs (fuse countdown, explosions) */
-    Bomb_Update();
-
-    TickDeathTimers();
-    UpdateRoundEnd();
 }
 
-void Game_Draw(WindowPtr window)
+/* ---- The field ---- */
+
+static short Pixels(short units)
 {
-    short i, explosionCount;
-    const Explosion *explosions;
+    return (short)((long)units * gGame.tileSize / UNIT);
+}
 
-    /* Copy background to work buffer */
-    Renderer_BeginFrame();
+static short BombFrame(const CBomb *b)
+{
+    static const short kPulse[4] = { 0, 1, 2, 1 };
 
-    /* Batch port save/restore for all sprite drawing (006-renderer-optimization) */
-    Renderer_BeginSpriteDraw();
+    /* the last second ends on the lit frame */
+    if (b->fuse < 30) return 3;
+    return kPulse[(b->fuse / (b->fuse < 60 ? 5 : 12)) & 3];
+}
 
-    /* Draw bombs. Pulse-loop frame from TickCount (triangle 0→1→2→1).
-     * All bombs share the same animation phase; visually a synchronised
-     * flicker which reads as "fuses crackling". */
-    {
-        short bombFrame;
-        short cyclePos = (short)((TickCount() / BOMB_ANIM_FRAME_TICKS) & 0x0003);
-        if (cyclePos == 3) cyclePos = 1;
-        bombFrame = cyclePos;
-        for (i = 0; i < MAX_BOMBS; i++) {
-            if (gGame.bombs[i].active) {
-                Renderer_DrawBomb(gGame.bombs[i].gridCol, gGame.bombs[i].gridRow, bombFrame);
-            }
+static short FlameFrame(int c, int r)
+{
+    short f = (short)((FLAME_TICKS - gC->flameT[r][c]) * ART_FLAME_FRAMES /
+                      FLAME_TICKS);
+
+    return f >= ART_FLAME_FRAMES ? ART_FLAME_FRAMES - 1 : f;
+}
+
+static short CrumbleFrame(int c, int r)
+{
+    short f = (short)((CRUMBLE_TICKS - gC->crumbleT[r][c]) *
+                      ART_CRUMBLE_FRAMES / CRUMBLE_TICKS);
+
+    return f >= ART_CRUMBLE_FRAMES ? ART_CRUMBLE_FRAMES - 1 : f;
+}
+
+static short PowerFrame(void)
+{
+    return (short)((gC->now / 20) & 1);
+}
+
+static void SetSprite(int i)
+{
+    static const short kStep[4] = { 0, 1, 0, 2 };
+    const Actor *a = &gC->a[i];
+    Sprite *s = &gSprite[i];
+
+    s->on = 0;
+    if (a->kind == KIND_NONE || a->left || (!a->alive && a->deathT == 0))
+        return;
+    s->on = 1;
+    s->colour = a->colour;
+    if (!a->alive) {
+        s->pose = (short)(ART_POSE_DEATH +
+                          (DEATH_TICKS - a->deathT) * ART_DEATH_FRAMES /
+                          DEATH_TICKS);
+        if (s->pose >= ART_POSE_DEATH + ART_DEATH_FRAMES)
+            s->pose = ART_POSE_DEATH + ART_DEATH_FRAMES - 1;
+    } else if (gC->phase >= PHASE_SCORE && gC->winner == i) {
+        s->pose = (short)(ART_POSE_WIN + ((gC->now / 12) & 1));
+    } else {
+        s->pose = (short)ART_POSE_WALK(a->facing,
+                                       a->moving ? kStep[(a->animT / 6) & 3]
+                                                 : 0);
+    }
+    s->px = Pixels(a->x);
+    s->py = Pixels(a->y);
+    s->c0 = (short)(a->x / UNIT);
+    s->c1 = (short)((a->x + UNIT - 1) / UNIT);
+    /* the sprite is one and a half tiles tall */
+    s->r0 = (short)(a->y < UNIT / 2 ? 0 : (a->y - UNIT / 2) / UNIT);
+    s->r1 = (short)((a->y + UNIT - 1) / UNIT);
+    if (s->c1 >= MAP_COLS) s->c1 = MAP_COLS - 1;
+    if (s->r1 >= MAP_ROWS) s->r1 = MAP_ROWS - 1;
+}
+
+static void Mix(int c, int r, unsigned short v)
+{
+    gSig[r][c] = (unsigned short)(gSig[r][c] * 31 + v);
+}
+
+static void Signatures(void)
+{
+    int c, r, i, p;
+
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            unsigned short v = 0;
+            if (gC->flameT[r][c])
+                v = (unsigned short)(0x100 | (gC->flamePiece[r][c] << 4) |
+                                     FlameFrame(c, r));
+            if (gC->crumbleT[r][c])
+                v ^= (unsigned short)(0x200 | (CrumbleFrame(c, r) << 10));
+            p = Round_Powerup(c, r);
+            if (p != PW_NONE)
+                v ^= (unsigned short)(0x1000 | (p << 13) | PowerFrame());
+            gSig[r][c] = v;
         }
     }
-
-    /* Draw explosions */
-    explosions = Bomb_GetExplosions(&explosionCount);
-    for (i = 0; i < explosionCount; i++) {
-        Renderer_DrawExplosion(explosions[i].col, explosions[i].row);
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (b->on) Mix(b->col, b->row, (unsigned short)(0x40 + BombFrame(b)));
     }
-
-    /* Draw players (flash dying players on/off) */
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (!gGame.players[i].active) continue;
-        if (gGame.players[i].deathTimer > 0) {
-            /* Flash: visible every other DEATH_FLASH_RATE ticks */
-            if ((gGame.players[i].deathTimer / DEATH_FLASH_RATE) & 1) {
-                Renderer_DrawPlayer(i,
-                    gGame.players[i].pixelX, gGame.players[i].pixelY,
-                    gGame.players[i].facing);
+        const Sprite *s = &gSprite[i];
+        SetSprite(i);
+        if (!s->on) continue;
+        for (r = s->r0; r <= s->r1; r++) {
+            for (c = s->c0; c <= s->c1; c++) {
+                Mix(c, r, (unsigned short)(s->px * 67 + s->py));
+                Mix(c, r, (unsigned short)(s->pose * 8 + s->colour + 1));
             }
-        } else if (gGame.players[i].alive) {
-            Renderer_DrawPlayer(i,
-                gGame.players[i].pixelX, gGame.players[i].pixelY,
-                gGame.players[i].facing);
+        }
+    }
+}
+
+static int Touches(const Sprite *s)
+{
+    int c, r;
+
+    for (r = s->r0; r <= s->r1; r++) {
+        for (c = s->c0; c <= s->c1; c++) {
+            if (gDirtyCell[r][c]) return 1;
+        }
+    }
+    return 0;
+}
+
+static void UpdateHud(void)
+{
+    HudState h;
+    long left;
+    int i;
+
+    memset(&h, 0, sizeof(h));
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        HudSlot *s = &h.slot[i];
+        if (a->kind == KIND_NONE) continue;
+        s->active = 1;
+        s->alive = a->alive;
+        s->colour = a->colour;
+        s->isBot = a->kind == KIND_BOT;
+        s->score = gC->scores[i];
+        s->bombs = a->bombsMax;
+        s->range = a->range;
+        s->speed = a->speed;
+        if (a->kind == KIND_BOT) strcpy(s->name, "CPU");
+        else if (a->ip == gC->myIp)
+            strcpy(s->name, a->localIdx ? "You 2" : "You");
+        else sprintf(s->name, "Player %d", i + 1);
+    }
+    h.round = gC->matchRound;
+    h.bestOf = gC->mBestOf;
+    left = gC->phase == PHASE_PLAY
+               ? SUDDEN_DEATH_TICKS - (gC->now - gC->playStart)
+               : SUDDEN_DEATH_TICKS;
+    h.secondsLeft = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    if (gFull || memcmp(&h, &gHud, sizeof(h)) != 0) {
+        gHud = h;
+        Renderer_DrawHud(&gHud);
+    }
+}
+
+static void DrawField(void)
+{
+    int c, r, i, j, p, order[MAX_PLAYERS], n = 0;
+    short theme = Map_Theme(gC->mMap);
+
+    if (theme != gTheme || gFull) {
+        gTheme = theme;
+        Renderer_SetTheme(theme);
+        gFull = TRUE;
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gBack[r][c] != gC->map.tiles[r][c]) gFull = TRUE;
+            gBack[r][c] = gC->map.tiles[r][c];
+        }
+    }
+    if (gFull) Renderer_RequestRebuildBackground();
+
+    Signatures();
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            gDirtyCell[r][c] = (unsigned char)
+                (gFull || gSig[r][c] != gOldSig[r][c]);
+            gOldSig[r][c] = gSig[r][c];
+            if (gDirtyCell[r][c]) Renderer_MarkDirty((short)c, (short)r);
         }
     }
 
+    Renderer_BeginFrame();
+    Renderer_BeginSpriteDraw();
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (!gDirtyCell[r][c]) continue;
+            p = Round_Powerup(c, r);
+            if (p != PW_NONE)
+                Renderer_DrawPowerup((short)c, (short)r, (short)(p - 1),
+                                     PowerFrame());
+            if (gC->crumbleT[r][c])
+                Renderer_DrawCrumble((short)c, (short)r, CrumbleFrame(c, r));
+        }
+    }
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (b->on && gDirtyCell[b->row][b->col])
+            Renderer_DrawBombFrame(b->col, b->row, BombFrame(b));
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gC->flameT[r][c] && gDirtyCell[r][c])
+                Renderer_DrawFlame((short)c, (short)r, gC->flamePiece[r][c],
+                                   FlameFrame(c, r));
+        }
+    }
+    /* back to front */
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (!gSprite[i].on || !Touches(&gSprite[i])) continue;
+        for (j = n; j > 0 && gSprite[order[j - 1]].py > gSprite[i].py; j--)
+            order[j] = order[j - 1];
+        order[j] = i;
+        n++;
+    }
+    for (i = 0; i < n; i++) {
+        const Sprite *s = &gSprite[order[i]];
+        Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
+    }
     Renderer_EndSpriteDraw();
+    UpdateHud();
+    Renderer_EndFrame();
+    gFull = FALSE;
+}
 
-    /* Blit to window */
-    Renderer_EndFrame(window);
+/* ---- Score and match-over cards ---- */
+
+static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
+
+static void SlotName(int i, char *out)
+{
+    const Actor *a = &gC->a[i];
+
+    sprintf(out, "%s%s", kColour[a->colour & 3],
+            a->kind == KIND_BOT ? " (CPU)" :
+            a->ip != gC->myIp ? "" : a->localIdx ? " (you 2)" : " (you)");
+}
+
+static void DrawCard(void)
+{
+    int over = gC->phase == PHASE_MATCH;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short line = (short)(Renderer_LineHeight(UI_NORMAL) + h / 52);
+    short y, i, best = 0, leaders = 0, winner;
+    char text[48], name[24], score[8];
+    long sig;
+
+    sig = ((long)gC->round << 8) + over * 4 + gC->matchOver * 2 +
+          Session_IsReferee() + gC->scores[0] * 16 + gC->scores[1] * 32 +
+          gC->scores[2] * 64 + gC->scores[3] * 128;
+    if (sig == gCardShown) return;
+    gCardShown = sig;
+
+    winner = gC->winner;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE) continue;
+        if (gC->scores[i] > best) {
+            best = gC->scores[i];
+            leaders = 1;
+            if (over) winner = i;
+        } else if (gC->scores[i] == best) {
+            leaders++;
+        }
+    }
+    if (over && (leaders != 1 || !best)) winner = WINNER_DRAW;
+
+    Renderer_BeginScreenDraw();
+    Renderer_DrawPicture(ART_PIC_BACKDROP);
+    if (winner < MAX_PLAYERS) {
+        SlotName(winner, name);
+        sprintf(text, "%s wins%s", name, over ? " the match!" : "");
+    } else {
+        strcpy(text, over ? "The match is drawn" : "Draw");
+    }
+    Renderer_DrawText((short)(w / 2), (short)(h / 12), text, UI_BIG,
+                      UI_CENTRE, UI_ACCENT);
+    sprintf(text, "Round %d, best of %d", gC->matchRound, gC->mBestOf);
+    Renderer_DrawText((short)(w / 2),
+                      (short)(h / 12 + Renderer_LineHeight(UI_BIG)), text,
+                      UI_SMALL, UI_CENTRE, UI_DIM);
+    Renderer_DrawPanelBox((short)(w / 6), (short)(h / 3 - h / 40),
+                          (short)(w * 2 / 3), (short)(line * 4 + h / 30));
+    y = (short)(h / 3);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE) continue;
+        SlotName(i, name);
+        Renderer_DrawText((short)(w / 4), y, name, UI_NORMAL, UI_LEFT,
+                          (short)(UI_P0 + (gC->a[i].colour & 3)));
+        sprintf(score, "%d", gC->scores[i]);
+        Renderer_DrawText((short)(w * 3 / 4), y, score, UI_NORMAL, UI_RIGHT,
+                          UI_WHITE);
+        if (winner == i && over)
+            Renderer_DrawIcon((short)(w / 4 - gGame.tileSize * 3 / 2), y,
+                              ART_ICON_TROPHY);
+        y = (short)(y + line);
+    }
+    Renderer_DrawText((short)(w / 2),
+                      (short)(h - Renderer_LineHeight(UI_SMALL) * 3),
+                      over ? "Return: back to the lobby" :
+                      gC->matchOver ? "" :
+                      Session_IsReferee() ? "Return: next round"
+                                          : "Next round in a moment",
+                      UI_SMALL, UI_CENTRE, UI_WHITE);
+    Renderer_DrawText((short)(w / 2),
+                      (short)(h - Renderer_LineHeight(UI_SMALL) * 2),
+                      "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
+    Renderer_EndScreenDraw();
+}
+
+void Game_Draw(void)
+{
+    /* the field stays up for the winner's pose, then the card */
+    if (gC->phase == PHASE_MATCH ||
+        (gC->phase == PHASE_SCORE &&
+         gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)) {
+        DrawCard();
+        gFull = TRUE;
+    } else if (gC->phase >= PHASE_WAIT) {
+        gCardShown = -1;
+        DrawField();
+    }
 }

@@ -41,38 +41,12 @@ void Game_RequestQuit(void)
  */
 static void InitGameState(void)
 {
-    short i;
-
     gGame.currentScreen = SCREEN_LOADING;
-    gGame.numPlayers = 0;
-    gGame.localPlayerID = -1;
-    gGame.numActiveBombs = 0;
-    gGame.gameRunning = FALSE;
-    gGame.roundStartTick = 0;
-    gGame.gameStartReceived = FALSE;
     gGame.deltaTicks = FRAME_TICKS;
     gGame.showFPS = FALSE;
     gGame.fpsValue = 0;
-    Win_RoundEndClear(&gGame.roundEnd);
-    gGame.disconnectGraceStart = 0;
     gGame.heapCheckTimer = 0;
     gGame.window = NULL; /* SDL renderer owns the real window */
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        gGame.players[i].active = FALSE;
-        gGame.players[i].alive = FALSE;
-        gGame.players[i].playerID = (unsigned char)i;
-        gGame.players[i].bombsAvailable = 1;
-        gGame.players[i].stats.bombsMax = 1;
-        gGame.players[i].stats.bombRange = 1;
-        gGame.players[i].stats.speedTicks = 12;
-        gGame.players[i].peer = NULL;
-        gGame.players[i].passThroughBombIdx = -1;
-    }
-
-    for (i = 0; i < MAX_BOMBS; i++) {
-        gGame.bombs[i].active = FALSE;
-    }
 }
 
 /*
@@ -131,7 +105,7 @@ static void MainLoop(void)
             /* BT_SCREENSHOT: headless capture, see shot_sdl.c */
             if (!Shot_Frame(&shotDone)) {
                 Screens_Update();
-                Screens_Draw(gGame.window);
+                Screens_Draw();
             }
             if (shotDone) gQuitting = TRUE;
 
@@ -177,6 +151,16 @@ static void OpenLog(void)
     clog_init("BomberTalk", CLOG_LVL_DBG);
 }
 #endif
+
+long App_Ticks(void)
+{
+    return (long)TickCount();
+}
+
+const char *App_Autoplay(void)
+{
+    return getenv("BT_AUTOPLAY");
+}
 
 int main(int argc, char *argv[])
 {
