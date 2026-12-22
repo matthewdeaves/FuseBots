@@ -29,7 +29,6 @@ static unsigned char gBack[MAP_ROWS][MAP_COLS];
 static Sprite gSprite[MAX_PLAYERS];
 static short gTheme;
 static int gFull;                /* redraw the whole field */
-static int gCovered;             /* last frame had a banner or an iris */
 static Card gCard;
 static int gCardShown;
 
@@ -37,7 +36,6 @@ void Game_Init(void)
 {
     gFull = TRUE;
     gCardShown = 0;
-    gCovered = FALSE;
     Input_SetLocalPlayers(gC->nlocal);
 }
 
@@ -94,11 +92,12 @@ static void SetSprite(int i)
 static void DrawEffects(int under)
 {
     AnimFx fx;
-    int i;
+    int i, over;
 
     for (i = 0; i < ANIM_FX_MAX; i++) {
-        if (!Anim_Effect(i, &fx) || (fx.kind == ART_FX_DUST) != under)
-            continue;
+        if (!Anim_Effect(i, &fx)) continue;
+        over = fx.kind == ART_FX_PICKUP || fx.kind == ART_FX_CHIPS;
+        if (over == under) continue;
         Renderer_DrawEffect(Pixels(fx.x), Pixels(fx.y), fx.kind, fx.frame);
     }
 }
@@ -131,6 +130,8 @@ static void UpdateHud(void)
         s->range = a->range;
         s->speed = a->speed;
         s->marks = Marks(i);
+        /* only the 64 px panel draws it: spare the others the redraw */
+        if (gGame.tileSize == 64) s->pop = Pixels((short)Anim_HudPop(i));
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
@@ -194,11 +195,10 @@ static void MarkAll(void)
     }
 }
 
-/* Everything that lies on the floor: power-ups, crumbling blocks, bombs,
- * then the flames over them. */
-static void DrawThings(void)
+/* What is set into the floor: power-ups and crumbling blocks. */
+static void DrawFloor(void)
 {
-    int c, r, i, p;
+    int c, r, p;
 
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
@@ -211,6 +211,13 @@ static void DrawThings(void)
                                      (short)Anim_CrumbleFrame(gC, c, r));
         }
     }
+}
+
+/* What stands on it: bombs, then the flames over them. */
+static void DrawThings(void)
+{
+    int c, r, i;
+
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
         if (b->on)
@@ -243,32 +250,30 @@ static void DrawPlayers(void)
         const Sprite *s = &gSprite[order[i]];
         int shield = Anim_ShieldFrame(gC, order[i]);
 
-        if (!Anim_Blink(gC, order[i]))
-            Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
+        if (Anim_Blink(gC, order[i]))
+            Renderer_DrawActorBlink(s->colour, s->px, s->py, s->pose);
+        else Renderer_DrawActor(s->colour, s->px, s->py, s->pose);
         if (shield >= 0) Renderer_DrawShield(s->px, s->py, (short)shield);
     }
 }
 
 static void DrawField(void)
 {
-    int covered, banner;
+    int banner;
     short lift, dx, dy;
 
     SyncField();
-    /* text or an iris lies over tiles: restore them all while it is there
-     * and once more when it has gone */
     banner = Anim_Banner(&lift);
-    covered = banner != ANIM_BANNER_NONE ||
-              Screens_Iris() < RENDERER_IRIS_STEPS;
-    if (gFull || covered || gCovered) MarkAll();
-    gCovered = covered;
+    /* the banner and the iris mark what they paint: the renderer's job */
+    if (gFull) MarkAll();
 
     Anim_Shake(&dx, &dy);
     Renderer_SetShake(Pixels(dx), Pixels(dy));
     Renderer_BeginFrame();
     Renderer_BeginSpriteDraw();
-    DrawThings();
+    DrawFloor();
     DrawEffects(TRUE);
+    DrawThings();
     DrawPlayers();
     DrawEffects(FALSE);
     Renderer_EndSpriteDraw();

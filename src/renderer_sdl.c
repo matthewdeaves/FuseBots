@@ -62,7 +62,8 @@ static Picture gPic[ART_PICS] = {
 };
 
 /* pose or shield -1: none of that to draw */
-typedef struct { short colour, x, y, pose, shield; } QueuedActor;
+typedef struct { short colour, x, y, pose, shield;     short faint;                /* the off beat of a safe blink */
+} QueuedActor;
 
 static SDL_Window   *gWindow;
 static SDL_Renderer *gSDL;
@@ -995,6 +996,14 @@ static void PaintShield(const QueuedActor *a)
         ShieldShape(a->x, a->y, ts, a->shield);
 }
 
+#define FAINT_ALPHA 110
+
+static void FadeSheet(int sheet, int alpha)
+{
+    if (gSheet[sheet].tex != NULL)
+        SDL_SetTextureAlphaMod(gSheet[sheet].tex, (Uint8)alpha);
+}
+
 static void PaintBody(const QueuedActor *a)
 {
     int ts = gGame.tileSize;
@@ -1002,12 +1011,17 @@ static void PaintBody(const QueuedActor *a)
     SDL_Color dark = { 24, 24, 32, 255 };
     SDL_Color skin = { 246, 206, 170, 255 };
 
-    if (Blit(SHEET_PLAYERS, ART_PLAYER_COL(a->pose),
-             ART_PLAYER_ROW(a->colour & 3, a->pose),
-             a->x, a->y - ts / 2, ts, ts * 3 / 2)) {
-        return;
+    if (a->faint) {             /* shapes cannot fade: go pale instead */
+        body.r = (Uint8)(128 + body.r / 2);
+        body.g = (Uint8)(128 + body.g / 2);
+        body.b = (Uint8)(128 + body.b / 2);
     }
-    ShapeActor(a->x, a->y, a->pose, &body, &dark, &skin);
+    FadeSheet(SHEET_PLAYERS, a->faint ? FAINT_ALPHA : 255);
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(a->pose),
+              ART_PLAYER_ROW(a->colour & 3, a->pose),
+              a->x, a->y - ts / 2, ts, ts * 3 / 2))
+        ShapeActor(a->x, a->y, a->pose, &body, &dark, &skin);
+    FadeSheet(SHEET_PLAYERS, 255);
 }
 
 static void PaintActor(const QueuedActor *a)
@@ -1040,7 +1054,8 @@ void Renderer_EndSpriteDraw(void)
     gSpriteBracket = 0;
 }
 
-void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
+static void QueueActor(short colour, short pixelX, short pixelY, short pose,
+                       short faint)
 {
     int ts = gGame.tileSize;
     QueuedActor a;
@@ -1051,6 +1066,7 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
     a.y = pixelY;
     a.pose = (pose >= 0 && pose < ART_POSES) ? pose : 0;
     a.shield = -1;
+    a.faint = faint;
     Shadow(a.x + ts / 2, a.y + ts * 7 / 8, ts * 7 / 8, ts * 3 / 8);
     if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
     else PaintActor(&a);
@@ -1058,6 +1074,17 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 
 /* Goes with the actor just queued, so that it sorts with it; a player who
  * is blinking has none, and the bubble queues on its own. */
+void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
+{
+    QueueActor(colour, pixelX, pixelY, pose, 0);
+}
+
+void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
+                             short pose)
+{
+    QueueActor(colour, pixelX, pixelY, pose, 1);
+}
+
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
 {
     QueuedActor a;
@@ -1073,6 +1100,7 @@ void Renderer_DrawShield(short pixelX, short pixelY, short frame)
     a.y = pixelY;
     a.pose = -1;
     a.shield = frame;
+    a.faint = 0;
     if (gSpriteBracket && gQueued < MAX_QUEUE) gQueue[gQueued++] = a;
     else PaintActor(&a);
 }
@@ -1314,6 +1342,20 @@ void Renderer_DrawCrumble(short col, short row, short frame)
     }
 }
 
+/* Ground dust from the sheet, spread wide and flat and seen through: at cell
+ * size its two tall puffs read as legs. */
+static int Puff(short x, short y, short frame)
+{
+    int ts = gGame.tileSize;
+    int done;
+
+    FadeSheet(SHEET_FX, 190 - frame * 16);
+    done = Blit(SHEET_FX, frame, ART_FX_DUST, x - ts * 3 / 8,
+                y + ts * 9 / 32, ts * 7 / 4, ts * 5 / 8);
+    FadeSheet(SHEET_FX, 255);
+    return done;
+}
+
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
 {
     static const signed char kX[4] = { -1, 1, -1, 1 };
@@ -1325,7 +1367,8 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
     if (gSDL == NULL || kind < 0 || kind >= ART_FX_KINDS ||
         frame < 0 || frame >= ART_FX_FRAMES) return;
     FlushActors();      /* an effect drawn after the players lies over them */
-    if (Blit(SHEET_FX, frame, kind, pixelX, pixelY, ts, ts)) return;
+    if (kind == ART_FX_DUST ? Puff(pixelX, pixelY, frame)
+            : Blit(SHEET_FX, frame, kind, pixelX, pixelY, ts, ts)) return;
     size = ts * (ART_FX_FRAMES - frame) / 40 + 1;
     for (i = 0; i < 4; i++) {
         int out = ts / 8 + frame * ts / 16;
@@ -1537,20 +1580,36 @@ static void Num(char *out, const char *prefix, int v)
     SDL_snprintf(out, 24, "%s%d", prefix, v);
 }
 
-/* Shield, pierce and ghost under the player's face: lit when held. */
-static void PanelMarks(int x, int y, short marks)
+#define MARK_SIZE   39
+#define MARK_STEP   42
+
+/* Shield, pierce and ghost beside the score: lit when held. The shield one
+ * swells by `pop` as it comes and goes. */
+static void PanelMarks(int x, int y, short marks, short pop)
 {
     static const short kBit[3] = {
         HUD_MARK_SHIELD, HUD_MARK_PIERCE, HUD_MARK_GHOST
     };
     int i;
 
-    for (i = 0; i < 3; i++) {
-        int mx = x + i * 27;
+    for (i = 2; i >= 0; i--) {      /* the shield last: it swells over */
+        int grow = i == 0 ? pop : 0;
+        int mx = x + i * MARK_STEP - grow, size = MARK_SIZE + 2 * grow;
 
-        PowerupAt(mx, y, 26, (short)(ART_POWER_SHIELD + i), 0);
-        if (!(marks & kBit[i])) Fill(mx, y, 26, 26, 24, 30, 52, 205);
+        PowerupAt(mx, y - grow, size, (short)(ART_POWER_SHIELD + i), 0);
+        if (!(marks & kBit[i]))
+            Fill(mx, y - grow, size, size, 24, 30, 52, 205);
     }
+}
+
+/* The whole robot, fuse and all, from the field art (the icons crop it). */
+static void Portrait(int x, int y, short colour)
+{
+    short pose = ART_POSE_STAND(DIR_DOWN);
+
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+              ART_PLAYER_ROW(colour, pose), x, y, 64, 96))
+        IconAt(x + 6, y + 16, 64, colour);
 }
 
 static void PaintPanel(void)
@@ -1594,7 +1653,7 @@ static void PaintPanel(void)
 
         if (!s->active) continue;
         Renderer_DrawPanelBox((short)(x + 12), (short)y, (short)(w - 20), 158);
-        IconAt(cx + 6, y + 10, 64, colour);
+        Portrait(cx + 6, y + 2, colour);
         SDL_strlcpy(name, s->name, sizeof(name));
         Renderer_DrawText((short)(cx + 80), (short)(y + 10), name,
                           Renderer_TextWidth(name, UI_NORMAL) > w - 112 ?
@@ -1604,9 +1663,10 @@ static void PaintPanel(void)
         Num(buf, "", s->score);
         Renderer_DrawText((short)(cx + 122), (short)(y + 48), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
-        if (s->isBot) IconAt(cx + 168, y + 50, 36, ART_ICON_BOT);
-        PanelMarks(cx, y + 74, s->marks);
-        if (!s->alive) {
+        if (s->isBot) IconAt(x + w - 48, y + 10, 32, ART_ICON_BOT);
+        if (s->alive) {
+            PanelMarks(cx + 170, y + 52, s->marks, s->pop);
+        } else {
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);
         }
