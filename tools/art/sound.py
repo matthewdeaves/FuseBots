@@ -392,6 +392,10 @@ def main():
              "count": 0.6}
     for name in EFFECTS:
         x = globals()["fx_" + name]()
+        # two milliseconds in and ten out, so no effect starts or ends in a click
+        k, m = SR // 500, SR // 100
+        x[:k] *= np.linspace(0, 1, k)
+        x[-m:] *= np.linspace(1, 0, m)
         peak = peaks.get(name, 0.78)
         write_wav(os.path.join(SFX, "sdl", name + ".wav"), normalise(decimate(x, 22050), peak), 22050, 16)
         for rate, d in ((22050, "22k"), (11025, "11k")):

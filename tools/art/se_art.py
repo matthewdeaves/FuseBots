@@ -430,11 +430,9 @@ def symbol(d, kind, y):
         d.arc([7, y + 8, 12, y + 13], 180, 270, fill=WH)
         d.line([16, y + 5, 20, y + 5], fill=BK, width=2)          # plus one
         d.line([18, y + 3, 18, y + 7], fill=BK, width=2)
-    else:                             # a winged boot
-        d.polygon([(9, y + 4), (14, y + 4), (14, y + 10), (19, y + 12), (19, y + 16), (9, y + 16)], fill=BK)
-        d.line([9, y + 14, 19, y + 14], fill=WH)
-        for k, n in enumerate((5, 4, 3)):
-            d.line([8 - n, y + 5 + k * 3, 8, y + 6 + k * 3], fill=BK, width=2)
+    else:                             # speed: a bolt, as in colour
+        d.polygon([(11, y + 3), (17, y + 3), (13, y + 8), (17, y + 8), (7, y + 17),
+                   (10, y + 11), (6, y + 11)], fill=BK)
 
 
 def power(kind, f):
