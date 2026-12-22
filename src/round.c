@@ -242,6 +242,9 @@ void Round_SlotGone(int slot)
     a->left = 1;
     a->alive = 0;
     a->deathT = 0;
+    /* its last HIT may have reached only some of us: spend any shield, so
+     * every machine counts the same */
+    a->broken = a->shields;
 }
 
 int Round_AliveCount(int *lastAlive)
