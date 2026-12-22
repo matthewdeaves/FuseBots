@@ -15,10 +15,15 @@
 #define ESCAPE_DEPTH    8
 #define MARGIN          20    /* ticks to spare when crossing a blast */
 #define NO_CELL         0xFF
+#define PRESS_TICKS     2700  /* this far into a round, or ... */
+#define PRESS_CRATES    30    /* ... with this few crates left, bots press */
+#define PRESS_REACH     2     /* a pressing bot bombs a rival this near */
+#define PRESS_DIG       3     /* pressing: digging towards them */
+#define PRESS_PULL      3     /* ... and walking to them */
 
 static const short kDC[4] = { 0, 0, -1, 1 };
 static const short kDR[4] = { -1, 1, 0, 0 };
-static const short kReact[3] = { 36, 18, 5 };
+static const short kReact[3] = { 27, 18, 5 };
 
 static int Rand(int n)
 {
@@ -130,24 +135,25 @@ static int Walkable(const Actor *a, int col, int row)
     return !Round_Solid(col, row) && (a->ghost || !gC->bombGrid[row][col]);
 }
 
-/* If I drop a bomb here, is there somewhere to run? */
-static int CanEscape(const Actor *a, int cell)
+/* If `owner` drops a bomb at `bombAt`, has `a`, standing at `from`,
+ * somewhere to run? */
+static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
 {
     static unsigned char d[MAP_CELLS], dist[MAP_CELLS], queue[MAP_CELLS];
     int head = 0, tail = 1, dir, c, n, col, row;
     int speed = Round_SpeedTicks(a->speed);
     CBomb mine;
 
-    mine.col = (unsigned char)(cell % MAP_COLS);
-    mine.row = (unsigned char)(cell / MAP_COLS);
-    mine.range = a->range;
-    mine.pierce = a->pierce;
+    mine.col = (unsigned char)(bombAt % MAP_COLS);
+    mine.row = (unsigned char)(bombAt / MAP_COLS);
+    mine.range = owner->range;
+    mine.pierce = owner->pierce;
     BuildDanger(d);
     /* dropped in the path of another blast, it goes off with that one */
-    MarkBlast(d, &mine, d[cell] ? d[cell] : FUSE_TICKS / 4 + 1);
+    MarkBlast(d, &mine, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
     memset(dist, NO_CELL, MAP_CELLS);
-    dist[cell] = 0;
-    queue[0] = (unsigned char)cell;
+    dist[from] = 0;
+    queue[0] = (unsigned char)from;
     while (head < tail) {
         c = queue[head++];
         if (!d[c]) return 1;
@@ -157,7 +163,7 @@ static int CanEscape(const Actor *a, int cell)
         for (dir = 0; dir < 4; dir++) {
             if (!Walkable(a, col + kDC[dir], row + kDR[dir])) continue;
             n = c + kDR[dir] * MAP_COLS + kDC[dir];
-            if (dist[n] != NO_CELL ||
+            if (n == bombAt || dist[n] != NO_CELL ||
                 !Passable(d, n, (dist[c] + 1) * speed, speed))
                 continue;
             dist[n] = (unsigned char)(dist[c] + 1);
@@ -165,6 +171,11 @@ static int CanEscape(const Actor *a, int cell)
         }
     }
     return 0;
+}
+
+static int CanEscape(const Actor *a, int cell)
+{
+    return Escapes(a, cell, a, cell);
 }
 
 static int EnemyAt(int slot, int cell)
@@ -179,7 +190,60 @@ static int EnemyAt(int slot, int cell)
     return 0;
 }
 
-/* What a bomb here would reach: blocks, and (for better bots) rivals. */
+/* Is it time to stop farming and go for each other? */
+static int TimeToPress(void)
+{
+    int c, r, crates = 0;
+
+    if (gC->now - gC->playStart >= PRESS_TICKS) return 1;
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (gC->map.tiles[r][c] == TILE_BLOCK) crates++;
+        }
+    }
+    return crates <= PRESS_CRATES;
+}
+
+/* Does this bot go after that actor?  Better bots go after anyone; easy
+ * ones only after other bots, and only to finish a round off. */
+static int Hunts(int slot, int i)
+{
+    const Actor *t = &gC->a[i];
+
+    if (i == slot || t->kind == KIND_NONE || !t->alive) return 0;
+    return Level() > 0 || (gC->plan.press && t->kind == KIND_BOT);
+}
+
+static int HuntedAt(int slot, int cell)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (Hunts(slot, i) && Cell(&gC->a[i]) == cell) return 1;
+    }
+    return 0;
+}
+
+/* Steps to the nearest actor worth walking to, as the crow flies (30 if
+ * none).  Before pressing, every rival draws a bot. */
+static int NearestRival(int slot, int col, int row, int hunted)
+{
+    int i, dc, dr, near = 30;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (i == slot || gC->a[i].kind == KIND_NONE || !gC->a[i].alive ||
+            (hunted && !Hunts(slot, i)))
+            continue;
+        dc = col - (gC->a[i].x + UNIT / 2) / UNIT;
+        if (dc < 0) dc = -dc;
+        dr = row - (gC->a[i].y + UNIT / 2) / UNIT;
+        if (dr < 0) dr = -dr;
+        if (dc + dr < near) near = dc + dr;
+    }
+    return near;
+}
+
+/* What a bomb here would reach: blocks, and rivals the bot hunts. */
 static void Aim(int slot, int col, int row, int *blocks, int *enemy)
 {
     const Actor *a = &gC->a[slot];
@@ -191,27 +255,10 @@ static void Aim(int slot, int col, int row, int *blocks, int *enemy)
             c = col + kDC[dir] * i;
             r = row + kDR[dir] * i;
             if (gC->map.tiles[r][c] == TILE_BLOCK) (*blocks)++;
-            if (Level() > 0 && EnemyAt(slot, r * MAP_COLS + c)) *enemy = 1;
+            if (HuntedAt(slot, r * MAP_COLS + c)) *enemy = 1;
         }
     }
     if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
-}
-
-/* Steps to the nearest rival, as the crow flies (30 if none). */
-static int NearestRival(int slot, int col, int row)
-{
-    int i, dc, dr, near = 30;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (i == slot || gC->a[i].kind == KIND_NONE || !gC->a[i].alive)
-            continue;
-        dc = col - gC->a[i].x / UNIT;
-        if (dc < 0) dc = -dc;
-        dr = row - gC->a[i].y / UNIT;
-        if (dr < 0) dr = -dr;
-        if (dc + dr < near) near = dc + dr;
-    }
-    return near;
 }
 
 /* How much is this item worth walking to?  0: not at all. */
@@ -238,13 +285,21 @@ static int Score(int slot, int col, int row, int dist, int *bomb)
 
     *bomb = 0;
     if (want) return want - dist * 3;
-    if (!gC->bombGrid[row][col]) Aim(slot, col, row, &blocks, &enemy);
+    if (!gC->bombGrid[row][col]) {
+        Aim(slot, col, row, &blocks, &enemy);
+        /* pressing: a bomb close by cuts off the way out */
+        if (gC->plan.press && NearestRival(slot, col, row, 1) <= PRESS_REACH)
+            enemy = 1;
+    }
     if (enemy) {
         best = (Level() == 2 ? 100 : 70) - dist * 4;
         *bomb = 1;
     }
     if (blocks) {
         score = 45 + blocks * 6 - dist * 4 + Rand(6);
+        /* pressing: dig towards the rival */
+        if (gC->plan.press)
+            score -= NearestRival(slot, col, row, 1) * PRESS_DIG;
         if (score > best) {
             best = score;
             *bomb = 1;
@@ -252,7 +307,10 @@ static int Score(int slot, int col, int row, int dist, int *bomb)
     }
     if (best > -1000) return best;
     /* drift towards the nearest rival */
-    score = (dist ? 20 : 0) - NearestRival(slot, col, row);
+    if (gC->plan.press)
+        score = 20 - NearestRival(slot, col, row, 1) * PRESS_PULL;
+    else
+        score = (dist ? 20 : 0) - NearestRival(slot, col, row, 0);
     return score + Rand(Level() ? 4 : 20);
 }
 
@@ -275,6 +333,7 @@ static void StartPlan(int slot)
     p->escaping = (unsigned char)(p->danger[cell] != 0);
     /* bots standing on one spot must not all walk off the same way */
     p->turn = (unsigned char)Rand(4);
+    p->press = (unsigned char)TimeToPress();
     gC->bot[slot].seenBombs = gC->bombSeq;
     gC->bot[slot].fleeing = 0;
 }
@@ -377,7 +436,8 @@ void Bot_Plan(void)
         Expand(p, c, speed);
     }
     if (p->head >= p->tail ||
-        (!p->escaping && p->head >= ENOUGH_NODES && p->bestScore >= 30))
+        (!p->escaping && !p->press && p->head >= ENOUGH_NODES &&
+         p->bestScore >= 30))
         FinishPlan();
 }
 
@@ -395,25 +455,73 @@ static void Replan(int slot, Bot *b, short dt)
         StartPlan(slot);
 }
 
-/* On the next tile of the path: go on, or drop the bomb planned here. */
-static void Arrive(Bot *b, Actor *a, int cell, unsigned char *bomb)
+/* The hunted rival nearest to a bomb at `cell` that could reach them. */
+static int Target(int slot, int cell)
 {
+    int i, d, e, at, best = -1, near = gC->a[slot].range + 2;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (!Hunts(slot, i)) continue;
+        at = Cell(&gC->a[i]);
+        d = at / MAP_COLS - cell / MAP_COLS;
+        e = at % MAP_COLS - cell % MAP_COLS;
+        d = (d < 0 ? -d : d) + (e < 0 ? -e : e);
+        if (d < near) {
+            near = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+/* Passing a tile: is a rival caught by a bomb dropped here and now?  The
+ * searches behind the answer run at most once a frame, whoever asks. */
+static int Opportunity(int slot, int cell)
+{
+    const Actor *a = &gC->a[slot];
+    int blocks = 0, enemy = 0, col = cell % MAP_COLS, row = cell / MAP_COLS;
+    int t = Target(slot, cell);
+
+    if (gC->botLooked || gC->bombGrid[row][col]) return 0;
+    Aim(slot, col, row, &blocks, &enemy);
+    if (t < 0 && !enemy) return 0;
+    gC->botLooked = 1;
+    if (t >= 0 && !Escapes(&gC->a[t], Cell(&gC->a[t]), a, cell))
+        return CanEscape(a, cell);
+    return enemy && Rand(2) && CanEscape(a, cell);
+}
+
+static void Arrive(int slot, int cell, unsigned char *bomb)
+{
+    Bot *b = &gC->bot[slot];
+    Actor *a = &gC->a[slot];
     int col = cell % MAP_COLS, row = cell / MAP_COLS;
 
     if (Cell(a) != cell && !Walkable(a, col, row)) {
         b->len = b->pos = 0;
         return;
     }
+    /* the bomb planned here needs a look too: wait a frame for the next one */
+    if (b->pos + 1 >= b->len && b->wantBomb && gC->botLooked) return;
     a->x = (short)(col * UNIT);
     a->y = (short)(row * UNIT);
     b->pos++;
     b->wait = 0;
     if (b->pos >= b->len && b->wantBomb) {
         b->wantBomb = 0;
-        if (CanEscape(a, cell) || (Level() == 0 && Rand(12) == 0)) {
+        gC->botLooked = 1;
+        if (CanEscape(a, cell)) {
             *bomb = 1;
             b->think = 0;
+            /* my own bomb is no surprise: no time needed to notice it
+             * (easy bots are slow about it, as about everything) */
+            if (Level() > 0) b->fleeing = 1;
         }
+    } else if (b->pos < b->len && !b->fleeing && Opportunity(slot, cell)) {
+        *bomb = 1;
+        b->len = b->pos = 0;
+        b->think = 0;
+        b->fleeing = 1;
     }
 }
 
@@ -434,7 +542,7 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
     ey = cell / MAP_COLS * UNIT - a->y;
     tol = UNIT * dt / Round_SpeedTicks(a->speed) / 2 + 16;
     if (ex >= -tol && ex <= tol && ey >= -tol && ey <= tol) {
-        Arrive(b, a, cell, bomb);
+        Arrive(slot, cell, bomb);
         return;
     }
     if (ex > tol || ex < -tol) *dx = (signed char)(ex > 0 ? 1 : -1);

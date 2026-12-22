@@ -18,7 +18,6 @@
 
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
 #define NUDGE       80   /* corner slide threshold, units */
-#define HIT_INSET   32
 #define INTERP      4
 
 static const short kSpeedTicks[SPEED_MAX + 1] = { 12, 10, 9, 8 };
@@ -244,6 +243,9 @@ void Round_SlotGone(int slot)
     a->left = 1;
     a->alive = 0;
     a->deathT = 0;
+    /* its last HIT may have reached only some of us: spend any shield, so
+     * every machine counts the same */
+    a->broken = a->shields;
 }
 
 int Round_AliveCount(int *lastAlive)
@@ -534,8 +536,36 @@ static void RefereeBlasts(void)
 
 /* ---- Power-ups ---- */
 
-/* Of 100 crates: flame, bomb, speed, shield, pierce, ghost. */
-static const unsigned char kDrop[PW_GHOST] = { 12, 12, 7, 5, 3, 3 };
+/* Of 100 crates: flame, bomb, speed, shield, pierce, ghost.  Shields are
+ * not rolled: every round hides the same small number (below). */
+static const unsigned char kDrop[PW_GHOST] = { 12, 12, 7, 0, 3, 3 };
+
+/* Which crates hold this round's shields: one for a duel, two for more.
+ * From the seed, the map and the roster, so every machine agrees. */
+void Round_PlaceShields(void)
+{
+    static unsigned char crate[MAP_CELLS];  /* cells, in reading order */
+    int i, c, r, players = 0, crates = 0, first, second;
+    unsigned long h = (gC->seed * 2246822519UL) & 0xFFFFFFFFUL;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE) players++;
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(gC->mMap, c, r))
+                crate[crates++] = (unsigned char)(r * MAP_COLS + c);
+        }
+    }
+    gC->shieldAt[0] = gC->shieldAt[1] = -1;
+    if (!crates) return;
+    first = (int)((h >> 16) % (unsigned long)crates);
+    gC->shieldAt[0] = crate[first];
+    if (players <= 2 || crates < 2) return;
+    second = (first + 1 +
+              (int)((h & 0xFFFF) % (unsigned long)(crates - 1))) % crates;
+    gC->shieldAt[1] = crate[second];
+}
 
 static int PowerupAt(int col, int row)
 {
@@ -543,6 +573,8 @@ static int PowerupAt(int col, int row)
     int r, i;
 
     if (!Map_HasBlock(gC->mMap, col, row)) return PW_NONE;
+    r = row * MAP_COLS + col;
+    if (r == gC->shieldAt[0] || r == gC->shieldAt[1]) return PW_SHIELD;
     h = gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) * 2654435761UL);
     h = (h ^ (h >> 15)) * 2246822519UL;
     h = (h ^ (h >> 13)) & 0xFFFFFFFFUL;
@@ -576,6 +608,8 @@ void Round_Grant(int slot, int col, int row, int shields)
     if (slot < 0 || slot >= MAX_PLAYERS || !InMap(col, row)) return;
     a = &gC->a[slot];
     type = PowerupAt(col, row);
+    /* a SYNC may have told me of this pickup already: count it once */
+    if (MASK_GET(gC->taken, row * MAP_COLS + col)) type = PW_NONE;
     MASK_SET(gC->taken, row * MAP_COLS + col);
     if (type == PW_FLAME) Raise(&a->range, RANGE_MAX);
     else if (type == PW_BOMB) Raise(&a->bombsMax, BOMBS_MAX);
@@ -666,6 +700,7 @@ void Round_Setup(void)
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
     gC->bombSeq = 0;
+    Round_PlaceShields();
     for (i = 0; i < MAX_PLAYERS; i++) {
         Actor *a = &gC->a[i];
 
@@ -762,23 +797,48 @@ static void FadeTimers(short dt)
 }
 
 /* An actor of this machine during play: ask its brain, then act. */
+#define BOT_STEP_TICKS 2
+#define BOT_STEPS_MAX  3   /* however long the frame was */
+
+/* One step of an actor's own intent. */
+static void Act(int slot, short dt, int dx, int dy, int bomb)
+{
+    Move(&gC->a[slot], dx, dy, dt);
+    if (bomb) TryPlaceBomb(slot);
+}
+
+/* A bot decides where to go more than once in a long frame: a slow machine
+ * would otherwise lose a frame at every tile and walk into its own bombs.
+ * The number of steps is capped, so a long frame costs no more than a
+ * middling one; all bots share one look for a bomb to drop (bot.c). */
+static void BotControl(int slot, short dt)
+{
+    signed char dx, dy;
+    unsigned char bomb;
+    short s;
+    int n = (dt + BOT_STEP_TICKS - 1) / BOT_STEP_TICKS;
+
+    if (n > BOT_STEPS_MAX) n = BOT_STEPS_MAX;
+    for (; n > 0; n--) {
+        s = (short)((dt + n - 1) / n);
+        dt = (short)(dt - s);
+        PROF_BEGIN(PROF_BOTS);
+        Bot_Think(slot, s, &dx, &dy, &bomb);
+        PROF_END(PROF_BOTS);
+        Act(slot, s, dx, dy, bomb);
+    }
+}
+
 static void Control(int slot, short dt)
 {
     Actor *a = &gC->a[slot];
-    signed char dx = 0, dy = 0;
-    unsigned char bomb = 0;
 
     if (a->kind == KIND_BOT || gC->autopilot) {
-        PROF_BEGIN(PROF_BOTS);
-        Bot_Think(slot, dt, &dx, &dy, &bomb);
-        PROF_END(PROF_BOTS);
+        BotControl(slot, dt);
     } else {
-        dx = gC->inDx[a->localIdx & 1];
-        dy = gC->inDy[a->localIdx & 1];
-        bomb = gC->inBomb[a->localIdx & 1];
+        Act(slot, dt, gC->inDx[a->localIdx & 1], gC->inDy[a->localIdx & 1],
+            gC->inBomb[a->localIdx & 1]);
     }
-    Move(a, dx, dy, dt);
-    if (bomb) TryPlaceBomb(slot);
     Claim(slot);
 }
 
@@ -831,6 +891,7 @@ void Round_Tick(short dt)
     int referee = Session_IsReferee();
 
     FadeTimers(dt);
+    gC->botLooked = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();

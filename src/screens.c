@@ -124,6 +124,44 @@ static void LogResult(void)
               gC->a[2].kind, gC->a[3].kind);
 }
 
+/* What a slot holds, in the order of kPower. */
+static void Powers(const Actor *a, unsigned char *v)
+{
+    v[0] = a->range;
+    v[1] = a->bombsMax;
+    v[2] = a->speed;
+    v[3] = a->shields;
+    v[4] = a->pierce;
+    v[5] = a->ghost;
+    v[6] = a->broken;
+}
+
+/* One line per pickup and per shield break, so that a match between real
+ * machines shows they happened.  A new round starts from nothing. */
+static void LogPowers(void)
+{
+    static const char *const kPower[7] = { "PICKUP flame", "PICKUP bomb",
+        "PICKUP speed", "PICKUP shield", "PICKUP pierce", "PICKUP ghost",
+        "SHIELD_BREAK" };
+    static unsigned char had[MAX_PLAYERS][7];
+    static unsigned short round;
+    unsigned char v[7];
+    int slot, i;
+    int fresh = gC->round != round;
+
+    round = gC->round;
+    for (slot = 0; slot < MAX_PLAYERS; slot++) {
+        Powers(&gC->a[slot], v);
+        for (i = 0; i < 7; i++) {
+            if (!fresh && v[i] > had[slot][i])
+                CLOG_INFO("%s round=%u slot=%d", kPower[i],
+                          (unsigned)gC->round, slot);
+            had[slot][i] = v[i];
+        }
+    }
+    (void)kPower;
+}
+
 /* BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1": play one
  * match unattended with the bot brain at the controls, then quit. */
 static int AutoValue(const char *env, const char *key, int fallback)
@@ -246,6 +284,7 @@ void Screens_Update(void)
     PROF_SCENE();
     Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);
     LogResult();
+    LogPowers();
     FollowSession();
     Sounds();
     Anim_Tick(gC, gGame.deltaTicks);

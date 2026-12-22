@@ -144,12 +144,17 @@ static int Item(int want, int *col, int *row)
     for (seed = 1; seed < 500; seed++) {
         Use(0);
         gC->seed = seed;
+        Round_PlaceShields();
         for (r = 1; r < MAP_ROWS - 1; r++) {
             for (c = 1; c < MAP_COLS - 1; c++) {
                 if (!Map_HasBlock(gC->mMap, c, r) || MASK_GET(gC->taken,
                     r * MAP_COLS + c) || Round_Powerup(c, r) != want)
                     continue;
-                for (i = 0; i < 2; i++) cores[i].seed = seed;
+                for (i = 0; i < 2; i++) {
+                    Use(i);
+                    gC->seed = seed;
+                    Round_PlaceShields();
+                }
                 *col = c;
                 *row = r;
                 return 1;
@@ -190,24 +195,35 @@ static int Holds(int slot, int i)
 
 static void test_drop_rates(void)
 {
-    static const int kWant[7] = { 58, 12, 12, 7, 5, 3, 3 };
+    static const int kWant[7] = { 63, 12, 12, 7, 0, 3, 3 };
     long got[7], n = 0, seed;
-    int r, c, k;
+    int r, c, k, shields = 0, players = 0;
 
     printf("test_drop_rates\n");
     Start();
     memset(got, 0, sizeof(got));
     memset(cores[0].taken, 0, MASK_BYTES);
     Use(0);
+    for (k = 0; k < MAX_PLAYERS; k++) {
+        if (gC->a[k].kind != KIND_NONE) players++;
+    }
     for (seed = 1; seed <= 3000; seed++) {
         gC->seed = (unsigned long)seed * 2654435761UL;
+        Round_PlaceShields();
+        shields = 0;
         for (r = 0; r < MAP_ROWS; r++) {
             for (c = 0; c < MAP_COLS; c++) {
                 if (!Map_HasBlock(gC->mMap, c, r)) continue;
-                got[Round_Powerup(c, r)]++;
+                k = Round_Powerup(c, r);
+                if (k == PW_SHIELD) {
+                    shields++;
+                    continue;
+                }
+                got[k]++;
                 n++;
             }
         }
+        CHECK(shields == (players > 2 ? 2 : 1), "shields in a round");
     }
     for (k = 0; k < 7; k++) {
         long pc = (got[k] * 200 / n + 1) / 2;
