@@ -155,6 +155,16 @@ class Layers:
             self.paint(side(3 * deep) & half, True)
             self.paint(side(1), True)
 
+    def thicken(self):
+        """A second black line round the whole silhouette: the robots must be
+        the heaviest things on the field."""
+        ink = self.p > 0
+        black = self.p == 1
+        ring = dilate(black) & ~ink
+        ring[PAD + 31 * S:] = False       # the feet stay two feet
+        ring[:PAD + 1] = ring[:, :PAD + 1] = ring[:, PAD + W * S - 1:] = False
+        self.p[ring] = 1
+
     def fit(self):
         """Move a pose that pokes out of the cell back in, one pixel clear of
         the sides and the top (the white halo may be cut, the ink may not)."""
@@ -167,9 +177,11 @@ class Layers:
         if dx or dy:
             self.p = np.roll(np.roll(self.p, int(dy), 0), int(dx), 1)
 
-    def image(self, invert=False, halo=True):
+    def image(self, invert=False, halo=True, thick=True):
         if not invert:
             self.fit()
+            if thick:
+                self.thicken()
         ink = self.p > 0
         a = np.zeros((CH, CW, 4), np.uint8)
         black, white = self.p == 1, self.p == 2
@@ -213,195 +225,165 @@ class Pose(object):
 # ------------------------------------------------------------------ parts
 
 def foot(cv, x, y):
-    m = superellipse(x, y - 2.0, 3.6, 2.4, 2.6)
-    cv.part(m, "black", light=False)
-    cv.paint(rect(x - 2, y - 3.6, x, y - 2.6), False)
+    cv.paint(superellipse(x, y - 1.8, 3.2, 2.0, 2.6), True)
 
 
 def hand(cv, x, y, c):
-    m = superellipse(x, y, 2.7, 2.7, 2.0)
-    cv.part(m, "black" if c == RUSTY else "white", (x, y), light=(c != RUSTY))
-    if c == RUSTY:
-        cv.paint(rect(x - 1.5, y - 1.5, x - 0.5, y - 0.5), False)
+    m = superellipse(x, y, 2.3, 2.3, 2.0)
+    cv.part(m, "black" if c == RUSTY else "white", (x, y), light=False)
 
 
 def torso(cv, c, cx, top, p):
-    m = polygon([(cx - 5, top), (cx + 5, top), (cx + 6.5, top + 8), (cx - 6.5, top + 8)])
-    cv.part(m, FILL[c], (cx, top))
-    cv.paint(rect(cx - 6, top + 5, cx + 6, top + 6) & erode(m), True)     # belt
-    cv.paint(rect(cx - 6, top + 6, cx + 6, top + 7) & erode(m), False)
-    if p.view == "front":
-        cv.paint(rect(cx - 2, top + 2, cx + 2, top + 5, 1), True)         # chest lamp
-        cv.paint(rect(cx - 1, top + 3, cx, top + 4), False)
+    """Small, one fill, no trimmings: the head is what is looked at."""
+    m = polygon([(cx - 4.5, top), (cx + 4.5, top), (cx + 5.5, top + 7), (cx - 5.5, top + 7)])
+    cv.part(m, FILL[c], (cx, top), light=S > 1)
 
 
 def head_mask(c, cx, cy, a, b):
     if c == PIP:
-        return superellipse(cx, cy, a, b, 2.3)
+        return superellipse(cx, cy, a - 0.3, b, 2.2)
     if c == RUSTY:
-        return rect(cx - a, cy - b, cx + a, cy + b, 3)
+        return rect(cx - a, cy - b, cx + a, cy + b, 2)
     if c == BOLT:
-        return superellipse(cx, cy, a - 1, b, 3.6)
-    return superellipse(cx, cy, a - 0.3, b - 0.3, 2.1)
+        return superellipse(cx, cy + 0.5, a - 1, b - 0.5, 3.6)
+    return superellipse(cx, cy + 0.5, a - 1.0, b - 0.5, 2.4)
+
+
+def eye(cv, ex, ey, ew, mood, left, inside, ink=False):
+    """One eye, 5 rows high from ey, drawn in white on the dark face."""
+    def mark(m):
+        cv.paint(m & inside, ink)
+
+    if mood == "sad":                     # lids drooping outwards
+        hi, lo = ey + 1.0, ey + 3.4
+        mark(polygon([(ex, lo if left else hi), (ex + ew, hi if left else lo),
+                      (ex + ew, ey + 5.0), (ex, ey + 5.0)]))
+    elif mood == "open":
+        mark(rect(ex, ey, ex + ew, ey + 5, 1 if ew > 3 else 0))
+        cv.paint(rect(ex + ew - 2, ey + 2, ex + ew - 1, ey + 4) & inside, not ink)
+    elif mood == "blink":
+        mark(rect(ex, ey + 2, ex + ew, ey + 4))
+    elif mood == "happy":
+        for k, dy in enumerate((2, 1, 1, 2)[:ew] if ew > 3 else (2, 1, 2)[:ew]):
+            mark(rect(ex + k, ey + dy - 1, ex + k + 1, ey + dy + 2))
+    else:                                 # dead: a cross
+        for k in range(4):
+            mark(rect(ex + k, ey + k + 0.5, ex + k + 1, ey + k + 1.5))
+            mark(rect(ex + 3 - k, ey + k + 0.5, ex + 4 - k, ey + k + 1.5))
 
 
 def visor(cv, c, cx, cy, p, head):
-    """Screen face with two glowing eyes."""
-    if p.view == "back":
-        cv.paint(rect(cx - 4, cy - 2, cx + 4, cy + 3, 1) & head, True)
-        cv.paint(rect(cx - 3, cy - 1, cx + 3, cy + 2) & head, False)
-        for k in (-2, 0, 2):
-            cv.paint(rect(cx + k - 0.5, cy - 1, cx + k + 0.5, cy + 2) & head, True)
+    """A large dark face with two big eyes."""
+    inside = erode(head)
+    if p.view == "back":                  # a vent, so the back reads as a back
+        for k in (-2, 1, 4):
+            cv.paint(rect(cx - 4, cy + k - 1, cx + 4, cy + k, 0) & inside, c != RUSTY)
         return
     t = p.turn
     if p.view == "side":
-        x0, x1 = cx - 1, cx + 9
-        eyes = [(cx + 1, 3), (cx + 6, 2)]
+        x0, x1 = cx - 2, cx + 9
+        eyes = [(cx, 4), (cx + 5, 3)]
     else:
-        x0, x1 = cx - 8 + t, cx + 8 + t
-        eyes = [(cx - 5 + t, 3), (cx + 2 + t, 3)]
-    y0, y1 = cy - 3, cy + 4
+        x0, x1 = cx - 7 + t, cx + 7 + t
+        eyes = [(cx - 5 + t, 4), (cx + 1 + t, 4)]
+    y0, y1 = cy - 3, cy + 5
     glass = rect(x0, y0, x1, y1, 2)
-    inside = erode(head)
-    if c in (RUSTY, BOLT, ZIG):           # a white bezel against a busy fill
+    if c in (RUSTY, BOLT):                # a white bezel against a busy fill
         cv.paint(rect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 2) & inside, False)
     cv.paint(glass & inside, True)
-    if S > 1:                             # a reflection across the top of the glass
-        glint = line(x0 + 1.2, y0 + 3.2, x0 + 3.4, y0 + 1.1, 0.6) | line(x0 + 1.4, y0 + 4.8, x0 + 1.9, y0 + 4.3, 0.6)
-        cv.paint(glint & glass & inside, False)
     ey = cy - 2
     for ex, ew in eyes:
-        if p.mood == "sad":             # lids drooping outwards
-            left = ex < cx
-            hi, lo = ey + 1.0, ey + 3.4
-            lid = polygon([(ex, lo if left else hi), (ex + ew, hi if left else lo),
-                           (ex + ew, ey + 5.0), (ex, ey + 5.0)])
-            cv.paint(lid & inside, False)
-        elif p.mood == "open" and S > 1:
-            cv.paint(superellipse(ex + ew / 2.0, ey + 2.5, ew / 2.0 + 0.2, 2.7, 3.0) & inside, False)
-            cv.paint(superellipse(ex + ew / 2.0 + 0.5, ey + 3.2, 0.8, 1.1, 2.0) & inside, True)
-            cv.paint(rect(ex + ew / 2.0 + 0.5, ey + 2.5, ex + ew / 2.0 + 1.0, ey + 3.0) & inside, False)
-        elif p.mood == "open":
-            cv.paint(rect(ex, ey, ex + ew, ey + 5) & inside, False)
-            cv.paint(rect(ex + ew - 1, ey + 3, ex + ew, ey + 5) & inside, True)
-        elif p.mood == "blink":
-            cv.paint(rect(ex, ey + 2, ex + ew, ey + 3) & inside, False)
-        elif p.mood == "happy":
-            for k, dy in enumerate((2, 1, 2)[:ew]):
-                cv.paint(rect(ex + k, ey + dy - 1, ex + k + 1, ey + dy + 2) & inside, False)
-        else:                             # dead: a cross
-            for k in range(3):
-                cv.paint(rect(ex + k, ey + k + 1, ex + k + 1, ey + k + 2) & inside, False)
-                cv.paint(rect(ex + 2 - k, ey + k + 1, ex + 3 - k, ey + k + 2) & inside, False)
+        eye(cv, ex, ey, ew, p.mood, ex < cx, inside)
 
 
 def loose_behind(cv, c, cx, cy, a, b, p):
     """The parts that stick out from behind the head."""
     lx, ly = p.lag
     top = cy - b
-    if c == RUSTY:
+    if c == RUSTY:                        # two big solid ears
         for s in (-1, 1):
             if p.view == "side":
                 base = cx + (-4 if s < 0 else 4)
-                tip = (base - 2 + lx, top - 8 + ly)
+                tip = (base - 2 + lx, top - 6 + ly)
             else:
-                base = cx + s * 6
-                tip = (cx + s * 9.0 + lx * 0.3, top - 6 + ly)
-            ear = polygon([(base - 4.0, top + 4), tip, (base + 4.0, top + 4)])
+                base = cx + s * 5.5
+                tip = (cx + s * 8.5 + lx * 0.3, top - 6 + ly)
+            ear = polygon([(base - 4.5, top + 5), tip, (base + 4.5, top + 5)])
             cv.part(ear, "black", light=False)
-    elif c == PIP:
-        tip = (cx + lx * 1.5, top - 6 + ly)
-        stalk = line(cx, top + 1, cx + lx * 0.4, top - 3 + ly * 0.5, 2.0) | \
-            line(cx + lx * 0.4, top - 3 + ly * 0.5, tip[0], tip[1], 2.0)
-        cv.paint(stalk, True)
-        ball = superellipse(tip[0], tip[1], 3.6, 3.6, 2.0)
-        cv.part(ball, "black", tip, light=False)
-        cv.paint(rect(tip[0] - 2, tip[1] - 2, tip[0], tip[1]), False)
-    elif c == BOLT:
-        band = superellipse(cx + lx * 0.5, cy - 1 + ly, a + 0.6, b + 2.6, 2.4) & \
-            ~superellipse(cx + lx * 0.5, cy - 1 + ly, a - 2.2, b - 0.2, 2.4) & (Y < cy)
-        cv.part(band, "white", light=False)
-        cv.part(rect(cx - 2 + lx, top - 5 + ly, cx + 2 + lx, top - 1 + ly, 1), "black", light=False)
-    else:
-        pass
+    elif c == BOLT:                       # a heavy band over the top
+        band = superellipse(cx + lx * 0.4, cy + ly * 0.5, a + 0.8, b + 3.0, 2.8) & \
+            ~superellipse(cx + lx * 0.4, cy + ly * 0.5, a - 1.8, b + 0.5, 2.8) & (Y < cy)
+        cv.paint(band, True)
 
 
 def loose_front(cv, c, cx, cy, a, b, p):
     lx, ly = p.lag
     top = cy - b
-    if c == BOLT:
+    if c == BOLT:                         # and two solid cups
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
-            px = cx + s * (a - 1.3) if p.view != "side" else cx - 6
-            cup = rect(px - 2.6, cy - 5 + ly, px + 2.6, cy + 5 + ly, 2)
-            cv.part(cup, "white", (px, cy))
-            cv.part(rect(px - 1.5, cy - 2 + ly, px + 1.5, cy + 2 + ly), "black", light=False)
-    elif c == ZIG:
-        tip = (cx + lx * 1.6, top - 9 + ly)
-        base_y = top + 3.5
-        cone = polygon([(cx - 7, base_y), tip, (cx + 7, base_y)])
-        cv.part(cone, "white", (cx, top))
-        rows = np.floor((Y - base_y - 1.0) / 3.0).astype(int) % 2 == 1
-        cv.paint(erode(cone) & rows, True)
-        cv.part(rect(cx - 8.5, base_y - 1.5, cx + 8.5, base_y + 1.5, 1), "white", light=False)
-        ball = superellipse(tip[0], tip[1], 2.6, 2.6, 2.0)
-        cv.part(ball, "white", tip, light=False)
-    elif c == PIP:
-        sides = (-1, 1) if p.view != "side" else (-1,)
-        for s in sides:
-            px = cx + s * (a - 0.9) if p.view != "side" else cx - 5
-            cv.part(rect(px - 2, cy - 3, px + 2, cy + 3, 1), "white", (px, cy))
+            px = cx + s * (a - 1.3) if p.view != "side" else cx - 5
+            cup = rect(px - 2.5, cy - 4 + ly, px + 2.5, cy + 5 + ly, 1)
+            cv.paint(dilate(cup), False)
+            cv.paint(cup, True)
 
 
 def head(cv, c, cx, cy, p):
-    a, b = min(9.6, 9.0 + p.sq * 0.4), 7.6 - p.sq * 0.5
+    a, b = min(9.8, 9.2 + p.sq * 0.4), 7.4 - p.sq * 0.5
     loose_behind(cv, c, cx, cy, a, b, p)
     m = head_mask(c, cx, cy, a, b)
-    cv.part(m, FILL[c], (cx, cy))
+    cv.part(m, FILL[c] if c != ZIG else "white", (cx, cy), light=S > 1)
     visor(cv, c, cx, cy, p, m)
     loose_front(cv, c, cx, cy, a, b, p)
-    fuse(cv, c, cx, cy - b, p)
+    topper(cv, c, cx, cy - b, p)
 
 
-def fuse(cv, c, cx, top, p):
-    """A short two pixel stalk and a small solid star, so it still reads at 1x:
-    straight or at 45 degrees, never dithered."""
+def topper(cv, c, cx, top, p):
+    """What is on top of the head, the fuse's spark in it: one plain shape
+    each, so the four are told apart by it."""
     lx, ly = p.lag
-    if c == PIP:
-        x, y, dx, n = cx + 3, top, 1, 4
-    elif c == RUSTY:
-        x, y, dx, n = cx - 1, top, 0, 4
-    elif c == BOLT:
-        x, y, dx, n = cx + 1, top - 4, 1, 3
-    else:
-        x, y, dx, n = cx + lx * 1.6 + 1, top - 9 + ly, 1, 2
-    n = max(2, n - (ly > 0))
-    sx = min(max(int(x) + dx * (n + 1) + 1, 4), W - 5)
-    sy = max(int(y) - n - 1, 3)
-    cells = [(int(x) + dx * i, int(y) - i) for i in range(n + 1)]
-    stalk = np.zeros((CH, CW), bool)
-    for px, py in cells:
-        stalk |= rect(px, py, px + 2, py + 1)
-    ring = dilate(dilate(stalk)) if S > 1 else dilate(stalk)
-    cv.paint(ring & ~stalk, False)
-    cv.paint(stalk, True)
-    spark(cv, sx + 0.5, sy + 0.5, p.flick % 2)
+    k = p.flick % 2
+    if c == PIP:                          # a big ball on a stalk
+        x = cx + max(-2.5, min(2.5, lx * 0.9))
+        y = max(5.0, top - 6 + ly * 0.7)
+        cv.paint(line(cx, top + 1, x, y, 1.6), True)
+        r = 3.2 if k else 2.7
+        cv.paint(superellipse(x, y, r, r, 2.0), True)
+        cv.paint(rect(x - 2, y - 2, x, y, 0), False)
+    elif c == RUSTY:                      # the ears are enough
+        pass
+    elif c == BOLT:                       # a small one on the band
+        x = cx + lx * 0.4
+        spark(cv, x, max(4.0, top - 3 + ly * 0.5), k, small=True)
+    elif c == ZIG:                        # a tall cone, banded, the spark its tip
+        tip = (cx + max(-2.0, min(2.0, lx * 0.8)), max(3.0, top - 8 + ly))
+        base_y = top + 3.0
+        cone = polygon([(cx - 7, base_y), (tip[0] - 1.0, tip[1]), (tip[0] + 1.0, tip[1]),
+                        (cx + 7, base_y)])
+        cv.paint(dilate(cone), False)
+        cv.part(cone, "white", (cx, top), light=False)
+        mid = (tip[1] + base_y) / 2.0
+        cv.paint(cone & (Y > mid - 1.5) & (Y < mid + 1.5), True)
+        cv.paint(rect(cx - 9, base_y - 1, cx + 9, base_y + 1.5, 1), True)
+        spark(cv, tip[0], tip[1], k)
 
 
-SPARKS = [                     # '#' black: a diamond star, then a cross star
-    ["..#..", ".###.", "#####", ".###.", "..#.."],
-    ["#...#", ".###.", ".###.", ".###.", "#...#"],
+SPARKS = [                     # '#' black: a solid ball, then a star
+    [".###.", "#####", "#####", "#####", ".###."],
+    ["..#..", "#####", ".###.", "#####", "..#.."],
 ]
+SMALL_SPARKS = [[".#.", "###", ".#."], ["###", "###", "###"]]
 
 
-def spark(cv, x, y, k):
-    """A small solid shape with a clear white rim, never dithered."""
+def spark(cv, x, y, k, small=False):
+    """A small solid shape, never dithered."""
+    art = (SMALL_SPARKS if small else SPARKS)[k]
+    r = len(art) / 2.0
     ink = np.zeros((CH, CW), bool)
-    for j, row in enumerate(SPARKS[k]):
+    for j, row in enumerate(art):
         for i, ch in enumerate(row):
             if ch == "#":
-                ink |= rect(x - 2.5 + i, y - 2.5 + j, x - 1.5 + i, y - 1.5 + j)
-    cv.paint(dilate(dilate(ink)) if S > 1 else dilate(ink), False)
+                ink |= rect(x - r + i, y - r + j, x - r + 1 + i, y - r + 1 + j)
     cv.paint(ink, True)
 
 
@@ -410,42 +392,42 @@ def figure(c, p):
     ground = 35
     cx = 12
     bottom = ground - 3 + p.dy
-    cy = ground - 15.5 + p.dy + p.sq * 0.5
+    cy = ground - 14.0 + p.dy + p.sq * 0.5
     lf, rf = p.feet
     side = p.view == "side"
-    fx = (12 - 1, 12 + 1) if side else (12 - 4.8, 12 + 4.8)
+    fx = (12 - 1, 12 + 1) if side else (12 - 4.0, 12 + 4.0)
     for (dx, lift), bx in zip((lf, rf), fx):
         foot(cv, bx + dx, ground - lift)
-    torso(cv, c, cx, bottom - 9 + p.sq * 0.5, p)
-    hy = bottom - 6
+    torso(cv, c, cx, bottom - 7 + p.sq * 0.5, p)
+    hy = bottom - 3
     if p.hands == "up":
-        hands = [(4.2, cy - 4), (19.8, cy - 4)]
+        hands = [(3.6, cy - 5), (20.4, cy - 5)]
     elif p.hands == "out":
-        hands = [(4.0, hy - 2), (20.0, hy - 2)]
+        hands = [(3.8, hy - 2), (20.2, hy - 2)]
     elif p.hands == "limp":
-        hands = [(5.2, hy + 3.5), (18.8, hy + 3.5)]
+        hands = [(5.0, hy + 1.0), (19.0, hy + 1.0)]
     elif p.hands == "apart":
-        hands = [(5.6, hy + 0.5), (18.4, hy + 0.5)]
+        hands = [(5.2, hy - 0.5), (18.8, hy - 0.5)]
     elif p.hands == "clap":
-        hands = [(9.5, hy + 0.5), (14.5, hy + 0.5)]
+        hands = [(9.5, hy - 0.5), (14.5, hy - 0.5)]
     elif side:
-        hands = [(12 + p.swing * 1.5, hy + 0.5)]
+        hands = [(12 + p.swing * 1.5, hy - 0.5)]
     else:
-        hands = [(4.5, hy + p.swing), (19.5, hy - p.swing)]
+        hands = [(5.0, hy + p.swing * 0.7), (19.0, hy - p.swing * 0.7)]
     if p.hands == "up":                   # arms first, the head covers their roots
         for (x, y), s in zip(hands, (-1, 1)):
-            cv.paint(line(12 + s * 5, bottom - 7, x, y, 3.0), True)
+            cv.paint(line(12 + s * 5, bottom - 5, x, y, 3.0), True)
     head(cv, c, cx + p.hx, cy + p.hdy, p)
     front = p.hands in ("apart", "clap")
     for (x, y), s in zip(hands, (-1, 1)):
         if front:                         # arms and a white rim, to part them from the body
-            cv.paint(line(12 + s * 6, bottom - 8, x, y, 3.4), False)
-            cv.paint(line(12 + s * 6, bottom - 8, x, y, 2.0), True)
+            cv.paint(line(12 + s * 6, bottom - 5, x, y, 3.4), False)
+            cv.paint(line(12 + s * 6, bottom - 5, x, y, 2.0), True)
             cv.paint(superellipse(x, y, 3.8, 3.8, 2.0), False)
         hand(cv, x, y, c)
     if p.hands == "clap":                 # the smack
-        for x0, y0, x1, y1 in ((12, hy - 5.0, 12, hy - 3.4), (8.2, hy - 4.6, 9.4, hy - 3.2),
-                               (15.8, hy - 4.6, 14.6, hy - 3.2)):
+        for x0, y0, x1, y1 in ((12, hy - 6.0, 12, hy - 4.4), (8.2, hy - 5.6, 9.4, hy - 4.2),
+                               (15.8, hy - 5.6, 14.6, hy - 4.2)):
             mark = line(x0, y0, x1, y1, 1.1)
             cv.paint(dilate(dilate(mark)), False)
             cv.paint(mark, True)
@@ -620,14 +602,14 @@ def pose_image(c, pose):
         k = pose - A["ART_POSE_DEATH"]
         if k == 0:
             return figure(c, Pose(flick=pose, mood="dead", hands="out", dy=-2, lag=(-3, -1),
-                                  feet=((-1, 2), (1, 2)))).image(invert=True)
+                                  feet=((-1, 2), (1, 2)))).image(invert=True, thick=False)
         if k == 1:
-            return figure(c, Pose(flick=pose, mood="dead", hands="out", sq=5, lag=(0, -3))).image()
+            return figure(c, Pose(flick=pose, mood="dead", hands="out", sq=5, lag=(0, -3))).image(thick=False)
         if k == 2:
             cv = figure(c, Pose(flick=pose, mood="dead", hands="up", sq=-3, dy=-4, lag=(2, 2),
                                 feet=((-2, 1), (2, 1))))
-            return cv.image()
-        return heap(c, k).image()
+            return cv.image(thick=False)
+        return heap(c, k).image(thick=False)
     if pose < A["ART_POSE_SPAWN"]:
         return figure(c, flicked(WIN[pose - A["ART_POSE_WIN"]], pose)).image()
     k = pose - A["ART_POSE_SPAWN"]
@@ -636,21 +618,45 @@ def pose_image(c, pose):
         star(cv, 12, 24, 9)
         for x, y in ((5, 17), (19, 16), (4, 31), (20, 30)):
             star(cv, x, y, 3)
-        return cv.image()
+        return cv.image(thick=False)
     if k == 1:
         cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
         for x, y in ((4.0, 32), (20.0, 32)):
             poof(cv, x, y, 2.8)
-        return cv.image()
+        return cv.image(thick=False)
     if k == 2:
         return figure(c, Pose(flick=pose, mood="blink", sq=6, hands="out", lag=(0, -3), feet=((-2, 0), (2, 0)))).image()
     return figure(c, Pose(flick=pose, mood="happy", sq=-1, hands="out", lag=(0, 1))).image()
+
+
+# The SE's draw time follows the bytes a sprite covers, a byte to each 8 pixels
+# of a row. These (colour, pose) cells have a ceiling; a sliver of halo goes.
+CEILING = {(PIP, 41): 96, (ZIG, 24): 93, (ZIG, 34): 87, (ZIG, 35): 95}
+
+
+def trim(img, ceiling):
+    """Give up bytes that hold only halo, the fewest pixels first."""
+    a = np.array(img)
+    opaque = a[..., 3] > 0
+    ink = opaque & (a[..., 0] == 0)
+    spans = [(int(opaque[y, x:x + 8].sum()), y, x) for y in range(a.shape[0])
+             for x in range(0, W, 8) if opaque[y, x:x + 8].any()]
+    over = len(spans) - ceiling
+    for _, y, x in sorted(spans):
+        if over > 0 and not ink[y, x:x + 8].any():
+            a[y, x:x + 8] = 0
+            over -= 1
+    assert over <= 0, "cannot trim to %d" % ceiling
+    return Image.fromarray(a, "RGBA")
 
 
 def players():
     s = blank_sheet("players", W)
     for c in range(A["ART_COLOURS"]):
         for p in range(A["ART_POSES"]):
+            img = pose_image(c, p)
+            if (c, p) in CEILING:
+                img = trim(img, CEILING[(c, p)])
             put(s, "players", W, p % A["ART_POSE_COLS"], c * A["ART_POSE_ROWS"] + p // A["ART_POSE_COLS"],
-                pose_image(c, p))
+                img)
     return s

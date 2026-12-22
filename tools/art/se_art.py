@@ -161,11 +161,10 @@ def block_art(theme):
     dm = ImageDraw.Draw(m)
     if theme == GARDEN:               # wooden crate with a cross brace
         dm.rectangle([1, 1, 22, 22], fill=255)
-        d.rectangle([1, 1, 22, 22], fill=W, outline=K, width=2)
-        d.rectangle([5, 5, 18, 18], outline=K)
-        d.line([6, 17, 17, 6], fill=K, width=3)
-        d.line([6, 15, 15, 6], fill=W)
-        for x, y in ((3, 3), (20, 3), (3, 20), (20, 20)):
+        d.rectangle([1, 1, 22, 22], fill=W, outline=K)
+        d.rectangle([4, 4, 19, 19], outline=K)
+        d.line([5, 18, 18, 5], fill=K, width=2)
+        for x, y in ((3, 2), (20, 2), (3, 20), (20, 20)):
             dots(img, [(x, y)])
         d.rectangle([21, 3, 22, 22], fill=K)
         d.rectangle([3, 21, 22, 22], fill=K)
@@ -545,33 +544,35 @@ def powerups():
 SH = 36
 RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii the shards fly out from
 
-ARC_HEAD = ("..####",              # the top left arc ...
-            ".#####",
-            "##....",
-            "##....",
-            "##....",
-            "##....")
-ARC_HEEL = (".###",                # ... and the shorter bottom left one, upside
-            "##..",                # down here: the feet leave it less room
-            "##..",
-            "##..",
-            "##..",
-            "##..")
-ARC_TOP, ARC_FOOT = 1, 29
-# where the glint sits, clockwise from the top left
-GLINT = ((2, 3), (21, 3), (22, 8), (21, 32), (2, 32), (1, 8))
+# The shield: a badge in the shape of a shield, at the bomber's lower right,
+# where it covers neither the face nor what tells the four apart. '#' black,
+# 'o' white.
+BADGE = ("#############",
+         "#ooooooooooo#",
+         "#ooooo#ooooo#",
+         "#ooo#####ooo#",
+         ".#ooo###ooo#.",
+         "..#ooo#ooo#..",
+         "...##ooo##...",
+         ".....###.....")
+BADGE_AT = (11, 28)
+# where the white gleam crosses the rim, frame by frame
+GLEAM = ((1, 0), (6, 0), (12, 1), (10, 5), (6, 7), (2, 5))
 
 
 def arcs():
-    """The black pixels of the four arcs, 2 pixels wide, at the cell's edges."""
-    m = np.zeros((SH, T), bool)
-    for rows, y, flip_y in ((ARC_HEAD, ARC_TOP, False), (ARC_HEEL, ARC_FOOT, True)):
-        a = np.array([[ch == "#" for ch in row] for row in rows])
-        h, w = a.shape
-        b = a[::-1] if flip_y else a
-        m[y:y + h, :w] |= b
-        m[y:y + h, T - w:] |= b[:, ::-1]
-    return m
+    """The black pixels of the badge."""
+    return _badge()[0]
+
+
+def _badge():
+    a = np.array([list(row) for row in BADGE])
+    h, w = a.shape
+    x, y = BADGE_AT
+    black, white = np.zeros((SH, T), bool), np.zeros((SH, T), bool)
+    black[y:y + h, x:x + w] = a == "#"
+    white[y:y + h, x:x + w] = a == "o"
+    return black, white
 
 
 def _ring(k=1.0, width=1.0):
@@ -607,20 +608,21 @@ def shield_cell(frame):
         a[m] = BK
 
     if frame < A["ART_SHIELD_BREAK"]:
-        m = arcs()
-        stroke(m, True)
-        x, y = GLINT[frame % len(GLINT)]
-        d = np.abs(xx - 0.5 - x) + np.abs(yy - 0.5 - y)
-        star = (d <= 2) | (((xx - 0.5 == x) | (yy - 0.5 == y)) & (d <= 3))
-        a[dilate(star) & ~star] = BK
-        a[star] = WH
+        black, white = _badge()
+        a[black] = BK
+        a[white] = WH
+        x, y = GLEAM[frame % len(GLEAM)]
+        x, y = BADGE_AT[0] + x, BADGE_AT[1] + y
+        spot = np.zeros_like(black)
+        spot[max(0, y - 1):y + 1, x - 1:x + 1] = True
+        a[spot & black] = WH
         return Image.fromarray(a, "RGBA")
-    k = frame - A["ART_SHIELD_BREAK"]
-    if k == 0:                       # the arcs flare and burst
+    if frame == A["ART_SHIELD_BREAK"]:   # the brackets flare and burst
         stroke(dilate(arcs()), True)
-        for x, y in GLINT[:2] + GLINT[3:5]:
+        for x, y in ((12, 27), (21, 27)):
             _twinkle(a, x, y, 3)
         return Image.fromarray(a, "RGBA")
+    k = frame - A["ART_SHIELD_BREAK"]
     grow = [1.0, 1.04, 1.07, 1.09, 1.10][k]
     half = [0.0, 0.30, 0.20, 0.10, 0.0][k]
     for i in range(8):
