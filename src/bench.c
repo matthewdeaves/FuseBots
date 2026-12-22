@@ -340,7 +340,7 @@ static void BuildReport(const Scene *s)
     long total, contig, used, size, version = 0;
 
     gLines = 0;
-#ifdef __powerpc__
+#if defined(__powerpc__) || defined(__ppc__)
     sprintf(text, "FuseBots benchmark, PowerPC, %s, %d x %d",
 #else
     sprintf(text, "FuseBots benchmark, 68K, %s, %d x %d",
