@@ -83,6 +83,8 @@ typedef struct {
     short range;
     short speed;        /* 0..3 steps above the start */
     char  name[12];     /* C string, already shortened */
+    short lift[3];      /* bombs, range, speed: draw the number this many
+                         * game pixels higher (it just went up); 0 = rest */
 } HudSlot;
 
 typedef struct {
@@ -93,6 +95,31 @@ typedef struct {
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);
+
+/* ---- Animation (2.0) ----
+ * anim.h decides when and how much; these only draw it.
+ *
+ * Renderer_DrawIris blacks out the whole window, panel included, outside a
+ * circle centred on (cx, cy) in game pixels: step 0 is all black,
+ * RENDERER_IRIS_STEPS is fully open and draws nothing. It belongs to the
+ * frame it is called in: call it last, after the sprites, text and HUD and
+ * before Renderer_EndFrame or Renderer_EndScreenDraw. While an iris moves the
+ * caller redraws the whole picture every step, so a renderer may paint it
+ * straight over the frame. A small machine may draw a wipe of the same
+ * shape (a square) instead.
+ *
+ * Renderer_SetShake moves the field (not the panel) by (dx, dy) game pixels
+ * in every frame presented from now on, until it is called again; (0, 0) is
+ * at rest. Call it before Renderer_BeginFrame. Offsets are at most a tenth
+ * of a tile. A renderer that cannot afford it may ignore it.
+ *
+ * Renderer_DrawText may also be called inside a field frame, after
+ * Renderer_EndSpriteDraw (the 3, 2, 1, GO count). The screen redraws the
+ * whole field while such text is up or moving. */
+#define RENDERER_IRIS_STEPS 16
+
+void Renderer_DrawIris(short cx, short cy, short step);
+void Renderer_SetShake(short dx, short dy);
 
 /* Whole-window screens (menu, lobby, scores): use between
  * Renderer_BeginScreenDraw and Renderer_EndScreenDraw. x and y are game
