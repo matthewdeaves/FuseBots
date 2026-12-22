@@ -3,8 +3,7 @@
  *
  * No framework, no build deps: each test_*.c is its own executable with a
  * main() that calls CHECK/CHECK_EQ and returns TEST_RESULT(). Keeps the test
- * build as portable as the code under test (native gcc, -std=c89). See
- * notes/deepening-and-testability.md.
+ * build as portable as the code under test (native gcc, -std=c89).
  */
 #ifndef TEST_UTIL_H
 #define TEST_UTIL_H

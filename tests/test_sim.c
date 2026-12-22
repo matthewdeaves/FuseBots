@@ -1462,6 +1462,46 @@ static void TestTraffic(void)
     nq = 0;
 }
 
+/* A slow Mac that turns up during a round and only watches it. */
+static void TestTrafficWatching(void)
+{
+    double in, out;
+    int i;
+
+    StartRound(3, 1);
+    alive[3] = 1;
+    offset[3] = 0;
+    period[3] = 22;
+    nm = 4;
+    Use(3);
+    Session_Init(Ip(3), "n", 0, 99UL);
+    for (i = 0; i < 3; i++) Connect(i, 3);
+    Use(3);
+    Session_EnterLobby();
+    gC->ready = 1;
+    Session_Changed();
+    Stroll(600);
+    CHECK(cores[3].watching, "watches");
+    memset(nMsg, 0, sizeof(nMsg));
+    memset(nByte, 0, sizeof(nByte));
+    counting = 1;
+    Stroll(3000);
+    counting = 0;
+    in = Traffic(0, 3, "referee to watcher", 3000) +
+         Traffic(1, 3, "fast to watcher", 3000) +
+         Traffic(2, 3, "slow to watcher", 3000);
+    out = Traffic(3, 0, "watcher to referee", 3000) +
+          Traffic(3, 1, "watcher to fast", 3000) +
+          Traffic(3, 2, "watcher to slow", 3000);
+    CHECK(in <= 9.0, "few datagrams into a slow watcher");
+    CHECK(out <= 2.5, "few datagrams out of a slow watcher");
+    for (i = 0; i < 3; i++) {
+        CHECK_EQ(cores[i].phase, PHASE_PLAY, "the round goes on");
+    }
+    CHECK(cores[3].watching, "still watching");
+    nq = 0;
+}
+
 static int SlotOf(int machine)
 {
     int s;
@@ -1574,6 +1614,7 @@ int main(void)
     TestSlowMachine();
     printf("test_sim\n");
     TestTraffic();
+    TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
     TestRelayFailover();

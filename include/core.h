@@ -62,6 +62,9 @@
 /* Between machines of one match LOBBY only fills silences of MATCH_BEAT_TICKS
  * and tells of a new phase; this often it goes all the same. */
 #define MATE_LOBBY_TICKS    180
+/* To or from a slow Mac when one of the two does not play: nobody counts on
+ * hearing it, and LOBBY_FORGET_TICKS is far off. */
+#define IDLE_LOBBY_TICKS    90
 #define SYNC_TICKS          120
 #define CLAIM_RETRY_TICKS   60
 #define KICK_RETRY_TICKS    20

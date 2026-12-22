@@ -5,8 +5,7 @@
  * collision, bombs, movement, win condition) reasons about. Keeping them free
  * of any Mac Toolbox dependency lets those core units compile and be unit
  * tested on the host with native gcc, not just cross-compiled for a Mac.
- * game.h includes this; nothing here needs game.h. See
- * notes/deepening-and-testability.md.
+ * game.h includes this; nothing here needs game.h.
  */
 #ifndef COREDEFS_H
 #define COREDEFS_H

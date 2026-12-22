@@ -391,6 +391,7 @@ static void LogHeapZone(long obtainable)
     long size = (long)(GetApplLimit() - (Ptr)ApplicationZone());
 
     CLOG_WARN("Heap zone: %ld bytes, %ld in use", size, size - obtainable);
+    (void)size;     /* unused when logging is off */
 #endif
     (void)obtainable;
 }

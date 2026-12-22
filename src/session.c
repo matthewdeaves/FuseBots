@@ -376,6 +376,9 @@ static int LobbyDue(const Peer *p)
     long since = gC->now - p->lobbySentAt;
 
     if (!InMatch()) return since >= LOBBY_SEND_TICKS;
+    if ((gC->watching || OrderIndex(p->ip) < 0) &&
+        (gC->myClass == 0 || p->cls == 0) && p->toldPhase == PhaseByte())
+        return since >= IDLE_LOBBY_TICKS;
     if (OrderIndex(p->ip) < 0 || (p->phase & ~WATCH_FLAG) < PHASE_WAIT)
         return since >= MATCH_BEAT_TICKS;
     if (p->toldPhase != PhaseByte() || since >= MATE_LOBBY_TICKS) return 1;

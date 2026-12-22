@@ -11,8 +11,6 @@
 # test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
 # Python, so its tests are too. They skip when python3 or Pillow is
 # missing rather than failing the suite.
-#
-# See notes/deepening-and-testability.md.
 
 CC     ?= cc
 CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \

@@ -2,7 +2,7 @@
  * test_movement.c -- Host unit tests for the movement accumulator
  * (movement.c).
  *
- * The whole point of the fractional accumulator (specs/004) is that a player
+ * The whole point of the fractional accumulator is that a player
  * crosses one tile in the same number of ticks whether tiles are 16px or
  * 32px -- speed is resolution-independent. These tests pin that property and
  * the remainder-carry invariants.
