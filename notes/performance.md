@@ -21,6 +21,18 @@ to screen, sound. For each: median, 95th percentile and worst. Also start-up
 time, time between rounds, heap and stack low-water marks, program size,
 network bytes and messages per second.
 
+Built so far (`src/profile.c`): one scene, four players with long blasts and
+shields at the hardest bot level, the first 600 frames of play at a fixed
+step. It logs net, input with sound, update, bots, drawing and copy to screen
+(median, 95th percentile, worst) and a check figure that two runs of the same
+game must share, then quits. Not built: the frame plan as its own figure, the
+other scenes, start-up and between-round times, memory and network counts.
+
+- Classic: `cmake -DFUSEBOTS_PROFILE=ON`, read `FuseBots Log`.
+- Linux: `PROFILE=1 OUT=build-profile bash tools/build-sdl.sh`, run it.
+- OS X PowerPC: `PROFILE=1 OUT=build-osx-profile bash tools/build-osx-ppc.sh`,
+  read `~/Library/Logs/FuseBots Log`.
+
 Scenes: quiet round; four players with four large blasts, shields and
 crumbling crates; sudden death; bots planning at the hardest level.
 

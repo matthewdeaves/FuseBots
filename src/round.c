@@ -13,6 +13,7 @@
 #include "movement.h"
 #include "net_wire.h"
 #include "artdefs.h"
+#include "bt_profile.h"
 #include <string.h>
 
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
@@ -829,7 +830,9 @@ static void BotControl(int slot, short dt)
     for (; n > 0; n--) {
         s = (short)((dt + n - 1) / n);
         dt = (short)(dt - s);
+        PROF_BEGIN(PROF_BOTS);
         Bot_Think(slot, s, &dx, &dy, &bomb);
+        PROF_END(PROF_BOTS);
         Act(slot, s, dx, dy, bomb);
     }
 }
@@ -898,7 +901,9 @@ void Round_Tick(short dt)
     FadeTimers(dt);
     gC->botLooked = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
+    PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();
+    PROF_END(PROF_BOTS);
     if (playing || gC->phase == PHASE_SCORE) BurnFuses(dt, playing);
     if (!playing) return;
 

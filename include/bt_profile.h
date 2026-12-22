@@ -1,28 +1,42 @@
 /*
- * bt_profile.h -- Per-phase frame timing for the classic and Carbon builds.
- * Configure with -DFUSEBOTS_PROFILE=ON; averages go to the log as warnings
- * every 128 frames. Compiles to nothing otherwise. Code is in main.c.
+ * bt_profile.h -- Per-phase frame timing (notes/performance.md). Build with
+ * -DFUSEBOTS_PROFILE=ON, or PROFILE=1 for the SDL scripts. Such a build plays
+ * one fixed four-player round by itself, logs the figures as warnings and
+ * quits. Compiles to nothing otherwise. Code is in profile.c; each platform
+ * supplies only Prof_Clock.
  */
 #ifndef BT_PROFILE_H
 #define BT_PROFILE_H
 
-#define PROF_NET      0   /* Net_Poll, Input_Poll, Sound_Idle */
-#define PROF_UPDATE   1
-#define PROF_RESTORE  2   /* background to work buffer */
-#define PROF_SPRITES  3
-#define PROF_HUD      4
+#define PROF_NET      0   /* Net_Poll */
+#define PROF_INPUT    1   /* Input_Poll, Sound_Idle */
+#define PROF_UPDATE   2   /* all of Screens_Update, the bots included */
+#define PROF_BOTS     3   /* inside update */
+#define PROF_DRAW     4   /* all of Screens_Draw, the rest inside it */
 #define PROF_PRESENT  5   /* work buffer to window */
-#define PROF_DRAW     6   /* all of Screens_Draw */
-#define PROF_PHASES   7
+#define PROF_RESTORE  6   /* background to work buffer (classic) */
+#define PROF_SPRITES  7   /* (classic) */
+#define PROF_HUD      8   /* (classic) */
+#define PROF_PHASES   9
 
 #ifdef BT_PROFILE
 void Prof_Begin(short phase);
 void Prof_End(short phase);
+void Prof_Scene(void);                /* before each update: drive the round */
+long Prof_Ticks(long ticks);          /* the scene's own steady clock */
+void Prof_Frame(void);                /* after each frame is drawn */
+unsigned long Prof_Clock(void);       /* platform: microseconds, may wrap */
 #define PROF_BEGIN(p) Prof_Begin(p)
 #define PROF_END(p)   Prof_End(p)
+#define PROF_SCENE()  Prof_Scene()
+#define PROF_TICKS(t) Prof_Ticks(t)
+#define PROF_FRAME()  Prof_Frame()
 #else
 #define PROF_BEGIN(p) ((void)0)
 #define PROF_END(p)   ((void)0)
+#define PROF_SCENE()  ((void)0)
+#define PROF_TICKS(t) (t)
+#define PROF_FRAME()  ((void)0)
 #endif
 
 #endif /* BT_PROFILE_H */

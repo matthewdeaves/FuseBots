@@ -26,6 +26,8 @@
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
  *   BT_SHOT_SERIES  capture this many numbered frames, out-0001.bmp and on
  *   BT_SHOT_EVERY   frames between two of them (default 3)
+ *   BT_WINDOW       WxH to resize the window to before the capture, or full
+ *   BT_MAXTEX       pretend the GPU's largest texture is this many pixels
  *
  * Inactive unless BT_SCREENSHOT is set.
  */
@@ -40,7 +42,6 @@
 
 static void StageHud(void)
 {
-    static const char *const kName[2] = { "Player", "Guest" };
     HudState h;
     short i;
 
@@ -59,7 +60,7 @@ static void StageHud(void)
         h.slot[i].speed = (short)(i & 3);
         h.slot[i].marks = (short)(i == 3 ? 7 : (1 << i) & 7);
         SDL_strlcpy(h.slot[i].name,
-                    i < 2 ? kName[i] : Screens_BotName((short)i),
+                    Screens_RobotName(i),
                     sizeof(h.slot[i].name));
     }
     Renderer_DrawHud(&h);
@@ -357,14 +358,32 @@ void Shot_Sizes(void)
     if (tile == 24) gGame.winWidth = ART_SE_WIN_W;
 }
 
+static void Resize(void)
+{
+    const char *size = getenv("BT_WINDOW");
+    char *end;
+    long w, h = 0;
+
+    if (size == NULL) return;
+    w = strtol(size, &end, 10);
+    if (*end == 'x') h = strtol(end + 1, NULL, 10);
+    if (strcmp(size, "full") == 0 || (w > 0 && h > 0))
+        Renderer_SetWindowSize((int)w, (int)h);
+}
+
 int Shot_Frame(int *done)
 {
+    static int resized = FALSE;
     const char *path = getenv("BT_SCREENSHOT");
     const char *screen = getenv("BT_SCREEN");
     int frames = Number("BT_SHOT_FRAMES", 60);
 
     if (path == NULL) return FALSE;
     if (screen == NULL) screen = "menu";
+    if (!resized) {
+        resized = TRUE;
+        Resize();
+    }
     if (Is(screen, " stage ui ")) return Still(path, screen, frames, done);
     if (strcmp(screen, "loading") == 0) {
         Renderer_SaveScreenshot(path);

@@ -25,7 +25,7 @@ short Screens_Iris(void);
 void Screens_DrawIris(void);
 
 /* What the game calls the computer player of a colour. */
-const char *Screens_BotName(short colour);
+const char *Screens_RobotName(short colour);
 
 /* A podium for a character to stand on: the top slab's top edge is `top`,
  * centred on cx. Its labels go below the slab, inside the base. */

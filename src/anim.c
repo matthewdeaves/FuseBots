@@ -6,6 +6,7 @@
  * from the event bits (which say what happened, not where).
  */
 #include "anim.h"
+#include "renderer.h"
 #include "artdefs.h"
 #include <string.h>
 
@@ -606,15 +607,17 @@ int Anim_ConfettiStep(void)
     return g.confetti / kTicks[g.tier];
 }
 
-int Anim_Confetti(int i, short *x, short *y)
+int Anim_Confetti(int i, short *x, short *y, short *width)
 {
     static const unsigned char kPieces[3] = { 10, 24, 60 };
+    static const unsigned char kTurn[6] = { 4, 3, 2, 1, 2, 3 };
     long fall;
 
     if (i < 0 || i >= kPieces[g.tier]) return 0;
     fall = (long)g.confetti * (3 + i % 4) / 2;
     *x = (short)((i * 397L + 13) % 1000 + (((g.confetti / 8 + i) & 4) ? 6 : 0));
     *y = (short)((i * 631L + fall) % 1000);
+    *width = kTurn[(Anim_ConfettiStep() + i) % 6];
     return 1;
 }
 
@@ -632,6 +635,21 @@ int Anim_Score(const Core *c, int slot, short *lift)
     if (g.cardT < COUNT_AT) return score - 1;
     *lift = (short)Anim_Arc(g.cardT - COUNT_AT, LIFT_TICKS, UNIT / 4);
     return score;
+}
+
+short Renderer_BigColumn(short pose)
+{
+    /* the dance has six poses, the big jump four */
+    static const unsigned char kJump[ART_WIN_FRAMES] = { 0, 1, 2, 2, 3, 0 };
+
+    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES) {
+        int f = pose - ART_POSE_IDLE;
+
+        return (short)(ART_BIG_IDLE + (f < ART_BIG_IDLE_FRAMES ? f : 0));
+    }
+    if (pose >= ART_POSE_WIN && pose < ART_POSE_WIN + ART_WIN_FRAMES)
+        return (short)(ART_BIG_WIN + kJump[pose - ART_POSE_WIN]);
+    return (short)(pose == ART_POSE_STAND(DIR_DOWN) ? ART_BIG_IDLE : -1);
 }
 
 /* ---- Menu and lobby ---- */

@@ -20,7 +20,7 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | `reduce.py` | The three tiers and the shared 8-bit palette |
 | `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
-| `mock.py` | Mock game screens in `notes/art/`, for judging the art in place |
+| `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
 
 ## Outputs
 
@@ -52,9 +52,3 @@ everywhere except around the crumble pieces.
 The 1-bit pictures are version 1 PICTs holding a BitMap, the form original
 QuickDraw on a Mac SE draws. `tests/test_art_resources.py` decodes the `.r`
 files and compares them with their sources; no real Mac has drawn them yet.
-
-## The previous pipeline
-
-`tools/build-asset.sh`, `scripts/embed-gfx.py`, `resources/gfx/assets.json`
-and `resources/fusebots_gfx*.r` are the 1.x art. The 2.0 art is not
-listed in that manifest.

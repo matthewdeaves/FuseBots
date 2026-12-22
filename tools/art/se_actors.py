@@ -357,35 +357,38 @@ def head(cv, c, cx, cy, p):
 
 
 def fuse(cv, c, cx, top, p):
-    """A cord out of the top of the head and a spark that flickers and sways."""
+    """A short two pixel stalk and a small solid star, so it still reads at 1x:
+    straight or at 45 degrees, never dithered."""
     lx, ly = p.lag
     if c == PIP:
-        pts = [(cx + 4, top + 1), (cx + 6, top - 3), (cx + 7.5 + lx * 0.5, top - 6 + ly * 0.5)]
+        x, y, dx, n = cx + 3, top, 1, 4
     elif c == RUSTY:
-        pts = [(cx, top + 1), (cx - 1, top - 3), (cx + lx * 0.5, top - 7 + ly * 0.5)]
+        x, y, dx, n = cx - 1, top, 0, 4
     elif c == BOLT:
-        pts = [(cx + 1, top - 3), (cx + 3, top - 6.5), (cx + 6 + lx, top - 8 + ly * 0.5)]
+        x, y, dx, n = cx + 1, top - 4, 1, 3
     else:
-        tx, ty = cx + lx * 1.6, top - 9 + ly
-        pts = [(tx + 1.5, ty), (tx + 4.5, ty - 1), (tx + 7 + lx * 0.5, ty + 1.5)]
-    sx = min(max(pts[-1][0], 3.0), W - 4.0)
-    sy = max(pts[-1][1], 3.5)
-    pts[-1] = (sx, sy)
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-        cv.paint(line(x0, y0, x1, y1, 3.6), False)
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-        cv.paint(line(x0, y0, x1, y1, 1.8), True)
-    spark(cv, int(sx) + 0.5, int(sy) + 0.5, p.flick % 2)
+        x, y, dx, n = cx + lx * 1.6 + 1, top - 9 + ly, 1, 2
+    n = max(2, n - (ly > 0))
+    sx = min(max(int(x) + dx * (n + 1) + 1, 4), W - 5)
+    sy = max(int(y) - n - 1, 3)
+    cells = [(int(x) + dx * i, int(y) - i) for i in range(n + 1)]
+    stalk = np.zeros((CH, CW), bool)
+    for px, py in cells:
+        stalk |= rect(px, py, px + 2, py + 1)
+    ring = dilate(dilate(stalk)) if S > 1 else dilate(stalk)
+    cv.paint(ring & ~stalk, False)
+    cv.paint(stalk, True)
+    spark(cv, sx + 0.5, sy + 0.5, p.flick % 2)
 
 
-SPARKS = [                     # '#' black: a plus, then an x
-    ["..#..", "..#..", "#####", "..#..", "..#.."],
-    ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
+SPARKS = [                     # '#' black: a diamond star, then a cross star
+    ["..#..", ".###.", "#####", ".###.", "..#.."],
+    ["#...#", ".###.", ".###.", ".###.", "#...#"],
 ]
 
 
 def spark(cv, x, y, k):
-    """A hard black shape with a clear white gap round it, never dithered."""
+    """A small solid shape with a clear white rim, never dithered."""
     ink = np.zeros((CH, CW), bool)
     for j, row in enumerate(SPARKS[k]):
         for i, ch in enumerate(row):
