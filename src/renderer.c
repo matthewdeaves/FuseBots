@@ -31,6 +31,7 @@
 
 #ifndef BT_CARBON   /* Carbon gets these from <Carbon/Carbon.h> */
 #include <QDOffscreen.h>
+#include <Gestalt.h>
 #include <Palettes.h>
 #endif
 
@@ -1618,7 +1619,46 @@ typedef struct {
     WindowPtr  window;
     CTabHandle table;
     long       seed;
+    unsigned char *screen;  /* the window's top left, when rows may go there */
 } Present;
+
+#ifndef BT_CARBON
+/*
+ * A Mac without Color QuickDraw has a screen of plain 1-bit memory, so rows
+ * can go there without CopyBits. Only while all of the window shows (nothing
+ * over it, and not inside a partial update), sits on a word boundary and has
+ * rows as long as the work buffer's. NULL otherwise. The cursor is shielded
+ * until PresentEnd.
+ */
+static unsigned char *ScreenDirect(WindowPtr window)
+{
+    static short colour = -1;
+    RgnHandle vis = window->visRgn;
+    Point at, none;
+    Rect r;
+    long version = 0;
+
+    if (colour < 0) {
+        colour = (short)(Gestalt(gestaltQuickdrawVersion, &version) == noErr
+                         && version >= gestalt8BitQD);
+    }
+    if (colour || !gGame.isMacSE || window != FrontWindow()
+        || qd.screenBits.rowBytes != gWorkBits.rowBytes) return NULL;
+    if ((**vis).rgnSize != 10
+        || !EqualRect(&(**vis).rgnBBox, &window->portRect)) return NULL;
+    at.h = at.v = 0;
+    LocalToGlobal(&at);
+    SetRect(&r, at.h, at.v, (short)(at.h + gGame.winWidth),
+            (short)(at.v + gGame.winHeight));
+    if ((at.h & 15) != 0 || r.left < 0 || r.top < 0
+        || r.right > qd.screenBits.bounds.right
+        || r.bottom > qd.screenBits.bounds.bottom) return NULL;
+    none.h = none.v = 0;
+    ShieldCursor(&r, none);
+    return (unsigned char *)qd.screenBits.baseAddr
+           + (long)at.v * qd.screenBits.rowBytes + at.h / 8;
+}
+#endif
 
 static int PresentBegin(Present *p, WindowPtr window)
 {
@@ -1635,6 +1675,10 @@ static int PresentBegin(Present *p, WindowPtr window)
         p->seed = (**p->table).ctSeed;
         (**p->table).ctSeed = gDeviceSeed;
     }
+    p->screen = NULL;
+#ifndef BT_CARBON
+    p->screen = ScreenDirect(window);
+#endif
     return TRUE;
 }
 
@@ -1644,6 +1688,20 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
 
     SetRect(&rc, l, t, r, b);
 #ifndef BT_CARBON
+    if (p->screen != NULL) {
+        long from;
+
+        if (rc.left < 0) rc.left = 0;
+        if (rc.top < 0) rc.top = 0;
+        if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
+        if (rc.bottom > gGame.winHeight) rc.bottom = gGame.winHeight;
+        from = (long)rc.top * gWorkBits.rowBytes;
+        Copy_Rect(p->screen + from, gWorkBits.rowBytes,
+                  (const unsigned char *)gWorkBits.baseAddr + from,
+                  gWorkBits.rowBytes, (short)(rc.left >> 3),
+                  (short)((rc.right + 7) >> 3), (short)(rc.bottom - rc.top));
+        return;
+    }
     if (gGame.isMacSE) {
         /* whole words are the fast case, and the work buffer is complete */
         rc.left &= ~15;
@@ -1660,6 +1718,7 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
 
 static void PresentEnd(const Present *p)
 {
+    if (p->screen != NULL) ShowCursor();
     if (p->table != NULL) (**p->table).ctSeed = p->seed;
     SetPort(p->savePort);
 }
