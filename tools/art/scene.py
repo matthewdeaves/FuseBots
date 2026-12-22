@@ -772,7 +772,7 @@ def obj_stage(w=1.0, look_z=0.34, res=None, ambient=0.6):
     stage(w, w, (0, 0, look_z), ACTOR_TILT, res or PPT, res or PPT, ambient=ambient)
 
 
-def make_bomb(frame, loc=(0, 0, 0), scale=1.0):
+def make_bomb(frame, loc=(0, 0, 0), scale=1.0, spark=True):
     """A squat riveted 'word bomb': band, brass cap, curled fuse with a spark."""
     root = empty(loc)
     # frames 0..5 pulse, 6 and 7 are the red hot flashes before the blast
@@ -792,6 +792,8 @@ def make_bomb(frame, loc=(0, 0, 0), scale=1.0):
     for a, b in zip(pts, pts[1:]):
         rod(a, b, 0.028, mat("d9c7a0", 0.8), g)
     tip = Vector(pts[-1])
+    if not spark:
+        return
     rnd = random.Random(frame)
     hot = mat("fff2a0", 0.5, emit=4.0)
     mid = mat("ff8a10", 0.5, emit=2.5)
@@ -1105,24 +1107,43 @@ def appicon():
     """Pip, arms wide, behind a lit bomb: the face of the application."""
     stage(1.75, 1.75, (0, 0, 0.66), math.radians(72), 1024, 1024, ambient=0.7)
     make_bot(0, 0.12, 0, "open", "out", loc=(-0.06, 0.1, 0.02))
-    make_bomb(2, (0.30, -0.45, 0.02), 0.78)
+    make_bomb(2, (0.30, -0.45, 0.02), 0.78, spark=False)
+    # the warm flame on the bomb's fuse too, drawn by resources.py
+    bpy.context.view_layer.update()
+    pulse = 1.10
+    tip = (0.30 + 0.22 * 0.78 * pulse, -0.48, 0.02 + 0.83 * 0.78 * (2.0 - pulse))
+    SPARKS.append((empty((0, 0, 0)), tip, 0.13))
 
 
-def tile_field(cols, rows, theme, hole, seed, y0=0.0):
-    """A dim arena floor with a few blocks, used behind the title."""
+def tile_field(cols, rows, hole, seed, y0=0.0):
+    """The game's own garden, behind the title: bright grass, mossy stones and
+    braced crates."""
     rnd = random.Random(seed)
-    floors = [mat("39663a", 0.95, noise=0.14, noise_scale=5), mat("315c34", 0.95, noise=0.14, noise_scale=5)]
+    grass = [mat("5f9e45", 0.95, noise=0.16, noise_scale=7), mat("528c3c", 0.95, noise=0.16, noise_scale=7)]
+    blade = mat("74b552", 0.9)
+    edge = y0 + rows - 0.5
+    mesh_obj("ground", [(-cols / 2 - 1, y0 - 0.5, -0.11), (cols / 2 + 1, y0 - 0.5, -0.11),
+                        (cols / 2 + 1, edge, -0.11), (-cols / 2 - 1, edge, -0.11)],
+             [(0, 1, 2, 3)], mat("3c6e30", 0.95))
     for i in range(-cols // 2, cols // 2 + 1):
         for j in range(rows):
-            box((0.99, 0.99, 0.1), (i, y0 + j, -0.05), floors[(i + j) % 2], 0.02)
+            box((0.99, 0.99, 0.1), (i, y0 + j, -0.05), grass[(i + j) % 2], 0.012)
+            for _ in range(5):
+                x, y = i + rnd.uniform(-0.4, 0.4), y0 + j + rnd.uniform(-0.4, 0.4)
+                for k in (-1, 0, 1):
+                    rod((x, y, 0), (x + k * 0.028, y + 0.02, 0.06), 0.008, blade)
             if hole(i, j):
                 continue
             if i % 2 == 0 and j % 2 == 0:
-                box((0.82, 0.82, 0.55), (i, y0 + j, 0.27), mat("787c88", 0.85, noise=0.15), 0.09)
+                thing = pillar
             elif rnd.random() < 0.34:
-                box((0.8, 0.8, 0.6), (i, y0 + j, 0.30), mat("b67f3e", 0.7, noise=0.18), 0.05)
-                for dy in (-0.33, 0.33):
-                    box((0.84, 0.1, 0.05), (i, y0 + j + dy, 0.61), mat("7d4c22", 0.7), 0.012)
+                thing = block_parts
+            else:
+                continue
+            before = set(bpy.data.objects)
+            thing(0)
+            for ob in set(bpy.data.objects) - before:       # built about one cell
+                ob.location += Vector((i, y0 + j - MID_Y, 0.0))
 
 
 Y_LOGO = 2.3
@@ -1132,10 +1153,9 @@ def title():
     tilt = math.radians(62)
     look = (0, 0.6, 1.55)
     stage(10.0, 6.5, look, tilt, 1280 if PPT < 150 else 1920, 832 if PPT < 150 else 1248,
-          transparent=False, ambient=0.72)
+          transparent=True, ambient=0.72)        # reduce.py paints the sky
     bpy.context.scene.cycles.samples = max(SAMPLES, 32)
-    tile_field(16, 11, 0, lambda i, j: j < 5 or (abs(i) < 4 and j < 7), 4, y0=-3.4)
-    plane(mat("141a36", 0.95), -0.2, 80)
+    tile_field(16, 11, lambda i, j: j < 5 or (abs(i) < 4 and j < 7), 4, y0=-3.4)
     # cast: two bots each side; the middle of the lower half stays empty,
     # because the menu is drawn there (ART_TITLE_FREE_* in artdefs.h)
     for c, x, y, rz, pose in ((1, -4.25, -0.10, 0.42, dict(step=1)),
@@ -1165,9 +1185,13 @@ def rope(pts, r, m):
 
 def logo():
     """FUSEBOTS on one line, a lit fuse running out of the S to a bomb."""
-    Y, mid, z = Y_LOGO, -0.72, 3.22
-    face_a = mat("ffc414", 0.3)
-    face_b = mat("fff6e0", 0.3)
+    Y, mid, z = Y_LOGO, -0.72, 2.90
+    face_a = mat("ffbc00", 0.3)
+    face_b = mat("ffffff", 0.3)
+    for m, lift in ((face_a, 0.34), (face_b, 0.30)):  # lit from within a little:
+        b = m.node_tree.nodes["Principled BSDF"]      # the brightest thing on screen
+        b.inputs["Emission Color"].default_value = b.inputs["Base Color"].default_value
+        b.inputs["Emission Strength"].default_value = lift
     obs = text3d("FUSEBOTS", 1.3, (mid, Y, z), face_a, mat("8c1d12", 0.5), offset=0.0, spacing=1.05)
     bpy.context.view_layer.update()
     k = 7.0 / obs[1].dimensions.x
@@ -1178,21 +1202,14 @@ def logo():
         obs[0].data.body_format[i].material_index = 1
     # the bomb, and the fuse that leads to it: it ends at the tip of the bomb's
     # own fuse, so the spark there is the one burning both
-    bx, bz, size = 4.02, 2.30, 1.55
-    make_bomb(1, (bx, Y - 0.15, bz), size)
+    bx, bz, size = 4.02, 1.98, 1.55
+    make_bomb(1, (bx, Y - 0.15, bz), size, spark=False)
     tip = (bx + 0.22 * size, Y - 0.2, bz + 0.85 * size)
     cord = mat("e2c58a", 0.8)
     rope([(2.55, Y + 0.05, z + 0.50), (3.05, Y - 0.05, z + 1.02), (3.55, Y - 0.1, z + 0.72),
           (3.95, Y - 0.12, z + 0.98), (4.45, Y - 0.15, z + 0.90), tip], 0.052, cord)
-    hot, warm = mat("fff6b0", 0.4, emit=3.0), mat("ffa416", 0.4, emit=2.2)
-    rnd = random.Random(31)
-    for i in range(13):
-        a = i * 2 * math.pi / 13 + 0.2
-        r = rnd.uniform(0.30, 0.55) if i % 2 else rnd.uniform(0.16, 0.28)
-        end = (tip[0] + r * math.cos(a), tip[1] - 0.1, tip[2] + r * math.sin(a))
-        rod(tip, end, 0.022, hot if i % 2 else warm)
-        if i % 3 == 0:
-            sphere(0.035, (tip[0] + 1.35 * r * math.cos(a), tip[1] - 0.1, tip[2] + 1.35 * r * math.sin(a)), warm, seg=8)
+    # the same flame as the robots', drawn by reduce.py
+    SPARKS.append((empty((0, 0, 0)), (tip[0], tip[1] - 0.1, tip[2]), 0.30))
 
 
 def backdrop():
