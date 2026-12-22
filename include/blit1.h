@@ -1,0 +1,41 @@
+/*
+ * blit1.h -- Pure parts of the classic renderer: the 1-bit blitter for the
+ * Mac SE tier, dirty-tile runs, cell clipping and panel layout.
+ * No Toolbox, host tested (tests/test_blit1.c).
+ *
+ * A 1-bit surface is an array of 16-bit words in QuickDraw order: bit 15 is
+ * the leftmost pixel, 1 is black. Sprite cells are 16 pixels wide and start
+ * on a word boundary in their sheet.
+ */
+#ifndef BLIT1_H
+#define BLIT1_H
+
+typedef struct {
+    unsigned short *base;
+    short rowWords;     /* words from one row to the next */
+    short clipWords;    /* nothing is drawn at or right of this word */
+    short height;       /* rows */
+} Blit1Surf;
+
+/* dst = (dst & ~mask) | (src & mask) for a 16 x h cell at any pixel x, y.
+ * A NULL mask copies the cell opaque. Clipped on all four sides. */
+void Blit1_Cell(const Blit1Surf *dst, short x, short y,
+                const unsigned short *src, const unsigned short *mask,
+                short srcRowWords, short h);
+
+/* Next run of set cells in row[0..cols). Start with *pos = 0. */
+int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
+                  short *start, short *len);
+
+/* Clip a w x h blit at dx, dy to 0,0..boundW,boundH, moving the source
+ * origin to match. FALSE when nothing is left. */
+int Clip_Cell(short *dx, short *dy, short *sx, short *sy,
+              short *w, short *h, short boundW, short boundH);
+
+/* Side panel: a header, then four equal player slots. */
+void Hud_Layout(short tile, short rows, short *headerH, short *slotH);
+
+/* Change detector for a block of bytes (length rounded down to longs). */
+unsigned long Band_Sum(const void *p, long bytes);
+
+#endif /* BLIT1_H */
