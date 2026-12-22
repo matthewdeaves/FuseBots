@@ -6,5 +6,6 @@
 | Engineering 0 | peertalk-core | - to 4 (E1 6, E2 1, E3 2, E4 3, E5 10, E6 1) | E3.1 E3.2 E3.3 E3.5 E4.2 E6.5 | Baseline, by reading only. Round 1 in work: refresh own addresses, monotonic clock, bounded event loop, no silent swap, unused code out | - |
 | Engineering 0 | clog | - to 6 (E1 8, E2 1, E3 9, E4 6, E5 10, E6 4) | none | Baseline, by reading only. Round 1 in work: examples that compile, safe default file name, tick overflow, release contents | - |
 | Engineering 1 | peertalk-core | 4 to 6 (E1 8, E2 6, E3 9, E4 3, E5 5, E6 3) | E5.1 E6.1 (both: not seen running) | Dead-peer detection, bounded polling, monotonic clock, tests. Next: honest message size limit, POSIX disconnect delivery, redial after discovery stops, platform code out of core, release package | yes |
+| Engineering 1 | peertalk-backends | 5 to 5 (E1 8, E2 1, E3 4, E4 6, E5 1, E6 10) | E3.3; E3.4 E5.1 (not seen running) | One byte per event, read re-entry, listener flag, tests. Next: no long busy-wait when MacTCP shuts down, then run both classic backends on emulated Macs | yes |
 
 ## Questions for the owner
