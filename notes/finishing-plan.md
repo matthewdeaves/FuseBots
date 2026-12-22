@@ -1,5 +1,7 @@
 # BomberTalk Finishing Plan
 
+**Superseded by `v2-plan.md` (2026-12-22). Kept for history only.**
+
 Goal: take BomberTalk from "networking showcase with placeholder art" to a game that
 looks and feels finished on every target — nice animated sprites on the modern SDL
 client, proper colour PICTs on the classic colour Macs, and hand-tuned 1-bit versions
