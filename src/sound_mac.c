@@ -150,6 +150,12 @@ static int MakeFreeForm(Sample *s)
     return TRUE;
 }
 
+/* The driver changes it at interrupt level. */
+static short DriverResult(void)
+{
+    return *(volatile short *)&gWrite.ioParam.ioResult;
+}
+
 /*
  * StopSound: ends the request in progress, if there is one. gWrite is static
  * and every sample stays locked, so both outlive a request whose ioResult is
@@ -157,25 +163,25 @@ static int MakeFreeForm(Sample *s)
  */
 static void DriverStop(void)
 {
-    if (gWrite.ioParam.ioResult > 0) KillIO(SOUND_REFNUM);
+    if (DriverResult() > 0) KillIO(SOUND_REFNUM);
 }
 
-/* FALSE if the driver will not let go of its buffer within a second. */
-static int DriverDrain(void)
+/*
+ * Before the samples and gWrite go away with the application. KillIO is
+ * synchronous and completes the request before it returns, so this does not
+ * loop in practice. There is no way out with a request still queued: the
+ * driver would later write into whatever owns this memory, so a driver that
+ * never let go would hang the quit instead.
+ */
+static void DriverDrain(void)
 {
-    unsigned long limit = TickCount() + 60;
-
-    DriverStop();
-    while (gWrite.ioParam.ioResult > 0) {
-        if (TickCount() > limit) return FALSE;
-    }
-    return TRUE;
+    while (DriverResult() > 0) DriverStop();
 }
 
 static void DriverPlay(const Sample *s)
 {
     DriverStop();
-    if (gWrite.ioParam.ioResult > 0) return;    /* still busy: stay silent */
+    if (DriverResult() > 0) return;             /* still busy: stay silent */
     gWrite.ioParam.ioCompletion = NULL;
     gWrite.ioParam.ioRefNum = SOUND_REFNUM;
     gWrite.ioParam.ioBuffer = s->header;
@@ -325,7 +331,7 @@ void Sound_Shutdown(void)
 
     /* output first: it is reading the sample data */
 #ifndef BT_CARBON
-    if (gDriver && !DriverDrain()) return;  /* leave it all for ExitToShell */
+    if (gDriver) DriverDrain();
 #endif
     for (i = 0; i < gVoices; i++) {
         if (gVoice[i].chan == NULL) continue;       /* Sound Driver voice */

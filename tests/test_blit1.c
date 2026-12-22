@@ -171,7 +171,7 @@ static void TestClipAndLayout(void)
     CHECK(Clip_Cell(&c, 480, 416));
     CHECK(c.dy == 0 && c.sy == 16 && c.h == 32);
 
-    for (tile = 24; tile <= 32; tile = (short)(tile + 8)) {
+    for (tile = 16; tile <= 32; tile = (short)(tile + 8)) {
         Hud_Layout(tile, 13, &head, &slot);
         CHECK(head + 4 * slot == 13 * tile);
         CHECK(head >= tile && slot >= 2 * tile + 4);
