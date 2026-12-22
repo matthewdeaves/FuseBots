@@ -1,0 +1,197 @@
+/* Host tests for the classic renderer's pure parts and the 'snd ' parser. */
+#include "blit1.h"
+#include "sndres.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static long gChecks = 0;
+static long gFails = 0;
+
+#define CHECK(c) do { gChecks++; if (!(c)) { gFails++; \
+    printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+#define W_WORDS 6
+#define ROWS    40
+#define GUARD   4
+#define SRC_ROW 3
+
+static int Pixel(const unsigned short *base, int rowWords, int x, int y)
+{
+    return (base[y * rowWords + x / 16] >> (15 - x % 16)) & 1;
+}
+
+static void SetPixel(unsigned short *base, int rowWords, int x, int y, int v)
+{
+    unsigned short bit = (unsigned short)(0x8000 >> (x % 16));
+    if (v) base[y * rowWords + x / 16] |= bit;
+    else base[y * rowWords + x / 16] &= (unsigned short)~bit;
+}
+
+/* One pixel at a time: the meaning Blit1_Cell has to match. */
+static void Reference(unsigned short *dst, int clipWords, int height,
+                      int x, int y, const unsigned short *src,
+                      const unsigned short *mask, int h)
+{
+    int i, j;
+
+    for (j = 0; j < h; j++) {
+        for (i = 0; i < 16; i++) {
+            int dx = x + i, dy = y + j;
+            if (dx < 0 || dy < 0 || dx >= clipWords * 16 || dy >= height) {
+                continue;
+            }
+            if (mask != NULL && !Pixel(mask + j * SRC_ROW, SRC_ROW, i, 0)) {
+                continue;
+            }
+            SetPixel(dst, W_WORDS, dx, dy,
+                     Pixel(src + j * SRC_ROW, SRC_ROW, i, 0));
+        }
+    }
+}
+
+static void TestBlit(void)
+{
+    static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short src[24 * SRC_ROW], mask[24 * SRC_ROW];
+    Blit1Surf s;
+    int n, i;
+
+    srand(1);
+    for (n = 0; n < 20000; n++) {
+        int clip = 1 + rand() % (W_WORDS - 1);
+        int height = 1 + rand() % ROWS;
+        int x = rand() % 130 - 24;
+        int y = rand() % 80 - 30;
+        int h = (rand() & 1) ? 16 : 24;
+        int masked = rand() % 4 != 0;
+
+        for (i = 0; i < 24 * SRC_ROW; i++) {
+            src[i] = (unsigned short)rand();
+            mask[i] = (unsigned short)(rand() % 5 == 0 ? 0 : rand());
+        }
+        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++) {
+            got[i] = want[i] = (unsigned short)rand();
+        }
+        s.base = got + GUARD * W_WORDS;
+        s.rowWords = W_WORDS;
+        s.clipWords = (short)clip;
+        s.height = (short)height;
+        Blit1_Cell(&s, (short)x, (short)y, src, masked ? mask : NULL,
+                   SRC_ROW, (short)h);
+        Reference(want + GUARD * W_WORDS, clip, height, x, y, src,
+                  masked ? mask : NULL, h);
+        CHECK(memcmp(got, want, sizeof(got)) == 0);
+        if (memcmp(got, want, sizeof(got)) != 0) {
+            printf("  x=%d y=%d h=%d clip=%d height=%d masked=%d\n",
+                   x, y, h, clip, height, masked);
+            return;
+        }
+    }
+}
+
+static void TestRuns(void)
+{
+    unsigned char row[31];
+    int n, i;
+
+    srand(2);
+    for (n = 0; n < 2000; n++) {
+        unsigned char seen[31];
+        short pos = 0, start, len, last = -2;
+        int cols = 1 + rand() % 31;
+
+        for (i = 0; i < 31; i++) row[i] = (unsigned char)(rand() & 1);
+        memset(seen, 0, sizeof(seen));
+        while (Dirty_NextRun(row, (short)cols, &pos, &start, &len)) {
+            CHECK(len > 0 && start > last + 1 && start + len <= cols);
+            for (i = start; i < start + len; i++) seen[i] = 1;
+            last = (short)(start + len - 1);
+        }
+        for (i = 0; i < cols; i++) CHECK(seen[i] == row[i]);
+    }
+}
+
+static void TestClipAndLayout(void)
+{
+    short dx = -4, dy = 10, sx = 32, sy = 0, w = 32, h = 48;
+    short head, slot, tile;
+
+    CHECK(Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 40));
+    CHECK(dx == 0 && sx == 36 && w == 28 && dy == 10 && h == 30);
+    dx = 480; dy = 0; sx = 0; sy = 0; w = 32; h = 32;
+    CHECK(!Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 416));
+    dx = 0; dy = -16; sx = 0; sy = 0; w = 32; h = 48;
+    CHECK(Clip_Cell(&dx, &dy, &sx, &sy, &w, &h, 480, 416));
+    CHECK(dy == 0 && sy == 16 && h == 32);
+
+    for (tile = 16; tile <= 32; tile = (short)(tile + 16)) {
+        Hud_Layout(tile, 13, &head, &slot);
+        CHECK(head + 4 * slot == 13 * tile);
+        CHECK(head >= tile && slot >= 2 * tile + 4);
+    }
+}
+
+static void TestSum(void)
+{
+    unsigned int a[64], i;
+
+    for (i = 0; i < 64; i++) a[i] = i * 2654435761U;
+    for (i = 0; i < 64; i++) {
+        unsigned long before = Band_Sum(a, sizeof(a));
+        a[i] ^= 1;
+        CHECK(Band_Sum(a, sizeof(a)) != before);
+        a[i] ^= 1;
+    }
+}
+
+static void Put32(unsigned char *p, unsigned long v)
+{
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
+}
+
+static void TestSnd(void)
+{
+    static const unsigned char head1[] = {
+        0,1, 0,1, 0,5, 0,0,0,0x80, 0,1, 0x80,0x51, 0,0, 0,0,0,20
+    };
+    static const unsigned char head2[] = {
+        0,2, 0,0, 0,1, 0x80,0x51, 0,0, 0,0,0,14
+    };
+    static unsigned char res[20 + 22 + 11025];
+    long ticks = 0;
+
+    memset(res, 0, sizeof(res));
+    memcpy(res, head1, sizeof(head1));
+    Put32(res + 24, 11025);                 /* length */
+    Put32(res + 28, 11025UL << 16);         /* rate */
+    CHECK(SndRes_Header(res, sizeof(res), &ticks) == 20);
+    CHECK(ticks == 61);
+    CHECK(SndRes_Header(res, sizeof(res) - 1, &ticks) == -1);
+    CHECK(SndRes_Header(res, 30, &ticks) == -1);
+    CHECK(SndRes_Header(res, 3, &ticks) == -1);
+    res[40] = 0xFF;                         /* extended header */
+    CHECK(SndRes_Header(res, sizeof(res), &ticks) == -1);
+
+    memset(res, 0, sizeof(res));
+    memcpy(res, head2, sizeof(head2));
+    Put32(res + 18, 22050);
+    Put32(res + 22, 0x56EE8BA3UL);          /* 22254.5 Hz */
+    CHECK(SndRes_Header(res, 14 + 22 + 22050, &ticks) == 14);
+    CHECK(ticks == (22050L * 60) / 22254 + 1);
+}
+
+int main(void)
+{
+    TestBlit();
+    TestRuns();
+    TestClipAndLayout();
+    TestSum();
+    TestSnd();
+    printf("test_blit1: %ld checks, %ld failures\n", gChecks, gFails);
+    return gFails ? 1 : 0;
+}

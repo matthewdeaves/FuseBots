@@ -69,7 +69,7 @@ void Input_Poll(void)
     if (now - sLogTick >= 120) {
         if (gCurrentKeys[0] != 0 || gCurrentKeys[1] != 0 ||
             gCurrentKeys[2] != 0 || gCurrentKeys[3] != 0) {
-            CLOG_INFO("Keys: [%08lX %08lX %08lX %08lX]",
+            CLOG_DEBUG("Keys: [%08lX %08lX %08lX %08lX]",
                       (unsigned long)gCurrentKeys[0],
                       (unsigned long)gCurrentKeys[1],
                       (unsigned long)gCurrentKeys[2],

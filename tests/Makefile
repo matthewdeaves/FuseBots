@@ -9,7 +9,7 @@
 #   make clean
 #
 # test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
-# Python, so its test is too. It is skipped when python3 or ImageMagick is
+# Python, so its tests are too. They skip when python3 or Pillow is
 # missing rather than failing the suite.
 #
 # See notes/deepening-and-testability.md.
@@ -19,7 +19,7 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_pixfmt test_movement test_raycast test_net_wire test_sim
+BINS = test_pixfmt test_movement test_raycast test_net_wire test_blit1 test_sim
 RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
         ../src/raycast.c ../src/movement.c ../src/net_wire.c
 
@@ -44,6 +44,9 @@ test_sim: test_sim.c $(RULES) ../include/core.h
 soak: test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 ./test_sim
 
+test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
+	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c
+
 check: $(BINS)
 	@fail=0; \
 	for t in $(BINS); do \
@@ -54,10 +57,10 @@ check: $(BINS)
 	else \
 	  echo "skipping check_layers.py (needs python3)"; \
 	fi; \
-	if command -v python3 >/dev/null 2>&1 && command -v magick >/dev/null 2>&1; then \
-	  python3 test_png2pict.py || fail=1; \
+	if command -v python3 >/dev/null 2>&1; then \
+	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \
 	else \
-	  echo "skipping test_png2pict.py (needs python3 + ImageMagick)"; \
+	  echo "skipping the art tests (needs python3)"; \
 	fi; \
 	if [ $$fail -eq 0 ]; then \
 	  echo "ALL HOST TESTS PASSED"; \

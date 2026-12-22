@@ -1,0 +1,81 @@
+"""Paths, the sheet layout (read from include/artdefs.h) and small image helpers."""
+import os
+import re
+
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+RENDERS = os.path.join(ROOT, "tools", "art", "out", "render")
+GFX = os.path.join(ROOT, "resources", "gfx")
+SFX = os.path.join(ROOT, "resources", "sfx")
+
+
+def artdefs():
+    text = open(os.path.join(ROOT, "include", "artdefs.h")).read()
+    return {m.group(1): int(m.group(2))
+            for m in re.finditer(r"#define\s+(ART_\w+)\s+(\d+)", text)}
+
+
+A = artdefs()
+TILE_COLS = A["ART_TILE_COLS"]
+THEMES = A["ART_THEMES"]
+POSES = A["ART_POSES"]
+COLOURS = A["ART_COLOURS"]
+
+# name -> (cell width, cell height) in tiles, columns, rows
+SHEETS = {
+    "tiles": (1, 1.0, TILE_COLS, THEMES),
+    "players": (1, 1.5, POSES, COLOURS),
+    "bombs": (1, 1.0, A["ART_BOMB_FRAMES"], 1),
+    "flame": (1, 1.0, A["ART_FLAME_PIECES"], A["ART_FLAME_FRAMES"]),
+    "powerups": (1, 1.0, A["ART_POWER_TYPES"], A["ART_POWER_FRAMES"]),
+    "icons": (1, 1.0, A["ART_ICONS"], 1),
+}
+SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons"]
+
+
+def cell_size(name, t):
+    w, h, _, _ = SHEETS[name]
+    return w * t, int(h * t)
+
+
+def blank_sheet(name, t):
+    cw, ch = cell_size(name, t)
+    _, _, cols, rows = SHEETS[name]
+    return Image.new("RGBA", (cw * cols, ch * rows), (0, 0, 0, 0))
+
+
+def put(sheet, name, t, col, row, cell):
+    cw, ch = cell_size(name, t)
+    assert cell.size == (cw, ch), (name, cell.size, (cw, ch))
+    sheet.paste(cell.convert("RGBA"), (col * cw, row * ch))
+
+
+def cell(sheet, name, t, col, row):
+    cw, ch = cell_size(name, t)
+    return sheet.crop((col * cw, row * ch, (col + 1) * cw, (row + 1) * ch))
+
+
+def load_render(name):
+    return Image.open(os.path.join(RENDERS, name + ".png")).convert("RGBA")
+
+
+def resize(img, size):
+    """Resize with premultiplied alpha, so edges do not pick up dark fringes."""
+    a = np.asarray(img.convert("RGBA")).astype(np.float32) / 255.0
+    a[..., :3] *= a[..., 3:]
+    chans = [np.asarray(Image.fromarray(a[..., i], mode="F").resize(size, Image.LANCZOS))
+             for i in range(4)]
+    out = np.clip(np.stack(chans, axis=-1), 0, 1)
+    al = out[..., 3:]
+    out[..., :3] = np.where(al > 1e-3, out[..., :3] / np.maximum(al, 1e-3), 0)
+    return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+def dilate(mask, diagonal=False):
+    m = np.pad(mask, 1)
+    out = m[1:-1, 1:-1] | m[:-2, 1:-1] | m[2:, 1:-1] | m[1:-1, :-2] | m[1:-1, 2:]
+    if diagonal:
+        out |= m[:-2, :-2] | m[:-2, 2:] | m[2:, :-2] | m[2:, 2:]
+    return out

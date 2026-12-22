@@ -67,8 +67,14 @@ endif()
 # Debug logging toggle (default ON; set -DBOMBERTALK_DEBUG=OFF for release)
 option(BOMBERTALK_DEBUG "Enable clog debug logging" ON)
 
+# Per-phase frame timing written to the log, for measuring on hardware
+option(BOMBERTALK_PROFILE "Log per-phase frame times" OFF)
+if(BOMBERTALK_PROFILE AND NOT BOMBERTALK_DEBUG)
+    message(FATAL_ERROR "BOMBERTALK_PROFILE needs BOMBERTALK_DEBUG=ON")
+endif()
+
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -O2")
 
 # Game sources
 set(GAME_SOURCES
@@ -84,35 +90,44 @@ set(GAME_SOURCES
     src/bot.c
     src/raycast.c
     src/renderer.c
-    src/pixfmt.c
+    src/blit1.c
     src/movement.c
     src/input.c
     src/net.c
     src/net_wire.c
     src/sound_mac.c
+    src/sndres.c
 )
 
-# Resource files. The 68k MacTCP target (Mac SE with 4 MB RAM) uses a
-# stripped-down bombertalk_gfx_lowmem.r that omits the ~178 KB colour
-# splash PICT 150 -- it would never be loaded on a 1-bit Mac and the
-# resource fork shouldn't carry it. Other targets get the full resource
-# fork including the colour splash.
-if(BT_PLATFORM STREQUAL "68K" AND PT_PLATFORM STREQUAL "MACTCP")
-    set(BT_GFX_RSRC "resources/bombertalk_gfx_lowmem.r")
-    message(STATUS "Graphics resources: low-memory variant (no colour splash)")
-else()
-    set(BT_GFX_RSRC "resources/bombertalk_gfx.r")
-    message(STATUS "Graphics resources: full variant")
-endif()
-
+# Resource files. The art and sound files are generated (tools/art); the game
+# draws shapes and stays silent for whatever is not there.
 set(GAME_RESOURCES
     resources/bombertalk.r
     resources/bombertalk_size.r
-    ${BT_GFX_RSRC}
 )
+foreach(BT_RSRC bombertalk_art_colour bombertalk_art_se
+                bombertalk_snd bombertalk_snd_se)
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${BT_RSRC}.r)
+        list(APPEND GAME_RESOURCES resources/${BT_RSRC}.r)
+    else()
+        message(STATUS "Not present yet: resources/${BT_RSRC}.r")
+    endif()
+endforeach()
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/bombertalk_icons.r)
+    list(APPEND GAME_RESOURCES resources/bombertalk_icons.r)
+else()
+    list(APPEND GAME_RESOURCES resources/bombertalk_icon_placeholder.r)
+endif()
 
 # Build the application
-add_application(BomberTalk ${GAME_SOURCES} ${GAME_RESOURCES})
+add_application(BomberTalk ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR BTLK)
+
+# The Finder shows the icon only with the bundle bit set
+add_custom_target(BomberTalk_bundle ALL
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/set-bundle-bit.sh BomberTalk.bin
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+add_dependencies(BomberTalk_bundle BomberTalk_APPL)
 
 target_include_directories(BomberTalk PRIVATE
     include
@@ -121,6 +136,10 @@ target_include_directories(BomberTalk PRIVATE
 # When debug logging is OFF, strip all CLOG_* macros to ((void)0)
 if(NOT BOMBERTALK_DEBUG)
     target_compile_definitions(BomberTalk PRIVATE CLOG_STRIP)
+endif()
+
+if(BOMBERTALK_PROFILE)
+    target_compile_definitions(BomberTalk PRIVATE BT_PROFILE)
 endif()
 
 # Link PeerTalk and clog targets (built from source as subdirectories)
