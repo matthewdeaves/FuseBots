@@ -729,6 +729,8 @@ void Round_PlaceShields(void)
     gC->shieldAt[1] = crate[second];
 }
 
+/* Every machine works this out for itself, so keep to 32 bits throughout:
+ * a long has 64 on some of them. */
 static int RollPowerup(int col, int row)
 {
     unsigned long h;
@@ -737,8 +739,9 @@ static int RollPowerup(int col, int row)
     if (!Map_HasBlock(gC->mMap, col, row)) return PW_NONE;
     r = row * MAP_COLS + col;
     if (r == gC->shieldAt[0] || r == gC->shieldAt[1]) return PW_SHIELD;
-    h = gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) * 2654435761UL);
-    h = (h ^ (h >> 15)) * 2246822519UL;
+    h = (gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) *
+                     2654435761UL)) & 0xFFFFFFFFUL;
+    h = ((h ^ (h >> 15)) * 2246822519UL) & 0xFFFFFFFFUL;
     h = (h ^ (h >> 13)) & 0xFFFFFFFFUL;
     r = (int)((h >> 8) % 100);
     for (i = 0; i < (int)(sizeof(kDrop) / sizeof(kDrop[0])); i++) {

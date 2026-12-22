@@ -14,6 +14,7 @@
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
  */
 #include "core.h"
+#include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
 #include <stdlib.h>
@@ -1060,6 +1061,38 @@ static void TestDiscoveryRetry(void)
     gC = was;
 }
 
+static void Lobby(unsigned long from, unsigned long you)
+{
+    unsigned char m[16];
+
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = 1;
+    NetWire_PutU32(m + 10, you);
+    Session_Message(from, MSG_LOBBY, m, sizeof(m), 200);
+}
+
+/* A machine that has its own address wrong goes by the one others see, and
+ * does not waver when two of them see different ones. */
+static void TestOwnAddress(void)
+{
+    static Core c;
+    Core *was = gC;
+
+    gC = &c;
+    Session_Init(0x0A000002UL, "n", 1, 1);
+    Session_EnterLobby();
+    Session_PeerUp(0x0B000003UL, "a", 200);
+    Session_PeerUp(0x0B000004UL, "b", 200);
+    Lobby(0x0B000003UL, 0x0B000009UL);
+    CHECK(gC->myIp == 0x0B000009UL, "takes the address others see");
+    Lobby(0x0B000004UL, 0x0C000009UL);
+    CHECK(gC->myIp == 0x0B000009UL, "keeps it while one of them uses it");
+    Lobby(0x0B000003UL, 0x0B000004UL);
+    CHECK(gC->myIp == 0x0B000009UL, "never another machine's");
+    gC = was;
+}
+
 /* m1 has all but given m2 up (its LOBBYs were lost) when m0's START comes:
  * the five seconds must start again, or the live referee is dropped at once. */
 static void TestQuietAtStart(void)
@@ -1533,6 +1566,7 @@ int main(void)
     slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
     longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
     TestDiscoveryRetry();
+    TestOwnAddress();
     TestQuietAtStart();
     TestIdenticalSync();
     TestLobbySeats();

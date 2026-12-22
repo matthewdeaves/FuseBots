@@ -4,6 +4,7 @@
  * crosses what is chosen, not left to chance.
  */
 #include "core.h"
+#include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
 #include <string.h>
@@ -942,6 +943,72 @@ static void test_long_steps(void)
     }
 }
 
+/* What lies where is never sent: a machine with 64-bit longs must hide the
+ * same things as a Mac SE.  The answers were worked out apart from the game. */
+static void test_same_everywhere(void)
+{
+    static const struct { unsigned long seed; const char *item; } want[2] = {
+        { 0x9ABCDEF1UL,
+          "000000350001001230000203000300000060101301000"
+          "000200110326001101000302605060020000000000021"
+          "320006200100000000010200006000611310001300606"
+          "360000101020205060100010000000303100220200200"
+          "000152003220303" },
+        { 0x00000007UL,
+          "000132100010005100000006101002021200200020650"
+          "312010206601022010313613500006131000002010032"
+          "302012000100003016000102003600120023002000200"
+          "000030000001032201100020002100300000000302030"
+          "123200610020010" }
+    };
+    int n, cell, seen, wrong;
+
+    Use(0);
+    for (n = 0; n < 2; n++) {
+        gC->seed = want[n].seed;
+        gC->shieldAt[0] = gC->shieldAt[1] = -1;
+        memset(gC->drop, 0, sizeof(gC->drop));
+        memset(gC->taken, 0, sizeof(gC->taken));
+        for (cell = 0, seen = 0, wrong = 0; cell < MAP_CELLS; cell++) {
+            int c = cell % MAP_COLS, r = cell / MAP_COLS;
+
+            if (!Map_HasBlock(gC->mMap, c, r)) continue;
+            seen++;
+            wrong += Round_Powerup(c, r) != want[n].item[cell] - '0';
+        }
+        CHECK(seen > 50, "crates to look under");
+        CHECK(wrong == 0, "the same power-ups on every machine");
+    }
+}
+
+/* The referee's SYNC told of a kicked bomb before its owner's BOMB came:
+ * that must not put it back where it was laid. */
+static void test_late_bomb(void)
+{
+    int slot = 0, id;
+    unsigned char m[8];
+
+    Start();
+    Use(1);
+    while (slot < MAX_PLAYERS - 1 && gC->a[slot].ip != Ip(0)) slot++;
+    id = slot * BOMBS_PER_SLOT;
+    Round_AddBomb(id, 5, 1, 2, 0);
+    gC->bombs[id].fuse = 50;
+    memset(m, 0, sizeof(m));
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)id;
+    m[3] = (unsigned char)slot;
+    m[4] = 3;
+    m[5] = 1;
+    m[6] = 2;
+    Session_Message(Ip(0), MSG_BOMB, m, sizeof(m), now);
+    CHECK(gC->bombs[id].on && gC->bombs[id].col == 5, "bomb stays put");
+    CHECK(gC->bombs[id].fuse == 50, "and keeps its fuse");
+    Round_RemoveBomb(id);
+    Session_Message(Ip(0), MSG_BOMB, m, sizeof(m), now);
+    CHECK(gC->bombs[id].on && gC->bombs[id].col == 3, "a new one is laid");
+}
+
 int main(void)
 {
     printf("== test_powerups ==\n");
@@ -956,6 +1023,8 @@ int main(void)
     test_kick();
     test_kick_stops();
     test_kick_orders();
+    test_late_bomb();
+    test_same_everywhere();
     test_bombs_block();
     test_new_round_clears();
     test_full_sync_fits();

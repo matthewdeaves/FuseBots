@@ -891,9 +891,24 @@ static int FromReferee(unsigned long ip)
 
 /* ---- Incoming ---- */
 
+/* The others know me by the address they see, which need not be the one I
+ * found for myself (no default route, a second network, a VPN).  Take
+ * theirs, unless somebody still knows me by the one I have. */
+static void LearnMyIp(Peer *p, unsigned long mine)
+{
+    int i;
+
+    if (!mine || mine == p->ip) return;
+    p->seesMe = mine;
+    if (mine == gC->myIp || InMatch() || FindPeer(mine)) return;
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && gC->peers[i].seesMe == gC->myIp) return;
+    }
+    gC->myIp = mine;
+}
+
 static void OnLobby(Peer *p, const unsigned char *m)
 {
-    unsigned long mine;
 
     p->version = m[0];
     p->lobbyAt = gC->now;
@@ -907,10 +922,7 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
     p->bots = (unsigned char)(m[8] > 3 ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
-    /* a machine with no default route only knows itself as 127.x */
-    mine = NetWire_GetU32(m + 10);
-    if (mine && !InMatch() && (gC->myIp >> 24) == 127 && mine != p->ip)
-        gC->myIp = mine;
+    LearnMyIp(p, NetWire_GetU32(m + 10));
     /* Remember the highest round number heard, so new rounds are new. Not
      * in gC->round: this datagram can overtake the START of that very round,
      * which would then look old. */
@@ -1146,6 +1158,7 @@ static void OnBomb(unsigned long ip, const unsigned char *m)
         m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
         return;
     if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
+    if (gC->bombs[m[2]].on) return;     /* the referee's SYNC told me first */
     Round_AddBomb(m[2], m[4], m[5], m[6], m[7]);
 }
 

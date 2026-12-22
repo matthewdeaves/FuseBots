@@ -121,6 +121,7 @@ typedef struct {
     unsigned long ip;
     long          lastHeard;
     long          lobbyAt;       /* last LOBBY, 0 = none yet */
+    unsigned long seesMe;        /* the address it knows me by, 0 = not told */
     long          sentAt, lobbySentAt, posAt;  /* to it: anything, LOBBY, POS */
     unsigned char toldPhase;     /* the phase my last LOBBY to it said */
     unsigned char used, version, ready, colour, nlocal, cls, phase;
