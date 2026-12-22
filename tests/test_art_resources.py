@@ -24,7 +24,7 @@ PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 40
          ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
          ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416)]
 SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
-          'round_start', 'round_win', 'draw', 'hurry']
+          'round_start', 'round_win', 'draw', 'hurry', 'count']
 
 
 def read_r(filename):

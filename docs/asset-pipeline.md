@@ -28,7 +28,7 @@ Pillow, numpy, DejaVu fonts).
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
 | Colour classic, 32 px | `resources/bombertalk_art_colour.r`: `clut` 300, PICT 300-307 and fx 308, magenta is transparent |
 | Mac SE, 24 px | `resources/bombertalk_art_se.r`: PICT 400-407 and fx 408, masks 410-415 and fx 416 (black = draw) |
-| Classic sound | `resources/bombertalk_snd.r` (1000-1009, title loop 1020), `resources/bombertalk_snd_se.r` (1100-1109) |
+| Classic sound | `resources/bombertalk_snd.r` (1000-1010, title loop 1020), `resources/bombertalk_snd_se.r` (1100-1110) |
 | Icons | `resources/gfx/icons/BomberTalk.icns`, `resources/bombertalk_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
 Sheet layouts are those of `include/artdefs.h`. The fx sheet is

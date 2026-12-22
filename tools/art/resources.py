@@ -3,8 +3,8 @@ resources.py -- write the classic Mac resources and icons from the reduced art.
 
   resources/bombertalk_art_colour.r   'clut' 300, PICT 300-307 (8-bit, one palette)
   resources/bombertalk_art_se.r       PICT 400-407 and masks 410-415 (1-bit, version 1)
-  resources/bombertalk_snd.r          'snd ' 1000-1009 (22 kHz) and 1020 (title loop)
-  resources/bombertalk_snd_se.r       'snd ' 1100-1109 (11 kHz)
+  resources/bombertalk_snd.r          'snd ' 1000-1010 (22 kHz) and 1020 (title loop)
+  resources/bombertalk_snd_se.r       'snd ' 1100-1110 (11 kHz)
   resources/bombertalk_icons.r        ICN#, icl8, ics#, ics8 128
   resources/gfx/icons/BomberTalk.icns
 """
@@ -28,7 +28,7 @@ RES = os.path.join(ROOT, "resources")
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416)]
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
-          "round_start", "round_win", "draw", "hurry"]
+          "round_start", "round_win", "draw", "hurry", "count"]
 
 
 # ---------------------------------------------------------------- Rez text
