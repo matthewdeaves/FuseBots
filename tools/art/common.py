@@ -33,7 +33,11 @@ SHEETS = {
     "icons": (1, 1.0, A["ART_ICONS"], 1),
     "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_KINDS"]),
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
+    "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
 }
+# the player pose in each column of bigbots
+BIG_POSES = [A["ART_POSE_IDLE"] + i for i in range(A["ART_BIG_IDLE_FRAMES"])] + \
+    [A["ART_POSE_WIN"] + i for i in range(A["ART_BIG_WIN_FRAMES"])]
 # the order is the game's sheet number; fx and shield came later and take the
 # next free resource ids (resources.py)
 SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"]
@@ -49,8 +53,14 @@ def player_cell(sheet, t, colour, pose):
                 colour * A["ART_POSE_ROWS"] + pose // A["ART_POSE_COLS"])
 
 
+def big_scale(t):
+    return A["ART_BIG_SCALE_SDL"] if t >= 64 else A["ART_BIG_SCALE_CLASSIC"]
+
+
 def cell_size(name, t):
     w, h, _, _ = SHEETS[name]
+    if name == "bigbots":
+        t *= big_scale(t)
     return w * t, int(h * t)
 
 

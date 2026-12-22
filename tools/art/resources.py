@@ -1,8 +1,8 @@
 """
 resources.py -- write the classic Mac resources and icons from the reduced art.
 
-  resources/fusebots_art_colour.r   'clut' 300, PICT 300-309 (8-bit, one palette)
-  resources/fusebots_art_se.r       PICT 400-409 and masks 410-417 (1-bit, version 1)
+  resources/fusebots_art_colour.r   'clut' 300, PICT 300-310 (8-bit, one palette)
+  resources/fusebots_art_se.r       PICT 400-410 and masks 410-418 (1-bit, version 1)
   resources/fusebots_snd.r          'snd ' 1000-1011 (22 kHz) and 1020 (title loop)
   resources/fusebots_snd_se.r       'snd ' 1100-1111 (11 kHz)
   resources/fusebots_icons.r        ICN#, icl8, ics#, ics8 128
@@ -17,6 +17,7 @@ import wave
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+import sparks
 from common import GFX, ROOT, SFX, SHEET_ORDER, load_render, resize
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -27,7 +28,7 @@ RES = os.path.join(ROOT, "resources")
 # sheets are 300/400 plus the sheet number; fx came later and takes 308/408/416
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
-         ("shield", 309, 409, 417)]
+         ("shield", 309, 409, 417), ("bigbots", 310, 419, 418)]
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
           "round_start", "round_win", "draw", "hurry", "count", "shield"]
 
@@ -151,7 +152,10 @@ def app_icon(size=1024):
     mask = Image.new("L", (s, s), 0)
     inset = s * 0.045
     ImageDraw.Draw(mask).rounded_rectangle([inset, inset, s - inset, s - inset], s * 0.19, fill=255)
-    art = resize(load_render("appicon"), (s, s))
+    art = load_render("appicon")
+    for i, (x, y, r) in enumerate(sparks.load("appicon")):
+        sparks.soft(art, x * art.width, y * art.height, r * art.width, 3 + i)
+    art = resize(art, (s, s))
     edge = art.getchannel("A").filter(ImageFilter.MaxFilter(int(s / 80) | 1))
     rim = Image.new("RGBA", (s, s), (16, 10, 30, 0))
     rim.putalpha(edge)

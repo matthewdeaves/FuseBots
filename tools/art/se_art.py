@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import flame
-from common import A, blank_sheet, dilate, put
+from common import A, BIG_POSES, blank_sheet, dilate, put
 
 T = 24
 K, W = 0, 255
@@ -654,6 +654,15 @@ def shield():
     return s
 
 
+def bigbots():
+    import se_actors
+    s = blank_sheet("bigbots", T)
+    for c in range(A["ART_COLOURS"]):
+        for i, pose in enumerate(BIG_POSES):
+            put(s, "bigbots", T, i, c, se_actors.big_image(c, pose))
+    return s
+
+
 # ---- effects
 
 def puff(d, x, y, r):
@@ -722,14 +731,17 @@ def icons(players):
         draw(o.d)
         put(s, "icons", T, i, 0, o.done())
 
-    def trophy(d):
-        d.polygon([(6, 2), (17, 2), (16, 9), (13, 13), (10, 13), (7, 9)], fill=BK)
-        d.arc([2, 3, 9, 10], 90, 270, fill=BK, width=2)
-        d.arc([14, 3, 21, 10], 270, 90, fill=BK, width=2)
-        d.rectangle([10, 13, 13, 17], fill=BK)
-        d.rectangle([6, 17, 17, 21], fill=BK)
-        d.line([8, 19, 15, 19], fill=WH)
-        d.line([9, 4, 9, 9], fill=WH, width=2)
+    def trophy(d):                    # wide lip, two ring handles, thin stem, plinth
+        d.arc([1, 3, 9, 11], 80, 280, fill=BK, width=2)
+        d.arc([15, 3, 23, 11], 260, 100, fill=BK, width=2)
+        d.polygon([(6, 3), (17, 3), (16, 8), (13, 12), (10, 12), (7, 8)], fill=BK)
+        d.rectangle([4, 1, 19, 3], fill=BK)
+        d.line([7, 2, 16, 2], fill=WH)
+        d.line([8, 5, 9, 9], fill=WH, width=2)
+        d.rectangle([11, 12, 12, 16], fill=BK)
+        d.rectangle([8, 17, 15, 18], fill=BK)
+        d.rectangle([5, 19, 18, 22], fill=BK)
+        d.line([9, 20, 14, 20], fill=WH)
 
     def bot(d):
         for y in (8, 12, 16):
@@ -761,4 +773,5 @@ def sheets():
     import se_actors
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
-            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield()}
+            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield(),
+            "bigbots": bigbots()}
