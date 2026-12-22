@@ -1321,7 +1321,9 @@ void Session_LobbySeats(Seat *seats)
 
     memset(seats, 0, MAX_PLAYERS * sizeof(*seats));
     SeatLobby(seats, 0);
-    SeatBots(seats, lead ? lead->bots : gC->bots);
+    /* waiting to join a running match: no bots are coming to this lobby */
+    if (!Session_MatchElsewhere())
+        SeatBots(seats, lead ? lead->bots : gC->bots);
 }
 
 int Session_MatchElsewhere(void)

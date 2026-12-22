@@ -1207,6 +1207,39 @@ static void TestLobbySeats(void)
     for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
 }
 
+static int BotSeats(void)
+{
+    Seat seats[MAX_PLAYERS];
+    int k, n = 0;
+
+    Session_LobbySeats(seats);
+    for (k = 0; k < MAX_PLAYERS; k++) n += seats[k].kind == KIND_BOT;
+    return n;
+}
+
+/* A machine that comes back while the others play waits in the lobby, and
+ * must not be promised robots that will never sit down there. */
+static void TestNoBotsWhileWaiting(void)
+{
+    int k, others = 0;
+
+    LobbySeats(1);
+    Use(0);
+    Session_EnterLobby();
+    gC->bots = 3;
+    gC->nlocal = 1;
+    for (k = 0; k < MAX_PEERS; k++) {
+        if (gC->peers[k].used && others++) gC->peers[k].used = 0;
+        gC->peers[k].bots = 3;
+        gC->peers[k].phase = PHASE_LOBBY;
+    }
+    CHECK(!Session_MatchElsewhere() && BotSeats() > 0, "robots in a free lobby");
+    for (k = 0; k < MAX_PEERS; k++) gC->peers[k].phase = PHASE_PLAY;
+    CHECK(Session_MatchElsewhere(), "the others are playing");
+    CHECK_EQ(BotSeats(), 0, "no robots shown while waiting");
+    nq = 0;
+}
+
 /* One machine at 3 frames a second (a Mac SE, busy) and two at 30, each
  * player holding a direction on a board without crates: all go as far, and
  * all agree where everyone is. */
@@ -1494,6 +1527,7 @@ int main(void)
     TestQuietAtStart();
     TestIdenticalSync();
     TestLobbySeats();
+    TestNoBotsWhileWaiting();
     TestSlowMachine();
     printf("test_sim\n");
     TestTraffic();
