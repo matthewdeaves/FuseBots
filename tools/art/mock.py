@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from common import GFX, ROOT, artdefs
+from common import GFX, ROOT, artdefs, player_cell
 
 OUT = os.path.join(ROOT, "notes", "art")
 def level():
@@ -33,7 +33,7 @@ class Tier:
         self.t = t
         self.sub = sub
         self.sheets = {}
-        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons"):
+        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons", "fx"):
             if sub == "sdl":
                 im = Image.open(os.path.join(GFX, "sdl", n + ".bmp")).convert("RGBA")
             else:
@@ -55,7 +55,7 @@ def screen(tier, theme):
     d = artdefs()
     t = tier.t
     g = level()
-    img = Image.new("RGBA", (20 * t, 13 * t), (255, 255, 255, 255) if tier.sub == "se" else (16, 18, 40, 255))
+    img = Image.new("RGBA", (15 * t + panel_width(tier), 13 * t), (255, 255, 255, 255) if tier.sub == "se" else (16, 18, 40, 255))
 
     def put(cell, x, y):
         img.alpha_composite(cell, (int(x), int(y)))
@@ -78,20 +78,27 @@ def screen(tier, theme):
     # a blast with its centre at (5, 5)
     pieces = [(5, 5, 0), (4, 5, 1), (3, 5, 5), (6, 5, 1), (7, 5, 6), (5, 4, 2), (5, 3, 3), (5, 6, 2), (5, 7, 4)]
     for c, r, p in pieces:
-        put(tier.cell("flame", p, 1), c * t, r * t)
+        put(tier.cell("flame", p, d["ART_FLAME_BURN"] + 1), c * t, r * t)
     for k, (c, r) in enumerate(((3, 9), (9, 7))):
-        put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + k, theme), c * t, r * t)
+        put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + 2 * k, theme), c * t, r * t)
     put(tier.cell("bombs", 0, 0), 8 * t, 9 * t)
-    put(tier.cell("bombs", 2, 0), 11 * t, 7 * t)
+    put(tier.cell("bombs", d["ART_BOMB_HOT"], 0), 11 * t, 7 * t)
     for k in range(3):
-        put(tier.cell("powerups", k, k % 2), (7 + k) * t, 9 * t if k else 3 * t + 0)
+        put(tier.cell("powerups", k, k % 2 * 3), (7 + k) * t, 9 * t if k else 3 * t + 0)
+    put(tier.cell("fx", 2, d["ART_FX_DUST"]), 13 * t, 11 * t)
+    put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
     # bombers: (colour, pose, x, y)
-    actors = [(0, 0, 1, 1), (1, 10, 12.6, 1), (2, 4, 1.4, 11), (3, 6, 13, 11), (2, 14, 9, 3)]
+    actors = [(0, 7, 1, 1), (1, 17, 12.6, 1),
+              (2, 3, 1.4, 11), (3, 24, 13, 11), (2, d["ART_POSE_WIN"] + 1, 9, 3)]
     ch = t * 3 // 2
     for colour, pose, c, r in sorted(actors, key=lambda a: a[3]):
-        put(tier.cell("players", pose, colour, ch), c * t, r * t - (ch - t))
+        put(player_cell(tier.sheets["players"], t, colour, pose), c * t, r * t - (ch - t))
     panel(tier, img, 15 * t)
     return img
+
+
+def panel_width(tier):
+    return artdefs()["ART_SE_PANEL_W"] if tier.sub == "se" else 5 * tier.t
 
 
 def panel(tier, img, x0):
@@ -118,7 +125,7 @@ def panel(tier, img, x0):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for sub, t in (("sdl", 64), ("colour", 32), ("se", 16)):
+    for sub, t in (("sdl", 64), ("colour", 32), ("se", 24)):
         tier = Tier(sub, t)
         for theme, name in enumerate(("garden", "factory", "ice")):
             screen(tier, theme).convert("RGB").save(os.path.join(OUT, "mock_%s_%s.png" % (sub, name)), optimize=True)

@@ -14,7 +14,7 @@ SFX = os.path.join(ROOT, "resources", "sfx")
 def artdefs():
     text = open(os.path.join(ROOT, "include", "artdefs.h")).read()
     return {m.group(1): int(m.group(2))
-            for m in re.finditer(r"#define\s+(ART_\w+)\s+(\d+)", text)}
+            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+(\d+)\b", text)}
 
 
 A = artdefs()
@@ -26,13 +26,25 @@ COLOURS = A["ART_COLOURS"]
 # name -> (cell width, cell height) in tiles, columns, rows
 SHEETS = {
     "tiles": (1, 1.0, TILE_COLS, THEMES),
-    "players": (1, 1.5, POSES, COLOURS),
+    "players": (1, 1.5, A["ART_POSE_COLS"], COLOURS * A["ART_POSE_ROWS"]),
     "bombs": (1, 1.0, A["ART_BOMB_FRAMES"], 1),
     "flame": (1, 1.0, A["ART_FLAME_PIECES"], A["ART_FLAME_FRAMES"]),
     "powerups": (1, 1.0, A["ART_POWER_TYPES"], A["ART_POWER_FRAMES"]),
     "icons": (1, 1.0, A["ART_ICONS"], 1),
+    "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_KINDS"]),
 }
-SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons"]
+# the order is the game's sheet number, except fx, which took the next free id
+SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx"]
+
+
+def player_put(sheet, t, colour, pose, cell):
+    put(sheet, "players", t, pose % A["ART_POSE_COLS"],
+        colour * A["ART_POSE_ROWS"] + pose // A["ART_POSE_COLS"], cell)
+
+
+def player_cell(sheet, t, colour, pose):
+    return cell(sheet, "players", t, pose % A["ART_POSE_COLS"],
+                colour * A["ART_POSE_ROWS"] + pose // A["ART_POSE_COLS"])
 
 
 def cell_size(name, t):
