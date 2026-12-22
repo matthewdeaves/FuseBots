@@ -19,15 +19,17 @@ typedef struct {
     unsigned char which, col, row;  /* sheet and cell: what it looks like */
 } PlanSprite;
 
-/* The tiles a sprite touches; r0 > r1 or c0 > c1 when none. */
+/* The tiles a sprite touches: bit c of cols for each column, in `rows` rows
+ * from r0. No rows when none. */
 typedef struct {
-    unsigned char c0, r0, c1, r1;
+    TileBits cols;
+    unsigned char r0, rows;
 } PlanSpan;
 
 typedef struct {
     short cols, rows, tile;
-    unsigned char dirty[MAX_GRID_ROWS][MAX_GRID_COLS];  /* restore and show */
-    unsigned char over[MAX_GRID_ROWS][MAX_GRID_COLS];   /* restore next time */
+    TileBits dirty[MAX_GRID_ROWS];  /* restore and show; bit c is column c */
+    TileBits over[MAX_GRID_ROWS];   /* restore next time */
     short hudValid;                 /* the side panel is as last drawn */
     short fullPresent;              /* show the whole window */
     short count, prevCount;
@@ -55,7 +57,7 @@ void Plan_Begin(FramePlan *p);
  * call this. It is not copied: a frame has a hundred of them. */
 void Plan_Added(FramePlan *p);
 
-/* Sets dirty[][] (tiles to restore, then show) and draw[] (sprites of this
+/* Sets dirty[] (tiles to restore, then show) and draw[] (sprites of this
  * frame to draw, in the order they were added). */
 void Plan_Resolve(FramePlan *p);
 const PlanSprite *Plan_Sprites(const FramePlan *p);

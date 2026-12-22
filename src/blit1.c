@@ -580,55 +580,52 @@ short Iris_Half(short radius, short dy)
     return (short)root;
 }
 
-int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
-                  short *start, short *len)
+void Dirty_NextRun(TileBits *row, short *start, short *len)
 {
-    const unsigned char *at = row + *pos, *end = row + cols, *first;
+    TileBits left = *row;
+    short c = 0, n = 0;
 
-    /* by pointer: most rows are all clear, and this is asked of every one */
-    while (at < end && !*at) at++;
-    if (at >= end) {
-        *pos = cols;
-        return 0;
+    while (!(left & 0xFF)) {
+        left >>= 8;
+        c = (short)(c + 8);
     }
-    first = at;
-    do at++; while (at < end && *at);
-    *start = (short)(first - row);
-    *len = (short)(at - first);
-    *pos = (short)(at - row);
-    return 1;
+    while (!(left & 1)) {
+        left >>= 1;
+        c++;
+    }
+    do {
+        left >>= 1;
+        n++;
+    } while (left & 1);
+    *start = c;
+    *len = n;
+    /* adding the run's lowest bit carries the whole of it away */
+    *row &= (TileBits)(*row + (*row & -*row));
 }
 
-/* Whether row has exactly the run [start, end): set, and clear either side. */
-static int SameRun(const unsigned char *row, short cols, short start,
-                   short end)
+/* Whether row has exactly this run: set, and clear either side. */
+static int SameRun(TileBits row, TileBits run)
 {
-    short c;
+    TileBits either = (TileBits)(run | (run << 1) | (run >> 1));
 
-    if ((start > 0 && row[start - 1]) || (end < cols && row[end])) return 0;
-    for (c = start; c < end; c++) {
-        if (!row[c]) return 0;
-    }
-    return 1;
+    return (row & either) == run;
 }
 
-int Dirty_TakeBlock(unsigned char *cells, short stride, short rows,
-                    short cols, DirtyBlock *b)
+int Dirty_TakeBlock(TileBits *grid, short rows, DirtyBlock *b)
 {
-    unsigned char *row = cells + (long)b->row * stride;
-    short pos, end;
+    TileBits *row = grid + b->row;
+    TileBits run, rest;
 
-    for (; b->row < rows; b->row++, row += stride) {
-        pos = 0;
-        if (!Dirty_NextRun(row, cols, &pos, &b->col, &b->width)) continue;
-        end = (short)(b->col + b->width);
+    for (; b->row < rows; b->row++, row++) {
+        if (!*row) continue;
+        rest = *row;
+        Dirty_NextRun(&rest, &b->col, &b->width);
+        run = (TileBits)(*row ^ rest);
         b->height = 0;
         do {
-            memset(row + b->col, 0, (size_t)b->width);
+            *row++ ^= run;
             b->height++;
-            row += stride;
-        } while (b->row + b->height < rows
-                 && SameRun(row, cols, b->col, end));
+        } while (b->row + b->height < rows && SameRun(*row, run));
         return 1;
     }
     return 0;

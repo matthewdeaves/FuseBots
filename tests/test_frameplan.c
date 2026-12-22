@@ -52,7 +52,7 @@ static int RefTiles(const PlanSprite *q, RefSpan *s)
     return s->c0 <= s->c1 && s->r0 <= s->r1;
 }
 
-static void RefMark(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
+static void RefMark(TileBits d[MAX_GRID_ROWS],
                     const PlanSprite *q)
 {
     RefSpan s;
@@ -60,10 +60,10 @@ static void RefMark(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
 
     if (!RefTiles(q, &s)) return;
     for (r = s.r0; r <= s.r1; r++)
-        for (c = s.c0; c <= s.c1; c++) d[r][c] = 1;
+        for (c = s.c0; c <= s.c1; c++) d[r] |= (TileBits)(1 << c);
 }
 
-static void RefResolve(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
+static void RefResolve(TileBits d[MAX_GRID_ROWS],
                        unsigned char *draw)
 {
     const PlanSprite *cur = plan.list[plan.now];
@@ -94,7 +94,7 @@ static void RefResolve(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
             if (draw[i] || !RefTiles(&cur[i], &s)) continue;
             dirty = 0;
             for (r = s.r0; r <= s.r1; r++)
-                for (c = s.c0; c <= s.c1; c++) dirty |= d[r][c];
+                for (c = s.c0; c <= s.c1; c++) dirty |= d[r] >> c & 1;
             if (!dirty) continue;
             draw[i] = 1;
             RefMark(d, &cur[i]);
@@ -105,7 +105,7 @@ static void RefResolve(unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS],
 
 static void Resolve(void)
 {
-    static unsigned char d[MAX_GRID_ROWS][MAX_GRID_COLS];
+    static TileBits d[MAX_GRID_ROWS];
     static unsigned char draw[PLAN_SPRITES];
 
     memcpy(d, plan.dirty, sizeof(d));
@@ -136,7 +136,7 @@ static void Draw(PlanSprite *s, int n, int *drawn)
     Resolve();
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++)
-            if (plan.dirty[y / TILE][x / TILE]) work[y][x] = 0;
+            if ((plan.dirty[y / TILE] >> (x / TILE) & 1)) work[y][x] = 0;
     *drawn = 0;
     for (i = 0; i < plan.count; i++)
         if (plan.draw[i]) {
@@ -257,9 +257,9 @@ static void TestBanner(void)
         /* the window gets the dirty tiles only, as Renderer_EndFrame does */
         for (y = 0; y < H; y++)
             for (x = 0; x < W; x++)
-                if (plan.dirty[y / TILE][x / TILE]) window[y][x] = work[y][x];
+                if ((plan.dirty[y / TILE] >> (x / TILE) & 1)) window[y][x] = work[y][x];
         for (y = 0; y < ROWS; y++)
-            for (x = 0; x < COLS; x++) shown += plan.dirty[y][x];
+            for (x = 0; x < COLS; x++) shown += plan.dirty[y] >> x & 1;
         tiles += ROWS * COLS;
         CHECK(memcmp(window, want, sizeof(window)) == 0);
         Plan_End(&plan);
@@ -372,12 +372,12 @@ static void TestCover(void)
     Plan_End(&plan);
     Plan_Begin(&plan);                  /* and the whole field with it */
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(plan.dirty[r][c]);
+        for (c = 0; c < COLS; c++) CHECK(plan.dirty[r] >> c & 1);
     Plan_Resolve(&plan);
     Plan_End(&plan);
     Plan_Begin(&plan);
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(!plan.dirty[r][c]);
+        for (c = 0; c < COLS; c++) CHECK(!(plan.dirty[r] >> c & 1));
 }
 
 int main(void)

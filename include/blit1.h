@@ -11,6 +11,8 @@
 #ifndef BLIT1_H
 #define BLIT1_H
 
+#include "coredefs.h"
+
 typedef struct {
     unsigned short *base;
     short rowWords;     /* words from one row to the next */
@@ -68,21 +70,18 @@ void Copy_Rect(unsigned char *dst, short dstRowBytes,
  * 0 outside it. radius up to 2000. */
 short Iris_Half(short radius, short dy);
 
-/* Next run of set cells in row[0..cols). Start with *pos = 0. */
-int Dirty_NextRun(const unsigned char *row, short cols, short *pos,
-                  short *start, short *len);
+/* Take the lowest run of set bits out of *row, which must not be 0. */
+void Dirty_NextRun(TileBits *row, short *start, short *len);
 
 /* A rectangle of set cells: rows [row, row + height), columns likewise. */
 typedef struct {
     short row, col, height, width;
 } DirtyBlock;
 
-/* Take the next block out of a grid of rows x cols cells, rows stride cells
- * apart: a run, and the same run in the rows under it, so that a tall patch is
+/* Take the next block out of a grid of rows: a run, and the same run in the rows under it, so that a tall patch is
  * one copy. The cells taken are cleared. Start with row = 0; FALSE when none
  * is left. */
-int Dirty_TakeBlock(unsigned char *cells, short stride, short rows,
-                    short cols, DirtyBlock *b);
+int Dirty_TakeBlock(TileBits *grid, short rows, DirtyBlock *b);
 
 /* A blit from sx, sy to dx, dy. */
 typedef struct {

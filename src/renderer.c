@@ -1268,7 +1268,7 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 void Renderer_MarkDirty(short col, short row)
 {
     if (!gReady || col < 0 || col >= gCols || row < 0 || row >= gRows) return;
-    gPlan->dirty[row][col] = 1;
+    gPlan->dirty[row] |= (TileBits)(1 << col);
 }
 
 static short TileColumn(const TileMap *map, short c, short r)
@@ -1311,7 +1311,7 @@ void Renderer_RebuildBackground(void)
             gTileArt[r][c] = (unsigned char)(col + 1);
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), INTO_BACKGROUND);
-            gPlan->dirty[r][c] = 1;
+            gPlan->dirty[r] |= (TileBits)(1 << c);
         }
     }
     if (!gGame.isMacSE) RestorePort(&save);
@@ -1488,7 +1488,8 @@ static void DrawPlanned(void)
 static void FinishSprites(void)
 {
     PortSave save;
-    short r, pos, start, len;
+    TileBits row;
+    short r, start, len;
 
     if (gPlanned) return;
     gPlanned = TRUE;
@@ -1497,8 +1498,9 @@ static void FinishSprites(void)
     Plan_Resolve(gPlan);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
     for (r = 0; r < gRows; r++) {
-        pos = 0;
-        while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
+        row = gPlan->dirty[r];
+        while (row) {
+            Dirty_NextRun(&row, &start, &len);
             RestoreRun(r, start, len);
         }
     }
@@ -1936,8 +1938,7 @@ void Renderer_EndFrame(void)
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         block.row = 0;
-        while (Dirty_TakeBlock(gPlan->dirty[0], MAX_GRID_COLS, gRows, gCols,
-                               &block)) {
+        while (Dirty_TakeBlock(gPlan->dirty, gRows, &block)) {
             PresentField(&p, (short)(block.col * ts), (short)(block.row * ts),
                          (short)((block.col + block.width) * ts),
                          (short)((block.row + block.height) * ts));

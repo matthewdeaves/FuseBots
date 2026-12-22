@@ -17,6 +17,9 @@
 #define MAX_GRID_COLS   31
 #define MAX_GRID_ROWS   25
 
+/* A row of the map as bits: bit c is column c. GRID_COLS must fit. */
+typedef unsigned short TileBits;
+
 /* Tile size is set at runtime based on screen dimensions:
  * 32x32 for 640x480+ (color Macs), 24x24 for 512x342 (Mac SE).
  * These are the defaults for color Macs. */
