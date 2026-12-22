@@ -110,6 +110,10 @@ static Packet *Push(void)
     return &queue[nq++];
 }
 
+/* What passes between the machines while `counting`, by sender and receiver. */
+static int counting;
+static long nMsg[MAXM][MAXM][MSG_LAST + 1], nByte[MAXM][MAXM];
+
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 {
     int d, fast = type == MSG_LOBBY || type == MSG_POS;
@@ -121,6 +125,10 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (d = 0; d < nm; d++) {
         if (d == cur || !alive[d] || !linked[cur][d]) continue;
         if (ip && ip != Ip(d)) continue;
+        if (counting) {
+            nMsg[cur][d][type]++;
+            nByte[cur][d] += len;
+        }
         if (fast && Rnd(100) < lossPct) continue;
         at = t_now + latency + Rnd(jitter + 1);
         if (!fast) {
@@ -528,7 +536,6 @@ static void Restart(int i)
     memset(gC, 0, sizeof(*gC));
     Session_Init(Ip(i), names[i], Class(Rnd(4)), seedNow ^ 0x77UL);
     gC->now = t_now + offset[i];
-    gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
     gC->autopilot = 1;
     failAt[i] = NEVER;
     Join(i);
@@ -739,7 +746,6 @@ static void RunMatch(unsigned long seed)
         Session_Init(Ip(i), "m", Class(period[i] >= 6 ? 0 : 1 + Rnd(3)),
                      seed + (unsigned long)i);
         gC->now = t_now + offset[i];
-        gC->lastLobby = gC->now - LOBBY_SEND_TICKS;
         /* now and then a player who only mashes keys */
         gC->autopilot = (unsigned char)(Rnd(6) != 0);
         gC->nlocal = (unsigned char)(Rnd(5) == 0 ? 2 : 1);
@@ -1291,6 +1297,175 @@ static void TestSlowMachine(void)
     nq = 0;
 }
 
+/* Messages and bytes to and from a slow Mac in a round. */
+static double Traffic(int from, int to, const char *what, long ticks)
+{
+    long msgs = 0, pos = nMsg[from][to][MSG_POS],
+         lobby = nMsg[from][to][MSG_LOBBY];
+    int t;
+
+    for (t = 0; t <= MSG_LAST; t++) msgs += nMsg[from][to][t];
+    if (what)
+        printf("  %s a second: %.1f datagrams (%.1f POS, %.1f LOBBY), "
+               "%.0f bytes\n", what, msgs * 60.0 / ticks, pos * 60.0 / ticks,
+               lobby * 60.0 / ticks, nByte[from][to] * 60.0 / ticks);
+    return msgs * 60.0 / ticks;
+}
+
+/* `n` machines into a round: the first is the referee, the last a slow Mac. */
+static void StartRound(int n, int bots)
+{
+    int i, s, playing;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    memset(alive, 0, sizeof(alive));
+    memset(nMsg, 0, sizeof(nMsg));
+    memset(nByte, 0, sizeof(nByte));
+    nm = n;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = i == nm - 1 ? 22 : 2;
+        Use(i);
+        Session_Init(Ip(i), "n", i < nm - 1 ? 2 : 0, 99UL);
+    }
+    for (i = 0; i < nm; i++) {
+        for (s = i + 1; s < nm; s++) Connect(i, s);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->bots = (unsigned char)bots;
+        gC->ready = 1;
+        Session_Changed();
+    }
+    do {
+        Frames(t_now + 1, 0);
+        for (i = 0, playing = 0; i < nm; i++)
+            playing += cores[i].phase == PHASE_PLAY;
+    } while (playing < nm && t_now < 3000);
+    CHECK_EQ(playing, nm, "everyone in play");
+}
+
+/* Everyone walks to and fro on an empty board; nobody lays bombs. */
+static void Stroll(long ticks)
+{
+    int dir[MAX_PLAYERS];
+    long until = t_now + ticks;
+    int i, s;
+
+    while (t_now < until) {
+        for (s = 0; s < MAX_PLAYERS; s++) dir[s] = t_now / 88 % 2 ? -1 : 1;
+        for (i = 0; i < nm; i++) {
+            Use(i);
+            memset(gC->bombs, 0, sizeof(gC->bombs));
+        }
+        Frames(t_now + 1, dir);
+    }
+}
+
+/* What a slow Mac has to take in and send with a fast referee that has a
+ * bot, another fast Mac, and everyone on the move. Each datagram costs it
+ * 15 ms in and 10 ms out. */
+static void TestTraffic(void)
+{
+    double in, out;
+
+    StartRound(3, 1);
+    counting = 1;
+    Stroll(3600);
+    counting = 0;
+    CHECK_EQ(cores[2].phase, PHASE_PLAY, "still in play");
+    in = Traffic(0, 2, "referee to slow", 3600) +
+         Traffic(1, 2, "fast to slow", 3600);
+    out = Traffic(2, 0, "slow to referee", 3600) +
+          Traffic(2, 1, "slow to fast", 3600);
+    Traffic(0, 1, "referee to fast", 3600);
+    Traffic(1, 0, "fast to referee", 3600);
+    CHECK(in <= 8.0, "few datagrams into a slow Mac");
+    CHECK(out <= 4.0, "few datagrams out of a slow Mac");
+    nq = 0;
+}
+
+static int SlotOf(int machine)
+{
+    int s;
+
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        if (cores[0].a[s].kind == KIND_HUMAN && cores[0].a[s].ip == Ip(machine))
+            return s;
+    }
+    CHECK(0, "a seat");
+    return 0;
+}
+
+static void Place(int machine, int slot, int col, int row)
+{
+    Actor *a = &cores[machine].a[slot];
+
+    a->x = a->tx = (short)(col * UNIT);
+    a->y = a->ty = (short)(row * UNIT);
+}
+
+/* A flame at (1,1): does the slow Mac's player die, when it really is at
+ * (ownCol, 1) and the others believe it at (seenCol, 1)? */
+static void SlowVictim(int ownCol, int seenCol, int dies)
+{
+    static const unsigned char kNone[4] = { 0, 0, 0, 0 };
+    int i, s;
+
+    StartRound(3, 0);
+    s = SlotOf(2);
+    for (i = 0; i < nm; i++) Place(i, s, i == 2 ? ownCol : seenCol, 1);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Round_Blast(0, 1, 1, 1, kNone);
+    }
+    Frames(t_now + 60, 0);
+    for (i = 0; i < nm; i++)
+        CHECK_EQ(!cores[i].a[s].alive, dies, "the victim's machine decides");
+    nq = 0;
+}
+
+/* The slow Mac's news goes round by the referee; when that dies the others
+ * talk to each other again. */
+static void TestRelayFailover(void)
+{
+    int i, s, m;
+
+    StartRound(4, 0);
+    for (i = 0; i < nm; i++) {
+        memset(cores[i].taken, 0xFF, MASK_BYTES);
+    }
+    Stroll(600);
+    counting = 1;
+    Stroll(600);
+    counting = 0;
+    CHECK_EQ((int)nMsg[3][1][MSG_POS], 0, "slow sends by the referee");
+    CHECK_EQ((int)nMsg[1][3][MSG_POS], 0, "and is told by the referee");
+    CHECK(nMsg[1][2][MSG_POS] > 50, "fast to fast stays direct");
+    alive[0] = 0;
+    period[0] = 1000000000;   /* and stops ticking */
+    Stroll(900);
+    Frames(t_now + 100, 0);
+    CHECK(cores[1].refIdx == 1 && cores[2].refIdx == 1 &&
+          cores[3].refIdx == 1, "the next in line is referee");
+    for (m = 1; m < nm; m++) {
+        s = SlotOf(m);
+        for (i = 1; i < nm; i++)
+            CHECK(cores[i].a[s].x == cores[m].a[s].x &&
+                  cores[i].a[s].y == cores[m].a[s].y && cores[i].a[s].alive,
+                  "all agree where a player is after the takeover");
+    }
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1321,6 +1496,10 @@ int main(void)
     TestLobbySeats();
     TestSlowMachine();
     printf("test_sim\n");
+    TestTraffic();
+    SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
+    SlowVictim(1, 3, 1);    /* seen safe, really in it */
+    TestRelayFailover();
     if (!getenv("SIM_SEED")) {
         Regressions();
         /* and a share of matches with a very slow machine in them */
