@@ -279,14 +279,30 @@ TRIM = ["8e9ab4", "7c1512", "16307e", "c8730a"]
 ACCENT = ["ff7a1a", "ffd23a", "58e0ff", "e8402a"]
 
 
+# In play the robots are only a tile wide, so they are built chunkier there than
+# in the title and on the podium: a bigger head, a taller visor, bigger eyes and
+# feet, and a camera low enough to look into the face. Set by actor() only.
+BOLD = [False]
+BOLD_HEAD = (1.17, 1.15, 1.12)
+
+
 def face(head, c, mood, fy, fz, spread, tilt_back):
     """Visor and glowing eyes on the front (-y) of the head."""
     dark = mat("10162c", 0.12)
     glow = mat("7ff6ff", 0.4, emit=1.6)
-    sphere(1.0, (0, fy + 0.035, fz), mat(TRIM[c], 0.4), (spread * 2.05, 0.085, 0.175), head)
-    sphere(1.0, (0, fy, fz), dark, (spread * 1.85, 0.08, 0.148), head)
+    tall = 1.30 if BOLD[0] else 1.0
+    big = 1.38 if BOLD[0] else 1.0          # the eyes, about their own middles
+    if BOLD[0]:
+        fz += 0.025
+        fy -= 0.008
+    sphere(1.0, (0, fy + 0.035, fz), mat(TRIM[c], 0.4), (spread * 2.05, 0.085, 0.175 * tall), head)
+    sphere(1.0, (0, fy, fz), dark, (spread * 1.85, 0.08, 0.148 * tall), head)
+    skull, level = head, fz
     for s in (-1, 1):
-        x, y = s * spread * 0.82, fy - 0.078
+        x, y = s * spread * (0.90 if BOLD[0] else 0.82), fy - 0.078
+        head = empty((x, y, level), skull)
+        head.scale = (big, 1.0, big)
+        x, y, fz = 0.0, 0.0, 0.0
         if mood == "dead":
             rod((x - 0.05, y, fz - 0.055), (x + 0.05, y, fz + 0.055), 0.017, glow, head)
             rod((x - 0.05, y, fz + 0.055), (x + 0.05, y, fz - 0.055), 0.017, glow, head)
@@ -323,6 +339,8 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
     trails the loose parts (antenna, ears, cups, cone) behind the movement."""
     ls, lb, lz = lag
     head = empty((0, 0, 0), parent)
+    if BOLD[0]:
+        head.scale = BOLD_HEAD
     shell = mat(SHELL[c], 0.34)
     trim = mat(TRIM[c], 0.4)
     accent = mat(ACCENT[c], 0.3)
@@ -355,7 +373,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         cyl(0.34, 0.09, (0, 0, 0.50), trim, head, bevel=0.03)
         sphere(0.20, (0, 0, 0.52), shell, (1, 1, 0.55), head)
         for s in (-1, 1):
-            cx, cz = s * (0.385 + max(0.0, -lz) * 0.5), 0.30 + lz * 0.8
+            cx, cz = s * ((0.34 if BOLD[0] else 0.385) + max(0.0, -lz) * 0.5), 0.30 + lz * 0.8
             cyl(0.185, 0.14, (cx, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
             cyl(0.10, 0.05, (cx + s * 0.075, lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
         cyl(0.055, 0.06, (ls * 0.3, lb * 0.3, 0.64 + lz * 0.5), accent, head)
@@ -366,6 +384,8 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         hat = empty((0, 0.02, 0.50), head)
         hat.rotation_euler = (math.radians(-8) - lb * 2.0, ls * 2.2, 0)
         hat.scale = (1.0 - lz * 0.8, 1.0 - lz * 0.8, 1.0 + lz * 1.4)
+        if BOLD[0]:     # a squatter cone: the tall one cost the whole robot its size
+            hat.scale = (hat.scale[0] * 1.08, hat.scale[1] * 1.08, hat.scale[2] * 0.70)
         cyl(0.31, 0.05, (0, 0, 0.0), accent, hat)
         prof = [(0.245, 0.0), (0.175, 0.17), (0.105, 0.34), (0.035, 0.50)]
         cols = [shell, accent, shell]
@@ -392,7 +412,8 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
         z = 0.085 + (0.085 if fwd else 0.0) + lift
         if feet:
             y, z = feet[i][0], 0.085 + feet[i][1] + lift
-        sphere(1.0, (s * 0.165, y, z), foot, (0.125, 0.17, 0.09), root)
+        sphere(1.0, (s * (0.19 if BOLD[0] else 0.165), y, z), foot,
+               (0.15, 0.19, 0.10) if BOLD[0] else (0.125, 0.17, 0.09), root)
     if bob is None:
         bob = 0.03 if step else 0.0
     body = empty((0, 0, lift + bob), root)
@@ -435,6 +456,9 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
     return root
 
 
+BOLD_TILT = math.radians(55)     # the camera of the robots in play (90 is level)
+BOLD_FUSE = 0.68                 # shorter cords, so the flame does not cost size
+
 FACING = {1: math.pi, 2: 0.0, 3: -0.88, 4: 0.88}   # up down left right; 3/4 profiles keep one eye in view
 
 ACTOR_W = 1.0
@@ -447,10 +471,10 @@ ACTOR_MARGIN = 0.35         # tiles, all round (reduce.py has the same number)
 def actor_stage():
     # bottom of the cell is just in front of the feet (ground point y = -0.22)
     w, h = ACTOR_W + 2 * ACTOR_MARGIN, ACTOR_H + 2 * ACTOR_MARGIN
-    v_bottom = -0.235 * math.cos(ACTOR_TILT) - ACTOR_MARGIN
+    v_bottom = -0.235 * math.cos(BOLD_TILT) - ACTOR_MARGIN
     look_v = v_bottom + h / 2.0
-    look = (0, look_v * math.cos(ACTOR_TILT), look_v * math.sin(ACTOR_TILT))
-    stage(w, h, look, ACTOR_TILT, int(PPT * w), int(PPT * h), ambient=0.6)
+    look = (0, look_v * math.cos(BOLD_TILT), look_v * math.sin(BOLD_TILT))
+    stage(w, h, look, BOLD_TILT, int(PPT * w), int(PPT * h), ambient=0.6)
 
 
 def puffs(seed, n, spread, z, r):
@@ -477,7 +501,14 @@ WALK_SWAY = [0.030, 0.055, 0.020, -0.030, -0.055, -0.020]
 
 def actor(c, pose):
     def build():
-        actor_stage()
+        BOLD[0], FUSE[0] = True, BOLD_FUSE
+        try:
+            actor_stage()
+            pose_bot()
+        finally:
+            BOLD[0], FUSE[0] = False, 1.0
+
+    def pose_bot():
         if pose < ART_POSE_IDLE:
             d, f = pose // 7 + 1, pose % 7
             if f == 0:

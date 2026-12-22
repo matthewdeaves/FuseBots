@@ -7,6 +7,7 @@ reduce.py -- turn the supersampled renders into the three tiers.
 """
 import os
 import struct
+import sys
 
 import random
 
@@ -120,13 +121,16 @@ def actor_render(name):
 
 
 def extent(name):
-    """The box of everything in a render, flames included, x from the middle."""
-    im, w, _, flames = actor_render(name)
-    b = list(im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox())
-    for x, y, r in flames:
-        reach = 1.1 * r       # the flame's body; its flying bits may be trimmed
-        b = [min(b[0], x - reach), min(b[1], y - reach), max(b[2], x + reach), max(b[3], y + reach)]
+    """The box of the robot in a render, x from the middle. The flame is left
+    out: making room for its every flicker cost all four their size."""
+    im = load_render(name)
+    b = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
     return (b[0] - im.width / 2.0, b[1], b[2] - im.width / 2.0, b[3])
+
+
+# Each a little stouter than it was modelled, to fill its tile: Pip, Rusty,
+# Bolt (already the widest, with its ear cups) and Zig.
+STOUT = (1.12, 1.12, 1.0, 1.16)
 
 
 def fit_colour(c):
@@ -139,30 +143,35 @@ def fit_colour(c):
     base = max(b[3] for b in boxes[:A["ART_POSE_IDLE"]])         # the feet, in the render
     base_cell = min(base - ACTOR_MARGIN * w, 0.97 * h)              # and in the cell
 
-    def fit(b):
-        return min(0.87 * w / (b[2] - b[0]), 0.93 * h / (b[3] - b[1]))
+    def fit(b, stout):
+        # nearly the whole cell: what is left is for the rim
+        return min(0.875 * w / (stout * (b[2] - b[0])), 0.93 * h / (b[3] - b[1]))
 
-    upright = list(range(A["ART_POSE_DEATH"])) + list(range(A["ART_POSE_WIN"], A["ART_POSE_SPAWN"]))
-    size = min([1.24] + [fit(boxes[p]) for p in upright])
+    size = min([1.24] + [fit(boxes[p], STOUT[c]) for p in range(A["ART_POSE_DEATH"])])
     for p, b in enumerate(boxes):
-        k = min(size, fit(b))
-        dx = max(0.0, 0.065 * w - (w / 2 + k * b[0])) - max(0.0, (w / 2 + k * b[2]) - 0.935 * w)
+        k = min(size, fit(b, 1.0))
+        # a pose with its arms flung out gives up some stoutness, not height
+        kx = min(k * STOUT[c], 0.875 * w / (b[2] - b[0]))
+        dx = max(0.0, 0.063 * w - (w / 2 + kx * b[0])) - max(0.0, (w / 2 + kx * b[2]) - 0.937 * w)
         oy = base_cell - base * k
-        oy += max(0.0, 0.04 * h - (oy + k * b[1])) - max(0.0, (oy + k * b[3]) - 0.99 * h)
-        _fitted[c, p] = (k, dx, oy)
+        oy += max(0.0, 0.045 * h - (oy + k * b[1])) - max(0.0, (oy + k * b[3]) - 0.99 * h)
+        _fitted[c, p] = (k, kx, dx, oy)
 
 
 def fitted_actor(c, pose):
     """A bomber placed in its cell: (image, flames as (x, y, r) in its pixels)."""
     if (c, pose) not in _fitted:
         fit_colour(c)
-    k, dx, oy = _fitted[c, pose]
+    k, kx, dx, oy = _fitted[c, pose]
     src, w, h, flames = actor_render("actor_%d_%02d" % (c, pose))
-    big = resize(src, (int(round(src.width * k)), int(round(src.height * k))))
+    big = resize(src, (int(round(src.width * kx)), int(round(src.height * k))))
     left, top = int(round((w - big.width) / 2.0 + dx)), int(round(oy))
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     out.paste(big, (left, top))
-    return out, [(left + x * k, top + y * k, r * k) for x, y, r in flames]
+    # a flame that would leave the cell burns at its edge instead
+    edge = w / 16.0             # clear of the cell's sides and top
+    return out, [(min(max(left + x * kx, r * k + edge), w - r * k - edge), max(top + y * k, 1.6 * r * k + edge), r * k)
+                 for x, y, r in flames]
 
 
 def burn(im, flames, fitted, seed, soft, n=1):
@@ -287,8 +296,13 @@ def rendered_shield(t):
     is bright or dense in the render stays, as a thin solid rim and glint."""
     s = blank_sheet("shield", t)
     size = (t, t * 3 // 2)
+    # The bubble is drawn a little larger than it was rendered, and higher, so
+    # that it still goes round the robot from ears to feet.
+    wide, high = int(round(t * 1.14)), int(round(t * 1.5 * 1.13))
+    at = (int(round((t - wide) / 2.0)), int(round(t * 25.5 / 32.0 - high * 27.0 / 48.0)))
     for f in range(A["ART_SHIELD_FRAMES"]):
-        im = resize(load_render("shield_%d" % f), size)
+        im = Image.new("RGBA", size, (0, 0, 0, 0))
+        im.paste(resize(load_render("shield_%d" % f), (wide, high)), at)
         if t < 64:
             a = np.asarray(im).astype(np.float32)
             solid = a[..., 3] >= 92
@@ -593,6 +607,19 @@ def dusk(field):
     return img
 
 
+def players_only():
+    """The robots in play alone, in the palette the other colour sheets already
+    have (with the shield that goes round them), so that nothing else changes."""
+    write_bmp(os.path.join(GFX, "sdl", "players.bmp"), rendered_players(64))
+    write_bmp(os.path.join(GFX, "sdl", "shield.bmp"), rendered_shield(64))
+    path = os.path.join(GFX, "colour", "players.png")
+    raw = Image.open(path).getpalette()
+    raw += [0] * (768 - len(raw))
+    palette = [tuple(raw[i:i + 3]) for i in range(0, 768, 3)]
+    to_indexed(rendered_players(32), palette).save(path)
+    to_indexed(rendered_shield(32), palette).save(os.path.join(GFX, "colour", "shield.png"))
+
+
 def main():
     for sub in ("sdl", "colour", "se"):
         os.makedirs(os.path.join(GFX, sub), exist_ok=True)
@@ -626,4 +653,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    players_only() if sys.argv[1:] == ["--players"] else main()
