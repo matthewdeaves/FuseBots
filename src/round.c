@@ -553,7 +553,7 @@ static void SetFlame(int col, int row, int piece)
         else if (!CapOf(piece, old)) piece = ART_FLAME_CENTRE;
     }
     gC->flameT[row][col] = FLAME_TICKS;
-    gC->lit = 1;
+    gC->lit |= (unsigned short)(1 << row);
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
 
@@ -565,7 +565,7 @@ void Round_Destroy(int col, int row)
     gC->map.tiles[row][col] = TILE_FLOOR;
     gC->tileSeq++;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
-    gC->lit = 1;
+    gC->lit |= (unsigned short)(1 << row);
     gC->bombSeq++;
     PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
 }
@@ -948,16 +948,13 @@ static void RefereeResult(void)
         Session_EndRound(n == 1 ? last : WINNER_DRAW);
 }
 
-/* Flames and crumbling blocks: only shown, and only counted down. */
-static void FadeTimers(short dt)
+/* Whether any of the row still burns or crumbles. */
+static int FadeRow(unsigned char *flame, unsigned char *crumble, short dt)
 {
-    unsigned char *flame = &gC->flameT[0][0];
-    unsigned char *crumble = &gC->crumbleT[0][0];
     unsigned char left = 0;
     int i;
 
-    if (!gC->lit) return; /* most frames: nothing is burning */
-    for (i = 0; i < MAP_CELLS; i++, flame++, crumble++) {
+    for (i = 0; i < MAP_COLS; i++, flame++, crumble++) {
         if (!(*flame | *crumble)) continue; /* nearly every tile */
         /* one lit since the last frame is seen at least once */
         if (*flame)
@@ -968,7 +965,19 @@ static void FadeTimers(short dt)
                                        *crumble == CRUMBLE_TICKS);
         left |= (unsigned char)(*flame | *crumble);
     }
-    gC->lit = left != 0;
+    return left != 0;
+}
+
+/* Flames and crumbling blocks: only shown, and only counted down. */
+static void FadeTimers(short dt)
+{
+    unsigned short rows = gC->lit, bit = 1, still = 0;
+    int r;
+
+    for (r = 0; rows; r++, rows >>= 1, bit <<= 1) {
+        if ((rows & 1) && FadeRow(gC->flameT[r], gC->crumbleT[r], dt)) still |= bit;
+    }
+    gC->lit = still;
 }
 
 /* An actor of this machine during play: ask its brain, then act. */

@@ -132,12 +132,14 @@ static void KeepArms(void)
 /* Flames already there, and every bomb at its own fuse. */
 static void MarkFlamesAndBombs(unsigned char *d)
 {
-    const unsigned char *flame = &gC->flameT[0][0];
-    int i;
+    unsigned short rows = gC->lit;
+    unsigned char *at = d;
+    int i, r;
 
-    if (gC->lit) {
-        for (i = 0; i < MAP_CELLS; i++) {
-            if (flame[i]) d[i] = 1;
+    for (r = 0; rows; r++, rows >>= 1, at += MAP_COLS) {
+        if (!(rows & 1)) continue;
+        for (i = 0; i < MAP_COLS; i++) {
+            if (gC->flameT[r][i]) at[i] = 1;
         }
     }
     for (i = 0; i < MAX_BOMBS; i++) {

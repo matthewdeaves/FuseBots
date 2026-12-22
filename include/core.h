@@ -226,7 +226,8 @@ typedef struct {
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
-    unsigned char lit;           /* flameT or crumbleT may be nonzero */
+    unsigned short lit;          /* bit r: row r of flameT or crumbleT may be
+                                  * nonzero, so the rest need no look */
     /* For EV_BURN: the tile (row * MAP_COLS + col) and PW_* of each pickup
      * burnt since the screens last drained the events. */
     unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];

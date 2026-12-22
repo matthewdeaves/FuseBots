@@ -253,11 +253,13 @@ static void test_shield_takes_one_hit(void)
     CHECK(!Holds(1, 0), "gone there too");
     for (k = 0; k < SHIELD_SAFE_TICKS - 5; k++) {
         cores[1].flameT[MAP_ROWS - 2][MAP_COLS - 2] = 10;
+        cores[1].lit |= 1 << (MAP_ROWS - 2);
         Run(1);
     }
     CHECK(cores[0].a[1].alive && cores[1].a[1].alive, "no flame hurts yet");
     for (k = 0; k < 10; k++) {
         cores[1].flameT[MAP_ROWS - 2][MAP_COLS - 2] = 10;
+        cores[1].lit |= 1 << (MAP_ROWS - 2);
         Run(1);
     }
     CHECK(!cores[0].a[1].alive && !cores[1].a[1].alive, "the next one does");

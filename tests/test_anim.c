@@ -166,7 +166,7 @@ static void TestPool(void)
         for (row = 0; row < MAP_ROWS; row++)
             for (col = 0; col < MAP_COLS; col++)
                 c.crumbleT[row][col] = CRUMBLE_TICKS;
-        c.lit = 1;
+        c.lit = 0xFFFF;
         Anim_Tick(&c, 1);
         CHECK_EQ(Effects(), kMax[tier], "a full pool stays its size");
         /* a pickup pushes chips out */

@@ -325,13 +325,14 @@ static void DrawBombs(void)
 /* What stands on it: bombs, then the flames over them. */
 static void DrawThings(void)
 {
-    const unsigned char *left = gC->flameT[0];
+    const unsigned char *left;
+    unsigned short rows = gC->lit;
     int c, r;
 
     DrawBombs();
-    if (!gC->lit) return;
-    for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++, left++) {
+    for (r = 0; rows; r++, rows >>= 1) {
+        if (!(rows & 1)) continue;
+        for (c = 0, left = gC->flameT[r]; c < MAP_COLS; c++, left++) {
             if (*left)
                 Renderer_DrawFlame((short)c, (short)r, gC->flamePiece[r][c],
                                    (short)Anim_FlameFrame(*left));
