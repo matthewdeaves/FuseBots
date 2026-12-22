@@ -822,6 +822,7 @@ static void Advance(int to)
 {
     gC->refIdx = (unsigned char)to;
     gC->refHeard = gC->now;
+    gC->refSince = gC->now;
     gC->settleAt = 0;
     gC->closeAt = gC->now;
     if (gC->watching) return;
@@ -1503,6 +1504,16 @@ static int Stalled(void)
            gC->now - gC->phaseStart >= SCORE_TICKS + STALL_TICKS;
 }
 
+/* How long nothing from a member. Some of us may have heard little of each
+ * other while a referee passed the news on, so each gets the full five
+ * seconds when the referee changes. */
+static long Silence(const Peer *p)
+{
+    long a = gC->now - p->lastHeard, b = gC->now - gC->refSince;
+
+    return a < b ? a : b;
+}
+
 static void Liveness(void)
 {
     int i;
@@ -1513,7 +1524,7 @@ static void Liveness(void)
             continue;
         p = FindPeer(gC->order[i]);
         /* a member not heard of yet gets the same five seconds */
-        if (p ? gC->now - p->lastHeard >= LIVENESS_TICKS ||
+        if (p ? Silence(p) >= LIVENESS_TICKS ||
                     Absent(p, LIVENESS_TICKS)
               : gC->now - gC->phaseStart >= LIVENESS_TICKS)
             MemberGone(i);
