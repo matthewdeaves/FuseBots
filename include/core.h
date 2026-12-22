@@ -29,6 +29,7 @@
 #define RANGE_MAX       8
 #define BOMBS_MAX       6
 #define SPEED_MAX       3
+#define HIT_INSET           32    /* a flame kills this far into a tile */
 #define SHIELD_SAFE_TICKS 90  /* no flame hurts just after a shield breaks */
 
 /* ticks */
@@ -149,6 +150,7 @@ typedef struct {
     short         best, bestScore;
     unsigned char bestBomb, escaping;
     unsigned char turn;          /* which way this search looks first */
+    unsigned char press;         /* this search is out to finish a rival */
     unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
@@ -157,6 +159,8 @@ typedef struct {
 
 typedef struct {
     /* identity */
+    unsigned char netPending;    /* discovery not up yet */
+    long          netRetryAt;
     unsigned long myIp;
     unsigned char myClass;
     char          myName[NAME_LEN];
@@ -202,6 +206,8 @@ typedef struct {
     signed char   inDx[2], inDy[2];
     unsigned char inBomb[2];
 
+    short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 
@@ -234,6 +240,11 @@ int  Session_Leader(void);       /* lobby settings are mine */
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_OtherVersion(void);
+/* Discovery may fail for a moment (MacTCP): the transport says how it went,
+ * and asks when to try again.  netPending is for the lobby to show. */
+#define NET_RETRY_TICKS     120
+void Session_NetStarted(int ok, long now);
+int  Session_NetRetryDue(long now);
 void Session_Send(unsigned long ip, unsigned char type,
                   const unsigned char *data, int len);
 void Session_SendSync(unsigned long ip);
@@ -241,6 +252,7 @@ void Session_EndRound(int winner);
 
 /* ---- round.c ---- */
 void Round_Setup(void);
+void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_Blast(int id, int col, int row, int range,
