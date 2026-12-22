@@ -67,7 +67,7 @@ static void DrawStage(void)
     short ts = gGame.tileSize;
     short i;
 
-    Renderer_SetTheme((short)(theme != NULL ? atoi(theme) : 0));
+    Renderer_SetTheme((short)(theme != NULL ? (int)strtol(theme, NULL, 10) : 0));
     Renderer_BeginFrame();
     Renderer_BeginSpriteDraw();
 
@@ -149,8 +149,8 @@ static int Series(const char *path, int frame)
     static int shot = 0;
     const char *count = getenv("BT_SHOT_SERIES");
     const char *every = getenv("BT_SHOT_EVERY");
-    int n = count != NULL ? atoi(count) : 0;
-    int step = every != NULL ? atoi(every) : 3;
+    int n = count != NULL ? (int)strtol(count, NULL, 10) : 0;
+    int step = every != NULL ? (int)strtol(every, NULL, 10) : 3;
     size_t len = strlen(path);
 
     if (n <= 0 || step <= 0) return -1;
@@ -166,7 +166,7 @@ static int Number(const char *name, int fallback)
 {
     const char *v = getenv(name);
 
-    return v != NULL ? atoi(v) : fallback;
+    return v != NULL ? (int)strtol(v, NULL, 10) : fallback;
 }
 
 /* Machines that are not there, for the lobby and a match against them. */

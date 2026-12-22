@@ -1535,7 +1535,8 @@ static void TextInPort(short x, short y, const char *text, short size,
         TextMode(srcBic);
         TextAt(x, base, (ConstStr255Param)s);
         TextMode(srcOr);
-        if (colour == UI_DIM) {
+        /* a grey mask leaves small text unreadable */
+        if (colour == UI_DIM && size != UI_SMALL) {
             PenPat(&qd.gray);
             PenMode(patBic);
             SetRect(&box, x, y, (short)(x + w), box.bottom);

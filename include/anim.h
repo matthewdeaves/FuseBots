@@ -95,7 +95,6 @@ int Anim_SeatPose(int seat, int present, int ready, short *lift);
 /* ---- Easing, integer only. t runs 0 .. dur, the result 0 .. range. ---- */
 
 int Anim_EaseIn(int t, int dur, int range);
-int Anim_EaseOut(int t, int dur, int range);
 /* 0 -> height -> 0 */
 int Anim_Arc(int t, int dur, int height);
 /* Height left while something falls from `height`, lands and bounces twice:

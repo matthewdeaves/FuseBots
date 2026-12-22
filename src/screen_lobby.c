@@ -276,8 +276,10 @@ void Lobby_Draw(void)
     const char *hint;
 
     Gather(&v);
+    /* Gather() clears it first, so the padding compares equal too */
+    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
-    gShown = v;
+    memcpy(&gShown, &v, sizeof(v));
     gDirty = FALSE;
 
     margin = (short)(w / 20);
