@@ -73,6 +73,10 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 /* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
  * Renderer_DrawActor, called straight after that actor's. */
 void Renderer_DrawShield(short pixelX, short pixelY, short frame);
+/* In place of Renderer_DrawActor on the off beat of a safe player's blink:
+ * SDL draws it faint, the classic builds draw nothing. */
+void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
+                             short pose);
 
 #define HUD_MARK_SHIELD 1
 #define HUD_MARK_PIERCE 2
@@ -93,6 +97,8 @@ typedef struct {
     short lift[3];      /* bombs, range, speed: draw the number this many
                          * game pixels higher (it just went up); 0 = rest */
     short marks;        /* HUD_MARK_* bits: what the player holds */
+    short pop;          /* draw the shield mark this many game pixels bigger
+                         * all round (it was just won or lost); 0 = rest */
 } HudSlot;
 
 typedef struct {

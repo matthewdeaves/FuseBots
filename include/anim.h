@@ -54,6 +54,8 @@ void Anim_Shake(short *dx, short *dy);
 
 /* How high the HUD draws a slot's number: stat 0 bombs, 1 range, 2 speed. */
 int Anim_HudLift(int slot, int stat);
+/* UNIT fractions the shield mark swells by, just after it is won or lost */
+int Anim_HudPop(int slot);
 
 /* The start count. Anim_Count is told Session_Countdown() once a frame
  * (3, 2, 1 while counting, 0 otherwise). Anim_Banner returns ANIM_BANNER_* (ANIM_BANNER_ONE
