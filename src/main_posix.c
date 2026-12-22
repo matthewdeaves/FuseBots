@@ -18,6 +18,7 @@
 #include "sound.h"
 #include "artdefs.h"
 #include "sdl_backend.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
 #include <SDL2/SDL.h>
@@ -98,9 +99,13 @@ static void MainLoop(void)
 
     while (!gQuitting) {
         PumpEvents();
+        PROF_BEGIN(PROF_NET);
         Net_Poll();
+        PROF_END(PROF_NET);
+        PROF_BEGIN(PROF_INPUT);
         Input_Poll();
         Sound_Idle();
+        PROF_END(PROF_INPUT);
 
         currentTick = TickCount();
         if (currentTick - gLastFrameTick >= FRAME_TICKS) {
@@ -111,8 +116,13 @@ static void MainLoop(void)
 
             /* BT_SCREENSHOT: headless capture, see shot_sdl.c */
             if (!Shot_Frame(&shotDone)) {
+                PROF_BEGIN(PROF_UPDATE);
                 Screens_Update();
+                PROF_END(PROF_UPDATE);
+                PROF_BEGIN(PROF_DRAW);
                 Screens_Draw();
+                PROF_END(PROF_DRAW);
+                PROF_FRAME();
             }
             if (shotDone) gQuitting = TRUE;
 
@@ -156,6 +166,16 @@ static void OpenLog(void)
     clog_set_file(file);
     clog_set_flush(CLOG_FLUSH_ERRORS);
     clog_init("FuseBots", CLOG_LVL_DBG);
+}
+#endif
+
+#ifdef BT_PROFILE
+unsigned long Prof_Clock(void)
+{
+    static Uint64 rate = 0;
+
+    if (rate == 0) rate = SDL_GetPerformanceFrequency();
+    return (unsigned long)(SDL_GetPerformanceCounter() * 1000000 / rate);
 }
 #endif
 

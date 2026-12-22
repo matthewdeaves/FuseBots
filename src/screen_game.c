@@ -111,6 +111,16 @@ static short Marks(int slot)
                    (Round_HasGhost(slot) ? HUD_MARK_GHOST : 0));
 }
 
+/* Everyone goes by their robot's name; those at this computer are marked. */
+static void SlotName(int i, char *out)
+{
+    const Actor *a = &gC->a[i];
+
+    sprintf(out, "%s%s", Screens_RobotName(a->colour),
+            a->kind == KIND_BOT || a->ip != gC->myIp ? ""
+            : a->localIdx ? " (you 2)" : " (you)");
+}
+
 static void UpdateHud(void)
 {
     HudState h;
@@ -135,11 +145,7 @@ static void UpdateHud(void)
         s->lift[0] = Pixels((short)Anim_HudLift(i, 0));
         s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
         s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
-        if (a->kind == KIND_BOT)
-            strcpy(s->name, Screens_BotName(a->colour));
-        else if (a->ip == gC->myIp)
-            strcpy(s->name, a->localIdx ? "You 2" : "You");
-        else sprintf(s->name, "Player %d", i + 1);
+        SlotName(i, s->name);
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
@@ -304,19 +310,6 @@ static void DrawField(void)
 
 /* ---- Score and match-over cards ---- */
 
-static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
-
-/* A bot goes by its own name, a person by their colour. */
-static void SlotName(int i, char *out)
-{
-    const Actor *a = &gC->a[i];
-
-    if (a->kind == KIND_BOT) strcpy(out, Screens_BotName(a->colour));
-    else sprintf(out, "%s%s", kColour[a->colour & 3],
-                 a->ip != gC->myIp ? ""
-                 : a->localIdx ? " (you 2)" : " (you)");
-}
-
 static void CardNow(Card *now)
 {
     int over = gC->phase == PHASE_MATCH;
@@ -383,17 +376,21 @@ static void CardTitle(int over, short winner)
                       UI_SMALL, UI_CENTRE, UI_DIM);
 }
 
-/* Falls behind the characters when there is a winner. */
+/* Paper strips and squares that tumble, behind the characters. */
 static void CardConfetti(void)
 {
-    static const char *const kBit[4] = { "*", "+", "o", "\"" };
-    short x, y, i;
+    short x, y, turn, i;
+    short unit = (short)(gGame.tileSize / 8);
 
-    for (i = 0; Anim_Confetti(i, &x, &y); i++) {
-        Renderer_DrawText((short)((long)x * gGame.winWidth / 1000),
-                          (short)((long)y * gGame.winHeight / 1000),
-                          kBit[i % 4], i % 3 ? UI_SMALL : UI_NORMAL,
-                          UI_CENTRE, (short)(UI_P0 + (i + i / 4) % 4));
+    for (i = 0; Anim_Confetti(i, &x, &y, &turn); i++) {
+        short full = (short)(i % 3 ? unit : unit * 2);      /* strip, square */
+        short w = (short)(full * turn / 4);
+
+        if (w < 1) w = 1;
+        Renderer_DrawPaper((short)((long)x * gGame.winWidth / 1000 - w / 2),
+                           (short)((long)y * gGame.winHeight / 1000),
+                           w, (short)(unit * 2 + unit / 2 * (i % 2)),
+                           (short)(UI_P0 + (i + i / 4) % 4));
     }
 }
 
@@ -459,6 +456,19 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
                           ART_ICON_TROPHY);
 }
 
+/* Light on the winner's place in the row, whose first is at cx. */
+static void CardLight(short winner, short cx, short top)
+{
+    short ts = gGame.tileSize;
+    short i;
+
+    for (i = 0; i < winner; i++)
+        if (gC->a[i].kind != KIND_NONE)
+            cx = (short)(cx + gGame.winWidth / MAX_PLAYERS);
+    Renderer_DrawSpotlight(cx, (short)(top - ts * 2), (short)(ts * 8),
+                           (short)(ts * 8));
+}
+
 /* Everyone who played, side by side, on a common floor. */
 static void CardTable(short players, short winner, const Card *now)
 {
@@ -470,7 +480,10 @@ static void CardTable(short players, short winner, const Card *now)
                         h / 40);
     short i;
 
-    if (winner < MAX_PLAYERS) CardConfetti();
+    if (winner < MAX_PLAYERS) {
+        CardLight(winner, cx, top);
+        CardConfetti();
+    }
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
         CardPlayer(i, cx, top, winner == i, now);

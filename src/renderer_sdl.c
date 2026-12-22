@@ -17,16 +17,18 @@
 #include "sdl_backend.h"
 #include "sdl_font.h"
 #include "font8x8.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
 
 #define SRC_T        64     /* tile size of the shipped art */
-#define MAX_CELL     96     /* largest resampled tile; above this the GPU scales */
+#define MAX_CELL     144    /* largest resampled tile; above this the GPU scales */
+#define MIN_CELL     16     /* the window cannot be dragged smaller than this */
 #define MAX_QUEUE    16
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
-    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_COUNT
+    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_COUNT
 };
 
 typedef struct {
@@ -48,7 +50,9 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_KINDS, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 }
+    { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
+      ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -71,6 +75,8 @@ static int           gAccel;
 
 /* Layout: gS screen pixels per tile, field origin gOX/gOY. */
 static int gOutW, gOutH, gS, gOX, gOY, gCell;
+/* The GPU's largest texture, 0 for none, and the floor's own tile size. */
+static int gMaxW, gMaxH, gBgCell;
 static int gShakeX, gShakeY;
 
 static SDL_Surface *gBgSurface;     /* the field, composed on the CPU */
@@ -82,6 +88,7 @@ static SDL_Texture *gFontTex;
 static SDL_Rect     gGlyph[SDL_FONT_SIZES][SDL_FONT_GLYPHS];
 
 static SDL_Texture *gShadowTex, *gGlowTex;
+static SDL_Texture *gSpotTex;
 
 static SDL_Surface *gOverlay;       /* QuickDraw shim drawing on screens */
 static SDL_Texture *gOverlayTex;
@@ -373,6 +380,18 @@ static void LoadArt(void)
     if (gFontSrc == NULL) CLOG_WARN("No font/ui.bmp; using the 8x8 font");
 }
 
+/* gCell, or less where the whole sheet would not fit in one texture. */
+static int SheetCell(const Sheet *sh)
+{
+    /* the big art is drawn several tiles wide */
+    int cell = sh == &gSheet[SHEET_BIG] ? SDL_min(gS * ART_BIG_SCALE_SDL, sh->cw)
+                                        : gCell;
+
+    if (gMaxW > 0) cell = SDL_min(cell, gMaxW / sh->cols);
+    if (gMaxH > 0) cell = SDL_min(cell, gMaxH / sh->rows * sh->cw / sh->ch);
+    return cell;
+}
+
 static void BuildSheet(Sheet *sh)
 {
     int c, r;
@@ -380,8 +399,8 @@ static void BuildSheet(Sheet *sh)
     if (sh->tex != NULL) { SDL_DestroyTexture(sh->tex); sh->tex = NULL; }
     if (sh->scaled != NULL) { SDL_FreeSurface(sh->scaled); sh->scaled = NULL; }
     if (sh->src == NULL) return;
-    sh->tw = (short)gCell;
-    sh->th = (short)((gCell * sh->ch + sh->cw / 2) / sh->cw);
+    sh->tw = (short)SheetCell(sh);
+    sh->th = (short)((sh->tw * sh->ch + sh->cw / 2) / sh->cw);
     sh->scaled = NewSurface(sh->cols * sh->tw, sh->rows * sh->th);
     if (sh->scaled == NULL) return;
     for (r = 0; r < sh->rows; r++) {
@@ -515,6 +534,19 @@ static void UpdateLayout(void)
 
 /* ==== Init / Shutdown ==== */
 
+/* The largest texture the sheets and the floor may be. */
+static void TextureLimits(const SDL_RendererInfo *info)
+{
+    const char *stand;
+
+    gMaxW = info->max_texture_width;
+    gMaxH = info->max_texture_height;
+    /* captures can stand in for an old GPU */
+    stand = SDL_getenv("BT_MAXTEX");
+    if (stand != NULL && SDL_getenv("BT_SCREENSHOT") != NULL)
+        gMaxW = gMaxH = SDL_atoi(stand);
+}
+
 void Renderer_Init(void *window)
 {
     SDL_RendererInfo info;
@@ -557,15 +589,19 @@ void Renderer_Init(void *window)
     }
     if (SDL_GetRendererInfo(gSDL, &info) == 0) {
         gAccel = (info.flags & SDL_RENDERER_SOFTWARE) == 0;
-        CLOG_INFO("SDL renderer: %s", info.name);
+        TextureLimits(&info);
+        CLOG_INFO("SDL renderer: %s, textures to %dx%d", info.name,
+                  gMaxW, gMaxH);
     }
     LoadArt();
     gShadowTex = MakeBlob(0, 0, 0, 170);
+    gSpotTex = MakeBlob(255, 214, 130, 120);
     if (gAccel) {
         gGlowTex = MakeBlob(255, 140, 32, 110);
         if (gGlowTex) SDL_SetTextureBlendMode(gGlowTex, SDL_BLENDMODE_ADD);
     }
     UpdateLayout();
+    SDL_SetWindowMinimumSize(gWindow, cols * MIN_CELL, rows * MIN_CELL);
     CLOG_INFO("Window %dx%d game pixels, %d screen pixels per tile",
               gGame.winWidth, gGame.winHeight, gS);
 }
@@ -597,6 +633,7 @@ void Renderer_Shutdown(void)
     if (gFontTex) SDL_DestroyTexture(gFontTex);
     if (gFontSrc) SDL_FreeSurface(gFontSrc);
     if (gShadowTex) SDL_DestroyTexture(gShadowTex);
+    if (gSpotTex) SDL_DestroyTexture(gSpotTex);
     if (gGlowTex) SDL_DestroyTexture(gGlowTex);
     if (gBgTexture) SDL_DestroyTexture(gBgTexture);
     if (gBgSurface) SDL_FreeSurface(gBgSurface);
@@ -604,6 +641,7 @@ void Renderer_Shutdown(void)
     if (gOverlay) SDL_FreeSurface(gOverlay);
     if (gSDL) SDL_DestroyRenderer(gSDL);
     if (gWindow) SDL_DestroyWindow(gWindow);
+    gSpotTex = NULL;
     gFontTex = gShadowTex = gGlowTex = gBgTexture = gOverlayTex = NULL;
     gFontSrc = gBgSurface = gOverlay = NULL;
     gSDL = NULL;
@@ -622,6 +660,13 @@ void Renderer_ToggleFullscreen(void)
     } else {
         SDL_ShowCursor(on ? SDL_ENABLE : SDL_DISABLE);
     }
+}
+
+void Renderer_SetWindowSize(int w, int h)
+{
+    if (gWindow == NULL) return;
+    if (w > 0 && h > 0) SDL_SetWindowSize(gWindow, w, h);
+    else Renderer_ToggleFullscreen();
 }
 
 /* ==== Sheets ==== */
@@ -657,9 +702,9 @@ static void Shadow(int cx, int cy, int w, int h)
 static void BgFill(int col, int row, int r, int g, int b, int inset)
 {
     SDL_Rect rc;
-    rc.x = col * gS + inset;
-    rc.y = row * gS + inset;
-    rc.w = rc.h = gS - 2 * inset;
+    rc.x = col * gBgCell + inset;
+    rc.y = row * gBgCell + inset;
+    rc.w = rc.h = gBgCell - 2 * inset;
     SDL_FillRect(gBgSurface, &rc, SDL_MapRGB(gBgSurface->format, (Uint8)r,
                                              (Uint8)g, (Uint8)b));
 }
@@ -673,10 +718,10 @@ static void BgTile(int tile, int col, int row)
     src.y = (gTheme >= 0 && gTheme < ART_THEMES ? gTheme : 0) * sh->th;
     src.w = sh->tw;
     src.h = sh->th;
-    dst.x = col * gS;
-    dst.y = row * gS;
-    dst.w = dst.h = gS;
-    if (sh->tw == gS) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
+    dst.x = col * gBgCell;
+    dst.y = row * gBgCell;
+    dst.w = dst.h = gBgCell;
+    if (sh->tw == gBgCell) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
     else SDL_BlitScaled(sh->scaled, &src, gBgSurface, &dst);
 }
 
@@ -687,7 +732,7 @@ static void ShapeTile(int tile, int col, int row)
     };
     const unsigned char *f = kFloor[gTheme >= 0 && gTheme < ART_THEMES ?
                                     gTheme : 0];
-    int edge = SDL_max(1, gS / 12);
+    int edge = SDL_max(1, gBgCell / 12);
 
     switch (tile) {
     case ART_TILE_FLOOR_A:
@@ -751,7 +796,10 @@ static void ComposeBackground(void)
     short r, c;
 
     gBgDirty = FALSE;
-    if (!BackgroundSurface(cols * gS, rows * gS)) return;
+    gBgCell = gS;
+    if (gMaxW > 0) gBgCell = SDL_min(gBgCell, gMaxW / cols);
+    if (gMaxH > 0) gBgCell = SDL_min(gBgCell, gMaxH / rows);
+    if (!BackgroundSurface(cols * gBgCell, rows * gBgCell)) return;
 
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
@@ -1111,7 +1159,19 @@ short Renderer_ActorScale(short times)
 {
     /* smaller tiles are previews of the classic layout, which has 2x art */
     if (gGame.tileSize != SRC_T) return (short)(times > 1 ? 2 : 1);
+    /* no larger than the big art, so that it stays sharp */
+    if (gSheet[SHEET_BIG].src != NULL && times > ART_BIG_SCALE_SDL)
+        return ART_BIG_SCALE_SDL;
     return (short)(times > 0 ? times : 1);
+}
+
+/* The portrait from the big art, if it has this pose and is wanted large. */
+static int BigBlit(short colour, int x, int y, int w, short pose)
+{
+    short col = Renderer_BigColumn(pose);
+
+    if (col < 0 || w < gGame.tileSize * ART_BIG_SCALE_SDL) return 0;
+    return Blit(SHEET_BIG, col, colour & 3, x, y, w, w * 3 / 2);
 }
 
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
@@ -1123,7 +1183,8 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
     if (gSDL == NULL) return;
     if (pose < 0 || pose >= ART_POSES) pose = 0;
     Shadow(cx, bottom - w / 8, w * 7 / 8, w * 3 / 8);
-    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+    if (!BigBlit(colour, x, bottom - w * 3 / 2, w, pose) &&
+        !Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
               ART_PLAYER_ROW(colour & 3, pose), x, bottom - w * 3 / 2, w,
               w * 3 / 2))
         Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
@@ -1531,6 +1592,24 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
 
 /* ==== Screen pieces ==== */
 
+void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
+{
+    const SDL_Color *c;
+
+    if (gSDL == NULL || colour < UI_P0 || colour > UI_P0 + 3) return;
+    c = &kUiColour[colour];
+    Fill(x, y, w, h, c->r, c->g, c->b, 255);
+}
+
+void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
+{
+    SDL_Rect r;
+
+    if (gSDL == NULL || gSpotTex == NULL) return;
+    r = MapRect(cx - w / 2, cy - h / 2, w, h);
+    SDL_RenderCopy(gSDL, gSpotTex, NULL, &r);
+}
+
 void Renderer_DrawPanelBox(short x, short y, short w, short h)
 {
     if (gSDL == NULL) return;
@@ -1741,7 +1820,9 @@ static void Present(void)
         CaptureFrame(gShotPath);
         gShotPath = NULL;
     }
+    PROF_BEGIN(PROF_PRESENT);
     SDL_RenderPresent(gSDL);
+    PROF_END(PROF_PRESENT);
 }
 
 void Renderer_EndFrame(void)

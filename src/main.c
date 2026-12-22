@@ -54,16 +54,9 @@ static short    gFPSFrameCount = 0;
 static long     gFPSLastTick = 0;
 
 #ifdef BT_PROFILE
-/* ---- Phase timing (bt_profile.h) ---- */
-#define PROF_FRAMES 128
-
-static unsigned long gProfStart[PROF_PHASES];
-static unsigned long gProfTotal[PROF_PHASES];
-static unsigned long gProfSince = 0;
-static short gProfFrames = 0;
-
-/* Microseconds where the trap exists, else ticks scaled to the same unit. */
-static unsigned long ProfNow(void)
+/* The timing build's clock (bt_profile.h): microseconds where the trap
+ * exists, else ticks scaled to the same unit. */
+unsigned long Prof_Clock(void)
 {
     UnsignedWide now;
 #ifndef BT_CARBON
@@ -77,40 +70,6 @@ static unsigned long ProfNow(void)
 #endif
     Microseconds(&now);
     return now.lo;
-}
-
-void Prof_Begin(short phase)
-{
-    gProfStart[phase] = ProfNow();
-}
-
-void Prof_End(short phase)
-{
-    gProfTotal[phase] += ProfNow() - gProfStart[phase];
-}
-
-/* Averages per frame, in microseconds. */
-static void Prof_Frame(void)
-{
-    unsigned long now = ProfNow();
-    unsigned long frame;
-    short i;
-
-    if (gProfSince == 0) gProfSince = now;
-    if (++gProfFrames < PROF_FRAMES) return;
-    frame = (now - gProfSince) / PROF_FRAMES;
-    CLOG_WARN("prof us/frame: frame %lu net %lu update %lu draw %lu", frame,
-              gProfTotal[PROF_NET] / PROF_FRAMES,
-              gProfTotal[PROF_UPDATE] / PROF_FRAMES,
-              gProfTotal[PROF_DRAW] / PROF_FRAMES);
-    CLOG_WARN("prof us/frame: restore %lu sprites %lu hud %lu present %lu",
-              gProfTotal[PROF_RESTORE] / PROF_FRAMES,
-              gProfTotal[PROF_SPRITES] / PROF_FRAMES,
-              gProfTotal[PROF_HUD] / PROF_FRAMES,
-              gProfTotal[PROF_PRESENT] / PROF_FRAMES);
-    for (i = 0; i < PROF_PHASES; i++) gProfTotal[i] = 0;
-    gProfFrames = 0;
-    gProfSince = ProfNow();
 }
 #endif /* BT_PROFILE */
 
@@ -523,11 +482,13 @@ static void MainLoop(void)
 
         PROF_BEGIN(PROF_NET);
         Net_Poll();
+        PROF_END(PROF_NET);
+        PROF_BEGIN(PROF_INPUT);
         if (!gSuspended) {
             Input_Poll();  /* key edges every iteration, not just per frame */
         }
         Sound_Idle();
-        PROF_END(PROF_NET);
+        PROF_END(PROF_INPUT);
         UpdateCursor();
 
         currentTick = TickCount();
@@ -553,9 +514,7 @@ static void MainLoop(void)
             PROF_BEGIN(PROF_DRAW);
             Screens_Draw();
             PROF_END(PROF_DRAW);
-#ifdef BT_PROFILE
-            Prof_Frame();
-#endif
+            PROF_FRAME();
 
             /* FPS counting: update every second (60 ticks) */
             gFPSFrameCount++;

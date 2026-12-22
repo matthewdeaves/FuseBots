@@ -8,6 +8,7 @@
 #include "core.h"
 #include "input.h"
 #include "sound.h"
+#include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,7 +87,7 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
-const char *Screens_BotName(short colour)
+const char *Screens_RobotName(short colour)
 {
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
 
@@ -242,7 +243,8 @@ void Screens_Update(void)
     }
 
     Autoplay();
-    Session_Tick(App_Ticks(), gGame.deltaTicks);
+    PROF_SCENE();
+    Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);
     LogResult();
     FollowSession();
     Sounds();

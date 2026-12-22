@@ -19,6 +19,8 @@ int MacShim_TakeDirty(void);
 /* Save the next presented frame to a BMP (headless validation). Returns 0. */
 int  Renderer_SaveScreenshot(const char *path);
 void Renderer_ToggleFullscreen(void);
+/* Resize the window, or go fullscreen for 0x0 (BT_WINDOW captures). */
+void Renderer_SetWindowSize(int w, int h);
 
 /* Full path of a resource such as "gfx/sdl/tiles.bmp", looked for in
  * $BT_RESOURCES (only there when set), the app bundle or the directory of the

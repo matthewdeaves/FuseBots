@@ -14,6 +14,8 @@
 #   CLOG_DIR      clog checkout     (default: ../clog)
 #   CC            compiler          (default: cc)
 #   OUT           output dir        (default: build-sdl)
+#   PROFILE=1     timing build (notes/performance.md): plays one fixed round,
+#                 logs the figures to "FuseBots Log" and quits
 #   SDL203_INCLUDE  SDL 2.0.3 headers for the API check
 #                   (default: ../panther-sdl2/include; skipped if absent)
 
@@ -42,6 +44,7 @@ WARN="-Wall -Wextra"
 # BT_POSIX: SDL2/POSIX build (no Toolbox; mac_shim.h supplies the value types).
 # PT_PLATFORM_POSIX: PeerTalk BSD-sockets backend.
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
+if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
 INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core \
       -isystem $CLOG_DIR/include $SDL_CFLAGS"
 
@@ -55,7 +58,7 @@ GAME_SOURCES="
   src/net.c src/net_wire.c
   src/renderer_sdl.c src/input_sdl.c src/main_posix.c
   src/mac_shim.c src/platform_posix.c src/sound_sdl.c
-  src/assets_sdl.c src/shot_sdl.c
+  src/assets_sdl.c src/shot_sdl.c src/profile.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c

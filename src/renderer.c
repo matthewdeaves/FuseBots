@@ -1481,6 +1481,17 @@ short Renderer_ActorScale(short times)
                    ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
+/* To fill in: draw Renderer_BigColumn(pose) of PICT 310 (SE: 419, mask 418)
+ * in Renderer_DrawActorBig, and have Renderer_ActorScale answer
+ * ART_BIG_SCALE_CLASSIC there. No spotlight on this tier. */
+void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
+{
+    (void)cx;
+    (void)cy;
+    (void)w;
+    (void)h;
+}
+
 void Renderer_DrawBombFrame(short col, short row, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
@@ -1953,6 +1964,21 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
 }
 
 /* ==== Boxes, icons, pictures ==== */
+
+void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
+{
+    static const unsigned long kPaper[4] = {
+        0xF2F2F2UL, 0xEC483CUL, 0x548EFFUL, 0xFAD430UL
+    };
+    PortSave save;
+
+    if (!gReady || colour < UI_P0 || colour > UI_P0 + 3) return;
+    EnterBuffer(&save, FALSE);
+    Ink(kPaper[colour - UI_P0], (colour - UI_P0) & 1);
+    FillBox(x, y, (short)(x + w), (short)(y + h));
+    NormalColours();
+    RestorePort(&save);
+}
 
 void Renderer_DrawPanelBox(short x, short y, short w, short h)
 {

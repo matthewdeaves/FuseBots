@@ -20,9 +20,8 @@ enum { ROW_COLOUR = 0, ROW_PLAYERS, ROW_MAP, ROW_BESTOF, ROW_BOTS,
 #define NAME_ROOM 16
 #define LINE_LEN  56
 
-static const char *const kColour[4] = { "White", "Red", "Blue", "Yellow" };
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
-static const char *const kLabel[ROWS] = { "Colour", "At this computer",
+static const char *const kLabel[ROWS] = { "Robot", "At this computer",
     "Map", "Best of", "Bots", "Bot skill", "" };
 
 typedef struct {
@@ -117,7 +116,8 @@ static const char *PeerName(const Peer *p, const char *otherwise)
                                                            : otherwise;
 }
 
-static void Sit(View *v, int colour, int ready, const char *name)
+/* `who` follows the robot's name: "" or which player at this computer. */
+static void Sit(View *v, int colour, int ready, const char *who)
 {
     int i, k, taken;
 
@@ -135,35 +135,30 @@ static void Sit(View *v, int colour, int ready, const char *name)
     v->seatUsed[i] = 1;
     v->seatColour[i] = (unsigned char)colour;
     v->seatReady[i] = (unsigned char)ready;
-    strncpy(v->seatName[i], name, NAME_ROOM - 1);
+    sprintf(v->seatName[i], "%s%s", Screens_RobotName((short)colour), who);
 }
 
 static void Seats(View *v)
 {
     int i;
 
-    Sit(v, v->colour & 3, v->ready, "You");
-    if (v->nlocal == 2) Sit(v, -1, v->ready, "You 2");
+    Sit(v, v->colour & 3, v->ready, " (you)");
+    if (v->nlocal == 2) Sit(v, -1, v->ready, " (you 2)");
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
-        const char *name;
 
         if (!p->used || !p->lobbyAt || p->version != BT_PROTOCOL_VERSION ||
             (p->phase & 0x7F) != PHASE_LOBBY)
             continue;
-        name = PeerName(p, "Network player");
-        Sit(v, p->colour & 3, p->ready, name);
-        if (p->nlocal == 2) Sit(v, -1, p->ready, name);
+        Sit(v, p->colour & 3, p->ready, "");
+        if (p->nlocal == 2) Sit(v, -1, p->ready, "");
     }
     for (i = 0; i < v->bots; i++) {
         int k;
 
         for (k = 0; k < SEATS && v->seatUsed[k]; k++) { }
         Sit(v, -1, 0, "");
-        if (k < SEATS) {
-            v->seatBot[k] = 1;
-            strcpy(v->seatName[k], Screens_BotName(v->seatColour[k]));
-        }
+        if (k < SEATS) v->seatBot[k] = 1;
     }
     for (i = 0; i < SEATS; i++) {
         v->seatPose[i] = (short)Anim_SeatPose(i, v->seatUsed[i],
@@ -257,7 +252,7 @@ static void Fit(char *name, short width)
 static void Value(const View *v, int row, char *out)
 {
     switch (row) {
-    case ROW_COLOUR:  strcpy(out, kColour[v->colour & 3]); break;
+    case ROW_COLOUR:  strcpy(out, Screens_RobotName(v->colour)); break;
     case ROW_PLAYERS:
         strcpy(out, v->nlocal == 2 ? "2 players" : "1 player");
         break;
