@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import flame
-from common import A, blank_sheet, dilate, put
+from common import A, BIG_POSES, blank_sheet, dilate, put
 
 T = 24
 K, W = 0, 255
@@ -556,7 +556,7 @@ def powerups():
 # ---- the shield: a marching rim and a glint, no fill; then it shatters
 
 SH = 36
-RIM = (12.0, 20.5, 11.3, 15.0)      # centre and radii in the cell
+RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii in the cell
 
 
 def _ring(k=1.0, width=1.0):
@@ -591,30 +591,33 @@ def shield_cell(frame):
     outside = np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1.0
 
     def stroke(m, inner_halo=False):
-        # a white edge outside only, so the rim does not eat into the robot
+        # a white edge outside only, so loose shards do not eat into the robot
         a[dilate(m) & ~m & (a[..., 3] == 0) & (outside | inner_halo)] = WH
         a[m] = BK
 
     if frame < A["ART_SHIELD_BREAK"]:
-        rim, ang = _ring()
-        phase = frame / 6.0
-        dash = ((ang / (2 * np.pi) * 14 - phase) % 1.0) < 0.62
-        stroke(rim & dash)
-        # the glint: a white sickle edged in black, circling the upper side
+        # an unbroken black ring with white on both sides: the inner white is
+        # the gap that keeps it apart from the robot, on any floor or block
+        rim, ang = _ring(1.0, 2.0)
+        stroke(rim, True)
+        # the glint: a white bead circling on the rim, with flare points
         at = np.radians(135) - frame * 2 * np.pi / 6
-        outer, _ = _ring(1.0, 3.4)
-        core, _ = _ring(0.99, 1.5)
-        a[outer & (_near(ang, at) < 0.52)] = BK
-        a[core & (_near(ang, at) < 0.34)] = WH
-        for k, (x, y) in enumerate(((20, 6), (3, 33), (21, 31))):
-            r = (0, 1, 2, 1, 0, 0)[(frame + 2 * k) % 6]
-            if r:
-                _twinkle(a, x, y, r)
+        x = int(round(min(T - 4.0, max(3.0, cx - 0.5 + rx * np.cos(at)))))
+        y = int(round(min(SH - 4.0, max(3.0, cy - 0.5 - ry * np.sin(at)))))
+        # a swelling of the rim lit white, trailing behind the bead
+        tail = _near(ang, at + 0.55)
+        a[_ring(1.0, 4.6)[0] & (tail < 0.62)] = BK
+        a[_ring(1.0, 2.2)[0] & (tail < 0.50)] = WH
+        d = np.abs(xx - 0.5 - x) + np.abs(yy - 0.5 - y)
+        flare = 3 if frame % 2 == 0 else 2
+        star = (d <= 2) | (((xx - 0.5 == x) | (yy - 0.5 == y)) & (d <= flare + 1))
+        a[dilate(star) & ~star] = BK
+        a[star] = WH
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
     if k == 0:                       # the rim thickens and cracks run across
-        rim, ang = _ring(1.0, 1.8)
-        stroke(rim)
+        rim, ang = _ring(1.0, 2.6)
+        stroke(rim, True)
         m = Image.new("L", (T, SH), 0)
         d = ImageDraw.Draw(m)
         hit = (7, 13)
@@ -648,6 +651,15 @@ def shield():
     s = blank_sheet("shield", T)
     for f in range(A["ART_SHIELD_FRAMES"]):
         put(s, "shield", T, f, 0, shield_cell(f))
+    return s
+
+
+def bigbots():
+    import se_actors
+    s = blank_sheet("bigbots", T)
+    for c in range(A["ART_COLOURS"]):
+        for i, pose in enumerate(BIG_POSES):
+            put(s, "bigbots", T, i, c, se_actors.big_image(c, pose))
     return s
 
 
@@ -719,23 +731,28 @@ def icons(players):
         draw(o.d)
         put(s, "icons", T, i, 0, o.done())
 
-    def trophy(d):
-        d.polygon([(6, 2), (17, 2), (16, 9), (13, 13), (10, 13), (7, 9)], fill=BK)
-        d.arc([2, 3, 9, 10], 90, 270, fill=BK, width=2)
-        d.arc([14, 3, 21, 10], 270, 90, fill=BK, width=2)
-        d.rectangle([10, 13, 13, 17], fill=BK)
-        d.rectangle([6, 17, 17, 21], fill=BK)
-        d.line([8, 19, 15, 19], fill=WH)
-        d.line([9, 4, 9, 9], fill=WH, width=2)
+    def trophy(d):                    # wide lip, two ring handles, thin stem, plinth
+        d.arc([1, 3, 9, 11], 80, 280, fill=BK, width=2)
+        d.arc([15, 3, 23, 11], 260, 100, fill=BK, width=2)
+        d.polygon([(6, 3), (17, 3), (16, 8), (13, 12), (10, 12), (7, 8)], fill=BK)
+        d.rectangle([4, 1, 19, 3], fill=BK)
+        d.line([7, 2, 16, 2], fill=WH)
+        d.line([8, 5, 9, 9], fill=WH, width=2)
+        d.rectangle([11, 12, 12, 16], fill=BK)
+        d.rectangle([8, 17, 15, 18], fill=BK)
+        d.rectangle([5, 19, 18, 22], fill=BK)
+        d.line([9, 20, 14, 20], fill=WH)
 
-    def bot(d):
-        for y in (8, 12, 16):
-            d.line([1, y, 22, y], fill=BK, width=2)
-        d.rectangle([5, 4, 18, 20], fill=WH, outline=BK, width=2)
-        d.rectangle([7, 8, 10, 11], fill=BK)
-        d.rectangle([13, 8, 16, 11], fill=BK)
-        d.line([8, 16, 15, 16], fill=BK, width=2)
-        d.line([11, 1, 11, 4], fill=BK, width=2)
+    def bot(d):                       # a robot head: antenna, ears, two big eyes
+        d.ellipse([9, 1, 14, 6], fill=BK)
+        d.rectangle([11, 5, 12, 8], fill=BK)
+        d.rectangle([1, 12, 3, 17], fill=BK)
+        d.rectangle([20, 12, 22, 17], fill=BK)
+        d.rounded_rectangle([4, 8, 19, 22], radius=3, fill=WH, outline=BK, width=2)
+        d.rectangle([7, 12, 10, 15], fill=BK)
+        d.rectangle([13, 12, 16, 15], fill=BK)
+        d.point([(8, 13), (14, 13)], fill=WH)
+        d.rectangle([8, 18, 15, 19], fill=BK)
 
     def tick(d):
         d.ellipse([1, 1, 22, 22], fill=BK)
@@ -758,4 +775,5 @@ def sheets():
     import se_actors
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
-            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield()}
+            "powerups": powerups(), "icons": icons(players), "fx": fx(), "shield": shield(),
+            "bigbots": bigbots()}

@@ -73,6 +73,10 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 /* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
  * Renderer_DrawActor, called straight after that actor's. */
 void Renderer_DrawShield(short pixelX, short pixelY, short frame);
+/* In place of Renderer_DrawActor on the off beat of a safe player's blink:
+ * SDL draws it faint, the classic builds draw nothing. */
+void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
+                             short pose);
 
 #define HUD_MARK_SHIELD 1
 #define HUD_MARK_PIERCE 2
@@ -93,6 +97,8 @@ typedef struct {
     short lift[3];      /* bombs, range, speed: draw the number this many
                          * game pixels higher (it just went up); 0 = rest */
     short marks;        /* HUD_MARK_* bits: what the player holds */
+    short pop;          /* draw the shield mark this many game pixels bigger
+                         * all round (it was just won or lost); 0 = rest */
 } HudSlot;
 
 typedef struct {
@@ -131,6 +137,14 @@ void Renderer_DrawHud(const HudState *hud);
  * pixels, with the same meaning (the top left of the tile under the feet),
  * and actors are drawn in the order of the calls. Such a screen redraws
  * whole whenever a pose changes, as it does for any other change. */
+/* A character shown large on a whole screen: `times` the tile size, centred
+ * on cx with the bottom of its tile at `bottom`, in window pixels. A renderer
+ * that cannot scale draws it at its own size, placed the same way. */
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times);
+/* The size Renderer_DrawActorBig really draws when asked for `times`. */
+short Renderer_ActorScale(short times);
+
 #define RENDERER_IRIS_STEPS 16
 
 void Renderer_DrawIris(short cx, short cy, short step);

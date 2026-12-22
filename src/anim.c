@@ -28,6 +28,10 @@
 #define FX_LIFE         (ART_FX_FRAMES * FX_STEP)
 #define LIFT_TICKS      24
 #define SHAKE_TICKS     14
+#define SHIELD_STEP     8       /* ticks per frame of the bubble */
+#define BREAK_STEP      5
+#define BREAK_TICKS     (ART_SHIELD_BREAK_FRAMES * BREAK_STEP)
+#define BLINK_TICKS     10      /* three flashes a second at most */
 #define IRIS_TICKS      32
 #define CLOSE_TICKS_A   24      /* the iris closing before the card */
 #define GO_TICKS        40
@@ -46,12 +50,17 @@ typedef struct {
     short walked;               /* units into the stride */
     short sinceDust;
     short lift[3];              /* ticks left of each HUD bounce */
-    unsigned char bombs, range, speed, moved;
+    short breakT;               /* ticks left of a shield shattering */
+    short markT;                /* ticks left of the HUD shield mark's pop */
+    unsigned char held;         /* had a shield last frame */
+    unsigned char rest;         /* a long frame: do not blink it out */
+    unsigned char bombs, range, speed, moved, broken;
 } Track;
 
 static struct {
     short          tier, fxMax;
     short          loop;
+    unsigned short confetti;        /* ticks, for the pieces on a card */
     unsigned short round;
     unsigned char  inRound, phase, card;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
@@ -191,6 +200,8 @@ static void Snapshot(const Core *c)
         p->bombs = a->bombsMax;
         p->range = a->range;
         p->speed = a->speed;
+        p->broken = a->broken;
+        p->held = a->shields > a->broken;
     }
 }
 
@@ -219,6 +230,18 @@ static void NewRound(const Core *c)
     }
 }
 
+static void TrackShield(const Actor *a, Track *p, short dt)
+{
+    p->breakT = (short)(p->breakT > dt ? p->breakT - dt : 0);
+    if (a->broken > p->broken) p->breakT = BREAK_TICKS;
+    p->broken = a->broken;
+    p->markT = (short)(p->markT > dt ? p->markT - dt : 0);
+    if ((a->shields > a->broken) != p->held) p->markT = LIFT_TICKS;
+    p->held = a->shields > a->broken;
+    /* a frame as long as a blink could land on the dark beat every time */
+    p->rest = dt >= BLINK_TICKS && !p->rest;
+}
+
 static void TrackPlayer(const Core *c, int i, short dt)
 {
     const Actor *a = &c->a[i];
@@ -226,6 +249,7 @@ static void TrackPlayer(const Core *c, int i, short dt)
     int dx = a->x - p->x, dy = a->y - p->y, d, k;
     unsigned char now[3], *seen[3];
 
+    TrackShield(a, p, dt);
     d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
     p->x = a->x;
     p->y = a->y;
@@ -298,15 +322,24 @@ static long CardDue(const Core *c)
            (long)((unsigned long)c->now - (unsigned long)c->phaseStart);
 }
 
+/* The timers that run whether or not a round is on. */
+static void Clocks(short dt)
+{
+    int i;
+
+    g.loop = (short)(((long)g.loop + dt) % LOOP);
+    g.confetti = (unsigned short)(g.confetti + dt);
+    Advance(&g.openT, dt);
+    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+}
+
 void Anim_Tick(const Core *c, short dt)
 {
     int i, playing, card;
 
     if (dt < 0) dt = 0;
     if (dt > TICKS_MAX) dt = TICKS_MAX;
-    g.loop = (short)(((long)g.loop + dt) % LOOP);
-    Advance(&g.openT, dt);
-    for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
+    Clocks(dt);
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) continue;
         Advance(&g.fx[i].age, dt);
@@ -407,6 +440,30 @@ int Anim_PlayerPose(const Core *c, int slot)
     return ART_POSE_STAND(a->facing);
 }
 
+int Anim_ShieldFrame(const Core *c, int slot)
+{
+    const Actor *a;
+
+    if (slot < 0 || slot >= MAX_PLAYERS) return -1;
+    a = &c->a[slot];
+    if (a->kind == KIND_NONE || a->left || !a->alive) return -1;
+    if (g.p[slot].breakT > 0)
+        return ART_SHIELD_BREAK +
+               (BREAK_TICKS - g.p[slot].breakT) / BREAK_STEP;
+    if (a->shields <= a->broken) return -1;
+    /* players side by side glint out of step */
+    return ART_SHIELD_LOOP +
+           (g.loop / SHIELD_STEP + slot * 2) % ART_SHIELD_LOOP_FRAMES;
+}
+
+int Anim_Blink(const Core *c, int slot)
+{
+    const Actor *a = &c->a[slot];
+
+    return a->alive && a->safeT > 0 && !g.p[slot].rest &&
+           (((a->safeT - 1) / BLINK_TICKS) & 1);
+}
+
 int Anim_BombFrame(const CBomb *b)
 {
     int age;
@@ -468,15 +525,18 @@ int Anim_HudLift(int slot, int stat)
     return Anim_Arc(LIFT_TICKS - g.p[slot].lift[stat], LIFT_TICKS, UNIT / 8);
 }
 
-int Anim_Count(int count)
+int Anim_HudPop(int slot)
+{
+    if (slot < 0 || slot >= MAX_PLAYERS) return 0;
+    return Anim_Arc(LIFT_TICKS - g.p[slot].markT, LIFT_TICKS, UNIT / 6);
+}
+
+void Anim_Count(int count)
 {
     if (!g.inRound || count < 0 || count > ANIM_COUNT_MAX) count = 0;
-    if (count == g.count) return 0;
-    /* the count ran out with the round under way */
-    if (!count && g.count && g.phase == PHASE_PLAY) g.goT = 0;
+    if (count == g.count) return;
     g.count = (short)count;
     g.countT = 0;
-    return count != 0;
 }
 
 int Anim_Banner(short *lift)
@@ -535,6 +595,27 @@ int Anim_Iris(short *x, short *y, short *step)
 int Anim_DancePose(void)
 {
     return ART_POSE_WIN + (g.loop / 8) % ART_WIN_FRAMES;
+}
+
+/* A small machine moves fewer pieces, less often: every step redraws the
+ * card. */
+int Anim_ConfettiStep(void)
+{
+    static const unsigned char kTicks[3] = { 10, 6, 3 };
+
+    return g.confetti / kTicks[g.tier];
+}
+
+int Anim_Confetti(int i, short *x, short *y)
+{
+    static const unsigned char kPieces[3] = { 10, 24, 60 };
+    long fall;
+
+    if (i < 0 || i >= kPieces[g.tier]) return 0;
+    fall = (long)g.confetti * (3 + i % 4) / 2;
+    *x = (short)((i * 397L + 13) % 1000 + (((g.confetti / 8 + i) & 4) ? 6 : 0));
+    *y = (short)((i * 631L + fall) % 1000);
+    return 1;
 }
 
 int Anim_TrophyLift(void)

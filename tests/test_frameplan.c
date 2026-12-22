@@ -34,7 +34,8 @@ static void Paint(unsigned short pic[H][W], const PlanSprite *q)
         }
 }
 
-static void Frame(PlanSprite *s, int n, int *drawn)
+/* A frame up to the moment it is shown. */
+static void Draw(PlanSprite *s, int n, int *drawn)
 {
     int i, x, y;
 
@@ -64,6 +65,11 @@ static void Frame(PlanSprite *s, int n, int *drawn)
     memset(want, 0, sizeof(want));
     for (i = 0; i < n; i++) Paint(want, &s[i]);
     CHECK(memcmp(work, want, sizeof(work)) == 0);
+}
+
+static void Frame(PlanSprite *s, int n, int *drawn)
+{
+    Draw(s, n, drawn);
     Plan_End(&plan);
 }
 
@@ -132,6 +138,56 @@ static void TestSame(void)
     }
 }
 
+/* READY, 3-2-1 and GO mark only their own rectangle: with sprites moving
+ * under it the window must still be what a full redraw would show. */
+static void TestBanner(void)
+{
+    static PlanSprite s[8];
+    static unsigned short window[H][W];
+    int f, i, x, y, drawn, shown = 0, tiles = 0;
+
+    for (i = 0; i < 8; i++) {
+        Random(&s[i]);
+        s[i].x = (short)(W / 2 - 3 * TILE + i * TILE * 3 / 4);
+        s[i].y = (short)(H / 2 - TILE);
+    }
+    Plan_Reset(&plan);
+    memset(window, 0, sizeof(window));
+    for (f = 0; f < 300; f++) {
+        int word = f / 60, on = word < 4;           /* the last: banner gone */
+        short bw = (short)(TILE * (1 + word % 3)), bh = TILE;
+        short bx = (short)((W - bw) / 2);
+        short by = (short)((H - bh) / 2 - (f % 24 < 12 ? f % 12 : 0));
+
+        for (i = 0; i < 8; i++) {
+            if (f % 3 == i % 3) s[i].col = (unsigned char)(rand() % 6);
+            if (i & 1) s[i].y += (short)((f / 30) & 1 ? 1 : -1);
+        }
+        Draw(s, 8, &drawn);
+        if (on) {
+            Plan_MarkArea(&plan, bx, by, (short)(bx + bw), (short)(by + bh));
+            for (y = by; y < by + bh; y++)
+                for (x = bx; x < bx + bw; x++)
+                    if ((x + y + word) % 4) {       /* letters have holes */
+                        work[y][x] = (unsigned short)(900 + word);
+                        want[y][x] = work[y][x];
+                    }
+        }
+        /* the window gets the dirty tiles only, as Renderer_EndFrame does */
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++)
+                if (plan.dirty[y / TILE][x / TILE]) window[y][x] = work[y][x];
+        for (y = 0; y < ROWS; y++)
+            for (x = 0; x < COLS; x++) shown += plan.dirty[y][x];
+        tiles += ROWS * COLS;
+        CHECK(memcmp(window, want, sizeof(window)) == 0);
+        Plan_End(&plan);
+    }
+    printf("banner: %d%% of the tiles shown (all of them before)\n",
+           shown * 100 / tiles);
+    CHECK(shown < tiles / 2);
+}
+
 static void TestStill(void)
 {
     static PlanSprite s[20];
@@ -151,6 +207,32 @@ static void TestStill(void)
     s[3].col = 1;
     Frame(s, 20, &drawn);
     CHECK(drawn == 1);
+}
+
+/* A bubble over a standing actor: each new frame redraws both, and the
+ * frame after the last one leaves no trace (Frame checks the pixels). */
+static void TestBubble(void)
+{
+    PlanSprite s[2];
+    int f, drawn;
+
+    Plan_Reset(&plan);
+    Random(&s[0]);
+    s[0].x = 48;
+    s[0].y = 40;
+    s[0].w = 24;
+    s[0].h = 36;
+    s[1] = s[0];
+    s[1].which = (unsigned char)(s[0].which + 1);
+    for (f = 0; f < 11; f++) {
+        s[1].col = (unsigned char)f;
+        Frame(s, 2, &drawn);
+        CHECK(drawn == 2);
+    }
+    Frame(s, 1, &drawn);        /* the bubble is gone */
+    CHECK(drawn == 1);
+    Frame(s, 1, &drawn);
+    CHECK(drawn == 0);
 }
 
 static void TestCover(void)
@@ -184,6 +266,8 @@ int main(void)
     srand(1);
     TestSame();
     TestStill();
+    TestBanner();
+    TestBubble();
     TestCover();
     printf("test_frameplan: %ld checks, %ld failures\n", checks, failed);
     return failed != 0;

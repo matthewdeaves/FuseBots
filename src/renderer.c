@@ -41,28 +41,29 @@
 #define SHEET_POWER     4
 #define SHEET_ICONS     5
 #define SHEET_FX        6
-#define SHEET_COUNT     7
+#define SHEET_SHIELD    7
+#define SHEET_COUNT     8
 
-#define ID_COLOUR_SHEET 300     /* + SHEET_* */
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
 #define ID_CLUT         300
-#define ID_SE_SHEET     400     /* + SHEET_* */
 #define ID_SE_PIC       406     /* + ART_PIC_* */
 #define ID_SE_MASK      410     /* + SHEET_* */
-/* The effects sheet came later: 306 and 406 are pictures. */
-#define ID_COLOUR_FX    308
-#define ID_SE_FX        408
-#define ID_SE_FX_MASK   416
+#define ID_SE_OFFSET    100     /* a sheet's 1-bit picture after its colour one */
+
+/* Effects and shield came later: 306 and 307 are pictures. */
+static const short kColourSheetId[SHEET_COUNT] = {
+    300, 301, 302, 303, 304, 305, 308, 309
+};
 
 #define SCREEN_BANDS    16
 
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
-    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES
+    ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
-    ART_POWER_FRAMES, 1, ART_FX_KINDS
+    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1
 };
 
 typedef struct {
@@ -550,6 +551,27 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
     ShapeArm(piece, x, y, u, (short)(half - U(3)));
 }
 
+/* 7 x 7, a bit per pixel: shield, pierce, ghost. */
+static const unsigned char kGlyph[3][7] = {
+    { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
+    { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
+    { 0x1C, 0x3E, 0x6B, 0x7F, 0x7F, 0x7F, 0x55 }
+};
+
+static void DrawGlyph(short which, short x, short y, short unit)
+{
+    short r, c;
+
+    for (r = 0; r < 7; r++) {
+        for (c = 0; c < 7; c++) {
+            if (kGlyph[which][r] & (0x40 >> c))
+                FillBox((short)(x + c * unit), (short)(y + r * unit),
+                        (short)(x + (c + 1) * unit),
+                        (short)(y + (r + 1) * unit));
+        }
+    }
+}
+
 static void ShapePower(short type, short frame, short x, short y, short u,
                        int maskPass)
 {
@@ -574,6 +596,11 @@ static void ShapePower(short type, short frame, short x, short y, short u,
                 (short)(x + U(11)), (short)(y + U(13)));
         FillBox((short)(x + U(9)), (short)(y + U(4)),
                 (short)(x + U(11)), (short)(y + U(7)));
+    } else if (type >= ART_POWER_SHIELD) {
+        short unit = (short)((u - 6) / 7);
+        DrawGlyph((short)(type - ART_POWER_SHIELD),
+                  (short)(x + (u - 7 * unit) / 2),
+                  (short)(y + (u - 7 * unit) / 2), unit);
     } else {                                /* two bars pointing right */
         FillBox((short)(x + U(4)), (short)(y + U(5)),
                 (short)(x + U(12)), (short)(y + U(7)));
@@ -681,6 +708,35 @@ static void ShapeIcon(short icon, short x, short y, short u, int maskPass)
     }
 }
 
+/* A ring round the actor, which stays readable inside it; breaking, the ring
+ * comes apart into four corners that fly outwards. */
+static void ShapeShield(short frame, short x, short y, short u, int maskPass)
+{
+    short d = (short)(frame - ART_SHIELD_BREAK);
+    short l = (short)(x + U(1)), t = (short)(y + U(2));
+    short r = (short)(x + u - U(1)), b = (short)(y + u + u / 2 - U(1));
+    short i, side = U(2);
+    Rect rc;
+
+    Ink(maskPass ? 0x000000UL : 0x66CCFFUL, maskPass);
+    if (d < 0) {
+        SetRect(&rc, l, t, r, b);
+        FrameOval(&rc);
+        /* the glint goes round the four quarters */
+        i = (short)(frame & 3);
+        FillBox((short)((i == 1 || i == 2) ? r - U(5) : l + U(3)),
+                (short)((i & 2) ? b - U(6) : t + U(3)),
+                (short)((i == 1 || i == 2) ? r - U(3) : l + U(5)),
+                (short)((i & 2) ? b - U(4) : t + U(5)));
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        short sx = (short)((i & 1) ? r - U(5) + U(d) : l + U(3) - U(d));
+        short sy = (short)((i & 2) ? b - U(5) + U(d) : t + U(3) - U(d));
+        FillBox(sx, sy, (short)(sx + side), (short)(sy + side));
+    }
+}
+
 static void DrawShapes(short which, int maskPass)
 {
     Sheet *s = &gSheet[which];
@@ -702,6 +758,7 @@ static void DrawShapes(short which, int maskPass)
             case SHEET_BOMBS:   ShapeBomb(c, x, y, u, maskPass); break;
             case SHEET_FLAME:   ShapeFlame(c, r, x, y, u, maskPass); break;
             case SHEET_POWER:   ShapePower(c, r, x, y, u, maskPass); break;
+            case SHEET_SHIELD:  ShapeShield(c, x, y, u, maskPass); break;
             default:            ShapeIcon(c, x, y, u, maskPass); break;
             }
         }
@@ -804,9 +861,8 @@ static void LoadSheetMono(short which)
     short packedW = (short)(kSheetCols[which] * s->cellW);
     short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(kSheetRows[which] * s->cellH);
-    short id = (short)(which == SHEET_FX ? ID_SE_FX : ID_SE_SHEET + which);
-    short maskId = (short)(which == SHEET_FX ? ID_SE_FX_MASK
-                                             : ID_SE_MASK + which);
+    short id = (short)(kColourSheetId[which] + ID_SE_OFFSET);
+    short maskId = (short)(ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
     int art;
@@ -888,9 +944,7 @@ static void LoadSheetColour(short which)
     PaintRect(&r);
     key = src[0];
     NormalColours();
-    pic = SheetPicture((short)(which == SHEET_FX ? ID_COLOUR_FX
-                                                 : ID_COLOUR_SHEET + which),
-                       w, h);
+    pic = SheetPicture(kColourSheetId[which], w, h);
     if (pic != NULL) {
         DrawPicture(pic, &r);
         ReleaseResource((Handle)pic);
@@ -1178,6 +1232,20 @@ void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
                (short)(pixelY - gGame.tileSize / 2));
 }
 
+void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
+                           short times)
+{
+    (void)times;    /* no scaled sprites here */
+    Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
+                       (short)(bottom - gGame.tileSize), pose);
+}
+
+short Renderer_ActorScale(short times)
+{
+    (void)times;
+    return 1;
+}
+
 void Renderer_DrawBombFrame(short col, short row, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
@@ -1190,6 +1258,20 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
     if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
     DrawSprite(SHEET_FLAME, piece, frame, (short)(col * gGame.tileSize),
                (short)(row * gGame.tileSize));
+}
+
+/* The classic blink is a gap: anim.c never leaves two slow frames empty. */
+void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
+                             short pose)
+{
+    (void)colour; (void)pixelX; (void)pixelY; (void)pose;
+}
+
+void Renderer_DrawShield(short pixelX, short pixelY, short frame)
+{
+    if (frame < 0 || frame >= ART_SHIELD_FRAMES) return;
+    DrawSprite(SHEET_SHIELD, frame, 0, pixelX,
+               (short)(pixelY - gGame.tileSize / 2));
 }
 
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
@@ -1798,16 +1880,37 @@ static void DrawWins(short score, short top)
              (short)(top + 2), INTO_WINDOW);
 }
 
+/* What the player holds, under the name: lit is the glyph, unlit a dot. */
+static void DrawMarks(short marks, short x, short y)
+{
+    static const unsigned long kInk[3] = { 0x66CCFFUL, 0xFF9933UL, 0xFFFFFFUL };
+    short unit = (short)(gGame.tileSize >= 32 ? 2 : 1);
+    short i;
+
+    for (i = 0; i < 3; i++) {
+        short gx = (short)(x + i * 10 * unit);
+        if (marks & (HUD_MARK_SHIELD << i)) {
+            Ink(kInk[i], 0);
+            DrawGlyph(i, gx, y, unit);
+        } else {
+            Ink(0x666666UL, 0);
+            FillBox((short)(gx + 3 * unit), (short)(y + 3 * unit),
+                    (short)(gx + 4 * unit), (short)(y + 4 * unit));
+        }
+    }
+    NormalColours();
+}
+
 static void DrawHudSlot(const HudSlot *slot, short top, short height)
 {
     /* HudSlot.lift is bombs, range, speed; the icons are in sheet order */
-    static const short kLiftOf[ART_POWER_TYPES] = { 1, 0, 2 };
+    static const short kLiftOf[ART_POWER_SPEED + 1] = { 1, 0, 2 };
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
     short small = Renderer_LineHeight(UI_SMALL);
     short statY = (short)(top + height - t - 1);
-    short stat[ART_POWER_TYPES];
+    short stat[ART_POWER_SPEED + 1];
     char num[8];
     short i;
 
@@ -1835,6 +1938,7 @@ static void DrawHudSlot(const HudSlot *slot, short top, short height)
         NormalColours();
     }
     DrawWins(slot->score, top);
+    DrawMarks(slot->marks, (short)(x + t + 4), (short)(top + 3 + small));
 
     stat[ART_POWER_BOMB] = slot->bombs;
     stat[ART_POWER_FLAME] = slot->range;
@@ -1855,6 +1959,7 @@ static int SlotSame(const HudSlot *a, const HudSlot *b)
         && a->colour == b->colour && a->isBot == b->isBot
         && a->score == b->score && a->bombs == b->bombs
         && a->range == b->range && a->speed == b->speed
+        && a->marks == b->marks
         && a->lift[0] == b->lift[0] && a->lift[1] == b->lift[1]
         && a->lift[2] == b->lift[2]
         && strncmp(a->name, b->name, sizeof(a->name)) == 0;
@@ -2081,6 +2186,7 @@ void Renderer_Init(void *window)
         gSheet[i].pitch = gGame.isMacSE ? BLIT1_PITCH : gGame.tileSize;
     }
     gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
+    gSheet[SHEET_SHIELD].cellH = gSheet[SHEET_PLAYERS].cellH;
 
     gCols = TileMap_GetCols();
     gRows = TileMap_GetRows();

@@ -27,8 +27,8 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308 and shield 309, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408 and shield 409, masks 410-415, fx 416 and shield 417 (black = draw) |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309 and bigbots 310, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw) |
 | Classic sound | `resources/fusebots_snd.r` (1000-1011, title loop 1020), `resources/fusebots_snd_se.r` (1100-1111) |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
@@ -37,6 +37,13 @@ Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are
 row of six frames for each of the six kinds; the shield sheet is one row, cells
 T x 3T/2, drawn over the player (six bubble frames, then five of it breaking). The title picture holds the logo, and
 `ART_TITLE_FREE_*` in `artdefs.h` is the part left calm for the menu.
+
+The bigbots sheet (`sdl/bigbots.bmp` on SDL) is for the lobby and score
+screens: one row a colour, seven columns (idle breathe, blink, look; then a
+four frame jump), cells 192 x 288 on SDL and twice the player cell on the
+classic Macs (64 x 96 and 48 x 72). The SDL and colour ones come from a second,
+finer Blender render of those poses; the Mac SE ones are drawn by
+`se_actors.py` at twice the scale with dithered shading.
 
 The Mac SE art is drawn by script at its final size, not reduced from the
 renders: flat black, white and two patterns, a black outline and a white halo. Mask 410 (tiles) is black

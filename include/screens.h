@@ -23,6 +23,13 @@ void Screens_Redraw(void);
  * Screens_DrawIris as the last thing it draws. */
 short Screens_Iris(void);
 void Screens_DrawIris(void);
+
+/* What the game calls the computer player of a colour. */
+const char *Screens_BotName(short colour);
+
+/* A podium for a character to stand on: the top slab's top edge is `top`,
+ * centred on cx. Its labels go below the slab, inside the base. */
+void Screens_Podium(short cx, short top, short width, short height);
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);
 void Loading_Update(void);

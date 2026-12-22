@@ -10,7 +10,7 @@ import sys
 import wave
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageChops
 except ImportError:
     print('skipping test_art_resources.py (needs Pillow; run in the game-art container)')
     sys.exit(0)
@@ -135,6 +135,10 @@ def check_sizes():
 
 def shapes(t):
     a = artdefs()
+
+    def big(t):
+        return t * a['ART_BIG_SCALE_SDL' if t >= 64 else 'ART_BIG_SCALE_CLASSIC']
+
     return {'tiles': (a['ART_TILE_COLS'] * t, a['ART_THEMES'] * t),
             'players': (a['ART_POSE_COLS'] * t, a['ART_COLOURS'] * a['ART_POSE_ROWS'] * t * 3 // 2),
             'bombs': (a['ART_BOMB_FRAMES'] * t, t),
@@ -142,7 +146,8 @@ def shapes(t):
             'powerups': (a['ART_POWER_TYPES'] * t, a['ART_POWER_FRAMES'] * t),
             'icons': (a['ART_ICONS'] * t, t),
             'fx': (a['ART_FX_FRAMES'] * t, a['ART_FX_KINDS'] * t),
-            'shield': (a['ART_SHIELD_FRAMES'] * t, t * 3 // 2)}
+            'shield': (a['ART_SHIELD_FRAMES'] * t, t * 3 // 2),
+            'bigbots': (a['ART_BIG_COLS'] * big(t), a['ART_COLOURS'] * big(t) * 3 // 2)}
 
 
 def artdefs():
@@ -163,6 +168,32 @@ def check_tiers():
     with Image.open(os.path.join(RES, 'gfx', 'se', 'title.png')) as im:
         x, y, w, h = (a['ART_TITLE_FREE_SE_' + k] for k in 'XYWH')
         assert im.convert('L').crop((x, y, x + w, y + h)).getextrema() == (0, 0), 'SE title free rect'
+
+
+def check_fit():
+    """No bomber is cut off: nothing solid touches the left, right or top edge
+    of its cell (the feet may stand on the bottom one)."""
+    a = artdefs()
+    bad = []
+    for sub, t, ext in (('sdl', 64, 'bmp'), ('colour', 32, 'png'), ('se', 24, 'png')):
+        big = a['ART_BIG_SCALE_SDL' if t >= 64 else 'ART_BIG_SCALE_CLASSIC']
+        for name, scale in (('players', 1), ('bigbots', big)):
+            cw, ch = t * scale, t * scale * 3 // 2
+            with Image.open(os.path.join(RES, 'gfx', sub, name + '.' + ext)) as im:
+                if sub == 'colour':      # index 1 is transparent
+                    solid = im.point(lambda v: 255 if v != 1 else 0, 'L')
+                else:
+                    rgba = im.convert('RGBA')
+                    solid = rgba.getchannel('A').point(lambda v: 255 if v >= 128 else 0)
+                    if sub == 'se':      # the white halo may be cut, the ink may not
+                        dark = rgba.convert('L').point(lambda v: 255 if v < 128 else 0)
+                        solid = ImageChops.multiply(solid, dark)
+                for y in range(0, im.height, ch):
+                    for x in range(0, im.width, cw):
+                        box = solid.crop((x, y, x + cw, y + ch)).getbbox()
+                        if box and (box[0] == 0 or box[2] == cw or box[1] == 0):
+                            bad.append((sub, name, x // cw, y // ch, box))
+    assert not bad, '%d cells cut off: %s' % (len(bad), bad[:12])
 
 
 def check_sdl():
@@ -214,6 +245,7 @@ def main():
                          ('SE art and sound fit', check_sizes),
                          ('sheets have the shapes of artdefs.h', check_tiers),
                          ('SDL sheets and waves have the agreed shapes', check_sdl),
+                         ('no bomber is cut off by its cell', check_fit),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

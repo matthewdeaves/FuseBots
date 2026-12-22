@@ -274,24 +274,113 @@ static void TestCount(void)
     int n, t;
 
     Setup(ANIM_TIER_FULL);
+    c.phase = PHASE_WAIT;
+    Anim_Tick(&c, 1);
     for (n = ANIM_COUNT_MAX; n > 0; n--) {
-        CHECK_EQ(Anim_Count(n), 1, "a new number is announced");
+        Anim_Count(n);
         CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_ONE + n - 1,
                  "the number shows");
         CHECK_EQ(lift, UNIT, "it starts above its place");
-        for (t = 0; t < 60; t++) {
+        /* the shortest a number is up, in the later rounds */
+        for (t = 0; t < 30; t++) {
             Anim_Tick(&c, 1);
-            CHECK_EQ(Anim_Count(n), 0, "announced once");
+            Anim_Count(n);
             CHECK(Anim_Banner(&lift) && lift >= 0 && lift <= UNIT,
                   "the drop stays in range");
         }
-        CHECK_EQ(lift, 0, "it lands");
+        CHECK_EQ(lift, 0, "it lands within its time");
     }
-    CHECK_EQ(Anim_Count(0), 0, "no sound for the end of the count");
+    c.phase = PHASE_PLAY;
+    Anim_Tick(&c, 1);
+    Anim_Count(0);
     CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_GO, "GO follows the count");
-    CHECK_EQ(Anim_Count(99), 0, "a wild count is ignored");
+    Anim_Count(99);
+    CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_GO, "a wild count is ignored");
     Anim_Tick(NULL, 1);
-    CHECK_EQ(Anim_Count(2), 0, "no count outside a round");
+    Anim_Count(2);
+    CHECK_EQ(Anim_Banner(&lift), ANIM_BANNER_NONE, "no count outside a round");
+}
+
+static void TestShieldMark(void)
+{
+    int n, biggest = 0, p;
+
+    Setup(ANIM_TIER_FULL);
+    CHECK_EQ(Anim_HudPop(0), 0, "the mark is at rest");
+    c.a[0].shields = 1;
+    for (n = 0; n < 20; n++) {
+        Anim_Tick(&c, 3);
+        p = Anim_HudPop(0);
+        if (p > biggest) biggest = p;
+    }
+    CHECK(biggest > 0 && p == 0, "pops when won, then rests");
+    c.a[0].broken = 1;
+    for (biggest = n = 0; n < 20; n++) {
+        Anim_Tick(&c, 3);
+        p = Anim_HudPop(0);
+        if (p > biggest) biggest = p;
+    }
+    CHECK(biggest > 0 && p == 0, "and when lost");
+}
+
+static void TestShield(void)
+{
+    static const short kDt[] = { 1, 3, 10 };
+    int k, n, f, last, seen, hidden, shown;
+
+    Setup(ANIM_TIER_FULL);
+    CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "no shield, no bubble");
+    CHECK_EQ(Anim_Blink(&c, 0), 0, "no blink unless safe");
+    c.a[0].shields = 1;
+    seen = 0;
+    for (n = 0; n < 500; n++) {
+        Anim_Tick(&c, 3);
+        f = Anim_ShieldFrame(&c, 0) - ART_SHIELD_LOOP;
+        CHECK(f >= 0 && f < ART_SHIELD_LOOP_FRAMES, "bubble loop frame");
+        seen |= 1 << f;
+    }
+    CHECK_EQ(seen, (1 << ART_SHIELD_LOOP_FRAMES) - 1, "bubble loop wraps");
+
+    for (k = 0; k < 3; k++) {
+        Setup(ANIM_TIER_FULL);
+        c.a[0].shields = c.a[0].broken = 1;
+        c.round++;      /* broken before we were watching */
+        Anim_Tick(&c, 1);
+        CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "an old break is not replayed");
+        c.a[0].shields = c.a[0].broken = 2;
+        last = ART_SHIELD_BREAK;
+        for (n = 0; n < 100; n++) {
+            Anim_Tick(&c, kDt[k]);
+            f = Anim_ShieldFrame(&c, 0);
+            if (f < 0) break;
+            CHECK(f >= last && f < ART_SHIELD_FRAMES, "break runs forward");
+            last = f;
+        }
+        CHECK(n > 0 && n < 100, "break ends");
+    }
+
+    hidden = shown = 0;
+    for (n = 90; n > 0; n--) {
+        c.a[0].safeT = (short)n;
+        if (Anim_Blink(&c, 0)) hidden++;
+        else shown++;
+    }
+    CHECK(hidden >= 30 && shown >= 30, "blinks while safe");
+    /* frames as long as a blink: never two dark ones running */
+    last = hidden = 0;
+    for (n = 200; n > 0; n -= 20) {
+        c.a[0].safeT = (short)n;
+        Anim_Tick(&c, 20);
+        c.a[0].safeT = (short)n;
+        f = Anim_Blink(&c, 0);
+        CHECK(!(f && last), "slow frames never stay dark");
+        hidden += f;
+        last = f;
+    }
+    CHECK(hidden > 0, "slow frames still blink");
+    c.a[0].alive = 0;
+    CHECK_EQ(Anim_Blink(&c, 0), 0, "the dead do not blink");
+    CHECK_EQ(Anim_ShieldFrame(&c, 0), -1, "or carry a shield");
 }
 
 int main(void)
@@ -305,5 +394,7 @@ int main(void)
     TestFlame();
     TestMoments();
     TestEasing();
+    TestShield();
+    TestShieldMark();
     return TEST_RESULT();
 }
