@@ -448,11 +448,12 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
         Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
                           UI_CENTRE, UI_DIM);
     CardTrophies(i, cx, (short)(text + small * 2), now);
-    if (won && now->over)       /* the match: a trophy drops in above */
+    if (won && now->over)       /* the match: a trophy drops in, clear of
+                                 * the head and its fuse */
         Renderer_DrawIcon((short)(cx - ts / 2),
                           (short)(bottom - ts * 3 / 2 *
                                       Renderer_ActorScale(times) -
-                                  Pixels(now->trophy) + ts / 2),
+                                  Pixels(now->trophy) - ts - 2),
                           ART_ICON_TROPHY);
 }
 

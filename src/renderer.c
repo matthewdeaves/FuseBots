@@ -2144,13 +2144,13 @@ static void DrawHudHeader(const HudState *hud, short headerH)
     }
 }
 
-/* Rounds won: the count at the panel's edge, a trophy before it. */
+/* Rounds won: the count near the panel's edge, a trophy before it. */
 static void DrawWins(short score, short top)
 {
     char num[8];
     short t = gGame.tileSize;
     short small = Renderer_LineHeight(UI_SMALL);
-    short edge = (short)(gGame.winWidth - 3);
+    short edge = (short)(gGame.winWidth - t / 4 - 2);
 
     NumberText(score, num);
     TextInPort(edge, (short)(top + 2 + (t - small) / 2), num, UI_SMALL,
