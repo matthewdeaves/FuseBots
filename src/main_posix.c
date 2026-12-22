@@ -9,6 +9,9 @@
  * iteration, gate the simulation on a fixed tick (Principle VII) -- so gameplay
  * timing is identical to the classic builds.
  */
+#ifdef __APPLE__
+#include <sys/stat.h>
+#endif
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
@@ -159,6 +162,9 @@ static void OpenLog(void)
     static char path[1024];
     const char *home = getenv("HOME");
     if (home != NULL) {
+        /* a new account has no Logs folder until something makes it */
+        SDL_snprintf(path, sizeof(path), "%s/Library/Logs", home);
+        mkdir(path, 0755);
         SDL_snprintf(path, sizeof(path), "%s/Library/Logs/%s", home, file);
         file = path;
     }

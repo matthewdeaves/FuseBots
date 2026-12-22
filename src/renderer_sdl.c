@@ -1192,7 +1192,8 @@ static int BigBlit(short colour, int x, int y, int w, short pose)
 {
     short col = Renderer_BigColumn(pose);
 
-    if (col < 0 || w < gGame.tileSize * ART_BIG_SCALE_SDL) return 0;
+    /* at twice the tile and up: the losers on the card too */
+    if (col < 0 || w < gGame.tileSize * ART_BIG_SCALE_CLASSIC) return 0;
     return Blit(SHEET_BIG, col, colour & 3, x, y, w, w * 3 / 2);
 }
 
@@ -1203,10 +1204,12 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
     int x = cx - w / 2;
 
     if (gSDL == NULL) return;
-    if (pose < 0 || pose >= ART_POSES) pose = 0;
-    Shadow(cx, bottom - w / 8, w * 7 / 8, w * 3 / 8);
-    if (!BigBlit(colour, x, bottom - w * 3 / 2, w, pose) &&
-        !Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+    if (pose < 0) pose = 0;
+    Shadow(cx, bottom - w / 16, w * 7 / 8, w / 4);
+    if (BigBlit(colour, x, bottom - w * 3 / 2, w, pose)) return;
+    pose = Renderer_SmallPose(pose);
+    if (pose >= ART_POSES) pose = 0;
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
               ART_PLAYER_ROW(colour & 3, pose), x, bottom - w * 3 / 2, w,
               w * 3 / 2))
         Renderer_DrawActor(colour, (short)(cx - gGame.tileSize / 2),
@@ -1366,17 +1369,10 @@ static void PowerupMark(int x, int y, int size, short type)
         Disc(mid, row, size / 4, &white);
         Disc(mid, row, size / 7, &dark);
         break;
-    case ART_POWER_PIERCE:
+    default:        /* pierce */
         Fill(x + size / 5, y + size * 9 / 20, size * 3 / 5, size / 10,
              255, 255, 255, 255);
         Disc(x + size * 7 / 10, row, size / 8, &white);
-        break;
-    default:        /* ghost */
-        Disc(mid, row - size / 16, size / 4, &white);
-        Fill(mid - size / 4, row - size / 16, size / 2, size / 4,
-             255, 255, 255, 255);
-        Disc(mid - size / 10, row - size / 12, size / 16, &dark);
-        Disc(mid + size / 10, row - size / 12, size / 16, &dark);
         break;
     }
 }
@@ -1386,7 +1382,7 @@ static void PowerupAt(int x, int y, int size, short type, short frame)
 {
     static const SDL_Color kType[ART_POWER_TYPES] = {
         { 240, 96, 40, 255 }, { 48, 48, 64, 255 }, { 60, 180, 240, 255 },
-        { 40, 160, 150, 255 }, { 190, 70, 190, 255 }, { 110, 110, 160, 255 }
+        { 40, 160, 150, 255 }, { 190, 70, 190, 255 }
     };
 
     if (Blit(SHEET_POWERUPS, type, frame, x, y, size, size)) return;
@@ -1687,19 +1683,17 @@ static void Num(char *out, const char *prefix, int v)
     SDL_snprintf(out, 24, "%s%d", prefix, v);
 }
 
-#define MARK_SIZE   39
-#define MARK_STEP   42
+#define MARK_SIZE   52
+#define MARK_STEP   60
 
-/* Shield, pierce and ghost beside the score: lit when held. The shield one
+/* Shield and pierce beside the score: lit when held. The shield one
  * swells by `pop` as it comes and goes. */
 static void PanelMarks(int x, int y, short marks, short pop)
 {
-    static const short kBit[3] = {
-        HUD_MARK_SHIELD, HUD_MARK_PIERCE, HUD_MARK_GHOST
-    };
+    static const short kBit[2] = { HUD_MARK_SHIELD, HUD_MARK_PIERCE };
     int i;
 
-    for (i = 2; i >= 0; i--) {      /* the shield last: it swells over */
+    for (i = 1; i >= 0; i--) {      /* the shield last: it swells over */
         int grow = i == 0 ? pop : 0;
         int mx = x + i * MARK_STEP - grow, size = MARK_SIZE + 2 * grow;
 
@@ -1772,7 +1766,7 @@ static void PaintPanel(void)
                           UI_LEFT, UI_WHITE);
         if (s->isBot) IconAt(x + w - 48, y + 10, 32, ART_ICON_BOT);
         if (s->alive) {
-            PanelMarks(cx + 170, y + 52, s->marks, s->pop);
+            PanelMarks(cx + 170, y + 44, s->marks, s->pop);
         } else {
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);

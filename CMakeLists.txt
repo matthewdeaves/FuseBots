@@ -101,6 +101,7 @@ set(GAME_SOURCES
     src/renderer.c
     src/blit1.c
     src/blit8.c
+    src/fullscreen.c
     src/frameplan.c
     src/movement.c
     src/input.c

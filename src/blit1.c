@@ -59,6 +59,63 @@ typedef struct {
     unsigned int wide;                  /* the w leftmost bits of the cell */
 } Rows;
 
+#if defined(__GNUC__) && defined(__mc68000__)
+/* RowsLong for a masked cell, as the loop a 68000 can run best: GCC keeps the
+ * row steps on the stack and tests the mask pointer every row. The row is the
+ * same as the C's below. h > 0; shift 0 to 15. */
+static void MaskedLong(const Rows *r)
+{
+    const unsigned short *bits = r->bits, *mask = r->mask;
+    unsigned short *d = r->d;
+    long srcStep = (long)r->srcRowWords * 2, dstStep = (long)r->dstRowWords * 2;
+    unsigned int wide = r->wide, m, s;
+    unsigned int shift = (unsigned int)r->shift;
+    short n = (short)(r->h - 1);            /* dbra counts down to -1 */
+
+    if (shift == 0) {                       /* tiles in even columns */
+        __asm__ volatile(
+            "1: move.l (%[mask]),%[m]\n\t"
+            "and.l %[wide],%[m]\n\t"
+            "move.l (%[bits]),%[s]\n\t"
+            "and.l %[m],%[s]\n\t"
+            "not.l %[m]\n\t"
+            "and.l (%[d]),%[m]\n\t"
+            "or.l %[s],%[m]\n\t"
+            "move.l %[m],(%[d])\n\t"
+            "adda.l %[srcStep],%[mask]\n\t"
+            "adda.l %[srcStep],%[bits]\n\t"
+            "adda.l %[dstStep],%[d]\n\t"
+            "dbra %[n],1b"
+            : [mask] "+a" (mask), [bits] "+a" (bits), [d] "+a" (d),
+              [n] "+d" (n), [m] "=&d" (m), [s] "=&d" (s)
+            : [wide] "d" (wide), [srcStep] "r" (srcStep),
+              [dstStep] "r" (dstStep)
+            : "cc", "memory");
+        return;
+    }
+    __asm__ volatile(
+        "1: move.l (%[mask]),%[m]\n\t"
+        "and.l %[wide],%[m]\n\t"
+        "move.l (%[bits]),%[s]\n\t"
+        "and.l %[m],%[s]\n\t"
+        "lsr.l %[shift],%[m]\n\t"
+        "lsr.l %[shift],%[s]\n\t"
+        "not.l %[m]\n\t"
+        "and.l (%[d]),%[m]\n\t"
+        "or.l %[s],%[m]\n\t"
+        "move.l %[m],(%[d])\n\t"
+        "adda.l %[srcStep],%[mask]\n\t"
+        "adda.l %[srcStep],%[bits]\n\t"
+        "adda.l %[dstStep],%[d]\n\t"
+        "dbra %[n],1b"
+        : [mask] "+a" (mask), [bits] "+a" (bits), [d] "+a" (d),
+          [n] "+d" (n), [m] "=&d" (m), [s] "=&d" (s)
+        : [wide] "d" (wide), [shift] "d" (shift), [srcStep] "r" (srcStep),
+          [dstStep] "r" (dstStep)
+        : "cc", "memory");
+}
+#endif
+
 /* The cell ends within 32 pixels of the first word, as every cell on a tile
  * boundary does: one long a row, two shifts. */
 static void RowsLong(const Rows *r)
@@ -68,6 +125,12 @@ static void RowsLong(const Rows *r)
     unsigned int wide = r->wide, m = wide, s;
     short h = r->h, shift = r->shift;
 
+#if defined(__GNUC__) && defined(__mc68000__)
+    if (mask != NULL) {
+        MaskedLong(r);
+        return;
+    }
+#endif
     for (; h > 0; h--) {
         if (mask != NULL) {
             m = LOAD32(mask) & wide;

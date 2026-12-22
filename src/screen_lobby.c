@@ -330,8 +330,9 @@ static void DrawSeat(View *v, int i, short top, short height)
         Renderer_DrawText(cx, text, "Free seat", UI_SMALL, UI_CENTRE, UI_DIM);
         return;
     }
+    /* the soles just into the slab's top face, as on the score card */
     Renderer_DrawActorBig(v->seatColour[i], cx,
-                          (short)(top + ts * 3 / 8 -
+                          (short)(top + Renderer_ActorScale(4) * ts / 16 -
                                   (long)v->seatLift[i] * ts * 3 / UNIT),
                           v->seatPose[i], 4);
     Fit(v->seatName[i], (short)(column - w / 20));
@@ -375,7 +376,8 @@ static short Moved(const View *v, short podium, short height, UiRect *seats)
 {
     View was;
     short column = (short)(gGame.winWidth / SEATS);
-    short top = (short)(podium - gGame.tileSize * 3);
+    /* a seated robot's cell, hop included, is under this high */
+    short top = (short)(podium - gGame.tileSize * 9 / 2);
     short i, n = 0;
 
     memcpy(&was, v, sizeof(was));

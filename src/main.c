@@ -9,6 +9,7 @@
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
+#include "fullscreen.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
@@ -128,7 +129,9 @@ static void BT_GetScreenBounds(Rect *out)
     GetQDGlobalsScreenBits(&sb);
     *out = sb.bounds;
 #else
-    *out = qd.screenBits.bounds;
+    /* the device knows its size after a change of resolution */
+    *out = gGame.isMacSE ? qd.screenBits.bounds
+                         : (**GetMainDevice()).gdRect;
 #endif
 }
 
@@ -212,8 +215,8 @@ static void DetectMachine(void)
     long qdVersion = 0;
     Rect screenRect;
 
+    gGame.isMacSE = TRUE;       /* until shown otherwise */
     BT_GetScreenBounds(&screenRect);
-    gGame.isMacSE = TRUE;
     if (Gestalt(gestaltQuickdrawVersion, &qdVersion) == noErr
         && qdVersion >= gestalt32BitQD
         && screenRect.right - screenRect.left >= 640
@@ -228,17 +231,18 @@ static void DetectMachine(void)
 
 #ifndef BT_CARBON
 /*
- * A window with no title bar (the 1-bit tier, or a screen no wider than the
- * game) is a plain box just under the menu bar. Where the screen is bigger
- * than that, a black window behind it hides the desktop; on a Mac SE only a
- * few rows below the game show.
+ * The game is a plain box with no title bar. Where the screen is bigger than
+ * that, a black window behind it hides the desktop: all of it in colour, where
+ * the menu bar is hidden (fullscreen.c), and what is below the menu bar on the
+ * 1-bit tier, a few rows on a Mac SE.
  */
 static void CreateBackdrop(const Rect *screen)
 {
     Rect r;
 
-    SetRect(&r, screen->left, (short)(screen->top + 20), screen->right,
-            screen->bottom);
+    SetRect(&r, screen->left,
+            (short)(screen->top + (gGame.isMacSE ? 20 : 0)),
+            screen->right, screen->bottom);
     gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
                           (WindowPtr)-1L, FALSE, 0L);
 }
@@ -256,6 +260,13 @@ static void PaintBackdrop(void)
 
 #endif
 
+/* Full screen on the classic Mac OS, so no title bar; Carbon keeps one. */
+#ifdef BT_CARBON
+#define kWindowProc noGrowDocProc
+#else
+#define kWindowProc plainDBox
+#endif
+
 /*
  * CreateGameWindow -- Open the game window sized to play area
  *
@@ -268,37 +279,33 @@ static void CreateGameWindow(void)
     Rect screenRect;
     short screenW, screenH;
     short winLeft, winTop;
-    int plain = FALSE;          /* no title bar, over the backdrop */
 
     BT_GetScreenBounds(&screenRect);
     screenW = screenRect.right - screenRect.left;
     screenH = screenRect.bottom - screenRect.top;
 
     winLeft = (screenW - gGame.winWidth) / 2;
-#ifndef BT_CARBON
-    /* a document window's borders and zoom box need room beside the game */
-    plain = gGame.isMacSE || screenW < gGame.winWidth + 16;
-#endif
     if (gGame.isMacSE) {
         /* centred in what the menu bar leaves */
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
-    } else if (plain) {
-        winTop = 20;            /* clear of the Control Strip below */
     } else {
+#ifndef BT_CARBON
+        winTop = (screenH - gGame.winHeight) / 2;   /* the menu bar is away */
+#else
         winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
         if (winTop < 39) winTop = 39;           /* menu bar and title bar */
         if (winTop + gGame.winHeight > screenH) {
             winTop = screenH - gGame.winHeight;
         }
+#endif
     }
 
     SetRect(&bounds, winLeft, winTop,
             winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
 #ifndef BT_CARBON
-    if (plain && (screenW > gGame.winWidth ||
-                  screenH - 20 > gGame.winHeight)) {
+    if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
         CreateBackdrop(&screenRect);
     }
     if (gGame.isMacSE) {
@@ -311,11 +318,12 @@ static void CreateGameWindow(void)
     {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
-            plain ? plainDBox : noGrowDocProc, (WindowPtr)-1L, FALSE, 0L);
+            kWindowProc, (WindowPtr)-1L, FALSE, 0L);
     }
 
     if (gGame.window == NULL) {
         CLOG_ERR("Failed to create game window");
+        Fullscreen_Leave();
         SysBeep(30);
         ExitToShell();
     }
@@ -366,6 +374,7 @@ static void SetSuspended(int suspended)
 {
     if (suspended == gSuspended) return;
     gSuspended = suspended;
+    Fullscreen_ShowMenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
     if (suspended) {
         gSoundBeforeSuspend = Sound_IsEnabled();
@@ -459,6 +468,37 @@ static void HandleEvent(EventRecord *event)
     }
 }
 
+#define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
+
+/*
+ * On the SE under MultiFinder every WaitNextEvent hands time to other programs: some
+ * 20 ms a pass on a real SE. In a round the keys come from GetKeys(), so the
+ * queue is only looked at twice a second, and then emptied, which is soon
+ * enough for Cmd-Q, update and suspend events. Auto-key events are left out:
+ * a held key would never let the queue run dry.
+ */
+static void PumpEvents(long sleep)
+{
+    EventRecord event;
+#ifndef BT_CARBON
+    static long lastLook;
+    short n;
+
+    if (gGame.isMacSE && gGame.currentScreen == SCREEN_GAME && !gSuspended) {
+        if (TickCount() - lastLook < ROUND_EVENT_TICKS) return;
+        lastLook = TickCount();
+        for (n = 0; n < 8; n++) {
+            if (!WaitNextEvent(everyEvent & ~autoKeyMask, &event, 0L, NULL)) {
+                break;
+            }
+            HandleEvent(&event);
+        }
+        return;
+    }
+#endif
+    if (WaitNextEvent(everyEvent, &event, sleep, NULL)) HandleEvent(&event);
+}
+
 /*
  * MainLoop -- WaitNextEvent + fixed-rate game update
  *
@@ -468,7 +508,6 @@ static void HandleEvent(EventRecord *event)
  */
 static void MainLoop(void)
 {
-    EventRecord event;
     long currentTick;
     long elapsed;
     /* WaitNextEvent sleep. KI-007: on OS X the loop runs on a preemptive
@@ -489,9 +528,7 @@ static void MainLoop(void)
 
     while (!gQuitting) {
         PROF_BEGIN(PROF_EVENTS);
-        if (WaitNextEvent(everyEvent, &event, kEventSleep, NULL)) {
-            HandleEvent(&event);
-        }
+        PumpEvents(kEventSleep);
         PROF_END(PROF_EVENTS);
 
         PROF_BEGIN(PROF_NET);
@@ -634,6 +671,7 @@ int main(void)
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
+    Fullscreen_Enter(!gGame.isMacSE);
     CreateGameWindow();
     InitGameState();
 
@@ -695,6 +733,10 @@ int main(void)
         DisposeWindow(gGame.window);
         gGame.window = NULL;
     }
+#ifndef BT_CARBON
+    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
+#endif
+    Fullscreen_Leave();
 
 #ifndef CLOG_STRIP
     clog_shutdown();
