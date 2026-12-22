@@ -20,7 +20,6 @@ int  Input_WasKeyPressed(unsigned char keyCode);
  * (arrows + Space; with one local human WASD works too), 1 is the second
  * (WASD + Tab). Backends may also map gamepads. bomb is an edge: TRUE once per
  * press, consumed by Input_ConsumeFrame. dx/dy: -1, 0 or 1, never both set.
-void Input_KeyDown(unsigned char keyCode);    /* classic: from the event queue */
  */
 typedef struct {
     short dx;

@@ -63,6 +63,13 @@ static void PumpEvents(void)
         case SDL_QUIT:
             gQuitting = TRUE;
             break;
+        case SDL_WINDOWEVENT:
+            /* most screens draw only on change */
+            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                e.window.event == SDL_WINDOWEVENT_EXPOSED ||
+                e.window.event == SDL_WINDOWEVENT_RESTORED)
+                Screens_Redraw();
+            break;
         case SDL_KEYDOWN:
             if (e.key.repeat) break;
             if (e.key.keysym.sym == SDLK_q &&
