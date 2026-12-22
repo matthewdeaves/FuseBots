@@ -376,6 +376,9 @@ void Session_EndRound(int winner)
          gC->matchRound >= gC->mBestOf + 4 || ActorsStaying() < 2);
     gC->resultRef = gC->refIdx;
     EnterResult();
+    /* A machine that had not yet seen the last referee go ignored what I
+     * gave since: settle the powers before the round closes. */
+    Session_SendSync(0);
     SendEnd(0);
 }
 
