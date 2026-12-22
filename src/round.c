@@ -905,7 +905,7 @@ void Round_Tick(short dt)
     int referee = Session_IsReferee();
 
     FadeTimers(dt);
-    gC->botLooked = 0;
+    gC->botLooked = gC->dangerOk = 0;
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();

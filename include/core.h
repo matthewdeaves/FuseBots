@@ -159,6 +159,8 @@ typedef struct {
     unsigned char bestBomb, escaping;
     unsigned char turn;          /* which way this search looks first */
     unsigned char press;         /* this search is out to finish a rival */
+    long          began;         /* gC->now when the search started */
+    short         age;           /* ticks since, counted on slow machines */
     unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
@@ -218,6 +220,10 @@ typedef struct {
     short         shieldAt[2];   /* crates hiding this round's shields */
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
+    unsigned char pressing;      /* this round's bots have turned hunters */
+    unsigned char dangerOk;      /* danger is this frame's ... */
+    unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
+    unsigned char danger[MAP_CELLS];  /* blasts to come (bot.c) */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 
