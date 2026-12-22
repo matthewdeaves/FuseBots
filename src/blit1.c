@@ -7,12 +7,13 @@
 
 void Blit1_Cell(const Blit1Surf *dst, short x, short y,
                 const unsigned short *src, const unsigned short *mask,
-                short srcRowWords, short h)
+                short srcRowWords, short w, short h)
 {
     unsigned short *d;
-    unsigned short s, m;
+    unsigned long wide, s, m;
+    unsigned short m0, m1, m2;
     short word, shift;
-    int left, right;
+    int use0, use1, use2;
 
     if (y < 0) {
         h = (short)(h + y);
@@ -21,42 +22,92 @@ void Blit1_Cell(const Blit1Surf *dst, short x, short y,
         y = 0;
     }
     if (y + h > dst->height) h = (short)(dst->height - y);
-    if (h <= 0 || x <= -16) return;
+    if (x + w > dst->width) w = (short)(dst->width - x);
+    if (h <= 0 || w <= 0 || x + w <= 0) return;
 
-    /* floor(x / 16) without relying on signed shifts */
-    word = (short)((x + 16) / 16 - 1);
+    /* the w leftmost bits of the cell */
+    wide = w >= 32 ? 0xFFFFFFFFUL
+                   : (0xFFFFFFFFUL << (32 - w)) & 0xFFFFFFFFUL;
+    /* floor(x / 16) without relying on signed shifts; x > -32 here */
+    word = (short)((x + 32) / 16 - 2);
     shift = (short)(x - word * 16);
-    left = (word >= 0 && word < dst->clipWords);
-    right = (shift != 0 && word + 1 >= 0 && word + 1 < dst->clipWords);
-    if (!left && !right) return;
+    use0 = (word >= 0 && word < dst->rowWords);
+    use1 = (word + 1 >= 0 && word + 1 < dst->rowWords);
+    use2 = (word + 2 >= 0 && word + 2 < dst->rowWords);
 
     d = dst->base + (long)y * dst->rowWords + word;
 
     for (; h > 0; h--) {
-        s = *src;
-        m = (unsigned short)0xFFFF;
+        s = (unsigned long)src[0] << 16;
+        if (w > 16) s |= src[1];
+        src += srcRowWords;
+        m = wide;
         if (mask != NULL) {
-            m = *mask;
-            s &= m;
+            unsigned long bits = (unsigned long)mask[0] << 16;
+            if (w > 16) bits |= mask[1];
+            m &= bits;
             mask += srcRowWords;
         }
-        src += srcRowWords;
         if (m != 0) {
-            if (shift == 0) {
-                d[0] = (unsigned short)((d[0] & ~m) | s);
-            } else {
-                if (left) {
-                    d[0] = (unsigned short)((d[0] & ~(m >> shift))
-                                            | (s >> shift));
-                }
-                if (right) {
-                    d[1] = (unsigned short)((d[1] & ~(m << (16 - shift)))
-                                            | (s << (16 - shift)));
-                }
+            s &= m;
+            m0 = (unsigned short)(m >> (16 + shift));
+            m1 = (unsigned short)(m >> shift);
+            m2 = (unsigned short)(m << (16 - shift));
+            if (use0 && m0 != 0) {
+                d[0] = (unsigned short)((d[0] & ~m0) | (s >> (16 + shift)));
+            }
+            if (use1 && m1 != 0) {
+                d[1] = (unsigned short)((d[1] & ~m1)
+                                        | (unsigned short)(s >> shift));
+            }
+            if (use2 && m2 != 0) {
+                d[2] = (unsigned short)((d[2] & ~m2)
+                                        | (unsigned short)(s << (16 - shift)));
             }
         }
         d += dst->rowWords;
     }
+}
+
+void Copy_Bytes(unsigned char *dst, const unsigned char *src, short first,
+                short end)
+{
+    unsigned short *d;
+    const unsigned short *s;
+    short n;
+
+    if (end <= first) return;
+    if (first & 1) {
+        dst[first] = src[first];
+        first++;
+    }
+    d = (unsigned short *)(dst + first);
+    s = (const unsigned short *)(src + first);
+    for (n = (short)((end - first) >> 1); n > 0; n--) *d++ = *s++;
+    if ((end - first) & 1) dst[end - 1] = src[end - 1];
+}
+
+short Iris_Half(short radius, short dy)
+{
+    long left;
+    long root = 0;
+    long bit = 1L << 22;
+
+    if (dy < 0) dy = (short)-dy;
+    if (dy >= radius) return 0;
+    left = (long)radius * radius - (long)dy * dy;
+    /* integer square root: shifts and adds, no divide */
+    while (bit > left) bit >>= 2;
+    while (bit != 0) {
+        if (left >= root + bit) {
+            left -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (short)root;
 }
 
 int Dirty_NextRun(const unsigned char *row, short cols, short *pos,

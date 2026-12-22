@@ -184,6 +184,7 @@ void Sound_Init(void)
     }
     CLOG_INFO("Sound: %d channels, %d of %d effects", (int)gVoices,
               (int)loaded, (int)SND_COUNT);
+    (void)loaded;   /* only logged: unused in a release build */
 }
 
 /* Safe to call twice, and when Sound_Init did nothing. */

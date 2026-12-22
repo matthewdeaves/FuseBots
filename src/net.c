@@ -30,6 +30,7 @@ static void OnUp(PT_Peer *peer, void *user)
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
 {
     (void)user;
+    (void)reason;   /* only logged */
     CLOG_INFO("Disconnected: %s (%d)", PT_PeerAddress(peer), (int)reason);
     Session_PeerDown(PeerIp(peer));
 }
