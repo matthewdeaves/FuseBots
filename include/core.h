@@ -29,6 +29,7 @@
 #define RANGE_MAX       8
 #define BOMBS_MAX       6
 #define SPEED_MAX       3
+#define SHIELD_SAFE_TICKS 90  /* no flame hurts just after a shield breaks */
 
 /* ticks */
 #define FUSE_TICKS          180
@@ -58,7 +59,9 @@
 enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
 enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };
-enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED };
+/* notes/powerups.md */
+enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
+       PW_GHOST };
 
 #define WINNER_DRAW 0xFF
 
@@ -66,6 +69,7 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED };
 enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_ROUND_WIN, EV_DRAW, EV_HURRY,
        EV_COUNTDOWN,    /* each number of the 3-2-1 */
+       EV_SHIELD_HIT,   /* a shield broke */
        EV_COUNT };      /* how many there are */
 
 /* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
@@ -82,8 +86,9 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_END     0x19
 #define MSG_SYNC    0x1A   /* map state: late joiner, takeover, sudden death */
 #define MSG_LEAVE   0x1B
+#define MSG_HIT     0x1C   /* my actor's shield took a hit */
 #define MSG_FIRST   MSG_LOBBY
-#define MSG_LAST    MSG_LEAVE
+#define MSG_LAST    MSG_HIT
 #define MSG_MAXLEN  256
 
 typedef struct {
@@ -104,6 +109,11 @@ typedef struct {
     /* round state */
     unsigned char alive, left, facing, moving;
     unsigned char range, bombsMax, speed, nextBomb;
+    unsigned char pierce, ghost;
+    /* a shield is held while more were taken than have broken: both only
+     * ever go up, so news of them can arrive in any order */
+    unsigned char shields, broken;
+    short         safeT;         /* ticks no flame can hurt it */
     short         x, y;          /* units */
     short         tx, ty;        /* remote target */
     short         accum;
@@ -118,7 +128,7 @@ typedef struct {
 } Actor;
 
 typedef struct {
-    unsigned char on, col, row, range;
+    unsigned char on, col, row, range, pierce;
     short         fuse;
     short         late;          /* ticks since the fuse ran out */
 } CBomb;
@@ -232,10 +242,19 @@ void Session_EndRound(int winner);
 /* ---- round.c ---- */
 void Round_Setup(void);
 void Round_Tick(short dt);
-void Round_AddBomb(int id, int col, int row, int range);
-void Round_Blast(int id, int col, int row, int range, const unsigned char *len,
-                 int nblocks, const unsigned char *blocks);
-void Round_Grant(int slot, int col, int row);
+void Round_AddBomb(int id, int col, int row, int range, int pierce);
+void Round_Blast(int id, int col, int row, int range,
+                 const unsigned char *len);
+/* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */
+int  Round_Reach(int col, int row, int dir, int range, int pierce);
+void Round_Grant(int slot, int col, int row, int shields);
+/* `broken` shields of this slot have broken; `tell`: show and sound it. */
+void Round_ShieldBroke(int slot, int broken, int tell);
+/* for the screens */
+int  Round_HasShield(int slot);
+int  Round_SafeTicks(int slot);        /* blink while above 0 */
+int  Round_HasPierce(int slot);
+int  Round_HasGhost(int slot);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
 void Round_Destroy(int col, int row);

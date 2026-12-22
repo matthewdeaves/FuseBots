@@ -19,7 +19,7 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_movement test_raycast test_net_wire test_blit1 test_frameplan test_sim test_anim
+BINS = test_movement test_raycast test_net_wire test_blit1 test_frameplan test_sim test_powerups test_anim
 RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
         ../src/raycast.c ../src/movement.c ../src/net_wire.c
 
@@ -36,6 +36,9 @@ test_net_wire: test_net_wire.c ../src/net_wire.c
 
 test_sim: test_sim.c $(RULES) ../include/core.h
 	$(CC) $(CFLAGS) -O2 -o $@ test_sim.c $(RULES)
+
+test_powerups: test_powerups.c $(RULES) ../include/core.h
+	$(CC) $(CFLAGS) -o $@ test_powerups.c $(RULES)
 
 # Long run of the simulator (not part of check).
 soak: test_sim

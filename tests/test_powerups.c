@@ -1,0 +1,486 @@
+/*
+ * test_powerups.c -- notes/powerups.md, one rule at a time: two machines in
+ * one process, messages held until the test delivers them, so that what
+ * crosses what is chosen, not left to chance.
+ */
+#include "core.h"
+#include "tilemap.h"
+#include "test_util.h"
+#include <string.h>
+
+#define QUEUE_MAX 256
+
+typedef struct {
+    int           src, len;
+    unsigned char type;
+    unsigned char data[MSG_MAXLEN];
+} Packet;
+
+static Core cores[2];
+static int cur, nq;
+static Packet queue[QUEUE_MAX];
+static long now;
+
+static unsigned long Ip(int i)
+{
+    return 0x0A000002UL + (unsigned long)i;
+}
+
+static void Use(int i)
+{
+    cur = i;
+    gC = &cores[i];
+}
+
+void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
+{
+    (void)ip;
+    CHECK(len >= 0 && len <= MSG_MAXLEN, "message fits");
+    if (nq >= QUEUE_MAX || len > MSG_MAXLEN) return;
+    queue[nq].src = cur;
+    queue[nq].type = type;
+    queue[nq].len = len;
+    memcpy(queue[nq].data, data, (size_t)len);
+    nq++;
+}
+
+/* Everything on the way from machine `src` arrives. */
+static void DeliverFrom(int src)
+{
+    int i = 0;
+
+    while (i < nq) {
+        Packet p = queue[i];
+
+        if (p.src != src) {
+            i++;
+            continue;
+        }
+        memmove(queue + i, queue + i + 1,
+                (size_t)(nq - i - 1) * sizeof(Packet));
+        nq--;
+        Use(1 - src);
+        Session_Message(Ip(src), p.type, p.data, p.len, now);
+    }
+}
+
+static void Deliver(void)
+{
+    while (nq) {
+        DeliverFrom(0);
+        DeliverFrom(1);
+    }
+}
+
+/* One machine lives one tick; nothing is delivered. */
+static void Step(int i)
+{
+    Use(i);
+    gC->events = 0;
+    Session_Tick(++now, 1);
+}
+
+static void Run(int ticks)
+{
+    while (ticks-- > 0) {
+        Step(0);
+        Step(1);
+        Deliver();
+    }
+}
+
+/* Two humans in a round, machine 0 the referee, the board bare of crates
+ * and the two of them in opposite corners. */
+static void Start(void)
+{
+    int i, r, c;
+
+    nq = 0;
+    now = 1000;
+    memset(cores, 0, sizeof(cores));
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_Init(Ip(i), "p", i ? 1 : 2, 7UL);
+    }
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_PeerUp(Ip(1 - i), "p", now);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    for (i = 0; i < 3000 && (cores[0].phase != PHASE_PLAY ||
+                             cores[1].phase != PHASE_PLAY); i++)
+        Run(1);
+    CHECK(cores[0].phase == PHASE_PLAY && cores[1].phase == PHASE_PLAY,
+          "round running");
+    for (i = 0; i < 2; i++) {
+        for (r = 0; r < MAP_ROWS; r++) {
+            for (c = 0; c < MAP_COLS; c++) {
+                if (cores[i].map.tiles[r][c] == TILE_BLOCK)
+                    cores[i].map.tiles[r][c] = TILE_FLOOR;
+            }
+        }
+    }
+}
+
+static void Place(int slot, int col, int row)
+{
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        cores[i].a[slot].x = (short)(col * UNIT);
+        cores[i].a[slot].y = (short)(row * UNIT);
+    }
+}
+
+/* A crate tile of the map with `want` under it, opened on both machines.
+ * The contents come from the seed, so look for a seed that has one. */
+static int Item(int want, int *col, int *row)
+{
+    unsigned long seed;
+    int i, r, c;
+
+    for (seed = 1; seed < 500; seed++) {
+        Use(0);
+        gC->seed = seed;
+        for (r = 1; r < MAP_ROWS - 1; r++) {
+            for (c = 1; c < MAP_COLS - 1; c++) {
+                if (!Map_HasBlock(gC->mMap, c, r) || MASK_GET(gC->taken,
+                    r * MAP_COLS + c) || Round_Powerup(c, r) != want)
+                    continue;
+                for (i = 0; i < 2; i++) cores[i].seed = seed;
+                *col = c;
+                *row = r;
+                return 1;
+            }
+        }
+    }
+    CHECK(0, "no such item on this map");
+    return 0;
+}
+
+/* Put slot on an item and let everything about it arrive. */
+static void Give(int slot, int want)
+{
+    int c, r;
+
+    if (!Item(want, &c, &r)) return;
+    Place(slot, c, r);
+    Run(3);
+    CHECK(MASK_GET(cores[0].taken, r * MAP_COLS + c) &&
+          MASK_GET(cores[1].taken, r * MAP_COLS + c), "item gone on both");
+    Place(slot, slot ? MAP_COLS - 2 : 1, slot ? MAP_ROWS - 2 : 1);
+}
+
+/* Flame on one tile of machine i's board, as a blast of range 0 leaves. */
+static void Flame(int i, int col, int row)
+{
+    static const unsigned char none[4] = { 0, 0, 0, 0 };
+
+    Use(i);
+    Round_Blast(-1, col, row, 0, none);
+}
+
+static int Holds(int slot, int i)
+{
+    Use(i);
+    return Round_HasShield(slot);
+}
+
+static void test_drop_rates(void)
+{
+    static const int kWant[7] = { 58, 12, 12, 7, 5, 3, 3 };
+    long got[7], n = 0, seed;
+    int r, c, k;
+
+    printf("test_drop_rates\n");
+    Start();
+    memset(got, 0, sizeof(got));
+    memset(cores[0].taken, 0, MASK_BYTES);
+    Use(0);
+    for (seed = 1; seed <= 3000; seed++) {
+        gC->seed = (unsigned long)seed * 2654435761UL;
+        for (r = 0; r < MAP_ROWS; r++) {
+            for (c = 0; c < MAP_COLS; c++) {
+                if (!Map_HasBlock(gC->mMap, c, r)) continue;
+                got[Round_Powerup(c, r)]++;
+                n++;
+            }
+        }
+    }
+    for (k = 0; k < 7; k++) {
+        long pc = (got[k] * 200 / n + 1) / 2;
+        CHECK(pc >= kWant[k] - 1 && pc <= kWant[k] + 1, "drop rate");
+    }
+}
+
+static void test_shield_takes_one_hit(void)
+{
+    int k;
+
+    printf("test_shield_takes_one_hit\n");
+    Start();
+    CHECK(!Holds(1, 0) && !Holds(1, 1), "no shield at the start");
+    Give(1, PW_SHIELD);
+    CHECK(Holds(1, 0) && Holds(1, 1), "both see the shield");
+    Flame(1, MAP_COLS - 2, MAP_ROWS - 2);
+    Step(1);
+    CHECK(cores[1].a[1].alive && !Holds(1, 1), "broken, not dead");
+    CHECK(cores[1].events & (1 << EV_SHIELD_HIT), "heard at home");
+    Use(1);
+    CHECK(Round_SafeTicks(1) > 80, "safe for a while");
+    Use(0);
+    gC->events = 0;
+    DeliverFrom(1);
+    CHECK(cores[0].events & (1 << EV_SHIELD_HIT), "heard over there");
+    CHECK(!Holds(1, 0), "gone there too");
+    for (k = 0; k < SHIELD_SAFE_TICKS - 5; k++) {
+        cores[1].flameT[MAP_ROWS - 2][MAP_COLS - 2] = 10;
+        Run(1);
+    }
+    CHECK(cores[0].a[1].alive && cores[1].a[1].alive, "no flame hurts yet");
+    for (k = 0; k < 10; k++) {
+        cores[1].flameT[MAP_ROWS - 2][MAP_COLS - 2] = 10;
+        Run(1);
+    }
+    CHECK(!cores[0].a[1].alive && !cores[1].a[1].alive, "the next one does");
+}
+
+static void test_wall_beats_shield(void)
+{
+    printf("test_wall_beats_shield\n");
+    Start();
+    Give(1, PW_SHIELD);
+    Use(1);
+    gC->closed = 1;
+    gC->map.tiles[MAP_ROWS - 2][MAP_COLS - 2] = TILE_WALL;
+    Run(2);
+    CHECK(!cores[0].a[1].alive && !cores[1].a[1].alive, "crushed");
+}
+
+static void test_one_shield_at_a_time(void)
+{
+    printf("test_one_shield_at_a_time\n");
+    Start();
+    Give(1, PW_SHIELD);
+    Give(1, PW_SHIELD);
+    CHECK_EQ(cores[0].a[1].shields, 1, "second one only disappears");
+    CHECK_EQ(cores[1].a[1].shields, 1, "second one only disappears");
+    Flame(1, MAP_COLS - 2, MAP_ROWS - 2);
+    Run(1);
+    CHECK(!Holds(1, 0) && !Holds(1, 1), "one hit and it is gone");
+    Run(SHIELD_SAFE_TICKS);
+    Give(1, PW_SHIELD);
+    CHECK(Holds(1, 0) && Holds(1, 1), "a new one after that");
+}
+
+/* Hit while the grant of the first shield is still on the way: it dies, and
+ * both agree. */
+static void test_hit_before_grant(void)
+{
+    int c, r;
+
+    printf("test_hit_before_grant\n");
+    Start();
+    if (!Item(PW_SHIELD, &c, &r)) return;
+    Place(1, c, r);
+    Step(1);                       /* claims */
+    Flame(1, c, r);
+    Step(1);                       /* and is hit, not yet granted */
+    Deliver();
+    Run(3);
+    CHECK(!cores[0].a[1].alive && !cores[1].a[1].alive, "both see it die");
+}
+
+/* The second shield's claim and the hit on the first cross: whichever the
+ * referee hears first, the machines end up alike. */
+static void test_hit_crosses_pickup(void)
+{
+    int hitFirst, c, r;
+
+    printf("test_hit_crosses_pickup\n");
+    for (hitFirst = 0; hitFirst < 2; hitFirst++) {
+        Start();
+        Give(1, PW_SHIELD);
+        if (!Item(PW_SHIELD, &c, &r)) return;
+        if (hitFirst) {
+            Flame(1, MAP_COLS - 2, MAP_ROWS - 2);
+            Step(1);
+        }
+        Place(1, c, r);
+        Step(1);                   /* claim sent */
+        if (!hitFirst) {
+            Flame(1, c, r);
+            Step(1);               /* hit sent after it */
+        }
+        Deliver();
+        Run(3);
+        CHECK(cores[1].a[1].alive && cores[0].a[1].alive, "lives");
+        CHECK_EQ(Holds(1, 0), hitFirst, "a shield only if the hit came first");
+        CHECK_EQ(Holds(1, 1), hitFirst, "and the same on both");
+    }
+}
+
+/* A HIT that is lost with its connection is mended by any SYNC. */
+static void test_sync_carries_powers(void)
+{
+    printf("test_sync_carries_powers\n");
+    Start();
+    Give(1, PW_SHIELD);
+    Give(1, PW_PIERCE);
+    Give(1, PW_GHOST);
+    Flame(1, MAP_COLS - 2, MAP_ROWS - 2);
+    Step(1);
+    nq = 0;                        /* the HIT never arrives */
+    CHECK(Holds(1, 0), "the other has not heard");
+    Use(1);
+    Session_SendSync(0);
+    DeliverFrom(1);
+    CHECK(!Holds(1, 0), "now it has");
+    CHECK(cores[0].a[1].pierce && cores[0].a[1].ghost, "pierce and ghost");
+
+    /* a machine that knows nothing learns all of it */
+    cores[0].a[1].shields = 0;
+    cores[0].a[1].broken = cores[0].a[1].pierce = cores[0].a[1].ghost = 0;
+    Use(1);
+    Session_SendSync(0);
+    DeliverFrom(1);
+    CHECK_EQ(cores[0].a[1].shields, 1, "shields taken");
+    CHECK_EQ(cores[0].a[1].broken, 1, "shields broken");
+    CHECK(cores[0].a[1].pierce && cores[0].a[1].ghost, "pierce and ghost");
+}
+
+static void Crates(int col, int row, int n)
+{
+    int i, k;
+
+    for (i = 0; i < 2; i++) {
+        for (k = 0; k < n; k++)
+            cores[i].map.tiles[row][col + k] = TILE_BLOCK;
+    }
+}
+
+/* Machine 1 drops a bomb at the left end of row 1, two crates to its right. */
+static void Bombing(int pierce)
+{
+    int k;
+
+    Start();
+    if (pierce) Give(1, PW_PIERCE);
+    cores[0].a[1].range = cores[1].a[1].range = 4;
+    Crates(2, 1, 2);
+    Place(0, MAP_COLS - 2, MAP_ROWS - 2);
+    Place(1, 1, 1);
+    Use(1);
+    gC->inBomb[0] = 1;
+    Step(1);
+    gC->inBomb[0] = 0;
+    Deliver();
+    Place(1, 1, 5);
+    for (k = 0; k < FUSE_TICKS + 5; k++) Run(1);
+}
+
+static void test_pierce(void)
+{
+    int pierce, i;
+
+    printf("test_pierce\n");
+    for (pierce = 0; pierce < 2; pierce++) {
+        Bombing(pierce);
+        for (i = 0; i < 2; i++) {
+            CHECK_EQ(cores[i].map.tiles[1][2], TILE_FLOOR, "first crate");
+            CHECK_EQ(cores[i].map.tiles[1][3],
+                     pierce ? TILE_FLOOR : TILE_BLOCK, "second crate");
+            CHECK_EQ(cores[i].flameT[1][5] != 0, pierce, "flame goes on");
+        }
+    }
+    /* walls still stop it */
+    Start();
+    Use(0);
+    CHECK_EQ(Round_Reach(1, 2, 3, 4, 1), 0, "wall beside");
+    CHECK_EQ(Round_Reach(1, 1, 2, 4, 1), 0, "edge wall");
+}
+
+/* Walk machine 1 right from (1,1) into a bomb two tiles off. */
+static int Walk(int ghost)
+{
+    int i, k;
+
+    Start();
+    if (ghost) Give(1, PW_GHOST);
+    Place(1, 1, 1);
+    Place(0, MAP_COLS - 2, MAP_ROWS - 2);
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Round_AddBomb(0, 3, 1, 1, 0);
+    }
+    for (k = 0; k < 90; k++) {
+        cores[1].inDx[0] = 1;
+        Step(1);
+    }
+    return cores[1].a[1].x;
+}
+
+static void test_ghost(void)
+{
+    printf("test_ghost\n");
+    CHECK(Walk(0) <= 2 * UNIT, "a bomb is in the way");
+    CHECK(Walk(1) >= 4 * UNIT, "a ghost walks through");
+}
+
+static void test_new_round_clears(void)
+{
+    const Actor *a;
+
+    printf("test_new_round_clears\n");
+    Start();
+    Give(1, PW_SHIELD);
+    Give(1, PW_PIERCE);
+    Give(1, PW_GHOST);
+    Use(1);
+    Round_Setup();
+    a = &gC->a[1];
+    CHECK(!a->shields && !a->broken && !a->pierce && !a->ghost && !a->safeT,
+          "nothing carries over");
+}
+
+/* The largest SYNC there can be still fits a message. */
+static void test_full_sync_fits(void)
+{
+    int k;
+
+    printf("test_full_sync_fits\n");
+    Start();
+    Use(0);
+    for (k = 0; k < MAX_BOMBS; k++)
+        Round_AddBomb(k, 1 + k % (MAP_COLS - 2), 1 + 2 * (k / 13), 2, 1);
+    nq = 0;
+    Session_SendSync(0);
+    CHECK_EQ(nq, 1, "sent");
+    CHECK(queue[0].len <= MSG_MAXLEN, "fits");
+    for (k = 0; k < MAX_BOMBS; k++) cores[1].bombs[k].on = 0;
+    memset(cores[1].bombGrid, 0, sizeof(cores[1].bombGrid));
+    cores[1].watching = 1;
+    DeliverFrom(0);
+    for (k = 0; k < MAX_BOMBS; k++)
+        CHECK(cores[1].bombs[k].on && cores[1].bombs[k].pierce &&
+              cores[1].bombs[k].range == 2, "bomb arrives whole");
+}
+
+int main(void)
+{
+    printf("== test_powerups ==\n");
+    test_drop_rates();
+    test_shield_takes_one_hit();
+    test_wall_beats_shield();
+    test_one_shield_at_a_time();
+    test_hit_before_grant();
+    test_hit_crosses_pickup();
+    test_sync_carries_powers();
+    test_pierce();
+    test_ghost();
+    test_new_round_clears();
+    test_full_sync_fits();
+    return TEST_RESULT();
+}
