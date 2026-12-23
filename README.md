@@ -37,10 +37,11 @@ on, sudden death fills the edges with walls.
 | Mac SE, System 6 | Power Macs, Mac OS 9 and Mac OS X 10.4 |
 |---|---|
 | <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE" width="400"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9" width="400"> |
-| <img src="docs/images/mac-se-title.png" alt="The title screen on a Mac SE" width="400"> | <img src="docs/images/tiger-title.webp" alt="The title screen on Mac OS X Tiger" width="400"> |
+| <img src="docs/images/mac-se-title.png" alt="The title screen on a Mac SE" width="400"> | <img src="docs/images/mac-mini-g4-match.webp" alt="A match on a Mac mini G4 with Mac OS X 10.4" width="400"> |
 
-These four are from emulators. The game is played on the real machines too: a
-Mac SE, a Performa 6200 and a Performa 6400 spent a night in matches together.
+The bottom right picture is from a real Mac mini G4; the other three are from
+emulators. The game is played on real old Macs too: a Mac SE, a Performa 6200
+and a Performa 6400 spent a night in matches together.
 
 ## Which download?
 
