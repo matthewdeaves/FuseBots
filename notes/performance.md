@@ -94,7 +94,7 @@ scene and in the busy one.
 | Performa 6200 | 27.2 / 20.6 | 40.6 / 25.0 | "before" was capped at 30 |
 
 The PowerPC figures predate the kick and the row masks. The targets above are
-not all met: the SE is near 15 in the quiet scene but under 10 in the busy one.
+not all met: the SE reaches 12.0 in the quiet scene and 6.6 in the busy one.
 
 What an SE frame costs now, in ms, quiet / busy:
 

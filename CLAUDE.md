@@ -72,18 +72,10 @@ gameplay board frame.
 
 ## Assets
 
-`tools/build-asset.sh <frames-dir> <asset-name>` is the only supported way to produce game
-graphics: it grid-trues generated PNG frames with [pixeltrue](https://github.com/matthewdeaves/pixeltrue)
-(one voted grid across the directory; a red correction verdict fails the run), derives the
-colour / Mac SE / SDL tiers, writes the PICTs and atlas into `resources/gfx/`, and regenerates
-the Rez data blocks. Never hand-edit `resources/fusebots_gfx*.r` — they are generated.
-
-Tier sizes, palettes, resource ids and low-memory policy live in `resources/gfx/assets.json`;
-add an asset there before building it, and keep ids in sync with the `rPict*` defines in
-`include/game.h`. `tools/png2pict.py` writes the PICTs directly — ImageMagick cannot emit the
-1-bit BitMap form the Mac SE's original QuickDraw needs, and is used only as a PNG decoder.
-Full detail, including the outstanding hardware verification of the SE tier, in
-`docs/asset-pipeline.md`.
+`tools/art/build.sh` makes every picture, sound and `resources/fusebots_*.r` art or sound file from the
+scripts in `tools/art/`. The outputs are committed, so building the game needs none of it. Change the
+script and rebuild; do not hand-edit an output. Sheet layouts are in `include/artdefs.h`. The three tiers,
+resource ids and tools needed are in `docs/asset-pipeline.md`.
 
 ## Hardware Deployment
 
@@ -95,11 +87,12 @@ Deploy builds to real Classic Mac hardware using the [classic-mac-hardware-mcp](
 
 ```
 while (!gQuitting) {
-    WaitNextEvent(sleep=0)  →  HandleEvent (menus, Cmd-Q only)
+    PumpEvents()            →  WaitNextEvent(sleep=0), HandleEvent (menus, Cmd-Q only);
+                               in a round only every 30 ticks, or when a key waits
     Net_Poll()              →  PeerTalk callbacks fire (messages, connect/disconnect)
     Input_Poll()            →  GetKeys() every iteration, OR new edges into accumulator
     if (deltaTicks >= FRAME_TICKS) {
-        gGame.deltaTicks = actual elapsed ticks (capped at 10)
+        gGame.deltaTicks = actual elapsed ticks (capped at 30, half a second)
         Screens_Update()    →  dispatches to current screen's Update()
         Screens_Draw()      →  dispatches to current screen's Draw()
         Input_ConsumeFrame() → clears accumulated edges for next frame
@@ -116,7 +109,7 @@ runs with the host tests. Rules (`session.c`, `round.c`, `bot.c`, `tilemap.c`, `
 
 ### Timing Model — CRITICAL
 
-- Gameplay timers (fuse, flame, movement, bots) count down by `deltaTicks` (capped at 10 by the main loop), never by 1.
+- Gameplay timers (fuse, flame, movement, bots) count down by `deltaTicks` (capped at 30 by the main loop; the rules take it in slices), never by 1.
 - Network and coordination timers (liveness, lobby, ready timeout, countdown, stall, sudden death) compare
   `gC->now` (TickCount) values, so they do not drift on a slow machine.
 - Constants are in `include/core.h`.
@@ -153,40 +146,24 @@ SCREEN_LOADING → SCREEN_MENU → SCREEN_LOBBY → SCREEN_GAME
 
 ### Renderer Pipeline (`renderer.c`)
 
-Two offscreen buffers: **background** (static tilemap) and **work** (per-frame compositing).
+Two offscreen buffers: **background** (the field's tiles) and **work** (the whole window). Two tiers,
+chosen at startup (`gGame.isMacSE`):
 
-- Color Macs: GWorld-based (`NewGWorld`, `LockPixels`/`UnlockPixels`)
-- Mac SE: BitMap + GrafPort (manual allocation, 1-bit monochrome)
+- Colour: 32 px tiles, 8-bit GWorlds with one fixed colour table, sprites through the masked copy in `blit8.c`.
+- Mac SE: 24 px tiles, 1-bit bitmaps and the word blitter in `blit1.c`. Original QuickDraw only.
 
-**Gameplay frame:**
-1. `Renderer_BeginFrame()` — dirty rect CopyBits bg→work (partial or full), locks sprite PixMaps
-2. `Renderer_BeginSpriteDraw()` — saves port, sets work port + color state once for all sprites
-3. Draw bombs, explosions, players into work buffer (using cached PixMap pointers). Color Macs use srcCopy + pre-computed mask regions (not transparent mode) for 2-3x faster sprite blits. Fallback to transparent mode if mask region is NULL.
-4. `Renderer_EndSpriteDraw()` — restores saved port
-5. `Renderer_EndFrame()` — unlocks sprites, unlocks work, dirty rect CopyBits work→window, clears dirty grid
+Every sheet comes from a PICT. A missing PICT is replaced by shapes drawn into the same sheet at startup,
+so there is one drawing path.
 
-**Menu/loading/lobby screens:** Use `Renderer_BeginScreenDraw()` / `Renderer_EndScreenDraw()` which clear work to black and draw text directly.
+**Gameplay frame:** screens draw every sprite every frame between `Renderer_BeginFrame()` and
+`Renderer_EndFrame()`, inside `Renderer_BeginSpriteDraw()`/`EndSpriteDraw()`. The frame plan
+(`frameplan.h`, host tested) works out which tiles changed; only those are restored, redrawn and copied to
+the window.
 
-**Dirty Rectangle System** (002-perf-extensibility):
-- Tile-granularity boolean grid `gDirtyGrid[MAX_GRID_ROWS][MAX_GRID_COLS]`
-- `Renderer_MarkDirty(col, row)` — mark a tile for redraw next frame
-- `Renderer_MarkAllDirty()` — full-screen mode (called after RebuildBackground)
-- If >50% tiles dirty, falls back to full-screen CopyBits (avoids overhead of per-tile iteration)
-- 32-bit aligned CopyBits rects via `AlignRect32()` — longword moves on both SE (32-pixel) and color (4-pixel)
-- All sprite GWorlds locked once in BeginFrame, cached as `static BitMap *` pointers, unlocked in EndFrame
-- Sprite mask regions (`RgnHandle`) pre-computed at PICT load time via `CreateMaskFromGWorld()` + `BitMapToRegion()`. Enables srcCopy + maskRgn (3x faster than transparent mode per Sex Lies p.5988). Disposed at Renderer_Shutdown(). NULL = fallback to transparent mode.
-- `Renderer_BeginSpriteDraw()`/`Renderer_EndSpriteDraw()` bracket: single SavePort/SetPortWork/RestorePort per frame instead of per-sprite. Individual draw functions check `gSpriteDrawActive` flag and skip own port management when true.
-- `RebuildBackground()` batches tile drawing by type: one ForeColor per tile type (3-4 passes) instead of per-tile. Reduces ForeColor trap calls from O(tiles) to O(tile_types). Only affects fallback rectangle path; tile sheet CopyBits path unchanged.
-
-**Performance rules:**
-- ForeColor(blackColor)/BackColor(whiteColor) set once on work port at init + after each RebuildBackground (006-renderer-optimization). No per-frame color state setup needed — work port state persists across frames.
-- `Renderer_RebuildBackground()` redraws all tiles — only call directly for initialization (Renderer_Init, Game_Init)
-- `Renderer_RequestRebuildBackground()` sets deferred flag — use for gameplay events (explosions, network block-destroy). Coalesced to one rebuild per frame in BeginFrame.
-- Port save/lock is hoisted to `RebuildBackground`, not per-tile
-- Pascal strings and `StringWidth()` results are cached as statics in screen draw functions
-- `RGBColor` constants are `static const` at file scope, not stack-allocated per tile
-- Mark tiles dirty in every code path that changes visible state: player move, bomb place/explode, block destroy, explosion expire, network position update, player disconnect
-- An actor covers the tiles it straddles and the row above its feet; screens mark all of them, before and after a move.
+- For a change to the field during play use `Renderer_RequestRebuildBackground()`, which is done once in the
+  next frame. `Renderer_RebuildBackground()` redraws every tile at once.
+- Menu, lobby and score screens draw between `Renderer_BeginScreenDraw()` and `Renderer_EndScreenDraw()`,
+  or repaint parts with `Renderer_BeginScreenPatch()`.
 
 ### Network Layer (`net.c`)
 
@@ -218,7 +195,7 @@ client play a match unattended and log `RESULT` lines.
 - C89/C90: no `//` comments, no mixed declarations, no VLAs, no stdint.h
 - All memory allocated at init time — no malloc during gameplay
 - GetKeys() for input polling — never use keyDown events for movement. Movement checks both `Input_IsKeyDown()` (held) and `Input_WasKeyPressed()` (accumulated edges) to catch quick taps between frames on slow machines.
-- WaitNextEvent(sleep=0) — never yield CPU in game loop
+- WaitNextEvent(sleep=0) — never yield CPU in the game loop. During a round it is called twice a second, not every pass: each call costs an SE under MultiFinder about 20 ms
 - GWorld double-buffering — draw to offscreen, CopyBits to window
 - PeerTalk poll-based — call PT_Poll() every frame
 
@@ -230,20 +207,18 @@ client play a match unattended and log `RESULT` lines.
 
 **MaxApplZone/MoreMasters**: MUST be called before ANY Memory Manager calls. First thing in `InitToolbox()`.
 
-**C89 + clog**: clog uses variadic macros (C99). Do NOT use `-pedantic`. Use `-Wall -Wextra` only.
+**C89 + clog**: clog uses variadic macros (C99). Do NOT use `-pedantic` (it warns at every call). Use `-Wall -Wextra` only.
 
 **OT linker**: PPC OT builds link `OpenTransportAppPPC` + `OpenTransportLib` + `OpenTptInternetLib`. PeerTalk links them PRIVATE, so FuseBots must link them too (static lib deps don't propagate).
 
 **Byte order**: classic Macs are big-endian and modern hosts are not. Every multi-byte wire field goes
 through `net_wire.c`, a byte at a time; never send a raw struct.
 
-**Mac SE performance**: Lobby ~3fps, gameplay 10-19fps (measured 2026-04-10). Minimize Toolbox trap calls in hot paths. Cache `StringWidth()`, avoid per-tile `SavePort`/`LockPixels`. Movement cooldown must fall through on expiry (not waste a frame), and direction input must use accumulated edges — at 3-10fps a quick tap can complete entirely between frames.
-
-**CopyBits alignment for sub-tile sprites**: Sub-tile sprite positions will be misaligned for CopyBits (up to ~2x penalty per Sex Lies p.148). Accepted: Mac SE uses PaintRect (no penalty), PPC uses transparent mode (already slower). If PPC FPS drops measurably, consider pre-shifted sprite GWorlds (4 copies per sprite) as mitigation.
+**Mac SE performance**: measured figures and the method are in `notes/performance.md` (busy scene 6.6 fps, quiet 12.0 on the real machine, 2026-12-22). Keep Toolbox traps out of hot paths. Direction input must use accumulated edges: at these rates a quick tap can complete entirely between frames.
 
 **SDL2 build seam (`BT_POSIX`)**: game.h has three branches — classic (individual Toolbox headers), `BT_CARBON` (`<Carbon/Carbon.h>`), and `BT_POSIX` (`include/mac_shim.h`, no Toolbox at all). The shared core touches only a tiny Toolbox slice off the renderer: `TickCount` + a QuickDraw text/rect subset the screens call between `Renderer_BeginScreenDraw`/`EndScreenDraw`. `mac_shim.h` supplies the value types (Rect/Point/RGBColor/Str255/WindowPtr) and declares that subset; `mac_shim.c` draws it into the SDL work surface via an embedded 8x8 font. New multi-byte-emitting shared code must add nothing Toolbox-y outside this seam, or the SDL build breaks. `sdl_backend.h` carries SDL types between `mac_shim.c` and `renderer_sdl.c` only — never include it from shared code.
 
-**FUSEBOTS_DEBUG**: CMake option (default ON). When OFF, adds `-DCLOG_STRIP` causing all `CLOG_*` macros to expand to `((void)0)`. clog library still linked (PeerTalk depends on it). Guard `clog_init`/`clog_set_file`/`clog_set_network_sink`/`clog_shutdown` with `#ifndef CLOG_STRIP`.
+**FUSEBOTS_DEBUG**: CMake option (default ON). When OFF, adds `-DCLOG_STRIP` causing all `CLOG_*` macros to expand to `((void)0)`. clog library still linked (PeerTalk depends on it). `FUSEBOTS_NETLOG` (default OFF) also broadcasts the log to the network. Guard `clog_init`/`clog_set_file`/`clog_set_network_sink`/`clog_shutdown` with `#ifndef CLOG_STRIP`.
 
 ## Reference Books
 
@@ -254,8 +229,3 @@ Six classic Mac game programming books in `books/` — consult before implementi
 - **Macintosh Game Programming Techniques (1996)** — menus, GWorlds
 - **Sex, Lies, and Video Games (1996)** — buffered animation, CopyBits benchmarks
 - **Macintosh Game Animation (1985)** — historical reference
-
-## Recent Changes
-- 2.0 core: protocol 7, referee and roster, rounds and scores, power-ups, chains, bots, three maps,
-  sudden death, countdown, simulator tests. Replaces the `player`, `bomb`, `collision`, `netcoord`,
-  `net_auth`, `net_handlers`, `net_send`, `tilemap_parse` and `wincond` modules and `maps/level1.h`.

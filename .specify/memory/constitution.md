@@ -4,9 +4,9 @@
 
 ### What FuseBots Is
 
-A networked Bomberman clone for Classic Macintosh, built as the
-flagship demo application proving the PeerTalk SDK works for
-real-time multiplayer gaming across 68k and PowerPC hardware.
+A networked bomb-and-maze party game for Classic Macintosh and
+modern computers, built as the flagship demo application proving
+the PeerTalk SDK works for real-time multiplayer gaming.
 
 ### What It's For
 
@@ -14,7 +14,7 @@ FuseBots exists to prove one thing: the PeerTalk SDK enables
 real-time multiplayer games on Classic Macintosh hardware spanning
 three decades of Apple networking stacks.
 
-**Target hardware for v1.0-alpha:**
+**Reference hardware:**
 
 | Machine | CPU | System | Networking | RAM |
 |---------|-----|--------|------------|-----|
@@ -26,7 +26,7 @@ All three machines must play the same game together over Ethernet.
 
 ### What the Player Sees
 
-A Bomberman-style grid arena where 2-4 players move, place bombs,
+A grid arena where 2-4 players or robots move, place bombs,
 and try to be the last one standing. The game discovers other
 players on the LAN automatically, connects them, and synchronizes
 game state in real-time using PeerTalk.
@@ -49,9 +49,9 @@ constraining platform — if it works there, it works everywhere.
 
 ### III. Ship Screens, Not Just a Loop
 
-v1.0-alpha MUST have a loading screen, main menu, lobby/player
-discovery, and gameplay. The game must feel like a real product,
-not a tech demo. Polish comes later, but structure comes first.
+The game MUST have a loading screen, main menu, lobby/player
+discovery, gameplay and scores. It must feel like a real product,
+not a tech demo.
 
 ### IV. C89 Everywhere
 
@@ -86,9 +86,8 @@ logic. Same poll-based architecture as PeerTalk itself.
 ### VIII. Network State Is Authoritative
 
 Player positions and game events are synchronized via PeerTalk
-messages. Use PT_FAST (UDP) for position updates (Bomberman
-pattern from PeerTalk spec). Use PT_RELIABLE (TCP) for game
-events (bomb placed, block destroyed, player killed). The
+messages. Use PT_FAST (UDP) for position updates.
+Use PT_RELIABLE (TCP) for game events (bomb placed, block destroyed, player killed). The
 network protocol must handle disconnects without crashing
 remaining clients. One machine of a match, the referee, decides
 blasts, pickups and results; the next in line takes over if it goes.
@@ -99,9 +98,7 @@ A late joiner watches the round in progress and plays the next one.
 The six classic Mac game programming books in `books/` are the
 authoritative reference for how to write game code. Before
 implementing any subsystem, consult the relevant book sections.
-BOMBERMAN_CLONE_PLAN.md extracts specific patterns and page
-references from these books — follow them. When in doubt about
-Toolbox init, GWorld rendering, input handling, animation, or
+When in doubt about Toolbox init, GWorld rendering, input handling, animation, or
 memory management, the books have the tested answer. Modern
 assumptions do not apply to Classic Mac. Deviate from book
 patterns only when real hardware testing reveals problems.
@@ -115,18 +112,6 @@ MacTCP (retroppc.toolchain.cmake with -DPT_PLATFORM=MACTCP).
 Platform differences are handled by PeerTalk, not by the game.
 
 ## Scope & Deliverables
-
-### v1.0-alpha Delivers
-
-- Loading screen with FuseBots title
-- Main menu (Play, Quit)
-- Lobby screen showing discovered LAN players via PeerTalk
-  (pure peer-to-peer — no host, any player can start)
-- Gameplay: 15x13 grid, player movement, bomb placement,
-  explosions, block destruction
-- 2-4 player multiplayer over LAN
-- Colored rectangle graphics (placeholder)
-- Builds for 68k MacTCP, PPC MacTCP, PPC Open Transport
 
 ### 2.0 Delivers
 
@@ -144,15 +129,14 @@ for modern computers.
 
 ## Definition of Done
 
-FuseBots v1.0-alpha is done when:
+A FuseBots release is done when:
 
-- Three Macs on the same LAN can discover each other, connect,
-  and play a game of Bomberman together
-- The Mac SE runs at a playable frame rate (10+ fps minimum)
-- The game has loading, menu, lobby, and gameplay screens
-- A player can move, place bombs, destroy blocks, and
-  eliminate other players
-- Disconnecting a player is handled gracefully (removed from game)
+- The Mac SE, Performa 6200 and Power Mac 6400 discover each other on
+  a LAN, connect, and play a full match together
+- The Mac SE stays playable; measured rates and targets are in
+  `notes/performance.md`
+- The host tests pass and all four classic builds compile clean
+- A player who leaves or loses the network does not stop the others
 
 ## Governance
 
@@ -176,7 +160,9 @@ comply with these principles.
 - **Scope disputes**: When uncertain whether a feature belongs,
   apply Principle I — does it help prove PeerTalk works?
 
-**Version**: 2.0.0 | **Ratified**: 2026-04-05 | **Last Amended**: 2026-12-22
+**Version**: 2.0.1 | **Ratified**: 2026-04-05 | **Last Amended**: 2026-12-23
+
+2.0.1: the goals and the definition of done describe 2.0, not 1.0-alpha.
 
 2.0.0: the owner asked for a finished game with excellent graphics, so
 Principle VI and the 1.0-alpha exclusions no longer describe the goal.
