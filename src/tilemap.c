@@ -114,7 +114,12 @@ int Map_HasBlock(int mapId, int col, int row)
 {
     if (mapId < 0 || mapId >= MAP_COUNT || col < 0 || col >= MAP_COLS ||
         row < 0 || row >= MAP_ROWS) return 0;
-    return kMaps[mapId].rows[row][col] == '+';
+    return kMaps[mapId].rows[row][col] == MAP_CRATE;
+}
+
+const char *Map_Row(int mapId, int row)
+{
+    return kMaps[(mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0].rows[row];
 }
 
 /* CRC-16/CCITT of the map text: machines must hold the same data. */

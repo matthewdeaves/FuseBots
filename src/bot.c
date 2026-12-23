@@ -28,15 +28,16 @@
 #define PRESS_DIG       3     /* pressing: digging towards them */
 #define PRESS_PULL      3     /* ... and walking to them */
 
-static const short kDC[4] = { 0, 0, -1, 1 };
-static const short kDR[4] = { -1, 1, 0, 0 };
 #define RASH 12          /* a Danger() mark: under 44 ticks to go */
 static const short kReact[3] = { 27, 18, 5 };
 
 /* Column and row of a cell, looked up: a 68000 has no 32-bit divide, and
  * the searches ask for these all the time.  Filled by Bot_Reset. */
 static unsigned char sCol[MAP_CELLS], sRow[MAP_CELLS];
-static const short kStep[4] = { -MAP_COLS, MAP_COLS, -1, 1 };  /* as kDC */
+static short sTile[MAP_CELLS];          /* its place in gC->map.tiles */
+static const short kStep[4] = { -MAP_COLS, MAP_COLS, -1, 1 };  /* up, down, left, right */
+
+static const short kTileStep[4] = { -MAX_GRID_COLS, MAX_GRID_COLS, -1, 1 };
 
 static void CellTables(void)
 {
@@ -46,6 +47,7 @@ static void CellTables(void)
         for (c = 0; c < MAP_COLS; c++, n++) {
             sCol[n] = (unsigned char)c;
             sRow[n] = (unsigned char)r;
+            sTile[n] = (short)(r * MAX_GRID_COLS + c);
         }
     }
 }
@@ -222,7 +224,7 @@ static int Walkable(int col, int row)
 /* Walkable, for a neighbour of a tile inside the border. */
 static int Open(int cell)
 {
-    unsigned char t = gC->map.tiles[sRow[cell]][sCol[cell]];
+    unsigned char t = (&gC->map.tiles[0][0])[sTile[cell]];
 
     return t != TILE_WALL && t != TILE_BLOCK &&
            !(&gC->bombGrid[0][0])[cell];
@@ -379,7 +381,7 @@ static void Aim(int slot, int col, int row, int *blocks, int *enemy)
         reach = arm[dir];
         t = &gC->map.tiles[row][col];
         cell = (short)((short)row * MAP_COLS + (short)col);
-        step = kDR[dir] * (short)sizeof(gC->map.tiles[0]) + kDC[dir];
+        step = kTileStep[dir];
         for (i = 0; i < reach; i++) {
             t += step;
             cell += kStep[dir];

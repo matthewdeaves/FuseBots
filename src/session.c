@@ -154,14 +154,16 @@ static void SendRound(unsigned char type, unsigned short round)
 
 static void DestroyedMask(unsigned char *mask)
 {
-    int c, r;
+    int c, r, cell = 0;
 
     memset(mask, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) &&
-                gC->map.tiles[r][c] != TILE_BLOCK)
-                MASK_SET(mask, r * MAP_COLS + c);
+        const char *was = Map_Row(gC->mMap, r);
+        const unsigned char *is = gC->map.tiles[r];
+
+        for (c = 0; c < MAP_COLS; c++, cell++) {
+            if (was[c] == MAP_CRATE && is[c] != TILE_BLOCK)
+                MASK_SET(mask, cell);
         }
     }
 }
