@@ -363,6 +363,14 @@ static int Loot(int slot, int cell)
     return Wants(slot, gC->drop[cell] - 1);
 }
 
+/* Do the arms of a blast reach the tile this far from it? */
+static int Hit(const unsigned char *arm, short dc, short dr)
+{
+    if (!dc) return dr < 0 ? -dr <= arm[0] : dr > 0 && dr <= arm[1];
+    if (dr) return 0;
+    return dc < 0 ? -dc <= arm[2] : dc <= arm[3];
+}
+
 /* What a bomb here would reach: blocks, and rivals the bot hunts.  Crates
  * can wait while the blast would burn a pickup it could take instead. */
 static void Aim(int slot, int col, int row, int *blocks, int *enemy)
@@ -377,6 +385,10 @@ static void Aim(int slot, int col, int row, int *blocks, int *enemy)
         if (Hunts(slot, i)) hunted[n++] = (short)Cell(&gC->a[i]);
     }
     Round_Arms(col, row, a->range, a->pierce, arm);
+    for (k = 0; k < n; k++) {
+        if (Hit(arm, (short)(sCol[hunted[k]] - col),
+                (short)(sRow[hunted[k]] - row))) *enemy = 1;
+    }
     for (dir = 0; dir < 4; dir++) {
         reach = arm[dir];
         t = &gC->map.tiles[row][col];
@@ -387,9 +399,6 @@ static void Aim(int slot, int col, int row, int *blocks, int *enemy)
             cell += kStep[dir];
             if (*t == TILE_BLOCK) (*blocks)++;
             else if (gC->drop[cell] > 1 && Loot(slot, cell)) spoil = 1;
-            for (k = 0; k < n; k++) {
-                if (hunted[k] == cell) *enemy = 1;
-            }
         }
     }
     if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
@@ -717,17 +726,19 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
 }
 
 /* A slow Mac's path is old by the time it is walked.  Should the step from
- * `at` to `cell` be refused: into a blast that is nearly due, or one due
+ * where it stands to `cell` be refused: into a blast that is nearly due, or one due
  * sooner than the one stood in?  Not in sudden death, where standing still
  * is no safer. */
-static int Rash(int at, int cell)
+static int Rash(const Actor *a, int cell)
 {
     const unsigned char *d;
+    int at;
 
-    if (!Slow() || at == cell || gC->closed) return 0;
+    if (!Slow() || gC->closed) return 0;
     d = Danger();
-    if (!d[cell] || d[cell] >= RASH) return 0;
-    return !d[at] || d[cell] < d[at];
+    if (!d[cell] || d[cell] >= RASH) return 0;  /* nearly always */
+    at = Cell(a);
+    return at != cell && (!d[at] || d[cell] < d[at]);
 }
 
 /* Follow the path: the cheap half of thinking. */
@@ -743,7 +754,7 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
 
     if (b->pos >= b->len) return;
     cell = b->path[b->pos];
-    if (Rash(Cell(a), cell)) {
+    if (Rash(a, cell)) {
         b->len = b->pos = 0;
         return;
     }
