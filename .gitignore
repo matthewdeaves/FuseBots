@@ -31,3 +31,4 @@ dist/
 build-osx-*/
 build-profile/
 build-linux/
+books/

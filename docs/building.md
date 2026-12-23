@@ -8,7 +8,7 @@ and `PEERTALK_DIR` if yours are elsewhere.
 | For | Run | On |
 |---|---|---|
 | Your own computer | `tools/build-sdl.sh` | Linux or macOS, with SDL2 and pkg-config |
-| Classic Macs, all four versions | `tools/build-classic.sh` | Linux, with [Retro68](https://github.com/matthewdeaves/Retro68) |
+| Classic Macs, all four versions | `tools/build-classic.sh` | Linux, with [Retro68](https://github.com/autc04/Retro68) |
 | Apple Silicon app | `tools/build-macos.sh` | A current Mac |
 | Intel part of the Mac app | `tools/build-osx-notary-intel.sh` | Mac OS X 10.7 with Xcode 4.6 and a 10.10 SDK |
 | PowerPC part of the Mac app | `tools/build-osx-ppc.sh` | Linux |

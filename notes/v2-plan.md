@@ -120,8 +120,7 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 
 - VM tests of classic Mac OS need a ROM and system disks, which are not in any repo.
 - Real-hardware tests need the Macs switched on.
-- `books/*.txt` in this public repo look like full texts of copyrighted books. Left alone:
-  Matt's decision.
+- `books/` is no longer in the public repo: a local folder that git ignores.
 
 Animation: see [animation.md](animation.md). Its frame counts replace any smaller ones above.
 
