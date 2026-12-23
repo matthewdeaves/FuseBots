@@ -103,9 +103,7 @@ Every Mac runs the same game rules, written in plain C.
 and share what happened, with no server. FuseBots was made to put it to the test.
 
 Want to build it or look inside? Start with
-[docs/building.md](docs/building.md). The story so far is
-[on the blog](https://matthewdeaves.com/blog/2026-04-06-bombertalk-alpha/), from
-when the game was called BomberTalk.
+[docs/building.md](docs/building.md).
 
 The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
 [CC0](resources/sfx/CREDITS.md), and the lettering is
