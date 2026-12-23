@@ -32,7 +32,15 @@ on, sudden death fills the edges with walls.
 |---|---|---|
 | <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby" width="270"> | <img src="docs/images/apple-silicon-sudden-death.webp" alt="Walls closing in during sudden death" width="270"> | <img src="docs/images/apple-silicon-winner.webp" alt="The winner on the podium" width="270"> |
 
-<!-- MACHINES: pictures from the older Macs go here -->
+## Old Macs, same game
+
+| Mac SE, System 6 | Power Macs, Mac OS 9 and Mac OS X 10.4 |
+|---|---|
+| <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE" width="400"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9" width="400"> |
+| <img src="docs/images/mac-se-title.png" alt="The title screen on a Mac SE" width="400"> | <img src="docs/images/tiger-title.webp" alt="The title screen on Mac OS X Tiger" width="400"> |
+
+These four are from emulators. The game is played on the real machines too: a
+Mac SE, a Performa 6200 and a Performa 6400 spent a night in matches together.
 
 ## Which download?
 
