@@ -56,4 +56,4 @@ everywhere except around the crumble pieces.
 
 The 1-bit pictures are version 1 PICTs holding a BitMap, the form original
 QuickDraw on a Mac SE draws. `tests/test_art_resources.py` decodes the `.r`
-files and compares them with their sources; no real Mac has drawn them yet.
+files and compares them with their sources.

@@ -1,82 +1,38 @@
 ---
-description: Build the 68k OT target and launch it in the QemuMac Quadra 800 VM (Mac OS 7.6.1). Pass "2p" to launch two VMs with VLAN networking for multiplayer testing.
+description: Build the 68k version and start it in the QemuMac Quadra 800 VM (Mac OS 7.6.1).
 ---
 
-## User Input
+Build FuseBots for 68k, put it on QemuMac's shared disk and boot the emulated Quadra 800.
 
-```text
-$ARGUMENTS
-```
+It needs a [QemuMac](https://github.com/matthewdeaves/QemuMac) checkout with Mac OS already installed in
+the `68k_quadra_800` VM, and hfsutils (`hmount`, `hcopy`) on the path; the Retro68 toolchain's `bin`
+folder has them. Set `QEMUMAC_DIR` to the checkout; the default is `../QemuMac`. If the VM's disk image or
+the shared disk is missing, say so and stop: both are made inside QemuMac (see its README).
 
-## Goal
+1. Build. If it fails, show the end of `dist/68k/make.log` and stop.
 
-Build FuseBots for the 68k Open Transport target (matching the QEMU Quadra 800 VMs running Mac OS 7.6.1 with OT) and boot it in the emulator. The build produces a MacBinary `.bin` file which is copied onto the QemuMac shared disk(s) using `hcopy -m` to preserve resource forks.
+   ```bash
+   tools/build-classic.sh 68k
+   ```
 
-If the user passes `2p` as an argument, launch **two** VMs with VLAN networking (QEMU socket multicast) so they can discover each other via PeerTalk UDP broadcast and play a 2-player game.
+2. Copy it to the shared disk. No VM may have the disk open: writing to it then corrupts it.
+   If the check below finds one, ask the user to shut it down. `hcopy -m` keeps the resource fork.
 
-## Steps
+   ```bash
+   disk="${QEMUMAC_DIR:-../QemuMac}/shared/shared-disk.img"
+   lsof "$disk" && { echo "a VM has the shared disk open"; exit 1; }
+   hmount "$disk"
+   hdel :FuseBots 2>/dev/null
+   hcopy -m dist/68k/FuseBots.bin :FuseBots
+   humount
+   ```
 
-1. **Build the 68k OT target** using the local clog and peertalk checkouts:
+3. Start the VM in the background.
 
-```bash
-cd /home/matt/FuseBots
-rm -rf build-68k-ot
-mkdir -p build-68k-ot && cd build-68k-ot
-cmake .. \
-  -DCMAKE_TOOLCHAIN_FILE=/home/matt/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
-  -DPT_PLATFORM=OT \
-  -DPEERTALK_DIR=/home/matt/peertalk \
-  -DCLOG_DIR=/home/matt/clog
-make -j$(nproc)
-```
+   ```bash
+   cd "${QEMUMAC_DIR:-../QemuMac}" && ./run-mac.sh -c vms/68k_quadra_800/68k_quadra_800.conf
+   ```
 
-If the build fails, stop and report the errors. Do not proceed to launching the VM.
+4. Tell the user it is booting and that FuseBots is on the shared disk on the Mac's desktop.
 
-2. **Copy FuseBots onto the shared disk(s)** using hfsutils (preserves resource fork via MacBinary decode):
-
-```bash
-export PATH=/home/matt/Retro68-build/toolchain/bin:$PATH
-hmount /home/matt/QemuMac/shared/shared-disk.img
-hdel :FuseBots 2>/dev/null; true
-hcopy -m /home/matt/FuseBots/build-68k-ot/FuseBots.bin :
-humount
-```
-
-If **2p mode**, also copy to the second shared disk:
-
-```bash
-hmount /home/matt/QemuMac/shared/shared-disk-2.img
-hdel :FuseBots 2>/dev/null; true
-hcopy -m /home/matt/FuseBots/build-68k-ot/FuseBots.bin :
-humount
-```
-
-3. **Launch QEMU VM(s)**
-
-**Single player** (default) — launch one VM with user networking:
-
-```bash
-cd /home/matt/QemuMac
-./run-mac.sh -c vms/68k_quadra_800/68k_quadra_800.conf
-```
-
-**Two player** (argument contains `2p`) — launch both VMs with VLAN networking. Run both in the background:
-
-```bash
-cd /home/matt/QemuMac
-./run-mac.sh -c vms/68k_quadra_800/68k_quadra_800.conf -n vlan
-```
-
-```bash
-cd /home/matt/QemuMac
-./run-mac.sh -c vms/68k_quadra_800_2/68k_quadra_800_2.conf -n vlan
-```
-
-Run both QEMU commands in the background so the user can continue using the terminal.
-
-4. **Report** that the VM(s) are booting and remind the user:
-   - FuseBots is on the "untitled" shared disk on the Mac desktop
-   - Right-Ctrl + G releases mouse grab
-   - Left-Shift + Left-Cmd + Q/W for Quit/Close inside the VM
-   - If 2p mode: remind about static IP configuration in TCP/IP (OT) — VM1: `10.0.0.1`, VM2: `10.0.0.2`, subnet `255.255.255.0`
-   - If 2p mode: VLAN mode has no internet access — use single player mode if downloads are needed
+One VM only, so no network match: test those with `make -C tests check` (simulated machines) or real Macs.

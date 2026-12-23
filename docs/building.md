@@ -36,7 +36,7 @@ tools/static-analysis.sh
 
 ## Watching a game's log
 
-A debug build also sends its log over the network:
+A debug build made with `-DFUSEBOTS_NETLOG=ON` also sends its log over the network:
 
 ```bash
 socat -u UDP-RECV:7356,reuseaddr -
