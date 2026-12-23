@@ -164,7 +164,8 @@ static void LogPowers(void)
 }
 
 /* BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1": play one
- * match unattended with the bot brain at the controls, then quit. */
+ * match unattended with the bot brain at the controls, then quit. With
+ * "net=0" as well it stays off the network (net.c). */
 static int AutoValue(const char *env, const char *key, int fallback)
 {
     const char *p = strstr(env, key);
