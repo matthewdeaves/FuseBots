@@ -2512,13 +2512,26 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
 }
 
 /* The parts of a slot that differ: 0 for none. */
+/* The library's memcmp goes byte by byte on a 68000. */
+typedef unsigned short __attribute__((may_alias)) SlotWord;
+
+static int SameSlot(const HudSlot *a, const HudSlot *b)
+{
+    const SlotWord *p = (const SlotWord *)a, *q = (const SlotWord *)b;
+    short n = (short)(sizeof(*a) / sizeof(*p));
+
+    do {
+        if (*p++ != *q++) return 0;
+    } while (--n);
+    return 1;
+}
+
 static int SlotParts(const HudSlot *a, const HudSlot *b)
 {
     int parts = 0;
     short i;
 
-    /* nearly every slot of every frame */
-    if (memcmp(a, b, sizeof(*a)) == 0) return 0;
+    if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
     if (a->active != b->active) return PANEL_ALL;
     if (a->alive != b->alive || a->colour != b->colour
         || a->score != b->score || a->marks != b->marks
