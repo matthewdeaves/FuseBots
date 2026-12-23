@@ -36,7 +36,7 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.5.0
+        GIT_TAG        v1.5.1
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -58,7 +58,7 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        GIT_TAG        v1.14.0
+        GIT_TAG        v1.14.1
         GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(peertalk)
