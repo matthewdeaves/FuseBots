@@ -185,6 +185,16 @@ static int FlameFrame(int left)
            (ART_FLAME_DIE - ART_FLAME_BURN);
 }
 
+/* The Mac SE draws every new frame of every flame on the 68000, so there a
+ * flame has three: the burst, the fire and the smoke. */
+static int FlameFrameSE(int left)
+{
+    if (left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST)
+        return ART_FLAME_BURN - 1;
+    return left > (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE
+               ? ART_FLAME_BURN : ART_FLAME_DIE;
+}
+
 /* The same, worked out once: a big blast asks for dozens every frame. */
 static unsigned char gFlameFrame[FLAME_TICKS + 1];
 
@@ -200,7 +210,8 @@ void Anim_Init(int tier)
     int left;
 
     for (left = 1; left <= FLAME_TICKS; left++)
-        gFlameFrame[left] = (unsigned char)FlameFrame(left);
+        gFlameFrame[left] = (unsigned char)(tier == ANIM_TIER_SE
+                                ? FlameFrameSE(left) : FlameFrame(left));
     memset(&g, 0, sizeof(g));
     g.tier = (short)tier;
     g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
@@ -595,7 +606,8 @@ int Anim_CrumbleFrame(const Core *c, int col, int row)
 
 int Anim_PowerFrame(int col, int row)
 {
-    return MOD16(DIV16(g.loop, 8) + col * 2 + row, ART_POWER_FRAMES);
+    return MOD16(DIV16(g.loop, g.tier == ANIM_TIER_SE ? 16 : 8) +
+                 col * 2 + row, ART_POWER_FRAMES);
 }
 
 /* ---- Shake, HUD, banner ---- */

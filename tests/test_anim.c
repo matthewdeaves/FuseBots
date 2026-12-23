@@ -225,6 +225,18 @@ static void TestFlame(void)
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
         CHECK(f < ART_FLAME_FRAMES, "flame frame in range");
     }
+    /* the Mac SE: burst, fire, smoke, each drawn once */
+    Setup(ANIM_TIER_SE);
+    for (t = FLAME_TICKS, burn = 0, k = -1; t > 0; t--) {
+        f = Anim_FlameFrame(t);
+        CHECK(f >= 0 && f < ART_FLAME_FRAMES, "SE flame frame in range");
+        CHECK(f >= k, "SE flame never goes back a frame");
+        if (f != k) burn++;
+        k = f;
+    }
+    CHECK_EQ(burn, 3, "three pictures to a flame on the SE");
+    CHECK_EQ(Anim_FlameFrame(0), -1, "dead flame is not drawn on the SE");
+    Setup(ANIM_TIER_FULL);
     /* the same, counted down as round.c does it */
     for (k = 0; k < 8; k++) {
         c.flameT[3][3] = FLAME_TICKS;
