@@ -20,7 +20,8 @@
 #define LONG_STEP   10   /* a longer frame (a slow Mac) is walked in slices */
 #define SLICE_TICKS 4
 #define NUDGE       80   /* corner slide threshold, units */
-#define INTERP      4
+#define INTERP      6    /* ticks to make good an error in where one is shown */
+#define GUESS_TICKS 24
 
 static const short kSpeedTicks[SPEED_MAX + 1] = { 12, 10, 9, 8 };
 
@@ -957,7 +958,9 @@ void Round_Setup(void)
         a->sentX = -1;
         a->sentY = -1;
         a->sentFacing = 0;
-        a->movedAt = 0;
+        a->movedAt = a->turnedAt = 0;
+        a->walks = 0;
+        a->unheard = 0;
     }
     Bot_Reset();
 }
@@ -1108,11 +1111,46 @@ static void LongControl(int slot, short dt)
     }
 }
 
-/* Updates come further apart from or to a slow Mac. */
-static short PaceOf(int slot)
+/* Another machine's player walks on the way it was going, by the rules of
+ * its own machine, until the next news of it or for GUESS_TICKS. */
+static void WalkOn(Actor *a, short dt)
 {
-    return gC->myClass == 0 || Session_SlotSlow(slot) ? POS_SLOW_TICKS
-                                                      : INTERP;
+    static Actor ghost;         /* what Move needs, at the target */
+    short x = a->tx, y = a->ty;
+
+    if (!a->walks || a->unheard >= GUESS_TICKS) return;
+    a->unheard = (short)(a->unheard + dt);
+    ghost.x = x;
+    ghost.y = y;
+    ghost.speed = a->speed;
+    ghost.accum = a->accum;
+    Move(&ghost, a->facing == DIR_LEFT ? -1 : a->facing == DIR_RIGHT,
+         a->facing == DIR_UP ? -1 : a->facing == DIR_DOWN, dt);
+    a->accum = ghost.accum;
+    a->tx = ghost.x;
+    a->ty = ghost.y;
+    /* what is shown goes along: only the error is left to make good */
+    a->x = (short)(a->x + a->tx - x);
+    a->y = (short)(a->y + a->ty - y);
+}
+
+/* A player of another machine.  One shown too far ahead waits for the truth
+ * to catch up: a step back would look wrong. */
+static void Show(Actor *a, short dt, int playing)
+{
+    short x = a->x, y = a->y;
+    int apart;
+
+    if (playing) WalkOn(a, dt);
+    Interpolate(a, dt, INTERP);
+    if (!a->walks) return;
+    a->moving = 1;
+    apart = Apart(a->x, x) + Apart(a->y, y);
+    if (apart > UNIT / 2) return;
+    if (a->facing == DIR_LEFT ? a->x > x : a->facing == DIR_RIGHT && a->x < x)
+        a->x = x;
+    if (a->facing == DIR_UP ? a->y > y : a->facing == DIR_DOWN && a->y < y)
+        a->y = y;
 }
 
 static void ActorTick(int slot, short dt, int playing, int mine)
@@ -1128,7 +1166,7 @@ static void ActorTick(int slot, short dt, int playing, int mine)
         a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
     if (!a->alive) return;
     if (!mine) {
-        Interpolate(a, dt, PaceOf(slot));
+        Show(a, dt, playing);
         return;
     }
     if (sliced) LongControl(slot, dt);
