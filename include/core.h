@@ -55,16 +55,16 @@
 #define CLOSE_TICKS         30
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
-#define POS_SEND_TICKS      4
-#define POS_TURN_TICKS      4
+#define POS_SEND_TICKS      12
+#define POS_TURN_TICKS      2
 #define POS_BEAT_TICKS      30
 #define POS_WALKS           8       /* flag beside the facing */
 #define STAND_TICKS         3       /* this long on a spot is standing */
 /* A slow Mac pays milliseconds for every datagram, in or out, whatever its
  * size. To or from one, positions go this often, and only by way of the
  * referee: see Session_SendPositions. */
-#define POS_SLOW_TICKS      12
-#define POS_SLOW_TURN       12
+#define POS_SLOW_TICKS      24
+#define POS_SLOW_TURN       6
 #define POS_SLOW_WATCH      12      /* to one that only watches */
 /* Between machines of one match LOBBY only fills silences of MATCH_BEAT_TICKS
  * and tells of a new phase; this often it goes all the same. */

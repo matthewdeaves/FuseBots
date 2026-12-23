@@ -1559,7 +1559,7 @@ static void TestRelayFailover(void)
     counting = 0;
     CHECK_EQ((int)nMsg[3][1][MSG_POS], 0, "slow sends by the referee");
     CHECK_EQ((int)nMsg[1][3][MSG_POS], 0, "and is told by the referee");
-    CHECK(nMsg[1][2][MSG_POS] > 50, "fast to fast stays direct");
+    CHECK(nMsg[1][2][MSG_POS] > 30, "fast to fast stays direct");
     alive[0] = 0;
     period[0] = 1000000000;   /* and stops ticking */
     Stroll(900);
