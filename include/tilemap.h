@@ -17,6 +17,9 @@ short TileMap_GetSpawnRow(short idx);
 TileMap *TileMap_Get(void);
 
 int  Map_HasBlock(int mapId, int col, int row);  /* block at round start */
+/* A row of the map's text, for a look at all of it. */
+const char *Map_Row(int mapId, int row);
+#define MAP_CRATE '+'
 unsigned short Map_Crc(int mapId);
 const char *Map_Name(int mapId);
 int  Map_Theme(int mapId);

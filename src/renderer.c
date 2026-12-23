@@ -137,6 +137,7 @@ static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
 static HudState gHud;
+static int gOnBlack;       /* Mac SE: the text goes onto the black panel */
 
 /* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
  * Slot: PANEL_ALL, PANEL_TOP and a PANEL_COUNT for each number. */
@@ -1268,7 +1269,7 @@ static void DrawSprite(short which, short col, short row, short x, short y)
 void Renderer_MarkDirty(short col, short row)
 {
     if (!gReady || col < 0 || col >= gCols || row < 0 || row >= gRows) return;
-    gPlan->dirty[row][col] = 1;
+    gPlan->dirty[row] |= (TileBits)(1 << col);
 }
 
 static short TileColumn(const TileMap *map, short c, short r)
@@ -1311,7 +1312,7 @@ void Renderer_RebuildBackground(void)
             gTileArt[r][c] = (unsigned char)(col + 1);
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), INTO_BACKGROUND);
-            gPlan->dirty[r][c] = 1;
+            gPlan->dirty[r] |= (TileBits)(1 << c);
         }
     }
     if (!gGame.isMacSE) RestorePort(&save);
@@ -1488,7 +1489,8 @@ static void DrawPlanned(void)
 static void FinishSprites(void)
 {
     PortSave save;
-    short r, pos, start, len;
+    TileBits row;
+    short r, start, len;
 
     if (gPlanned) return;
     gPlanned = TRUE;
@@ -1497,8 +1499,9 @@ static void FinishSprites(void)
     Plan_Resolve(gPlan);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
     for (r = 0; r < gRows; r++) {
-        pos = 0;
-        while (Dirty_NextRun(gPlan->dirty[r], gCols, &pos, &start, &len)) {
+        row = gPlan->dirty[r];
+        while (row) {
+            Dirty_NextRun(&row, &start, &len);
             RestoreRun(r, start, len);
         }
     }
@@ -1936,8 +1939,7 @@ void Renderer_EndFrame(void)
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         block.row = 0;
-        while (Dirty_TakeBlock(gPlan->dirty[0], MAX_GRID_COLS, gRows, gCols,
-                               &block)) {
+        while (Dirty_TakeBlock(gPlan->dirty, gRows, &block)) {
             PresentField(&p, (short)(block.col * ts), (short)(block.row * ts),
                          (short)((block.col + block.width) * ts),
                          (short)((block.row + block.height) * ts));
@@ -2110,10 +2112,12 @@ static void TextInPort(short x, short y, const char *text, short size,
             return;
         }
         /* white with a black outline, readable over any picture */
-        TextAt((short)(x - 1), base, (ConstStr255Param)s);
-        TextAt((short)(x + 1), base, (ConstStr255Param)s);
-        TextAt(x, (short)(base - 1), (ConstStr255Param)s);
-        TextAt(x, (short)(base + 1), (ConstStr255Param)s);
+        if (!gOnBlack) {    /* on black it could not be seen */
+            TextAt((short)(x - 1), base, (ConstStr255Param)s);
+            TextAt((short)(x + 1), base, (ConstStr255Param)s);
+            TextAt(x, (short)(base - 1), (ConstStr255Param)s);
+            TextAt(x, (short)(base + 1), (ConstStr255Param)s);
+        }
         TextMode(srcBic);
         TextAt(x, base, (ConstStr255Param)s);
         TextMode(srcOr);
@@ -2508,13 +2512,26 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
 }
 
 /* The parts of a slot that differ: 0 for none. */
+/* The library's memcmp goes byte by byte on a 68000. */
+typedef unsigned short __attribute__((may_alias)) SlotWord;
+
+static int SameSlot(const HudSlot *a, const HudSlot *b)
+{
+    const SlotWord *p = (const SlotWord *)a, *q = (const SlotWord *)b;
+    short n = (short)(sizeof(*a) / sizeof(*p));
+
+    do {
+        if (*p++ != *q++) return 0;
+    } while (--n);
+    return 1;
+}
+
 static int SlotParts(const HudSlot *a, const HudSlot *b)
 {
     int parts = 0;
     short i;
 
-    /* nearly every slot of every frame */
-    if (memcmp(a, b, sizeof(*a)) == 0) return 0;
+    if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
     if (a->active != b->active) return PANEL_ALL;
     if (a->alive != b->alive || a->colour != b->colour
         || a->score != b->score || a->marks != b->marks
@@ -2560,6 +2577,7 @@ void Renderer_DrawHud(const HudState *hud)
     Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
+    gOnBlack = TRUE;
     if (part[0]) DrawHudHeader(&gHud, part[0], headerH);
     for (i = 0; i < MAX_PLAYERS; i++) {
         gHud.slot[i].name[sizeof(gHud.slot[i].name) - 1] = 0;
@@ -2569,6 +2587,7 @@ void Renderer_DrawHud(const HudState *hud)
     }
     for (i = 0; i <= MAX_PLAYERS; i++)
         gPanelDirty[i] = (unsigned char)(gPanelDirty[i] | part[i]);
+    gOnBlack = FALSE;
     RestorePort(&save);
     PROF_END(PROF_HUD);
 }

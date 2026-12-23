@@ -76,8 +76,15 @@ static struct {
     unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
-    unsigned short lit;             /* as in Core */
+    unsigned short lit, tileSeq;    /* as in Core */
+    short          power;           /* the power-ups' frame, before the tile */
 } g;
+
+/* Asked for every sprite in every frame: both sides fit 16 bits and are not
+ * negative, so these are one hardware divide each on a 68000 and not a call
+ * to the 32-bit routine. */
+#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
+#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
 
 /* ---- Easing ---- */
 
@@ -185,6 +192,16 @@ static int FlameFrame(int left)
            (ART_FLAME_DIE - ART_FLAME_BURN);
 }
 
+/* The Mac SE draws every new frame of every flame on the 68000, so there a
+ * flame has three: the burst, the fire and the smoke. */
+static int FlameFrameSE(int left)
+{
+    if (left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST)
+        return ART_FLAME_BURN - 1;
+    return left > (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE
+               ? ART_FLAME_BURN : ART_FLAME_DIE;
+}
+
 /* The same, worked out once: a big blast asks for dozens every frame. */
 static unsigned char gFlameFrame[FLAME_TICKS + 1];
 
@@ -200,7 +217,8 @@ void Anim_Init(int tier)
     int left;
 
     for (left = 1; left <= FLAME_TICKS; left++)
-        gFlameFrame[left] = (unsigned char)FlameFrame(left);
+        gFlameFrame[left] = (unsigned char)(tier == ANIM_TIER_SE
+                                ? FlameFrameSE(left) : FlameFrame(left));
     memset(&g, 0, sizeof(g));
     g.tier = (short)tier;
     g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
@@ -228,6 +246,7 @@ static void Snapshot(const Core *c)
     memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
     memcpy(g.taken, c->taken, sizeof(g.taken));
     g.lit = c->lit;
+    g.tileSeq = c->tileSeq;
     for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = BombCell(&c->bombs[i]);
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &c->a[i];
@@ -339,60 +358,72 @@ static void PickupGone(const Core *c, int cell, int x, int y)
     Spawn(ART_FX_PICKUP, x, y);
 }
 
-/* What the field itself has to say: smoke, chips and pick-ups.  True when a
- * blast is new.  No multiplies: this is 195 tiles on a 68000. */
-static int TrackTiles(const Core *c)
+/* Smoke where a flame was, never over a bomb.  True when a blast is new. */
+static int TrackFlames(const Core *c)
 {
-    const unsigned char *flame = &c->flameT[0][0];
-    const unsigned char *crumble = &c->crumbleT[0][0];
-    unsigned char *wasFlame = &g.flame[0][0];
-    unsigned char *wasCrumble = &g.crumble[0][0];
-    int col, row, x, y, cell = 0, blast = 0;
     unsigned short rows = (unsigned short)(c->lit | g.lit);
-    unsigned char took = memcmp(g.taken, c->taken, sizeof(g.taken)) != 0;
+    int col, row, blast = 0;
 
-    /* nothing lit now or last frame, and nothing picked up */
-    if (took) rows = 0xFFFF;
-    if (!rows) return 0;
     g.lit = c->lit;
-    for (row = 0, y = 0; row < MAP_ROWS; row++, y += UNIT, rows >>= 1) {
-        if (!(rows & 1)) {
-            cell += MAP_COLS;
-            flame += MAP_COLS;
-            crumble += MAP_COLS;
-            wasFlame += MAP_COLS;
-            wasCrumble += MAP_COLS;
-            continue;
-        }
-        for (col = 0, x = 0; col < MAP_COLS;
-             col++, x += UNIT, cell++, flame++, crumble++,
-             wasFlame++, wasCrumble++) {
-            unsigned char f = *flame;
-            unsigned char k = *crumble;
+    for (row = 0; row < MAP_ROWS && rows; row++, rows >>= 1) {
+        const unsigned char *flame = c->flameT[row];
+        unsigned char *was = g.flame[row];
 
-            /* nearly every tile: nothing there, now or before */
-            if (!(f | k | *wasFlame | *wasCrumble | took)) continue;
-            if (f > *wasFlame) blast = 1;
-            /* smoke where flame was, never over a bomb */
-            if (!f && *wasFlame && !c->bombGrid[row][col]) Spawn(ART_FX_SMOKE, x, y);
-            if (k > *wasCrumble) Spawn(ART_FX_CHIPS, x, y);
-            if (took && MASK_GET(c->taken, cell) && !MASK_GET(g.taken, cell))
-                PickupGone(c, cell, x, y);
-            *wasFlame = f;
-            *wasCrumble = k;
+        if (!(rows & 1)) continue;
+        for (col = 0; col < MAP_COLS; col++, flame++, was++) {
+            if (*flame == *was) continue;
+            if (*flame > *was) blast = 1;
+            if (!*flame && !c->bombGrid[row][col])
+                Spawn(ART_FX_SMOKE, col * UNIT, row * UNIT);
+            *was = *flame;
         }
     }
-    memcpy(g.taken, c->taken, sizeof(g.taken));
     return blast;
 }
 
-static void TrackField(const Core *c)
+/* Chips fly from a block as it starts to crumble, which is as its tile turns
+ * to floor: nothing to look for until a tile changes. */
+static void TrackBlocks(const Core *c)
 {
-    int i, blast = TrackTiles(c);
+    unsigned short rows = c->lit;
+    int col, row;
+
+    if (c->tileSeq == g.tileSeq) return;
+    g.tileSeq = c->tileSeq;
+    for (row = 0; row < MAP_ROWS && rows; row++, rows >>= 1) {
+        const unsigned char *left = c->crumbleT[row];
+        unsigned char *was = g.crumble[row];
+
+        if (!(rows & 1)) continue;
+        for (col = 0; col < MAP_COLS; col++, left++, was++) {
+            if (*left > *was) Spawn(ART_FX_CHIPS, col * UNIT, row * UNIT);
+            *was = *left;
+        }
+    }
+}
+
+static void TrackPickups(const Core *c)
+{
+    int i, bit, cell;
+
+    for (i = 0; i < MASK_BYTES; i++) {
+        unsigned char gone = (unsigned char)(c->taken[i] & ~g.taken[i]);
+
+        g.taken[i] = c->taken[i];
+        for (bit = 0; gone; bit++, gone >>= 1) {
+            if (!(gone & 1)) continue;
+            cell = i * 8 + bit;
+            PickupGone(c, cell, cell % MAP_COLS * UNIT, cell / MAP_COLS * UNIT);
+        }
+    }
+}
+
+static void TrackBombs(const Core *c)
+{
+    int i;
 
     for (i = 0; i < MAX_BOMBS; i++) {
-        const CBomb *b = &c->bombs[i];
-        unsigned char at = BombCell(b);
+        unsigned char at = BombCell(&c->bombs[i]);
 
         if (at == g.bomb[i]) continue;
         if (at) {               /* put down here, or kicked away from there */
@@ -402,7 +433,16 @@ static void TrackField(const Core *c)
         }
         g.bomb[i] = at;
     }
-    if (blast && g.tier != ANIM_TIER_SE) g.shakeT = 0;
+}
+
+static void TrackField(const Core *c)
+{
+    TrackBlocks(c);
+    TrackPickups(c);
+    /* smoke, dust and shaking: the SE shows none of them */
+    if (g.tier == ANIM_TIER_SE) return;
+    if (TrackFlames(c)) g.shakeT = 0;
+    TrackBombs(c);
 }
 
 /* The same moment screen_game.c swaps the field for the card. */
@@ -421,6 +461,8 @@ static void Clocks(short dt)
         long loop = (long)g.loop + dt;
         g.loop = (short)(loop < LOOP ? loop : loop % LOOP);
     }
+    g.power = (short)MOD16(g.loop >> (g.tier == ANIM_TIER_SE ? 4 : 3),
+                           ART_POWER_FRAMES);
     g.confetti = (unsigned short)(g.confetti + dt);
     Advance(&g.openT, dt);
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
@@ -492,12 +534,6 @@ void Anim_Tick(const Core *c, short dt)
 
 /* ---- Frames ---- */
 
-/* Asked for every sprite in every frame: both sides fit 16 bits and are not
- * negative, so these are one hardware divide each on a 68000 and not a call
- * to the 32-bit routine. */
-#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
-#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
-
 static int Idle(int slot, int still)
 {
     static const unsigned char kIdle[8] = { 0, 0, 1, 1, 0, 0, 2, 3 };
@@ -552,7 +588,8 @@ int Anim_ShieldFrame(const Core *c, int slot)
     if (a->shields <= a->broken) return -1;
     /* players side by side glint out of step */
     return ART_SHIELD_LOOP +
-           (g.loop / SHIELD_STEP + slot * 2) % ART_SHIELD_LOOP_FRAMES;
+           MOD16(DIV16(g.loop, SHIELD_STEP) + slot * 2,
+                 ART_SHIELD_LOOP_FRAMES);
 }
 
 int Anim_Blink(const Core *c, int slot)
@@ -560,7 +597,7 @@ int Anim_Blink(const Core *c, int slot)
     const Actor *a = &c->a[slot];
 
     return a->alive && a->safeT > 0 && !g.p[slot].rest &&
-           (((a->safeT - 1) / BLINK_TICKS) & 1);
+           (DIV16(a->safeT - 1, BLINK_TICKS) & 1);
 }
 
 int Anim_BombFrame(const CBomb *b)
@@ -595,7 +632,7 @@ int Anim_CrumbleFrame(const Core *c, int col, int row)
 
 int Anim_PowerFrame(int col, int row)
 {
-    return MOD16(DIV16(g.loop, 8) + col * 2 + row, ART_POWER_FRAMES);
+    return MOD16(g.power + col * 2 + row, ART_POWER_FRAMES);
 }
 
 /* ---- Shake, HUD, banner ---- */

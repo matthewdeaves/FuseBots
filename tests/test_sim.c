@@ -14,6 +14,7 @@
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
  */
 #include "core.h"
+#include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
 #include <stdlib.h>
@@ -1060,6 +1061,38 @@ static void TestDiscoveryRetry(void)
     gC = was;
 }
 
+static void Lobby(unsigned long from, unsigned long you)
+{
+    unsigned char m[16];
+
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = 1;
+    NetWire_PutU32(m + 10, you);
+    Session_Message(from, MSG_LOBBY, m, sizeof(m), 200);
+}
+
+/* A machine that has its own address wrong goes by the one others see, and
+ * does not waver when two of them see different ones. */
+static void TestOwnAddress(void)
+{
+    static Core c;
+    Core *was = gC;
+
+    gC = &c;
+    Session_Init(0x0A000002UL, "n", 1, 1);
+    Session_EnterLobby();
+    Session_PeerUp(0x0B000003UL, "a", 200);
+    Session_PeerUp(0x0B000004UL, "b", 200);
+    Lobby(0x0B000003UL, 0x0B000009UL);
+    CHECK(gC->myIp == 0x0B000009UL, "takes the address others see");
+    Lobby(0x0B000004UL, 0x0C000009UL);
+    CHECK(gC->myIp == 0x0B000009UL, "keeps it while one of them uses it");
+    Lobby(0x0B000003UL, 0x0B000004UL);
+    CHECK(gC->myIp == 0x0B000009UL, "never another machine's");
+    gC = was;
+}
+
 /* m1 has all but given m2 up (its LOBBYs were lost) when m0's START comes:
  * the five seconds must start again, or the live referee is dropped at once. */
 static void TestQuietAtStart(void)
@@ -1401,6 +1434,7 @@ static void Stroll(long ticks)
         for (i = 0; i < nm; i++) {
             Use(i);
             memset(gC->bombs, 0, sizeof(gC->bombs));
+            gC->liveOk = 0;
         }
         Frames(t_now + 1, dir);
     }
@@ -1426,6 +1460,46 @@ static void TestTraffic(void)
     Traffic(1, 0, "fast to referee", 3600);
     CHECK(in <= 8.0, "few datagrams into a slow Mac");
     CHECK(out <= 4.0, "few datagrams out of a slow Mac");
+    nq = 0;
+}
+
+/* A slow Mac that turns up during a round and only watches it. */
+static void TestTrafficWatching(void)
+{
+    double in, out;
+    int i;
+
+    StartRound(3, 1);
+    alive[3] = 1;
+    offset[3] = 0;
+    period[3] = 22;
+    nm = 4;
+    Use(3);
+    Session_Init(Ip(3), "n", 0, 99UL);
+    for (i = 0; i < 3; i++) Connect(i, 3);
+    Use(3);
+    Session_EnterLobby();
+    gC->ready = 1;
+    Session_Changed();
+    Stroll(600);
+    CHECK(cores[3].watching, "watches");
+    memset(nMsg, 0, sizeof(nMsg));
+    memset(nByte, 0, sizeof(nByte));
+    counting = 1;
+    Stroll(3000);
+    counting = 0;
+    in = Traffic(0, 3, "referee to watcher", 3000) +
+         Traffic(1, 3, "fast to watcher", 3000) +
+         Traffic(2, 3, "slow to watcher", 3000);
+    out = Traffic(3, 0, "watcher to referee", 3000) +
+          Traffic(3, 1, "watcher to fast", 3000) +
+          Traffic(3, 2, "watcher to slow", 3000);
+    CHECK(in <= 9.0, "few datagrams into a slow watcher");
+    CHECK(out <= 2.5, "few datagrams out of a slow watcher");
+    for (i = 0; i < 3; i++) {
+        CHECK_EQ(cores[i].phase, PHASE_PLAY, "the round goes on");
+    }
+    CHECK(cores[3].watching, "still watching");
     nq = 0;
 }
 
@@ -1485,7 +1559,7 @@ static void TestRelayFailover(void)
     counting = 0;
     CHECK_EQ((int)nMsg[3][1][MSG_POS], 0, "slow sends by the referee");
     CHECK_EQ((int)nMsg[1][3][MSG_POS], 0, "and is told by the referee");
-    CHECK(nMsg[1][2][MSG_POS] > 50, "fast to fast stays direct");
+    CHECK(nMsg[1][2][MSG_POS] > 30, "fast to fast stays direct");
     alive[0] = 0;
     period[0] = 1000000000;   /* and stops ticking */
     Stroll(900);
@@ -1533,6 +1607,7 @@ int main(void)
     slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
     longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
     TestDiscoveryRetry();
+    TestOwnAddress();
     TestQuietAtStart();
     TestIdenticalSync();
     TestLobbySeats();
@@ -1540,6 +1615,7 @@ int main(void)
     TestSlowMachine();
     printf("test_sim\n");
     TestTraffic();
+    TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
     TestRelayFailover();

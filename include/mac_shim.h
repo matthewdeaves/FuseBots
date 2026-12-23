@@ -15,8 +15,7 @@
  * None of these need the Toolbox to *behave* — they are plain structs plus a
  * handful of functions that draw into the SDL work surface (implemented in
  * mac_shim.c using an embedded bitmap font). This keeps screen_*.c byte-for-
- * byte identical across all backends (the R4 decision in
- * specs/011-macosx-sdl2/research.md).
+ * byte identical across all backends.
  *
  * Included ONLY when BT_POSIX is defined (see game.h). This header is Toolbox-
  * free and SDL-free so it is safe to pull into every shared-core translation

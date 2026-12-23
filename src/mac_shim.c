@@ -11,8 +11,7 @@
  * colour (matching QuickDraw's default srcOr text mode).
  *
  * This lets screen_menu.c / screen_lobby.c / screen_loading.c stay byte-for-
- * byte identical across the classic, Carbon, and SDL backends (R4 in
- * specs/011-macosx-sdl2/research.md). POSIX/SDL2 build only.
+ * byte identical across the classic, Carbon, and SDL backends. POSIX/SDL2 build only.
  */
 #include "mac_shim.h"
 #include "sdl_backend.h"

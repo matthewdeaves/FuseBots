@@ -23,7 +23,7 @@ static int Tiles(const FramePlan *p, short l, short t, short r, short b,
 /* A sprite's span is needed several times a frame, and a 68000 divides
  * slowly: the tile of each field pixel is looked up instead. */
 #define PIXELS      1024    /* wider than any field */
-#define BUCKETS     128     /* for finding last frame's sprites */
+#define BUCKETS     64      /* for finding last frame's sprites */
 
 static unsigned char gTileOf[PIXELS];
 static short gTileFor = 0;          /* the tile size gTileOf is for */
@@ -42,19 +42,26 @@ static void FillTileOf(short tile)
     gTileFor = tile;
 }
 
+/* kUpTo[c]: columns 0 to c - 1. A 68000 shifts a bit at a time. */
+static const TileBits kUpTo[GRID_COLS + 1] = {
+    0x0000, 0x0001, 0x0003, 0x0007, 0x000F, 0x001F, 0x003F, 0x007F,
+    0x00FF, 0x01FF, 0x03FF, 0x07FF, 0x0FFF, 0x1FFF, 0x3FFF, 0x7FFF
+};
+
+#define Columns(c0, c1) ((TileBits)(kUpTo[(c1) + 1] ^ kUpTo[c0]))
+
 /* The same for a sprite that hangs over an edge, or is outside. */
 static void SpanCut(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
 {
     Span f;
 
-    if (!Tiles(p, q->x, q->y, (short)(q->x + q->w), (short)(q->y + q->h), &f)) {
-        f.c0 = f.r0 = 1;
-        f.c1 = f.r1 = 0;
-    }
-    s->c0 = (unsigned char)f.c0;
+    s->cols = 0;
+    s->r0 = s->rows = 0;
+    if (!Tiles(p, q->x, q->y, (short)(q->x + q->w), (short)(q->y + q->h), &f))
+        return;
+    s->cols = Columns(f.c0, f.c1);
     s->r0 = (unsigned char)f.r0;
-    s->c1 = (unsigned char)f.c1;
-    s->r1 = (unsigned char)f.r1;
+    s->rows = (unsigned char)(f.r1 - f.r0 + 1);
 }
 
 static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
@@ -66,46 +73,42 @@ static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
         SpanCut(p, q, s);
         return;
     }
-    s->c0 = gTileOf[l];             /* nearly all of them */
+    s->cols = Columns(gTileOf[l], gTileOf[r - 1]);  /* nearly all of them */
     s->r0 = gTileOf[t];
-    s->c1 = gTileOf[r - 1];
-    s->r1 = gTileOf[b - 1];
+    s->rows = (unsigned char)(gTileOf[b - 1] - s->r0 + 1);
 }
 
 /* TRUE when that makes a tile dirty that was not. */
 static int MarkSpan(FramePlan *p, const PlanSpan *s)
 {
-    unsigned char *row = p->dirty[s->r0];
-    short c, r, fresh = 0;
+    TileBits *row = p->dirty + s->r0;
+    TileBits cols = s->cols, fresh = 0;
+    short r;
 
-    for (r = s->r0; r <= s->r1; r++) {
-        for (c = s->c0; c <= s->c1; c++) {
-            if (!row[c]) {
-                row[c] = 1;
-                fresh = 1;
-            }
-        }
-        row += MAX_GRID_COLS;
+    for (r = s->rows; r > 0; r--, row++) {
+        fresh |= (TileBits)(cols & ~*row);
+        *row |= cols;
     }
-    return fresh;
+    return fresh != 0;
 }
 
 static int SpanDirty(const FramePlan *p, const PlanSpan *s)
 {
-    const unsigned char *row = p->dirty[s->r0];
-    short c, r;
+    const TileBits *row = p->dirty + s->r0;
+    TileBits cols = s->cols;
+    short r;
 
-    for (r = s->r0; r <= s->r1; r++) {
-        for (c = s->c0; c <= s->c1; c++)
-            if (row[c]) return 1;
-        row += MAX_GRID_COLS;
+    for (r = s->rows; r > 0; r--) {
+        if (*row++ & cols) return 1;
     }
     return 0;
 }
 
 void Plan_Reset(FramePlan *p)
 {
-    memset(p->dirty, 1, sizeof(p->dirty));
+    short r;
+
+    for (r = 0; r < MAX_GRID_ROWS; r++) p->dirty[r] = kUpTo[p->cols];
     memset(p->over, 0, sizeof(p->over));
     p->count = 0;
     p->prevCount = 0;
@@ -116,11 +119,15 @@ void Plan_Reset(FramePlan *p)
 void Plan_MarkArea(FramePlan *p, short l, short t, short r, short b)
 {
     Span s;
-    short c, row;
+    TileBits cols;
+    short row;
 
     if (!Tiles(p, l, t, r, b, &s)) return;
-    for (row = s.r0; row <= s.r1; row++)
-        for (c = s.c0; c <= s.c1; c++) p->dirty[row][c] = p->over[row][c] = 1;
+    cols = Columns(s.c0, s.c1);
+    for (row = s.r0; row <= s.r1; row++) {
+        p->dirty[row] |= cols;
+        p->over[row] |= cols;
+    }
 }
 
 void Plan_Cover(FramePlan *p)
@@ -133,26 +140,16 @@ void Plan_Cover(FramePlan *p)
 
 void Plan_Begin(FramePlan *p)
 {
-    unsigned char *dirty = p->dirty[0], *over = p->over[0];
-    short c, r, cols = p->cols;
+    short r;
 
-    /* only Cover() sets `over`, inside cols and rows, and most of it is
-     * clear: walking pointers costs a fraction of indexing both arrays */
-    for (r = p->rows; r > 0; r--) {
-        for (c = 0; c < cols; c++) {
-            if (over[c]) {
-                dirty[c] = 1;
-                over[c] = 0;
-            }
-        }
-        dirty += MAX_GRID_COLS;
-        over += MAX_GRID_COLS;
+    for (r = 0; r < p->rows; r++) {
+        p->dirty[r] |= p->over[r];
+        p->over[r] = 0;
     }
     p->count = 0;
     p->next = p->list[p->now];
-    p->nextSpan = p->span[p->now];
     if (p->tile != gTileFor && p->tile > 0) FillTileOf(p->tile);
-    p->wide = p->tile > 0 ? (short)(cols * p->tile) : 0;
+    p->wide = p->tile > 0 ? (short)(p->cols * p->tile) : 0;
     if (p->wide > PIXELS) p->wide = 0;  /* past the table: the slow way */
     p->high = p->tile > 0 ? (short)(p->rows * p->tile) : 0;
     if (p->high > PIXELS) p->high = 0;
@@ -161,12 +158,28 @@ void Plan_Begin(FramePlan *p)
 void Plan_Added(FramePlan *p)
 {
     if (p->count >= PLAN_SPRITES - 1) return;
-    SpanOf(p, p->next, p->nextSpan);
     p->next++;
-    p->nextSpan++;
     p->count++;
 }
 
+/* Asked for every sprite in every frame. */
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias, aligned(2))) Four;
+
+static int Same(const PlanSprite *a, const PlanSprite *b)
+{
+    const Four *p = (const Four *)a, *q = (const Four *)b;
+
+    return p[0] == q[0] && p[1] == q[1] && a->row == b->row;
+}
+
+/* Of the same size there too. */
+static int SamePlace(const PlanSprite *a, const PlanSprite *b)
+{
+    return *(const Four *)a == *(const Four *)b && a->w == b->w
+        && a->h == b->h;
+}
+#else
 static int Same(const PlanSprite *a, const PlanSprite *b)
 {
     return a->x == b->x && a->y == b->y && a->col == b->col
@@ -174,10 +187,20 @@ static int Same(const PlanSprite *a, const PlanSprite *b)
         && a->w == b->w && a->h == b->h;
 }
 
+static int SamePlace(const PlanSprite *a, const PlanSprite *b)
+{
+    return a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h;
+}
+#endif
+
+/* Most stand on a tile, 24 or 32 pixels apart: the low bits say little. */
 static short Bucket(const PlanSprite *q)
 {
-    return (short)((q->x ^ (q->y << 2) ^ (q->col << 4) ^ q->which)
-                   & (BUCKETS - 1));
+    unsigned short n = (unsigned short)q->y;
+
+    n = (unsigned short)(n + (n << 2) + (unsigned short)q->x);
+    n = (unsigned short)((n >> 3) + q->which + q->col);
+    return (short)(n & (BUCKETS - 1));
 }
 
 static short gHead[BUCKETS], gChain[PLAN_SPRITES];
@@ -210,37 +233,51 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
 
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
- * after the last one paired. Those passed over are gone. Most often that is
- * the very next one; only when it is not are last frame's chained, so that
- * none is searched for in vain. */
+ * after the last one paired. Those passed over are gone. One that shows
+ * another picture in the same place takes the very next. Only when neither
+ * is so are last frame's chained, so that none is searched for in vain. */
 static void Pair(FramePlan *p)
 {
     const PlanSprite *q = p->list[p->now];
-    const PlanSprite *prev = p->list[p->now ^ 1];
-    const PlanSpan *was = p->span[p->now ^ 1], *is = p->span[p->now];
+    const PlanSprite *prev = p->list[p->now ^ 1], *like = prev;
+    const PlanSpan *was = p->span[p->now ^ 1];
+    PlanSpan *is = p->span[p->now];
     unsigned char *draw = p->draw;
     short left, k, next = 0;        /* first of last frame's not yet paired */
     short prevCount = p->prevCount, chained = 0;
 
     for (left = p->count; left > 0; left--, q++, is++) {
-        if (next < prevCount && Same(q, &prev[next])) {
+        if (next < prevCount && Same(q, like)) {
             next++;
+            like++;
+            *is = *was++;           /* in the same place: the same tiles */
             *draw++ = 0;
+            continue;
+        }
+        if (next < prevCount && SamePlace(q, like)) {
+            next++;                 /* the next picture of what was there */
+            like++;
+            *is = *was++;
+            MarkSpan(p, is);
+            *draw++ = 1;
             continue;
         }
         if (!chained) Chain(prev, next, prevCount);
         chained = 1;
         k = Find(prev, q, next);
         if (k >= 0) {
-            while (next < k) MarkSpan(p, &was[next++]);         /* gone */
+            for (; next < k; next++) MarkSpan(p, was++);        /* gone */
             next++;
+            like = prev + next;
+            *is = *was++;
             *draw++ = 0;
         } else {
+            SpanOf(p, q, is);
             MarkSpan(p, is);                                    /* new */
             *draw++ = 1;
         }
     }
-    while (next < prevCount) MarkSpan(p, &was[next++]);
+    for (; next < prevCount; next++) MarkSpan(p, was++);
 }
 
 void Plan_Resolve(FramePlan *p)
@@ -272,7 +309,7 @@ const PlanSprite *Plan_Sprites(const FramePlan *p)
 
 void Plan_End(FramePlan *p)
 {
-    memset(p->dirty, 0, (size_t)(p->rows * MAX_GRID_COLS));
+    memset(p->dirty, 0, sizeof(p->dirty));
     p->prevCount = p->count;
     p->count = 0;
     p->now ^= 1;

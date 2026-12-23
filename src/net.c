@@ -108,7 +108,10 @@ void Net_Init(const char *playerName)
     PT_Status status;
     int type;
 
-    status = PT_Init(&gPTCtx, playerName);
+    if (App_Autoplay() != NULL && strstr(App_Autoplay(), "net=0") != NULL)
+        status = PT_ERR_INIT;   /* an unattended run kept to itself */
+    else
+        status = PT_Init(&gPTCtx, playerName);
     if (status != PT_OK) {
         /* no network: the game still plays against bots */
         CLOG_ERR("PT_Init failed: %d", (int)status);

@@ -263,7 +263,9 @@ void Input_Poll(void)
     SDL_zero(newKeys);
     SDL_zero(padKeys);
 
-    SDL_PumpEvents();
+    /* No SDL_PumpEvents here: the main loop has just emptied the queue. Keys
+     * pumped now would count before Input_HandleEvent could see that they
+     * belong to a shortcut (Cmd-Return pressed Play). */
     if (!gFocused) return;
     state = SDL_GetKeyboardState(NULL);
 

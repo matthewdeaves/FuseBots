@@ -6,7 +6,7 @@
  * the Toolbox to *behave* -- they are plain structs. This header supplies
  * equivalents so the pure logic compiles and runs under native gcc for unit
  * tests. It is included ONLY when BT_HOST_TEST is defined; the Mac builds use
- * the real Toolbox headers. See notes/deepening-and-testability.md.
+ * the real Toolbox headers.
  */
 #ifndef HOST_MAC_TYPES_H
 #define HOST_MAC_TYPES_H

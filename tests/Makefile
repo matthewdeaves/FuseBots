@@ -11,8 +11,6 @@
 # test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
 # Python, so its tests are too. They skip when python3 or Pillow is
 # missing rather than failing the suite.
-#
-# See notes/deepening-and-testability.md.
 
 CC     ?= cc
 CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
@@ -43,6 +41,10 @@ test_powerups: test_powerups.c $(RULES) ../include/core.h
 # Long run of the simulator (not part of check).
 soak: test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 ./test_sim
+
+# How late each machine shows the others' players (not in check).
+lag: lag.c test_sim.c $(RULES) ../include/core.h
+	$(CC) $(CFLAGS) -O2 -o $@ lag.c $(RULES)
 
 # How rounds between bots go, per level, map and player count (not in check).
 balance: balance_sim
@@ -90,6 +92,6 @@ check: $(BINS)
 	fi
 
 clean:
-	rm -f $(BINS) balance_sim
+	rm -f $(BINS) balance_sim lag
 
 .PHONY: all check soak balance clean

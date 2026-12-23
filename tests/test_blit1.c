@@ -209,61 +209,57 @@ static void TestIris(void)
 
 static void TestRuns(void)
 {
-    unsigned char row[31];
-    int n, i;
+    long v;
 
-    srand(2);
-    for (n = 0; n < 2000; n++) {
-        unsigned char seen[31];
-        short pos = 0, start, len, last = -2;
-        int cols = 1 + rand() % 31;
+    for (v = 1; v < 0x10000L; v++) {        /* every row there can be */
+        TileBits row = (TileBits)v, seen = 0;
+        short start, len, last = -2;
 
-        for (i = 0; i < 31; i++) row[i] = (unsigned char)(rand() & 1);
-        memset(seen, 0, sizeof(seen));
-        while (Dirty_NextRun(row, (short)cols, &pos, &start, &len)) {
-            CHECK(len > 0 && start > last + 1 && start + len <= cols);
-            for (i = start; i < start + len; i++) seen[i] = 1;
+        while (row) {
+            Dirty_NextRun(&row, &start, &len);
+            CHECK(len > 0 && start > last + 1 && start + len <= 16);
+            seen |= (TileBits)(((1L << len) - 1) << start);
             last = (short)(start + len - 1);
         }
-        for (i = 0; i < cols; i++) CHECK(seen[i] == row[i]);
+        CHECK(seen == (TileBits)v);
     }
 }
 
 /* Every set cell is taken exactly once, and a solid patch is one block. */
 static void TestBlocks(void)
 {
-    unsigned char grid[25][31], was[25][31];
+    TileBits grid[25], was[25];
     int n, i, j, left;
 
     srand(3);
     for (n = 0; n < 2000; n++) {
         DirtyBlock b;
-        int rows = 1 + rand() % 25, cols = 1 + rand() % 31;
+        int rows = 1 + rand() % 25, cols = 1 + rand() % 16;
         int solid = 1 + rand() % 4;
 
-        for (i = 0; i < 25; i++)
-            for (j = 0; j < 31; j++)
-                grid[i][j] = (unsigned char)(rand() % solid == 0);
+        for (i = 0; i < 25; i++) {
+            grid[i] = 0;
+            for (j = 0; j < cols; j++)
+                if (rand() % solid == 0) grid[i] |= (TileBits)(1 << j);
+        }
         memcpy(was, grid, sizeof(was));
         b.row = 0;
         left = 0;
-        while (Dirty_TakeBlock(grid[0], 31, (short)rows, (short)cols, &b)) {
+        while (Dirty_TakeBlock(grid, (short)rows, &b)) {
+            TileBits run = (TileBits)(((1L << b.width) - 1) << b.col);
+
             left++;
             CHECK(b.width > 0 && b.height > 0);
             CHECK(b.row + b.height <= rows && b.col + b.width <= cols);
             for (i = b.row; i < b.row + b.height; i++) {
-                for (j = b.col; j < b.col + b.width; j++) {
-                    CHECK(was[i][j] == 1);
-                    was[i][j] = 2;
-                }
+                CHECK((was[i] & run) == run);
+                was[i] = (TileBits)(was[i] & ~run);
             }
         }
         if (solid == 1) CHECK(left == 1);
         for (i = 0; i < 25; i++) {
-            for (j = 0; j < 31; j++) {
-                if (i < rows && j < cols) CHECK(was[i][j] != 1);
-                else CHECK(grid[i][j] == was[i][j]);
-            }
+            if (i < rows) CHECK(was[i] == 0 && grid[i] == 0);
+            else CHECK(grid[i] == was[i]);
         }
     }
 }

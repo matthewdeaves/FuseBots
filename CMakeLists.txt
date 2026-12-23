@@ -116,6 +116,11 @@ elseif(FUSEBOTS_PROFILE)
     list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
 endif()
 
+# The rules run many times a frame: on a 68000 -O3 takes a further tenth off
+# them for 13K of code. session.c would double in size and gains nothing.
+set_source_files_properties(src/round.c src/bot.c src/raycast.c
+    PROPERTIES COMPILE_OPTIONS "-O3")
+
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
 # serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.

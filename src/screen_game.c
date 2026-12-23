@@ -246,6 +246,22 @@ static void ListFloor(void)
     memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
 }
 
+/* The same when only power-ups have gone: nothing can join the list. */
+static void ThinFloor(void)
+{
+    const FloorCell *f = gFloor;
+    FloorCell *to = gFloor;
+    short n;
+
+    for (n = gFloorCount; n > 0; n--, f++) {
+        *to = *f;
+        to->power = (unsigned char)Round_Powerup(f->c, f->r);
+        if (to->power != PW_NONE || gC->crumbleT[f->r][f->c]) to++;
+    }
+    gFloorCount = (short)(to - gFloor);
+    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+}
+
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
@@ -260,9 +276,10 @@ static void SyncField(void)
     /* the renderer finds the tiles that changed and marks them itself */
     if (tiles || gFull) Renderer_RequestRebuildBackground();
     if (tiles || gFull || gFloorKey.seed != gC->seed
-        || gFloorKey.round != (long)gC->round
-        || memcmp(gFloorKey.taken, gC->taken, sizeof(gC->taken)) != 0)
+        || gFloorKey.round != (long)gC->round)
         ListFloor();
+    else if (memcmp(gFloorKey.taken, gC->taken, sizeof(gC->taken)) != 0)
+        ThinFloor();
 }
 
 static void MarkAll(void)

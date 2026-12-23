@@ -5,8 +5,7 @@
  * collision, bombs, movement, win condition) reasons about. Keeping them free
  * of any Mac Toolbox dependency lets those core units compile and be unit
  * tested on the host with native gcc, not just cross-compiled for a Mac.
- * game.h includes this; nothing here needs game.h. See
- * notes/deepening-and-testability.md.
+ * game.h includes this; nothing here needs game.h.
  */
 #ifndef COREDEFS_H
 #define COREDEFS_H
@@ -16,6 +15,9 @@
 #define GRID_ROWS       13
 #define MAX_GRID_COLS   31
 #define MAX_GRID_ROWS   25
+
+/* A row of the map as bits: bit c is column c. GRID_COLS must fit. */
+typedef unsigned short TileBits;
 
 /* Tile size is set at runtime based on screen dimensions:
  * 32x32 for 640x480+ (color Macs), 24x24 for 512x342 (Mac SE).

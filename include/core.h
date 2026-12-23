@@ -53,15 +53,25 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
-#define POS_SEND_TICKS      4
+/* Positions, and which way a player walks: news of a turn, a start or a stop
+ * goes soon, of a straight walk less often (Round: WalkOn). */
+#define POS_SEND_TICKS      12
+#define POS_TURN_TICKS      2
 #define POS_BEAT_TICKS      30
+#define POS_WALKS           8       /* flag beside the facing */
+#define STAND_TICKS         3       /* this long on a spot is standing */
 /* A slow Mac pays milliseconds for every datagram, in or out, whatever its
  * size. To or from one, positions go this often, and only by way of the
  * referee: see Session_SendPositions. */
-#define POS_SLOW_TICKS      12
+#define POS_SLOW_TICKS      24
+#define POS_SLOW_TURN       6
+#define POS_SLOW_WATCH      12      /* to one that only watches */
 /* Between machines of one match LOBBY only fills silences of MATCH_BEAT_TICKS
  * and tells of a new phase; this often it goes all the same. */
 #define MATE_LOBBY_TICKS    180
+/* To or from a slow Mac when one of the two does not play: nobody counts on
+ * hearing it, and LOBBY_FORGET_TICKS is far off. */
+#define IDLE_LOBBY_TICKS    90
 #define SYNC_TICKS          120
 #define CLAIM_RETRY_TICKS   60
 #define KICK_RETRY_TICKS    20
@@ -121,6 +131,7 @@ typedef struct {
     unsigned long ip;
     long          lastHeard;
     long          lobbyAt;       /* last LOBBY, 0 = none yet */
+    unsigned long seesMe;        /* the address it knows me by, 0 = not told */
     long          sentAt, lobbySentAt, posAt;  /* to it: anything, LOBBY, POS */
     unsigned char toldPhase;     /* the phase my last LOBBY to it said */
     unsigned char used, version, ready, colour, nlocal, cls, phase;
@@ -152,7 +163,12 @@ typedef struct {
     long          kickAt;       /* last kick asked for */
     short         sentX, sentY;
     unsigned char sentFacing;
-    long          movedAt;      /* when what is sent of it last changed */
+    long          movedAt;      /* when it last moved, and when it last */
+    long          turnedAt;     /* turned, set off or stopped: sent sooner */
+    /* a player of another machine: tx, ty walk on as it did until the next
+     * news of it, so that it is shown where it is and not where it was */
+    unsigned char walks;
+    short         unheard;      /* ticks since that news */
 } Actor;
 
 typedef struct {
@@ -233,6 +249,9 @@ typedef struct {
     unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];
     short         closed;        /* sudden death tiles closed */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
+    /* The bombs there are, lowest first (Round_LiveBombs): few of the 32 */
+    unsigned char live[MAX_BOMBS], nLive, liveOk;
+    unsigned short liveSeq;      /* the bombSeq that list is for */
 
     long          now;
     long          phaseStart, playStart, lastSync, refSince, settleAt;
@@ -251,6 +270,7 @@ typedef struct {
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned char pressing;      /* this round's bots have turned hunters */
+    unsigned short farmSeq;      /* tileSeq at which crates were still plenty */
     unsigned char dangerOk;      /* danger is this frame's ... */
     unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
     unsigned char arm[MAX_BOMBS][4];    /* how far each bomb's blast goes, */
@@ -332,6 +352,10 @@ int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */
 int  Round_AliveCount(int *lastAlive);
 short Round_SpeedTicks(int speed);
 int  Round_Solid(int col, int row);     /* wall or block */
+/* How many bombs there are; their ids are in gC->live. */
+int  Round_LiveBombs(void);
+/* Round_Reach in all four directions. */
+void Round_Arms(int col, int row, int range, int pierce, unsigned char *arm);
 
 /* ---- bot.c ---- */
 void Bot_Reset(void);

@@ -2,8 +2,7 @@
  * game.h -- Master header for FuseBots
  *
  * Constants, types, resource IDs, timing, key codes.
- * Source: Black Art of Macintosh Game Programming (1996),
- *         BOMBERMAN_CLONE_PLAN.md Phase 1.
+ * Source: Black Art of Macintosh Game Programming (1996).
  */
 
 #ifndef GAME_H
@@ -16,17 +15,16 @@
  * see tools/build-macosx.sh) the same managers live under the single
  * <Carbon/Carbon.h> umbrella — the individual headers are not on the
  * include path there. Color QuickDraw, GWorld, Windows, Events, Menus,
- * Resources, etc. are all present via Carbon (011-macosx-sdl2). */
+ * Resources, etc. are all present via Carbon. */
 #ifdef BT_CARBON
 #include <Carbon/Carbon.h>
 #elif defined(BT_POSIX)
-/* Modern/POSIX SDL2 build (011-macosx-sdl2). There is no Mac Toolbox here.
+/* Modern/POSIX SDL2 build. There is no Mac Toolbox here.
  * mac_shim.h supplies the handful of Toolbox value types (Rect/Point/RGBColor/
  * Str255) and the tiny QuickDraw text/rect subset the shared screens still
  * call between Renderer_BeginScreenDraw/EndScreenDraw. The renderer, input,
  * and main loop are provided by the SDL backends (renderer_sdl.c, input_sdl.c,
- * main_posix.c). See notes/deepening-and-testability.md and
- * specs/011-macosx-sdl2/plan.md. */
+ * main_posix.c). */
 #include "mac_shim.h"
 #else
 #include <Quickdraw.h>

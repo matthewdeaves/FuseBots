@@ -26,7 +26,7 @@ static const char *const kLabel[ROWS] = { "Robot", "At this computer",
 
 typedef struct {
     short row;
-    unsigned char leader, soundOn;
+    unsigned char leader;
     unsigned char mapId, bestOf, bots, level, ready, colour, nlocal;
     const char *status;
     char note[LINE_LEN];        /* who else is about but not seated */
@@ -199,8 +199,11 @@ static const char *Status(int others)
     if (Session_MatchElsewhere())
         return gC->ready ? "You join at the next round"
                          : "Match running: ready to join";
-    return others ? "Starts when all are ready"
-                  : "Alone: ready plays the bots";
+    if (others) return "Starts when all are ready";
+    if (gC->bots > 1) return "Alone: ready plays the bots";
+    /* one player never plays alone: Session_LobbySeats adds a bot */
+    return gC->bots || gC->nlocal < 2 ? "Alone: ready plays one bot"
+                                      : "Ready starts the match";
 }
 
 /* The match settings are the leader's. */
@@ -221,7 +224,6 @@ static void Gather(View *v)
 
     memset(v, 0, sizeof(*v));
     v->row = gRow;
-    v->soundOn = (unsigned char)Sound_IsEnabled();
     Rules(v);
     v->ready = gC->ready;
     v->colour = gC->colour;
@@ -350,8 +352,10 @@ static void DrawFooter(const View *v, short y)
 {
     short small = Renderer_LineHeight(UI_SMALL);
     short mid = (short)(gGame.winWidth / 2);
-    const char *hint = v->soundOn ? "Return: ready  Esc: back  M: mute  -/+: volume"
-                                  : "Return: ready  Esc: back  M: sound";
+    /* nothing else tells a new player how to play */
+    const char *hint = v->nlocal == 2
+        ? "1: arrows, Space   2: WASD, Tab   Return: ready   Esc: back"
+        : "Arrows: move   Space: bomb   Return: ready   Esc: back";
     const char *line[3];
     short widest = 0, i, n = 0;
 

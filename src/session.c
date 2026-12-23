@@ -12,7 +12,7 @@
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
  *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
  *   READY  round16                 LEAVE  round16                        2
- *   POS    round16, then for each actor told of {slot, facing, x16, y16} 2+6n
+ *   POS    round16, then for each actor told of {slot, facing (+ 8: walking), x16, y16} 2+6n
  *          (a machine tells of its own; the referee of anyone's)
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
  *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break),
@@ -154,14 +154,16 @@ static void SendRound(unsigned char type, unsigned short round)
 
 static void DestroyedMask(unsigned char *mask)
 {
-    int c, r;
+    int c, r, cell = 0;
 
     memset(mask, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) &&
-                gC->map.tiles[r][c] != TILE_BLOCK)
-                MASK_SET(mask, r * MAP_COLS + c);
+        const char *was = Map_Row(gC->mMap, r);
+        const unsigned char *is = gC->map.tiles[r];
+
+        for (c = 0; c < MAP_COLS; c++, cell++) {
+            if (was[c] == MAP_CRATE && is[c] != TILE_BLOCK)
+                MASK_SET(mask, cell);
         }
     }
 }
@@ -310,13 +312,17 @@ static void NoteMoves(void)
         Actor *a = &gC->a[i];
         int mine = SlotOwner(i) == gC->myIp;
         short x = mine ? a->x : a->tx, y = mine ? a->y : a->ty;
+        unsigned char told;
 
-        if (x == a->sentX && y == a->sentY && a->facing == a->sentFacing)
-            continue;
+        if (x != a->sentX || y != a->sentY) a->movedAt = gC->now;
+        /* a robot stands still for a moment on every tile */
+        if (mine) a->walks = (unsigned char)(a->moving ||
+                                  gC->now - a->movedAt < STAND_TICKS);
+        told = (unsigned char)(a->facing | (a->walks ? POS_WALKS : 0));
+        if (told != a->sentFacing) a->turnedAt = gC->now;
         a->sentX = x;
         a->sentY = y;
-        a->sentFacing = a->facing;
-        a->movedAt = gC->now;
+        a->sentFacing = told;
     }
 }
 
@@ -325,13 +331,17 @@ static void PositionsTo(Peer *p)
 {
     unsigned char m[2 + MAX_PLAYERS * POS_ENTRY], *e = m + 2;
     long since = gC->now - p->posAt;
-    int i, fresh = 0;
+    int i, moved = 0, turned = 0;
+    int slow = gC->myClass == 0 || p->cls == 0;
+    int soon = !slow ? POS_TURN_TICKS :
+               OrderIndex(p->ip) < 0 ? POS_SLOW_WATCH : POS_SLOW_TURN;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
 
         if (!Reports(i, p)) continue;
-        if (a->movedAt - p->posAt > 0) fresh = 1;
+        if (a->movedAt - p->posAt > 0) moved = 1;
+        if (a->turnedAt - p->posAt > 0) turned = 1;
         e[0] = (unsigned char)i;
         e[1] = a->sentFacing;
         NetWire_PutU16(e + 2, (unsigned short)a->sentX);
@@ -339,8 +349,8 @@ static void PositionsTo(Peer *p)
         e += POS_ENTRY;
     }
     if (e == m + 2) return;
-    if (!(fresh && since >= (gC->myClass == 0 || p->cls == 0
-                                 ? POS_SLOW_TICKS : POS_SEND_TICKS)) &&
+    if (!(turned && since >= soon) &&
+        !(moved && since >= (slow ? POS_SLOW_TICKS : POS_SEND_TICKS)) &&
         since < POS_BEAT_TICKS)
         return;
     NetWire_PutU16(m, gC->round);
@@ -376,6 +386,9 @@ static int LobbyDue(const Peer *p)
     long since = gC->now - p->lobbySentAt;
 
     if (!InMatch()) return since >= LOBBY_SEND_TICKS;
+    if ((gC->watching || OrderIndex(p->ip) < 0) &&
+        (gC->myClass == 0 || p->cls == 0) && p->toldPhase == PhaseByte())
+        return since >= IDLE_LOBBY_TICKS;
     if (OrderIndex(p->ip) < 0 || (p->phase & ~WATCH_FLAG) < PHASE_WAIT)
         return since >= MATCH_BEAT_TICKS;
     if (p->toldPhase != PhaseByte() || since >= MATE_LOBBY_TICKS) return 1;
@@ -891,9 +904,24 @@ static int FromReferee(unsigned long ip)
 
 /* ---- Incoming ---- */
 
+/* The others know me by the address they see, which need not be the one I
+ * found for myself (no default route, a second network, a VPN).  Take
+ * theirs, unless somebody still knows me by the one I have. */
+static void LearnMyIp(Peer *p, unsigned long mine)
+{
+    int i;
+
+    if (!mine || mine == p->ip) return;
+    p->seesMe = mine;
+    if (mine == gC->myIp || InMatch() || FindPeer(mine)) return;
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && gC->peers[i].seesMe == gC->myIp) return;
+    }
+    gC->myIp = mine;
+}
+
 static void OnLobby(Peer *p, const unsigned char *m)
 {
-    unsigned long mine;
 
     p->version = m[0];
     p->lobbyAt = gC->now;
@@ -907,10 +935,7 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
     p->bots = (unsigned char)(m[8] > 3 ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
-    /* a machine with no default route only knows itself as 127.x */
-    mine = NetWire_GetU32(m + 10);
-    if (mine && !InMatch() && (gC->myIp >> 24) == 127 && mine != p->ip)
-        gC->myIp = mine;
+    LearnMyIp(p, NetWire_GetU32(m + 10));
     /* Remember the highest round number heard, so new rounds are new. Not
      * in gC->round: this datagram can overtake the START of that very round,
      * which would then look old. */
@@ -1112,7 +1137,7 @@ static void OnEnd(const unsigned char *m, int authority)
 /* One actor of a POS. Its own machine tells of it, or the referee. */
 static void OnActorPos(unsigned long ip, const unsigned char *m)
 {
-    int slot = m[0], x, y;
+    int slot = m[0], x, y, dir;
     unsigned long owner;
     Actor *a;
 
@@ -1127,7 +1152,10 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
     a = &gC->a[slot];
     a->tx = (short)x;
     a->ty = (short)y;
-    if (m[1] >= DIR_UP && m[1] <= DIR_RIGHT) a->facing = m[1];
+    dir = m[1] & ~POS_WALKS;
+    if (dir >= DIR_UP && dir <= DIR_RIGHT) a->facing = (unsigned char)dir;
+    a->walks = (unsigned char)((m[1] & POS_WALKS) != 0);
+    a->unheard = 0;
 }
 
 static void OnPos(unsigned long ip, const unsigned char *m, long len)
@@ -1146,6 +1174,7 @@ static void OnBomb(unsigned long ip, const unsigned char *m)
         m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
         return;
     if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
+    if (gC->bombs[m[2]].on) return;     /* the referee's SYNC told me first */
     Round_AddBomb(m[2], m[4], m[5], m[6], m[7]);
 }
 
