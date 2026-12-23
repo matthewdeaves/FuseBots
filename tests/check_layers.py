@@ -35,7 +35,7 @@ LAYERS = {
          'shot_sdl', 'blit1', 'blit8', 'fullscreen', 'frameplan', 'dirty', 'panel', 'sndres'],
         {'peertalk.h', 'net.h'},
         True),
-    'main': (['main', 'main_posix', 'bench', 'matchstat'], {'peertalk.h'}, True),
+    'main': (['main', 'main_posix', 'bench', 'matchstat', 'stall'], {'peertalk.h'}, True),
 }
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 

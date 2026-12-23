@@ -37,12 +37,14 @@ static int gPlaying;
 
 void Prof_Begin(short phase)
 {
+    STALL_PHASE(phase);
     gStart[phase] = Prof_Clock();
 }
 
 void Prof_End(short phase)
 {
     gNow[phase] += Prof_Clock() - gStart[phase];
+    STALL_PHASE((short)(phase | 0x80));
 }
 
 void Prof_Scene(void)
@@ -93,6 +95,7 @@ void Prof_Frame(void)
     long now = (long)TickCount();
     short i;
 
+    STALL_BEAT();
     if (gPlaying && gC->phase == PHASE_PLAY) KeepFrame(now - gLastFrame);
     gPlaying = gC->phase == PHASE_PLAY;
     if (!gPlaying) gLastIn = 0;
@@ -179,6 +182,7 @@ void Prof_Finish(void)
     long total, contig;
     short ref;
 
+    STALL_STOP();
     if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return;
     SetEOF(ref, 0);
     PurgeSpace(&total, &contig);

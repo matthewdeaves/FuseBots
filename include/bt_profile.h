@@ -56,4 +56,23 @@ void Prof_Finish(void);               /* the report, once the log is closed */
 #define PROF_FINISH()         ((void)0)
 #endif
 
+/* The timed match on a 68000 also shows where it is stuck, if it ever is
+ * (stall.c). */
+#if defined(BT_MATCH_STATS) && defined(__m68k__)
+#define BT_STALL
+void Stall_Start(void);
+void Stall_Stop(void);                /* before the program goes away */
+void Stall_Beat(void);                /* a frame has been drawn */
+void Stall_Phase(short phase);
+#define STALL_START()  Stall_Start()
+#define STALL_STOP()   Stall_Stop()
+#define STALL_BEAT()   Stall_Beat()
+#define STALL_PHASE(p) Stall_Phase(p)
+#else
+#define STALL_START()  ((void)0)
+#define STALL_STOP()   ((void)0)
+#define STALL_BEAT()   ((void)0)
+#define STALL_PHASE(p) ((void)0)
+#endif
+
 #endif /* BT_PROFILE_H */

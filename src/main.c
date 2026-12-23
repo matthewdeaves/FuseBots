@@ -724,6 +724,7 @@ int main(void)
     }
 
     CLOG_INFO("Entering main loop");
+    STALL_START();
     MainLoop();
 
     CLOG_INFO("Shutting down");

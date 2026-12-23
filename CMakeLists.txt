@@ -111,7 +111,8 @@ set(GAME_SOURCES
     src/sndres.c
 )
 if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
-    list(APPEND GAME_SOURCES src/matchstat.c) # timing of a real match
+    # timing of a real match
+    list(APPEND GAME_SOURCES src/matchstat.c src/stall.c)
 elseif(FUSEBOTS_PROFILE)
     list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
 endif()
