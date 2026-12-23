@@ -437,21 +437,31 @@ static void CopyThree(unsigned char *d, short dstRowBytes,
 {
     long dstSkip = dstRowBytes - 3, srcSkip = srcRowBytes - 3;
 #if defined(__GNUC__) && defined(__mc68000__)
-    short n = (short)(rows - 1);            /* dbra counts down to -1 */
+    short odds = (short)(rows & 3), n = (short)(rows >> 2);
 
-#define THREE(first, second) \
-    __asm__ volatile( \
-        "1: " first " (%[s])+,(%[d])+\n\t" \
+/* four rows to a turn: a tile is 24, and the loop costs a fifth of a row */
+#define ROW(first, second) \
+        first " (%[s])+,(%[d])+\n\t" \
         second " (%[s])+,(%[d])+\n\t" \
         "adda.l %[srcSkip],%[s]\n\t" \
-        "adda.l %[dstSkip],%[d]\n\t" \
-        "dbra %[n],1b" \
-        : [s] "+a" (s), [d] "+a" (d), [n] "+d" (n) \
+        "adda.l %[dstSkip],%[d]\n\t"
+#define LOOP(count, body) \
+    __asm__ volatile( \
+        "1: " body "subq.w #1,%[n]\n\t" "bne.s 1b" \
+        : [s] "+a" (s), [d] "+a" (d), [n] "+d" (count) \
         : [srcSkip] "r" (srcSkip), [dstSkip] "r" (dstSkip) \
         : "cc", "memory")
+#define THREE(first, second) \
+    do { \
+        if (odds) LOOP(odds, ROW(first, second)); \
+        if (n) LOOP(n, ROW(first, second) ROW(first, second) \
+                       ROW(first, second) ROW(first, second)); \
+    } while (0)
 
     if (odd) THREE("move.b", "move.w");
     else THREE("move.w", "move.b");
+#undef ROW
+#undef LOOP
 #undef THREE
 #else
     do {
