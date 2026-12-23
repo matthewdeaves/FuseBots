@@ -28,7 +28,7 @@ else
 fi
 
 # every file the README and the notes link to is in the release
-links="$(grep -ohE 'releases/(latest/download|download/[^/)]+)/[^)]+' "$ROOT/README.md" "$ROOT/docs/releases/$TAG.md" | sort -u)"
+links="$(grep -ohE 'releases/(latest/download|download/[^/)"]+)/[^)"]+' "$ROOT/README.md" "$ROOT/docs/releases/$TAG.md" | sort -u)"
 [ -n "$links" ] || bad "no download links found"
 for name in $(echo "$links" | sed 's#.*/##' | sort -u) FuseBots-SE.bin; do
   check "$name is there" test -s "$DIR/$name"
