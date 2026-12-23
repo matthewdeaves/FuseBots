@@ -34,8 +34,8 @@ static void Paint(unsigned short pic[H][W], const PlanSprite *q)
         }
 }
 
-/* Plan_Resolve as it was first written, dividing and searching: the answer
- * the faster one must give. */
+/* Plan_Resolve written plainly, dividing and searching: the answer the faster
+ * one must give. */
 typedef struct { int c0, r0, c1, r1; } RefSpan;
 
 static int RefTiles(const PlanSprite *q, RefSpan *s)
@@ -73,6 +73,16 @@ static void RefResolve(TileBits d[MAX_GRID_ROWS],
 
     for (i = 0; i < plan.count; i++) {
         j = next;
+        if (j < plan.prevCount && cur[i].x == prev[j].x
+            && cur[i].y == prev[j].y && cur[i].w == prev[j].w
+            && cur[i].h == prev[j].h
+            && (cur[i].col != prev[j].col || cur[i].row != prev[j].row
+                || cur[i].which != prev[j].which)) {
+            RefMark(d, &cur[i]);    /* the next picture of what was there */
+            draw[i] = 1;
+            next++;
+            continue;
+        }
         while (j < plan.prevCount
                && !(cur[i].x == prev[j].x && cur[i].y == prev[j].y
                     && cur[i].col == prev[j].col && cur[i].row == prev[j].row

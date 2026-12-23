@@ -233,9 +233,9 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
 
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
- * after the last one paired. Those passed over are gone. Most often that is
- * the very next one; only when it is not are last frame's chained, so that
- * none is searched for in vain. */
+ * after the last one paired. Those passed over are gone. One that shows
+ * another picture in the same place takes the very next. Only when neither
+ * is so are last frame's chained, so that none is searched for in vain. */
 static void Pair(FramePlan *p)
 {
     const PlanSprite *q = p->list[p->now];
@@ -254,6 +254,14 @@ static void Pair(FramePlan *p)
             *draw++ = 0;
             continue;
         }
+        if (next < prevCount && SamePlace(q, like)) {
+            next++;                 /* the next picture of what was there */
+            like++;
+            *is = *was++;
+            MarkSpan(p, is);
+            *draw++ = 1;
+            continue;
+        }
         if (!chained) Chain(prev, next, prevCount);
         chained = 1;
         k = Find(prev, q, next);
@@ -264,9 +272,7 @@ static void Pair(FramePlan *p)
             *is = *was++;
             *draw++ = 0;
         } else {
-            /* most often the next frame of what was there */
-            if (next < prevCount && SamePlace(q, like)) *is = *was;
-            else SpanOf(p, q, is);
+            SpanOf(p, q, is);
             MarkSpan(p, is);                                    /* new */
             *draw++ = 1;
         }

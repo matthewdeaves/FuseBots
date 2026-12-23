@@ -80,6 +80,12 @@ static struct {
     short          power;           /* the power-ups' frame, before the tile */
 } g;
 
+/* Asked for every sprite in every frame: both sides fit 16 bits and are not
+ * negative, so these are one hardware divide each on a 68000 and not a call
+ * to the 32-bit routine. */
+#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
+#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
+
 /* ---- Easing ---- */
 
 static int Clamp(int t, int dur)
@@ -455,8 +461,8 @@ static void Clocks(short dt)
         long loop = (long)g.loop + dt;
         g.loop = (short)(loop < LOOP ? loop : loop % LOOP);
     }
-    g.power = (short)(g.loop / (g.tier == ANIM_TIER_SE ? 16 : 8) %
-                      ART_POWER_FRAMES);
+    g.power = (short)MOD16(g.loop >> (g.tier == ANIM_TIER_SE ? 4 : 3),
+                           ART_POWER_FRAMES);
     g.confetti = (unsigned short)(g.confetti + dt);
     Advance(&g.openT, dt);
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
@@ -528,12 +534,6 @@ void Anim_Tick(const Core *c, short dt)
 
 /* ---- Frames ---- */
 
-/* Asked for every sprite in every frame: both sides fit 16 bits and are not
- * negative, so these are one hardware divide each on a 68000 and not a call
- * to the 32-bit routine. */
-#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
-#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
-
 static int Idle(int slot, int still)
 {
     static const unsigned char kIdle[8] = { 0, 0, 1, 1, 0, 0, 2, 3 };
@@ -588,7 +588,8 @@ int Anim_ShieldFrame(const Core *c, int slot)
     if (a->shields <= a->broken) return -1;
     /* players side by side glint out of step */
     return ART_SHIELD_LOOP +
-           (g.loop / SHIELD_STEP + slot * 2) % ART_SHIELD_LOOP_FRAMES;
+           MOD16(DIV16(g.loop, SHIELD_STEP) + slot * 2,
+                 ART_SHIELD_LOOP_FRAMES);
 }
 
 int Anim_Blink(const Core *c, int slot)
@@ -596,7 +597,7 @@ int Anim_Blink(const Core *c, int slot)
     const Actor *a = &c->a[slot];
 
     return a->alive && a->safeT > 0 && !g.p[slot].rest &&
-           (((a->safeT - 1) / BLINK_TICKS) & 1);
+           (DIV16(a->safeT - 1, BLINK_TICKS) & 1);
 }
 
 int Anim_BombFrame(const CBomb *b)
