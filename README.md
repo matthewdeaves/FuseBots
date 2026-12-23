@@ -1,11 +1,17 @@
 <h1 align="center">FuseBots</h1>
 
 <p align="center">
-  <img src="docs/images/apple-silicon-menu.webp" alt="FuseBots title screen with four robots" width="640">
+  <b>Four little robots. Lots of bombs. Every Mac from 1987 to today, in the same match.</b>
 </p>
 
 <p align="center">
-  <b>Four little robots. Lots of bombs. Every Mac from 1987 to today, in the same match.</b>
+  <img src="docs/images/play.webp" alt="Four robots dropping bombs and blowing open crates" width="800">
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg">Download for Mac OS X and macOS</a></b>
+  &nbsp;·&nbsp;
+  <b><a href="#which-download">Download for classic Macs</a></b>
 </p>
 
 Drop bombs, blow open crates, grab what falls out, and be the last robot
@@ -13,34 +19,30 @@ standing. Play the computer, a friend at the same keyboard, or up to four
 players across your network. A black and white Mac SE can take on a new
 MacBook, and it's a fair fight.
 
-**[Download the latest version](https://github.com/matthewdeaves/FuseBots/releases/latest)**
-
-<p align="center">
-  <img src="docs/images/garden.webp" alt="Explosions crossing the garden map" width="760">
-</p>
-
 ## Three maps
 
 | Garden | Factory | Ice |
-|---|---|---|
-| <img src="docs/images/apple-silicon-game.webp" alt="The garden map" width="270"> | <img src="docs/images/factory.webp" alt="The factory map" width="270"> | <img src="docs/images/ice.webp" alt="The ice map" width="270"> |
+|:---:|:---:|:---:|
+| <img src="docs/images/garden.webp" alt="Explosions crossing the garden map"> | <img src="docs/images/factory.webp" alt="Robots among the barrels on the factory map"> | <img src="docs/images/ice.webp" alt="Robots between the ice blocks and snowballs"> |
 
-Pick a robot, play best of a few rounds, and lift the trophy. If a round drags
-on, sudden death fills the edges with walls.
+## How a match goes
 
-| | | |
-|---|---|---|
-| <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby" width="270"> | <img src="docs/images/apple-silicon-sudden-death.webp" alt="Walls closing in during sudden death" width="270"> | <img src="docs/images/apple-silicon-winner.webp" alt="The winner on the podium" width="270"> |
+| Pick your robot | Survive sudden death | Lift the trophy |
+|:---:|:---:|:---:|
+| <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby"> | <img src="docs/images/apple-silicon-sudden-death.webp" alt="Walls closing in from the edges"> | <img src="docs/images/apple-silicon-winner.webp" alt="The winner on the podium"> |
 
-## Old Macs, same game
+## Every Mac, same game
 
-| Mac SE, System 6 | Power Macs, Mac OS 9 and Mac OS X 10.4 |
-|---|---|
-| <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE" width="400"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9" width="400"> |
-| <img src="docs/images/mac-se-title.png" alt="The title screen on a Mac SE" width="400"> | <img src="docs/images/mac-mini-g4-match.webp" alt="A match on a Mac mini G4 with Mac OS X 10.4" width="400"> |
+| Mac SE, System 6 | Power Mac, Mac OS 9 |
+|:---:|:---:|
+| <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9"> |
+| **Mac mini G4, Mac OS X 10.4** | **iMac G5, Mac OS X 10.5** |
+| <img src="docs/images/mac-mini-g4-match.webp" alt="The garden map on a Mac mini G4"> | <img src="docs/images/imac-g5-match.webp" alt="A huge explosion on the ice map on an iMac G5"> |
+| **Intel Mac mini, Mac OS X 10.7** | **Apple Silicon, macOS** |
+| <img src="docs/images/intel-mac-match.webp" alt="The factory map on an Intel Mac mini"> | <img src="docs/images/apple-silicon-menu.webp" alt="The title screen on an Apple Silicon Mac"> |
 
-The bottom right picture is from a real Mac mini G4; the other three are from
-emulators.
+The G4, G5 and Intel pictures were taken on the real machines. The Mac SE and
+Mac OS 9 ones are from emulators.
 
 ## Which download?
 
@@ -91,6 +93,10 @@ and macOS, F switches full screen and game controllers work too.
 Explosions burn power-ups left lying around, so be quick.
 
 ## How does a 1987 Mac keep up?
+
+<p align="center">
+  <img src="docs/images/mac-se-title.png" alt="The FuseBots title screen in black and white on a Mac SE" width="480">
+</p>
 
 Every Mac runs the same game rules, written in plain C.
 [PeerTalk](https://github.com/matthewdeaves/peertalk) lets them find each other
