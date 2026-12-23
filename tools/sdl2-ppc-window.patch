@@ -87,3 +87,25 @@
  #endif
      } else {
          struct timeval now;
+--- a/src/video/cocoa/SDL_cocoamouse.m	2026-12-23 00:46:31.336671743 +0000
++++ b/src/video/cocoa/SDL_cocoamouse.m	2026-12-23 00:46:31.336729905 +0000
+@@ -192,6 +192,19 @@
+ {
+     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+ 
++    /* The cursor rectangles do not hide the pointer over a full-screen window
++     * on 10.4. hide and unhide count, so each is sent only on a change. */
++    static SDL_bool hidden = SDL_FALSE;
++    SDL_bool hide = cursor ? SDL_FALSE : SDL_TRUE;
++    if (hide != hidden) {
++        if (hide) {
++            [NSCursor hide];
++        } else {
++            [NSCursor unhide];
++        }
++        hidden = hide;
++    }
++
+     SDL_VideoDevice *device = SDL_GetVideoDevice();
+     SDL_Window *window = (device ? device->windows : NULL);
+     for (; window != NULL; window = window->next) {
