@@ -137,6 +137,7 @@ static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
 static HudState gHud;
+static int gOnBlack;       /* Mac SE: the text goes onto the black panel */
 
 /* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
  * Slot: PANEL_ALL, PANEL_TOP and a PANEL_COUNT for each number. */
@@ -2111,10 +2112,12 @@ static void TextInPort(short x, short y, const char *text, short size,
             return;
         }
         /* white with a black outline, readable over any picture */
-        TextAt((short)(x - 1), base, (ConstStr255Param)s);
-        TextAt((short)(x + 1), base, (ConstStr255Param)s);
-        TextAt(x, (short)(base - 1), (ConstStr255Param)s);
-        TextAt(x, (short)(base + 1), (ConstStr255Param)s);
+        if (!gOnBlack) {    /* on black it could not be seen */
+            TextAt((short)(x - 1), base, (ConstStr255Param)s);
+            TextAt((short)(x + 1), base, (ConstStr255Param)s);
+            TextAt(x, (short)(base - 1), (ConstStr255Param)s);
+            TextAt(x, (short)(base + 1), (ConstStr255Param)s);
+        }
         TextMode(srcBic);
         TextAt(x, base, (ConstStr255Param)s);
         TextMode(srcOr);
@@ -2561,6 +2564,7 @@ void Renderer_DrawHud(const HudState *hud)
     Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
+    gOnBlack = TRUE;
     if (part[0]) DrawHudHeader(&gHud, part[0], headerH);
     for (i = 0; i < MAX_PLAYERS; i++) {
         gHud.slot[i].name[sizeof(gHud.slot[i].name) - 1] = 0;
@@ -2570,6 +2574,7 @@ void Renderer_DrawHud(const HudState *hud)
     }
     for (i = 0; i <= MAX_PLAYERS; i++)
         gPanelDirty[i] = (unsigned char)(gPanelDirty[i] | part[i]);
+    gOnBlack = FALSE;
     RestorePort(&save);
     PROF_END(PROF_HUD);
 }
