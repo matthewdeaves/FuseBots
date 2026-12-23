@@ -36,7 +36,7 @@ jobs:
 
   release:
     needs: classic
-    runs-on: ubuntu-latest      # djjr does not run in the Retro68 image
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
@@ -49,15 +49,12 @@ jobs:
           name: classic
           path: dist
 
-      - name: Install hfsutils and djjr
+      - name: Install hfsutils
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq hfsutils
-          curl -fsSL -o /tmp/djjr.tgz https://diskjockey.onegeekarmy.eu/files/djjr/djjr-linux-x86_64.tar.gz
-          echo "45d1ab19c431c9bef47ff8d289b65ac5cce71363de5e17ecbfacae1c08753106  /tmp/djjr.tgz" | sha256sum -c
-          sudo tar xzf /tmp/djjr.tgz -C /usr/local/bin djjr
 
-      - name: Make the floppy, startup disk and BlueSCSI images
+      - name: Make the programs and the floppy
         run: bash tools/make-classic-disks.sh dist release
 
       - name: Draft the release

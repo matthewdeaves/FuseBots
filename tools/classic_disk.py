@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The parts of making a classic Mac disk that hfsutils does not do.
 
-  classic_disk.py icon IN.bin OUT.bin          let the Finder show the app's icon
-  classic_disk.py bless DISK BOOT_DISK DIR_ID  make an HFS volume bootable
+  classic_disk.py icon IN.bin OUT.bin         let the Finder show the app's icon
   classic_disk.py diskcopy RAW OUT.image NAME  800K floppy as Disk Copy 4.2
 """
 import struct
@@ -38,16 +37,6 @@ def icon(src, dst):
     write(dst, data)
 
 
-def bless(disk, boot_disk, dir_id):
-    """Copy the boot blocks and name the System Folder in the volume header."""
-    data, boot = read(disk), read(boot_disk)[:1024]
-    if boot[:2] != b"LK" or data[1024:1026] != b"BD":
-        sys.exit("bless: no boot blocks in %s, or %s is not HFS" % (boot_disk, disk))
-    data[:1024] = boot
-    data[1116:1120] = struct.pack(">I", int(dir_id))
-    write(disk, data)
-
-
 def diskcopy(raw, out, name):
     data, label = read(raw), name.encode("mac_roman")
     if len(data) != 819200 or len(label) > 63:
@@ -61,7 +50,7 @@ def diskcopy(raw, out, name):
     write(out, head + data)
 
 
-COMMANDS = {"icon": (icon, 2), "bless": (bless, 3), "diskcopy": (diskcopy, 3)}
+COMMANDS = {"icon": (icon, 2), "diskcopy": (diskcopy, 3)}
 if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS or \
         len(sys.argv) - 2 != COMMANDS[sys.argv[1]][1]:
     sys.exit(__doc__)

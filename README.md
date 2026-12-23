@@ -53,13 +53,10 @@ emulators.
 | **Colour 68k Mac** with MacTCP | [FuseBots-68K.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-68K.bin) |
 | **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
 | **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
-| **BlueSCSI** | [HD1_FuseBots.hda](https://github.com/matthewdeaves/FuseBots/releases/latest/download/HD1_FuseBots.hda): copy it to the SD card |
-| **Mini vMac** | [FuseBots-20MB.dsk](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-20MB.dsk) |
 
 The Mac OS X app is one download for all three kinds of Mac, and Apple has
-notarised it. The BlueSCSI and Mini vMac disks start up in System 6.0.8 and hold
-all four classic versions: `FuseBots PPC` is for MacTCP and `FuseBots PPC OT` is
-for Open Transport.
+notarised it. The `.bin` files are the programs in MacBinary form. The floppy
+holds just the game, so start the Mac from its own disk.
 
 ## Play together
 

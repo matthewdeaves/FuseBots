@@ -77,12 +77,9 @@ d = open(sys.argv[1], "rb").read()
 assert len(d) == 819200 and d[1024:1026] == b"BD"
 i = open(sys.argv[2], "rb").read()
 assert i[84:84 + 819200] == d, "the two floppies differ"' "$DIR/FuseBots-SE-800K.dsk" "$DIR/FuseBots-SE-800K.image"
-check "startup disks have boot blocks, and match" python3 -I -c '
+check "floppy is not a startup disk" python3 -I -c '
 import sys
-d = open(sys.argv[1], "rb").read()
-assert d[:2] == b"LK" and d[1024:1026] == b"BD"
-h = open(sys.argv[2], "rb").read()
-assert h[:2] == b"ER" and d[:4096] in h' "$DIR/FuseBots-20MB.dsk" "$DIR/HD1_FuseBots.hda"
+assert not any(open(sys.argv[1], "rb").read(1024)), "it has boot blocks"' "$DIR/FuseBots-SE-800K.dsk"
 
 [ "$BAD" = 0 ] && echo "ALL GOOD" || echo "PROBLEMS FOUND"
 exit "$BAD"

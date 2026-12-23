@@ -27,8 +27,8 @@ tools/static-analysis.sh
 1. Build the four Mac parts and the four classic versions from the same commit.
 2. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
    it and makes the disk image.
-3. `tools/make-classic-disks.sh` makes the floppy, startup disk and BlueSCSI
-   images. It runs on Linux.
+3. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
+   runs on Linux.
 4. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
    classic files; add the disk image and its `.sha256`.
 5. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
