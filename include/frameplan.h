@@ -17,7 +17,7 @@ typedef struct {
     short x, y;                     /* field pixels, top left */
     unsigned char w, h;
     unsigned char which, col, row;  /* sheet and cell: what it looks like */
-} PlanSprite;
+} PlanSprite;                       /* two longs and a byte: see Same */
 
 /* The tiles a sprite touches: bit c of cols for each column, in `rows` rows
  * from r0. No rows when none. */
@@ -35,10 +35,9 @@ typedef struct {
     short count, prevCount;
     short now;                      /* which list is this frame's */
     PlanSprite *next;               /* where this frame's next sprite goes */
-    PlanSpan *nextSpan;
     short wide, high;               /* cols and rows in pixels */
     PlanSprite list[2][PLAN_SPRITES];
-    PlanSpan span[2][PLAN_SPRITES];     /* of list, worked out once */
+    PlanSpan span[2][PLAN_SPRITES];     /* of list, after Plan_Resolve */
     unsigned char draw[PLAN_SPRITES];   /* after Plan_Resolve */
 } FramePlan;
 

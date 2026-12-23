@@ -23,7 +23,7 @@ static int Tiles(const FramePlan *p, short l, short t, short r, short b,
 /* A sprite's span is needed several times a frame, and a 68000 divides
  * slowly: the tile of each field pixel is looked up instead. */
 #define PIXELS      1024    /* wider than any field */
-#define BUCKETS     128     /* for finding last frame's sprites */
+#define BUCKETS     64      /* for finding last frame's sprites */
 
 static unsigned char gTileOf[PIXELS];
 static short gTileFor = 0;          /* the tile size gTileOf is for */
@@ -148,7 +148,6 @@ void Plan_Begin(FramePlan *p)
     }
     p->count = 0;
     p->next = p->list[p->now];
-    p->nextSpan = p->span[p->now];
     if (p->tile != gTileFor && p->tile > 0) FillTileOf(p->tile);
     p->wide = p->tile > 0 ? (short)(p->cols * p->tile) : 0;
     if (p->wide > PIXELS) p->wide = 0;  /* past the table: the slow way */
@@ -159,12 +158,28 @@ void Plan_Begin(FramePlan *p)
 void Plan_Added(FramePlan *p)
 {
     if (p->count >= PLAN_SPRITES - 1) return;
-    SpanOf(p, p->next, p->nextSpan);
     p->next++;
-    p->nextSpan++;
     p->count++;
 }
 
+/* Asked for every sprite in every frame. */
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias, aligned(2))) Four;
+
+static int Same(const PlanSprite *a, const PlanSprite *b)
+{
+    const Four *p = (const Four *)a, *q = (const Four *)b;
+
+    return p[0] == q[0] && p[1] == q[1] && a->row == b->row;
+}
+
+/* Of the same size there too. */
+static int SamePlace(const PlanSprite *a, const PlanSprite *b)
+{
+    return *(const Four *)a == *(const Four *)b && a->w == b->w
+        && a->h == b->h;
+}
+#else
 static int Same(const PlanSprite *a, const PlanSprite *b)
 {
     return a->x == b->x && a->y == b->y && a->col == b->col
@@ -172,10 +187,20 @@ static int Same(const PlanSprite *a, const PlanSprite *b)
         && a->w == b->w && a->h == b->h;
 }
 
+static int SamePlace(const PlanSprite *a, const PlanSprite *b)
+{
+    return a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h;
+}
+#endif
+
+/* Most stand on a tile, 24 or 32 pixels apart: the low bits say little. */
 static short Bucket(const PlanSprite *q)
 {
-    return (short)((q->x ^ (q->y << 2) ^ (q->col << 4) ^ q->which)
-                   & (BUCKETS - 1));
+    unsigned short n = (unsigned short)q->y;
+
+    n = (unsigned short)(n + (n << 2) + (unsigned short)q->x);
+    n = (unsigned short)((n >> 3) + q->which + q->col);
+    return (short)(n & (BUCKETS - 1));
 }
 
 static short gHead[BUCKETS], gChain[PLAN_SPRITES];
@@ -214,15 +239,18 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
 static void Pair(FramePlan *p)
 {
     const PlanSprite *q = p->list[p->now];
-    const PlanSprite *prev = p->list[p->now ^ 1];
-    const PlanSpan *was = p->span[p->now ^ 1], *is = p->span[p->now];
+    const PlanSprite *prev = p->list[p->now ^ 1], *like = prev;
+    const PlanSpan *was = p->span[p->now ^ 1];
+    PlanSpan *is = p->span[p->now];
     unsigned char *draw = p->draw;
     short left, k, next = 0;        /* first of last frame's not yet paired */
     short prevCount = p->prevCount, chained = 0;
 
     for (left = p->count; left > 0; left--, q++, is++) {
-        if (next < prevCount && Same(q, &prev[next])) {
+        if (next < prevCount && Same(q, like)) {
             next++;
+            like++;
+            *is = *was++;           /* in the same place: the same tiles */
             *draw++ = 0;
             continue;
         }
@@ -230,15 +258,20 @@ static void Pair(FramePlan *p)
         chained = 1;
         k = Find(prev, q, next);
         if (k >= 0) {
-            while (next < k) MarkSpan(p, &was[next++]);         /* gone */
+            for (; next < k; next++) MarkSpan(p, was++);        /* gone */
             next++;
+            like = prev + next;
+            *is = *was++;
             *draw++ = 0;
         } else {
+            /* most often the next frame of what was there */
+            if (next < prevCount && SamePlace(q, like)) *is = *was;
+            else SpanOf(p, q, is);
             MarkSpan(p, is);                                    /* new */
             *draw++ = 1;
         }
     }
-    while (next < prevCount) MarkSpan(p, &was[next++]);
+    for (; next < prevCount; next++) MarkSpan(p, was++);
 }
 
 void Plan_Resolve(FramePlan *p)
