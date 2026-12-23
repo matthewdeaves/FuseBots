@@ -107,5 +107,4 @@ Want to build it or look inside? Start with
 
 The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
 [CC0](resources/sfx/CREDITS.md), and the lettering is
-[Lato](resources/font/LICENSE.txt) under its own open licence. The texts in
-`books/` belong to their authors and publishers.
+[Lato](resources/font/LICENSE.txt) under its own open licence.

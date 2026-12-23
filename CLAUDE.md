@@ -222,7 +222,7 @@ through `net_wire.c`, a byte at a time; never send a raw struct.
 
 ## Reference Books
 
-Six classic Mac game programming books in `books/` — consult before implementing any subsystem:
+Six classic Mac game programming books in `books/`, a local folder git ignores (not on GitHub; the Ubuntu server has a copy in `~/Developer/FuseBots-books`) — consult before implementing any subsystem:
 - **Black Art of Macintosh Game Programming (1996)** — primary reference
 - **Tricks of the Mac Game Programming Gurus (1995)** — tile games, GWorld tricks, CopyBits optimization
 - **Mac Game Programming (2002)** — keyboard polling, collision, dirty rectangles
