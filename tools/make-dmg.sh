@@ -20,12 +20,15 @@ STAGE="$(mktemp -d "$OUTDIR/dmg-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+# the modes the copy on the image gets: its owner may write, or a copy dragged
+# to a disk could not be replaced or deleted without a password
 chmod 755 "$STAGE"
+chmod -R u+rwX,go+rX,go-w "$STAGE"/*.app
 rm -f "$DMG"
 
-ISO_ARGS=(-quiet -V FuseBots -D -r -apple -no-pad)
+ISO_ARGS=(-quiet -V FuseBots -D -R -apple -no-pad)
 if command -v hdiutil >/dev/null 2>&1; then
-  hdiutil create -quiet -fs HFS+ -format UDZO -volname FuseBots -srcfolder "$STAGE" "$DMG"
+  hdiutil create -quiet -fs HFS+ -layout SPUD -format UDZO -volname FuseBots -srcfolder "$STAGE" "$DMG"
 elif command -v genisoimage >/dev/null 2>&1; then
   genisoimage "${ISO_ARGS[@]}" -o "$DMG" "$STAGE"
 else

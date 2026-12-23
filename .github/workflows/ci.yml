@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
   pull_request:
-    branches: [main]
+    branches: [main, v2]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-68k:
@@ -67,9 +71,7 @@ jobs:
 
   host-tests:
     # Unit tests for the portable core, built with native gcc (no Retro68).
-    # Proves gameplay/pixel logic on the host in milliseconds -- see
-    # notes/deepening-and-testability.md. The three build jobs above prove it
-    # still cross-compiles for the Classic Macs.
+    # The build jobs above prove it still cross-compiles for the Classic Macs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -100,3 +102,20 @@ jobs:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
         run: bash tools/build-sdl.sh
+
+  build-macos:
+    # The Apple Silicon part of the Mac app, with its own SDL built in.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Checkout peertalk + clog
+        run: |
+          git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
+          git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
+
+      - name: Build the app
+        env:
+          PEERTALK_DIR: ${{ runner.temp }}/peertalk
+          CLOG_DIR: ${{ runner.temp }}/clog
+        run: bash tools/build-macos.sh

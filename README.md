@@ -1,157 +1,113 @@
-# FuseBots
-
-A networked Bomberman clone that plays across four generations of Mac — from a
-1987 Mac SE to a modern Apple Silicon laptop — **all in the same match at the
-same time**. It's the reference application for the
-[PeerTalk](https://github.com/matthewdeaves/peertalk) SDK: if a monochrome
-68000 Mac SE and a modern Linux box can share a game of Bomberman with bombs,
-blocks, and kills all staying in sync, PeerTalk works.
-
-Read the full write-up: [BomberTalk Alpha](https://matthewdeaves.com/blog/2026-04-06-bombertalk-alpha/)
-(FuseBots was called BomberTalk up to version 1.12)
+<h1 align="center">FuseBots</h1>
 
 <p align="center">
-  <img src="docs/images/6400-game-closeup.webp" alt="FuseBots gameplay on Performa 6400" width="360">
-  <img src="docs/images/mac-se-game.webp" alt="FuseBots gameplay on Mac SE in monochrome" width="360">
-</p>
-<p align="center">
-  <em>Performa 6400 (colour, 32×32 tiles) and Mac SE (monochrome, 16×16 tiles) running the same game</em>
+  <b>Four little robots. Lots of bombs. Every Mac from 1987 to today, in the same match.</b>
 </p>
 
 <p align="center">
-  <img src="docs/images/6400-lobby.webp" alt="FuseBots lobby on Performa 6400 showing two discovered peers" width="360">
+  <img src="docs/images/play.webp" alt="Four robots dropping bombs and blowing open crates" width="800">
 </p>
+
 <p align="center">
-  <em>Lobby — peers are discovered automatically via UDP broadcast</em>
+  <b><a href="https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg">Download for Mac OS X and macOS</a></b>
+  &nbsp;·&nbsp;
+  <b><a href="#which-download">Download for classic Macs</a></b>
 </p>
 
-## Where it runs
+Drop bombs, blow open crates, grab what falls out, and be the last robot
+standing. Play the computer, a friend at the same keyboard, or up to four
+players across your network. A black and white Mac SE can take on a new
+MacBook, and it's a fair fight.
 
-| Platform | CPU | System | Backend | Build dir |
-|----------|-----|--------|---------|-----------|
-| Mac SE | 68000 8 MHz, 4 MB | System 6.0.8 | MacTCP, 1-bit mono | `build-68k/` |
-| Performa 6200 | PPC 603 | System 7.5.3 | MacTCP | `build-ppc-mactcp/` |
-| Performa 6400 | PPC 603e | System 7.6.1 | Open Transport | `build-ppc-ot/` |
-| Mac OS X 10.3–10.7 | PPC **and** Intel | Carbon (fat `.app`) | `build-macosx/` |
-| Linux / modern macOS | any | SDL2 | `build-sdl/` |
+## Three maps
 
-Every one of these plays with every other. The classic Macs and the PowerPC
-OS X build are **big-endian**; the Intel and Apple-Silicon builds are
-**little-endian**. PeerTalk's wire format keeps them in agreement, so a vintage
-Mac and a modern laptop see the same board.
+| Garden | Factory | Ice |
+|:---:|:---:|:---:|
+| <img src="docs/images/garden.webp" alt="Explosions crossing the garden map"> | <img src="docs/images/factory.webp" alt="Robots among the barrels on the factory map"> | <img src="docs/images/ice.webp" alt="Robots between the ice blocks and snowballs"> |
 
-## Features
+## How a match goes
 
-- **2–4 player LAN gameplay, no host** — PeerTalk forms the full TCP mesh
-  automatically; any player can start the match.
-- **One game core, many machines** — the shared C89 game logic is identical
-  everywhere; only the rendering, input, and main-loop backends are swapped
-  (Classic Toolbox, Carbon, or SDL2).
-- **Cross-era and cross-endian** — a 68000 Mac and an Apple Silicon laptop
-  play the same match, in sync, at the same time.
-- **Automatic peer discovery** over UDP, with a lobby that shows who's around.
-- **Join a game in progress** — late players seat in a free corner and inherit
-  the current board.
-- Smooth pixel-level movement, dirty-rectangle rendering, and a dedicated
-  1-bit monochrome path for the Mac SE.
-- **Host-tested core** — the portable game logic (collision, movement, network
-  coordinate math, map parsing, win conditions) has a native unit-test suite
-  that runs with no Mac hardware.
+| Pick your robot | Survive sudden death | Lift the trophy |
+|:---:|:---:|:---:|
+| <img src="docs/images/apple-silicon-lobby.webp" alt="Choosing robots in the lobby"> | <img src="docs/images/apple-silicon-sudden-death.webp" alt="Walls closing in from the edges"> | <img src="docs/images/apple-silicon-winner.webp" alt="The winner on the podium"> |
 
-## Prerequisites
+## Every Mac, same game
 
-- [Retro68](https://github.com/matthewdeaves/Retro68) cross-compiler
-  (`$RETRO68_TOOLCHAIN`) for the Classic Mac builds.
-- `libsdl2-dev` + `pkg-config` for the SDL2 build.
-- A vintage OS X host (10.4–10.7 with the 10.4u SDK) for the Carbon `.app`.
+| Mac SE, System 6 | Power Mac, Mac OS 9 |
+|:---:|:---:|
+| <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9"> |
+| **Mac mini G4, Mac OS X 10.4** | **iMac G5, Mac OS X 10.5** |
+| <img src="docs/images/mac-mini-g4-match.webp" alt="The garden map on a Mac mini G4"> | <img src="docs/images/imac-g5-match.webp" alt="A huge explosion on the ice map on an iMac G5"> |
+| **Intel Mac mini, Mac OS X 10.7** | **Apple Silicon, macOS** |
+| <img src="docs/images/intel-mac-match.webp" alt="The factory map on an Intel Mac mini"> | <img src="docs/images/apple-silicon-menu.webp" alt="The title screen on an Apple Silicon Mac"> |
 
-[clog](https://github.com/matthewdeaves/clog) and
-[PeerTalk](https://github.com/matthewdeaves/peertalk) are fetched and built
-automatically via CMake FetchContent. To use local checkouts, pass
-`-DCLOG_DIR=path` and/or `-DPEERTALK_DIR=path`.
+The G4, G5 and Intel pictures were taken on the real machines. The Mac SE and
+Mac OS 9 ones are from emulators.
 
-For deploying to real Classic Mac hardware from Claude Code, set up the
-[classic-mac-hardware-mcp](https://github.com/matthewdeaves/classic-mac-hardware-mcp)
-server (see its README).
+## Which download?
 
-## Building
+| Your Mac | Download |
+|---|---|
+| **Apple Silicon**, any macOS | [FuseBots-Mac-OS-X.dmg](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg) |
+| **Intel**, Mac OS X 10.6 or later | the same file |
+| **PowerPC**, Mac OS X 10.3.9 or later | the same file |
+| **Mac SE** or another black and white Mac | [FuseBots-SE-800K.dsk](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE-800K.dsk), or [FuseBots-SE-800K.image](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE-800K.image) for Disk Copy |
+| **Colour 68k Mac** with MacTCP | [FuseBots-68K.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-68K.bin) |
+| **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
+| **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
 
-### Classic Macs (Retro68)
+The Mac OS X app is one download for all three kinds of Mac, and Apple has
+notarised it. The `.bin` files are the programs in MacBinary form. The floppy
+holds just the game, so start the Mac from its own disk.
 
-```bash
-# 68k MacTCP — Mac SE
-mkdir -p build-68k && cd build-68k
-cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/m68k-apple-macos/cmake/retro68.toolchain.cmake && make
+## Play together
 
-# PPC Open Transport — Performa 6400
-mkdir -p build-ppc-ot && cd build-ppc-ot
-cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
-  -DPT_PLATFORM=OT && make
+1. Put the computers on the same network.
+2. Start FuseBots on each one and choose **Play**. They find each other.
+3. Everyone picks a robot and presses **Return** when ready.
 
-# PPC MacTCP — Performa 6200
-mkdir -p build-ppc-mactcp && cd build-ppc-mactcp
-cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/retroppc.toolchain.cmake \
-  -DPT_PLATFORM=MACTCP && make
-```
+Someone missing? Bots fill the empty places. Classic Macs need MacTCP or Open
+Transport set up to play over the network.
 
-### Modern desktop (SDL2 — Linux & Apple Silicon macOS)
+## Controls
 
-```bash
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/build-sdl.sh   # -> build-sdl/FuseBots
-```
+| | One player | Two at one computer |
+|---|---|---|
+| Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
+| Drop a bomb | Space | Player 1: Space. Player 2: Tab |
 
-### Mac OS X (Carbon fat `.app`, PPC + Intel)
+Return is ready, Esc goes back, M mutes and - / + change the volume. On Mac OS X
+and macOS, F switches full screen and game controllers work too.
 
-Built on a vintage OS X 10.4–10.7 host with `tools/build-macosx.sh` — produces
-`build-macosx/FuseBots.app` (a universal ppc+i386 bundle that runs on
-10.3–10.7).
+## Power-ups
 
-## Remote Log Monitoring
+| | | |
+|---|---|---|
+| <img src="docs/images/power-flame.png" alt="" width="36"> | **Flame** | Bigger explosions |
+| <img src="docs/images/power-bomb.png" alt="" width="36"> | **Bomb** | One more bomb at a time |
+| <img src="docs/images/power-speed.png" alt="" width="36"> | **Speed** | Move faster |
+| <img src="docs/images/power-shield.png" alt="" width="36"> | **Shield** | Survive one hit |
+| <img src="docs/images/power-pierce.png" alt="" width="36"> | **Pierce** | Blasts go through crates |
+| <img src="docs/images/power-kick.png" alt="" width="36"> | **Kick** | Walk into a bomb to send it sliding |
 
-Every build broadcasts debug messages over PeerTalk's debug channel (UDP port
-7356) — player movement, bomb events, network TX/RX, and screen transitions are
-all instrumented. Listen from any machine on the LAN:
+Explosions burn power-ups left lying around, so be quick.
 
-```bash
-socat -u UDP-RECV:7356,reuseaddr -
-```
+## How does a 1987 Mac keep up?
 
-## Project Structure
+<p align="center">
+  <img src="docs/images/mac-se-title.png" alt="The FuseBots title screen in black and white on a Mac SE" width="480">
+</p>
 
-```
-include/       # Headers — game.h is the master (constants, types, resource IDs)
-src/           # Shared C89 game core + swappable backends
-               #   renderer/input/main/time for Classic, Carbon (BT_CARBON),
-               #   and SDL2/POSIX (BT_POSIX)
-tests/         # Native host unit tests for the portable core (no Mac needed)
-resources/     # Rez files (MENU, SIZE, sprites) + gfx/ sheets and sfx/
-tools/         # Build scripts and the art and sound pipeline (art/)
-books/         # Classic Mac game programming reference books
-specs/         # Design artifacts (spec, plan, tasks, data model, contracts)
-```
+Every Mac runs the same game rules, written in plain C.
+[PeerTalk](https://github.com/matthewdeaves/peertalk) lets them find each other
+and share what happened, with no server. FuseBots was made to put it to the test.
 
-## Assets
+Want to build it or look inside? Start with
+[docs/building.md](docs/building.md). The story so far is
+[on the blog](https://matthewdeaves.com/blog/2026-04-06-bombertalk-alpha/), from
+when the game was called BomberTalk.
 
-All art is modelled in Blender or drawn by script, and all sound is built from
-CC0 sources. One command makes everything, for all three sizes:
-
-```sh
-tools/art/build.sh
-```
-
-It writes the 64 px BMP sheets for SDL, the 32 px indexed PICTs for colour Macs,
-the 24 px 1-bit PICTs for the Mac SE, the icons and the sounds, with their Rez
-files. See [docs/asset-pipeline.md](docs/asset-pipeline.md).
-
-## Design Principles
-
-1. Every feature proves PeerTalk works on real hardware
-2. Single game core — if a change breaks any target, it doesn't ship
-3. C89 everywhere for Retro68 compatibility (backends target C89 where practical)
-4. All memory pre-allocated at init, zero malloc during gameplay
-5. Poll-based I/O on all platforms (no threads)
-6. The [books](books/) are gospel — consult before implementing any subsystem
-
-## Dependencies
-
-[Retro68](https://github.com/matthewdeaves/Retro68) (setup.sh) → [clog](https://github.com/matthewdeaves/clog) + [PeerTalk](https://github.com/matthewdeaves/peertalk) (auto-fetched) → FuseBots
+The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
+[CC0](resources/sfx/CREDITS.md), and the lettering is
+[Lato](resources/font/LICENSE.txt) under its own open licence. The texts in
+`books/` belong to their authors and publishers.
