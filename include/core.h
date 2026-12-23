@@ -237,6 +237,9 @@ typedef struct {
     unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];
     short         closed;        /* sudden death tiles closed */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
+    /* The bombs there are, lowest first (Round_LiveBombs): few of the 32 */
+    unsigned char live[MAX_BOMBS], nLive, liveOk;
+    unsigned short liveSeq;      /* the bombSeq that list is for */
 
     long          now;
     long          phaseStart, playStart, lastSync, refSince, settleAt;
@@ -255,6 +258,7 @@ typedef struct {
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned char pressing;      /* this round's bots have turned hunters */
+    unsigned short farmSeq;      /* tileSeq at which crates were still plenty */
     unsigned char dangerOk;      /* danger is this frame's ... */
     unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
     unsigned char arm[MAX_BOMBS][4];    /* how far each bomb's blast goes, */
@@ -336,6 +340,10 @@ int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */
 int  Round_AliveCount(int *lastAlive);
 short Round_SpeedTicks(int speed);
 int  Round_Solid(int col, int row);     /* wall or block */
+/* How many bombs there are; their ids are in gC->live. */
+int  Round_LiveBombs(void);
+/* Round_Reach in all four directions. */
+void Round_Arms(int col, int row, int range, int pierce, unsigned char *arm);
 
 /* ---- bot.c ---- */
 void Bot_Reset(void);

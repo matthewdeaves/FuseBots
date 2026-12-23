@@ -1434,6 +1434,7 @@ static void Stroll(long ticks)
         for (i = 0; i < nm; i++) {
             Use(i);
             memset(gC->bombs, 0, sizeof(gC->bombs));
+            gC->liveOk = 0;
         }
         Frames(t_now + 1, dir);
     }

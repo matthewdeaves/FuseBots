@@ -73,7 +73,14 @@ static int Apart(int a, int b)
 static int Deeper(const Actor *a, int x, int y)
 {
     int col, row, cx, cy, mx, my;
+    const unsigned char *g = &gC->bombGrid[(unsigned short)a->y / UNIT]
+                                          [(unsigned short)a->x / UNIT];
 
+    /* the four tiles it can touch: nearly always no bomb on any */
+    if (!(g[0] | (a->x % UNIT ? g[1] : 0)) &&
+        (a->y % UNIT == 0 ||
+         !(g[MAP_COLS] | (a->x % UNIT ? g[MAP_COLS + 1] : 0))))
+        return 0;
     mx = (a->x + UNIT / 2) / UNIT;
     my = (a->y + UNIT / 2) / UNIT;
     for (row = a->y / UNIT; row <= (a->y + UNIT - 1) / UNIT; row++) {
@@ -570,6 +577,36 @@ void Round_Destroy(int col, int row)
     PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
 }
 
+int Round_LiveBombs(void)
+{
+    const CBomb *b = gC->bombs;
+    short i, n = 0;
+
+    if (gC->liveOk && gC->liveSeq == gC->bombSeq) return gC->nLive;
+    for (i = 0; i < MAX_BOMBS; i++, b++) {
+        if (b->on) gC->live[n++] = (unsigned char)i;
+    }
+    gC->nLive = (unsigned char)n;
+    gC->liveSeq = gC->bombSeq;
+    gC->liveOk = 1;
+    return n;
+}
+
+void Round_Arms(int col, int row, int range, int pierce, unsigned char *arm)
+{
+    const unsigned char *at = &gC->map.tiles[row][col];
+    short most = (short)range;
+
+    arm[0] = (unsigned char)Ray_Reach(at, -MAX_GRID_COLS,
+        (short)(most < row ? most : row), pierce);
+    arm[1] = (unsigned char)Ray_Reach(at, MAX_GRID_COLS,
+        (short)(most < MAP_ROWS - 1 - row ? most : MAP_ROWS - 1 - row), pierce);
+    arm[2] = (unsigned char)Ray_Reach(at, -1,
+        (short)(most < col ? most : col), pierce);
+    arm[3] = (unsigned char)Ray_Reach(at, 1,
+        (short)(most < MAP_COLS - 1 - col ? most : MAP_COLS - 1 - col), pierce);
+}
+
 int Round_Reach(int col, int row, int d, int range, int pierce)
 {
     static const short kStep[4] = { -MAX_GRID_COLS, MAX_GRID_COLS, -1, 1 };
@@ -674,15 +711,14 @@ static void RefereeBlasts(void)
 {
     unsigned char queue[MAX_BOMBS], queued[MAX_BOMBS];
     static unsigned char msg[MAX_BOMBS][BLAST_MAX];
-    int head, tail = 0, i;
+    int head, tail = 0, i, n = Round_LiveBombs();
 
-    memset(queued, 0, sizeof(queued));
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (gC->bombs[i].on && gC->bombs[i].fuse <= 0) {
-            queue[tail++] = (unsigned char)i;
-            queued[i] = 1;
-        }
+    for (i = 0; i < n; i++) {
+        if (gC->bombs[gC->live[i]].fuse <= 0) queue[tail++] = gC->live[i];
     }
+    if (!tail) return;
+    memset(queued, 0, sizeof(queued));
+    for (i = 0; i < tail; i++) queued[queue[i]] = 1;
     for (head = 0; head < tail; head++)
         PlanBlast(queue[head], msg[head], queue, queued, &tail);
     for (head = 0; head < tail; head++) {
@@ -894,6 +930,7 @@ void Round_Setup(void)
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
     gC->bombSeq = 0;
+    gC->liveOk = 0;
     Round_PlaceShields();
     for (i = 0; i < MAX_PLAYERS; i++) {
         Actor *a = &gC->a[i];
@@ -1007,7 +1044,9 @@ static void BotControl(int slot, short dt)
 
     if (n > BOT_STEPS_MAX) n = BOT_STEPS_MAX;
     for (; n > 0; n--) {
-        s = (short)((unsigned short)(dt + n - 1) / (unsigned short)n);
+        /* dt / n, rounded up: n is 3 at most, and a divide is slow */
+        s = n == 1 ? dt : n == 2 ? (short)((dt + 1) >> 1) :
+            (short)((unsigned short)(dt + 2) / 3);
         dt = (short)(dt - s);
         PROF_BEGIN(PROF_BOTS);
         Bot_Think(slot, s, &dx, &dy, &bomb);
@@ -1076,14 +1115,13 @@ static short PaceOf(int slot)
                                                       : INTERP;
 }
 
-static void ActorTick(int slot, short dt, int playing)
+static void ActorTick(int slot, short dt, int playing, int mine)
 {
     Actor *a = &gC->a[slot];
-    int mine, sliced;
+    int sliced;
 
     if (a->kind == KIND_NONE) return;
     if (a->deathT > 0) a->deathT = (short)(a->deathT > dt ? a->deathT - dt : 0);
-    mine = Session_SlotIsMine(slot);
     sliced = mine && playing && a->alive && dt > LONG_STEP;
     /* a sliced walk counts the shield's safe time down as it goes */
     if (!sliced && a->safeT > 0)
@@ -1099,11 +1137,13 @@ static void ActorTick(int slot, short dt, int playing)
 
 static void BurnFuses(short dt, int playing)
 {
-    int i;
+    int i, k, n = Round_LiveBombs();
 
-    for (i = 0; i < MAX_BOMBS; i++) {
-        CBomb *b = &gC->bombs[i];
-        if (!b->on) continue;
+    for (k = 0; k < n; k++) {
+        CBomb *b;
+
+        i = gC->live[k];
+        b = &gC->bombs[i];
         b->slideT = (short)(b->slideT > dt ? b->slideT - dt : 0);
         if (b->fuse > 0) b->fuse = (short)(b->fuse - dt);
         else if (playing) {
@@ -1114,13 +1154,12 @@ static void BurnFuses(short dt, int playing)
     }
 }
 
-static void CheckDeaths(void)
+static void CheckDeaths(const unsigned char *mine)
 {
     int i;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && Session_SlotIsMine(i))
-            CheckDeath(i);
+        if (gC->a[i].kind != KIND_NONE && mine[i]) CheckDeath(i);
     }
 }
 
@@ -1130,10 +1169,13 @@ void Round_Tick(short dt)
     int playing = gC->phase == PHASE_PLAY;
     int referee = Session_IsReferee();
     int longStep = dt > LONG_STEP;
+    unsigned char mine[MAX_PLAYERS];    /* nobody changes hands in a tick */
 
     if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
-    for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing);
+    for (i = 0; i < MAX_PLAYERS; i++)
+        mine[i] = (unsigned char)Session_SlotIsMine(i);
+    for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing, mine[i]);
     Session_SendPositions();
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
@@ -1146,6 +1188,6 @@ void Round_Tick(short dt)
         RefereeClose();
         RefereeBlasts();
     }
-    CheckDeaths();
+    CheckDeaths(mine);
     if (referee) RefereeResult();
 }

@@ -71,7 +71,11 @@ static int Slow(void)
 
 static int Cell(const Actor *a)
 {
-    return ((a->y + UNIT / 2) / UNIT) * MAP_COLS + (a->x + UNIT / 2) / UNIT;
+    /* never negative, and 16 bits will do */
+    unsigned short col = (unsigned short)(a->x + UNIT / 2) / UNIT;
+    unsigned short row = (unsigned short)(a->y + UNIT / 2) / UNIT;
+
+    return (short)(row * MAP_COLS + col);
 }
 
 void Bot_Reset(void)
@@ -79,6 +83,7 @@ void Bot_Reset(void)
     CellTables();
     memset(gC->bot, 0, sizeof(gC->bot));
     gC->pressing = gC->dangerOk = 0;
+    gC->farmSeq = (unsigned short)(gC->tileSeq - 1);
     gC->plan.slot = -1;
 }
 
@@ -90,11 +95,7 @@ static void Mark(unsigned char *d, int cell, int t)
 
 static void Arms(const CBomb *b, unsigned char *arm)
 {
-    int dir;
-
-    for (dir = 0; dir < 4; dir++)
-        arm[dir] = (unsigned char)Round_Reach(b->col, b->row, dir, b->range,
-                                              b->pierce);
+    Round_Arms(b->col, b->row, b->range, b->pierce, arm);
 }
 
 /* arm: from Arms(). */
@@ -119,12 +120,11 @@ static void MarkBlast(unsigned char *d, const CBomb *b,
  * timing every frame: the first is kept. */
 static void KeepArms(void)
 {
-    int i;
+    int k, n = Round_LiveBombs();
 
     if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return;
-    for (i = 0; i < MAX_BOMBS; i++) {
-        if (gC->bombs[i].on) Arms(&gC->bombs[i], gC->arm[i]);
-    }
+    for (k = 0; k < n; k++)
+        Arms(&gC->bombs[gC->live[k]], gC->arm[gC->live[k]]);
     gC->armBombs = gC->bombSeq;
     gC->armTiles = gC->tileSeq;
 }
@@ -134,7 +134,7 @@ static void MarkFlamesAndBombs(unsigned char *d)
 {
     unsigned short rows = gC->lit;
     unsigned char *at = d;
-    int i, r;
+    int i, k, r;
 
     for (r = 0; rows; r++, rows >>= 1, at += MAP_COLS) {
         if (!(rows & 1)) continue;
@@ -142,9 +142,9 @@ static void MarkFlamesAndBombs(unsigned char *d)
             if (gC->flameT[r][i]) at[i] = 1;
         }
     }
-    for (i = 0; i < MAX_BOMBS; i++) {
-        const CBomb *b = &gC->bombs[i];
-        if (!b->on) continue;
+    for (k = 0; k < gC->nLive; k++) {
+        const CBomb *b = &gC->bombs[i = gC->live[k]];
+
         MarkBlast(d, b, gC->arm[i],
                   (b->fuse > 0 ? b->fuse : 0) / 4 + 1);
     }
@@ -153,13 +153,13 @@ static void MarkFlamesAndBombs(unsigned char *d)
 /* Chains: a bomb in a sooner blast goes off with it. */
 static void MarkChains(unsigned char *d)
 {
-    int i, pass, changed, t, cell;
+    int i, k, pass, changed, t, cell;
 
     for (pass = 0, changed = 1; changed && pass < 3; pass++) {
         changed = 0;
-        for (i = 0; i < MAX_BOMBS; i++) {
-            const CBomb *b = &gC->bombs[i];
-            if (!b->on) continue;
+        for (k = 0; k < gC->nLive; k++) {
+            const CBomb *b = &gC->bombs[i = gC->live[k]];
+
             cell = b->row * MAP_COLS + b->col;
             t = (b->fuse > 0 ? b->fuse : 0) / 4 + 1;
             if (d[cell] < t) {
@@ -200,6 +200,8 @@ static const unsigned char *Danger(void)
     return all;
 }
 
+/* A copy to work in.  Both at even addresses, which makes it four times as
+ * fast on a 68000. */
 static void BuildDanger(unsigned char *d)
 {
     memcpy(d, Danger(), MAP_CELLS);
@@ -230,7 +232,9 @@ static int Open(int cell)
  * somewhere to run? */
 static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
 {
-    static unsigned char d[MAP_CELLS], dist[MAP_CELLS], queue[MAP_CELLS];
+    static unsigned short even[MAP_CELLS / 2 + 1];
+    static unsigned char dist[MAP_CELLS], queue[MAP_CELLS];
+    unsigned char *d = (unsigned char *)even;
     int head = 0, tail = 1, dir, c, n;
     int speed = Round_SpeedTicks(a->speed);
     unsigned char arm[4];
@@ -289,12 +293,16 @@ static int TimeToPress(void)
 
     /* crates never come back: once true, true for the round */
     if (gC->pressing || gC->now - gC->playStart >= PRESS_TICKS) return 1;
+    if (gC->farmSeq == gC->tileSeq) return 0;
     for (r = 0; r < MAP_ROWS; r++) {
         t = gC->map.tiles[r];
         for (c = 0; c < MAP_COLS; c++) {
             if (*t++ == TILE_BLOCK) crates++;
         }
-        if (crates > PRESS_CRATES) return 0;
+        if (crates > PRESS_CRATES) {
+            gC->farmSeq = gC->tileSeq;
+            return 0;
+        }
     }
     gC->pressing = 1;
     return 1;
@@ -360,16 +368,18 @@ static void Aim(int slot, int col, int row, int *blocks, int *enemy)
     const Actor *a = &gC->a[slot];
     const unsigned char *t;
     short hunted[MAX_PLAYERS];
-    int dir, i, k, n = 0, spoil = 0, cell, step, reach;
+    unsigned char arm[4];
+    short dir, i, k, n = 0, spoil = 0, cell, step, reach;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (Hunts(slot, i)) hunted[n++] = (short)Cell(&gC->a[i]);
     }
+    Round_Arms(col, row, a->range, a->pierce, arm);
     for (dir = 0; dir < 4; dir++) {
-        reach = Round_Reach(col, row, dir, a->range, a->pierce);
+        reach = arm[dir];
         t = &gC->map.tiles[row][col];
-        cell = row * MAP_COLS + col;
-        step = kDR[dir] * (int)sizeof(gC->map.tiles[0]) + kDC[dir];
+        cell = (short)((short)row * MAP_COLS + (short)col);
+        step = kDR[dir] * (short)sizeof(gC->map.tiles[0]) + kDC[dir];
         for (i = 0; i < reach; i++) {
             t += step;
             cell += kStep[dir];
@@ -598,11 +608,8 @@ void Bot_Plan(void)
  * drop it for that bot's escape. */
 static int Urgent(const Actor *a)
 {
-    unsigned char d[MAP_CELLS];
-
     if (!Slow() || gC->plan.escaping) return 0;
-    BuildDanger(d);
-    return d[Cell(a)] != 0;
+    return Danger()[Cell(a)] != 0;
 }
 
 /* Start a new search when the old path is done with or in doubt. */
