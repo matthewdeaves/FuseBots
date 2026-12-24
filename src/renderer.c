@@ -1944,17 +1944,23 @@ static void CountRect(short i, short top, short height, Rect *rc)
             (short)(top + height));
 }
 
-/* A dot of the marks under a player's name. */
-#define MARK_UNIT ((short)(gGame.tileSize >= 32 ? 3 : 2))
+/* Across the top of a slot, on this machine's panel. */
+static void SlotTopLayout(HudTop *t)
+{
+    Hud_SlotTop(gGame.tileSize, (short)(gGame.winWidth - gGame.playWidth), t);
+}
 
 /* All that the shield's mark can cover on a Mac SE: between the portrait and
  * the next mark, under the name. */
 static void ShieldRect(short top, Rect *rc)
 {
-    short unit = MARK_UNIT;
-    short x = (short)(gGame.playWidth + gGame.tileSize + 4);
+    HudTop t;
+    short unit, x;
     short y = (short)(top + 5 + Renderer_LineHeight(UI_SMALL));
 
+    SlotTopLayout(&t);
+    unit = t.markUnit;
+    x = (short)(gGame.playWidth + t.markX);
     SetRect(rc, (short)(x - unit), (short)(y - unit), (short)(x + 8 * unit),
             (short)(y + 8 * unit));
 }
@@ -2490,23 +2496,26 @@ static void DrawWins(short score, short top)
     char num[8];
     short t = gGame.tileSize;
     short small = Renderer_LineHeight(UI_SMALL);
-    short edge = (short)(gGame.winWidth - t / 4 - 2);
+    HudTop lay;
+    short edge;
 
+    SlotTopLayout(&lay);
+    edge = (short)(gGame.playWidth + lay.countX);
     NumberText(score, num);
     TextInPort(edge, (short)(top + 2 + (t - small) / 2), num, UI_SMALL,
                UI_RIGHT, UI_ACCENT);
     DrawCell(SHEET_ICONS, ART_ICON_TROPHY, 0,
-             (short)(edge - Renderer_TextWidth(num, UI_SMALL) - t - 2),
+             (short)(gGame.playWidth +
+                     HUD_TROPHY_X(&lay, t, Renderer_TextWidth(num, UI_SMALL))),
              (short)(top + 2), INTO_WINDOW);
 }
 
 /* What the player holds, under the name: lit is the glyph, unlit a dot. */
-static void DrawMark(short i, int lit, int inverted, short x, short y)
+static void DrawMark(short i, int lit, int inverted, short x, short y,
+                     short unit)
 {
     static const unsigned long kInk[HUD_MARKS] = { 0x66CCFFUL, 0xFF9933UL,
                                                    0xFF66AAUL };
-    short unit = MARK_UNIT;
-
     if (inverted) {
         Ink(kInk[i], 0);
         FillBox((short)(x - unit), (short)(y - unit),
@@ -2523,13 +2532,18 @@ static void DrawMark(short i, int lit, int inverted, short x, short y)
 }
 
 /* pop: the shield was just won or lost, so its mark is shown inverted. */
-static void DrawMarks(short marks, int pop, short x, short y)
+static void DrawMarks(short marks, int pop, short top)
 {
+    HudTop t;
+    short x, y = (short)(top + 5 + Renderer_LineHeight(UI_SMALL));
     short i;
+
+    SlotTopLayout(&t);
+    x = (short)(gGame.playWidth + t.markX);
 
     for (i = 0; i < HUD_MARKS; i++)
         DrawMark(i, marks & (HUD_MARK_SHIELD << i), pop && i == 0,
-                 (short)(x + i * 10 * MARK_UNIT), y);
+                 (short)(x + i * t.markStep), y, t.markUnit);
     NormalColours();
 }
 
@@ -2537,14 +2551,17 @@ static void DrawMarks(short marks, int pop, short x, short y)
  * name, trophy and portrait, which take much longer. */
 static void DrawShield(const HudSlot *slot, short top)
 {
-    short unit = MARK_UNIT;
+    HudTop t;
+    short unit;
     Rect rc;
 
+    SlotTopLayout(&t);
+    unit = t.markUnit;
     ShieldRect(top, &rc);
     PanelInk();
     PaintRect(&rc);
     DrawMark(0, slot->marks & HUD_MARK_SHIELD, slot->pop > 0,
-             (short)(rc.left + unit), (short)(rc.top + unit));
+             (short)(rc.left + unit), (short)(rc.top + unit), unit);
     NormalColours();
 }
 
@@ -2554,6 +2571,7 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
+    HudTop lay;
 
     if (gGame.isMacSE) {    /* no card to set the players apart */
         Ink(0x444477UL, 0);
@@ -2581,10 +2599,10 @@ static void DrawSlotTop(const HudSlot *slot, short top)
                    (short)(top + 2 + Renderer_LineHeight(UI_SMALL)), "Left",
                    UI_SMALL, UI_LEFT, UI_WARN);
     else
-        DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
-                  (short)(top + 5 + Renderer_LineHeight(UI_SMALL)));
+        DrawMarks(slot->marks, slot->pop > 0, top);
+    SlotTopLayout(&lay);
     if (slot->isBot)    /* left of the trophy, past the name and marks */
-        DrawCell(SHEET_ICONS, ART_ICON_BOT, 0, (short)(right - 3 * t),
+        DrawCell(SHEET_ICONS, ART_ICON_BOT, 0, (short)(x + lay.botX),
                  (short)(top + 2), INTO_WINDOW);
 }
 
