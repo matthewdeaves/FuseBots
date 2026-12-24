@@ -42,6 +42,7 @@
 #define SYNC_ACTOR  6
 #define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
 #define NO_ELAPSED  0xFFFF
+#define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
 
 static Core sCore;
@@ -128,6 +129,45 @@ int Session_SlotIsMine(int slot)
 {
     return InMatch() && !gC->watching && slot >= 0 && slot < MAX_PLAYERS &&
            SlotOwner(slot) == gC->myIp;
+}
+
+int Session_SlotLeft(int slot)
+{
+    const Actor *a = &gC->a[slot];
+    int idx;
+
+    if (a->kind != KIND_HUMAN) return 0;
+    if (a->left) return 1;
+    /* gone after the round: only the membership knows */
+    idx = OrderIndex(a->ip);
+    return idx >= 0 && (gone & (1 << idx)) != 0;
+}
+
+int Session_SeatFree(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE || Session_SlotLeft(i)) return 1;
+    }
+    return 0;
+}
+
+int Session_Awaited(void)
+{
+    int i, idx;
+
+    if (gC->phase != PHASE_WAIT || gC->countAt) return -1;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Peer *p;
+
+        if (gC->a[i].kind != KIND_HUMAN || gC->a[i].ip == gC->myIp) continue;
+        idx = OrderIndex(gC->a[i].ip);
+        if (idx < 0 || (gone & (1 << idx))) continue;
+        p = FindPeer(gC->a[i].ip);
+        if (!p || p->readyRound != gC->round) return i;
+    }
+    return -1;
 }
 
 void Session_Send(unsigned long ip, unsigned char type,
@@ -1104,6 +1144,19 @@ static void SyncBombs(const unsigned char *p, int n, int authority)
     }
 }
 
+/* The referee's clock is the round's.  A member takes it when the two are
+ * more than CLOCK_SLACK apart, which the wire's delay alone never makes
+ * them, so that the clock shown does not twitch. */
+static void FollowClock(unsigned short elapsed)
+{
+    long off = gC->now - gC->playStart - (long)elapsed;
+
+    if (elapsed == NO_ELAPSED) return;
+    if (gC->watching ||
+        (gC->phase == PHASE_PLAY && (off > CLOCK_SLACK || off < -CLOCK_SLACK)))
+        SetClock(elapsed);
+}
+
 static void OnSync(const unsigned char *m, long len, int authority)
 {
     const unsigned char *p;
@@ -1119,8 +1172,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
     p = m + 2 + MASK_BYTES * 2;
     dead = *p++;
     closed = NetWire_GetU16(p);
-    if (authority && gC->watching && NetWire_GetU16(p + 2) != NO_ELAPSED)
-        SetClock(NetWire_GetU16(p + 2));
+    if (authority) FollowClock(NetWire_GetU16(p + 2));
     p += 4;
     SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;

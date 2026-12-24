@@ -22,7 +22,7 @@ enum { ROW_COLOUR = 0, ROW_PLAYERS, ROW_MAP, ROW_BESTOF, ROW_BOTS,
 
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
 static const char *const kLabel[ROWS] = { "Robot", "At this computer",
-    "Map", "Best of", "Bots", "Bot skill", "" };
+    "Map", "First to", "Bots", "Bot skill", "" };
 
 typedef struct {
     short row;
@@ -297,7 +297,7 @@ static void Value(const View *v, int row, char *out)
         strcpy(out, v->nlocal == 2 ? "2 players" : "1 player");
         break;
     case ROW_MAP:     strcpy(out, Map_Name(v->mapId)); break;
-    case ROW_BESTOF:  sprintf(out, "%d", v->bestOf); break;
+    case ROW_BESTOF:  sprintf(out, "%d", v->bestOf / 2 + 1); break;
     case ROW_BOTS:    sprintf(out, "%d", v->bots); break;
     case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
     default:          strcpy(out, v->ready ? "Ready!" : "Ready?"); break;

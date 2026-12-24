@@ -48,8 +48,8 @@ static void StageHud(void)
     short i;
 
     SDL_zero(h);
-    h.round = 2;
-    h.bestOf = 3;
+    SDL_strlcpy(h.title, "Round 2, first to 2", sizeof(h.title));
+    SDL_strlcpy(h.note, "Esc: leave", sizeof(h.note));
     h.secondsLeft = 83;
     for (i = 0; i < MAX_PLAYERS; i++) {
         h.slot[i].active = TRUE;

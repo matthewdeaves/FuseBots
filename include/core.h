@@ -308,6 +308,9 @@ void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
+int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
+int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
+int  Session_SeatFree(void);      /* a watcher can sit down next round */
 int  Session_SlotSlow(int slot);
 void Session_SendPositions(void);
 int  Session_Leader(void);       /* lobby settings are mine */

@@ -1398,6 +1398,17 @@ static void TestRematchWaits(void)
         CHECK(gC->phase >= PHASE_WAIT && Seated_() == 3,
               "the rematch has everyone");
     }
+    /* one walks out: the others are told it left, not that it died */
+    Use(2);
+    Session_LeaveMatch();
+    Frames(t_now + 40, 0);
+    Use(0);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        CHECK(Session_SlotLeft(i) ==
+              (gC->a[i].kind == KIND_HUMAN && gC->a[i].ip == Ip(2)),
+              "its robot is marked as gone");
+    }
+    CHECK(Session_SeatFree(), "and its seat is free");
     nq = 0;
 }
 
@@ -1551,6 +1562,37 @@ static double Traffic(int from, int to, const char *what, long ticks)
 }
 
 /* `n` machines into a round: the first is the referee, the last a slow Mac. */
+static void StartRound(int n, int bots);
+
+/* A member's clock comes to the referee's, and every machine sounds the
+ * alarm, once. */
+static void TestSuddenDeath(void)
+{
+    int i;
+
+    StartRound(3, 0);
+    period[2] = 2;
+    cores[1].playStart += 300;
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    for (i = 1; i < nm; i++)
+        CHECK(labs((t_now - cores[i].playStart) -
+                   (t_now - cores[0].playStart)) <= 30,
+              "one clock for the round");
+    for (i = 0; i < nm; i++) {
+        cores[i].playStart = t_now - SUDDEN_DEATH_TICKS + 60;
+        cores[i].events = 0;
+    }
+    Frames(t_now + SYNC_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        CHECK(cores[i].events & (1 << EV_HURRY), "the alarm here too");
+        cores[i].events = 0;
+    }
+    Frames(t_now + CLOSE_TICKS * 3, 0);
+    for (i = 0; i < nm; i++)
+        CHECK(!(cores[i].events & (1 << EV_HURRY)), "once");
+    nq = 0;
+}
+
 static void StartRound(int n, int bots)
 {
     int i, s, playing;
@@ -1784,6 +1826,7 @@ int main(void)
     TestRematchWaits();
     TestSlowMachine();
     TestCutOff();
+    TestSuddenDeath();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

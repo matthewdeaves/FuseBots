@@ -912,6 +912,8 @@ void Round_SetClosed(int n)
     int col, row, i;
 
     if (n > Map_CloseCount()) n = Map_CloseCount();
+    /* the alarm, for everyone who plays the round: a late joiner did not */
+    if (!gC->closed && n > 0 && !gC->watching) EVENT(EV_HURRY);
     while (gC->closed < n) {
         Map_CloseCell(gC->closed, &col, &row);
         gC->closed++;
@@ -1001,7 +1003,6 @@ static void RefereeClose(void)
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
         gC->closed >= Map_CloseCount() || gC->now - gC->closeAt < CLOSE_TICKS)
         return;
-    if (gC->closed == 0) EVENT(EV_HURRY);
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
     Session_SendSync(0);

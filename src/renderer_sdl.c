@@ -1748,10 +1748,8 @@ static void PaintPanel(void)
         return;
     }
 
-    SDL_snprintf(buf, sizeof(buf), "Round %d  (best of %d)",
-                 gHud.round, gHud.bestOf);
-    Renderer_DrawText((short)(x + w / 2), 14, buf, UI_SMALL, UI_CENTRE,
-                      UI_DIM);
+    Renderer_DrawText((short)(x + w / 2), 14, gHud.title, UI_SMALL,
+                      UI_CENTRE, UI_DIM);
     if (gHud.secondsLeft >= 0) {
         SDL_snprintf(buf, sizeof(buf), "%d:%02d",
                      gHud.secondsLeft / 60, gHud.secondsLeft % 60);
@@ -1763,9 +1761,8 @@ static void PaintPanel(void)
                           UI_CENTRE, UI_WARN);
     }
 
-    if (gHud.muted)
-        Renderer_DrawText((short)(x + w / 2), 116, "Sound off", UI_SMALL,
-                          UI_CENTRE, UI_DIM);
+    Renderer_DrawText((short)(x + w / 2), 118, gHud.note, UI_SMALL,
+                      UI_CENTRE, UI_DIM);
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         const HudSlot *s = &gHud.slot[i];
@@ -1789,7 +1786,8 @@ static void PaintPanel(void)
         if (s->alive) {
             PanelMarks(cx + 152, y + 50, s->marks, s->pop);
         } else {
-            Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
+            Renderer_DrawText((short)(x + w - 24), (short)(y + 52),
+                              s->left ? "LEFT" : "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);
         }
         /* flame, bomb, speed: the classic panels' order, the sheet's too */

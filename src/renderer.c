@@ -2427,7 +2427,11 @@ static void DrawClock(short secondsLeft)
                         + (gGame.winWidth - gGame.playWidth) / 2);
     short n;
 
-    if (secondsLeft < 0) return;
+    if (secondsLeft < 0) {
+        TextInPort(mid, (short)(1 + 2 * Renderer_LineHeight(UI_SMALL)),
+                   "SUDDEN DEATH", UI_SMALL, UI_CENTRE, UI_WARN);
+        return;
+    }
     NumberText((short)(secondsLeft / 60), line);
     n = (short)strlen(line);
     line[n++] = ':';
@@ -2441,22 +2445,14 @@ static void DrawClock(short secondsLeft)
 
 static void DrawHudHeader(const HudState *hud, int parts, short headerH)
 {
-    char line[24];
     short x = gGame.playWidth;
     short mid = (short)(x + (gGame.winWidth - x) / 2);
     Rect rc;
 
     if (parts & PANEL_ALL) {
         PanelCard(0, headerH, headerH, TRUE);
-        /* drawn rounds are replayed, so the round can pass bestOf: two
-         * statements rather than "4 of 3" */
-        strcpy(line, "Round ");
-        NumberText(hud->round, line + 6);
-        TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
-        strcpy(line, "best of ");
-        NumberText(hud->bestOf, line + 8);
-        if (hud->muted) strcat(line, ", sound off");
-        TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
+        TextInPort(mid, 1, hud->title, UI_SMALL, UI_CENTRE, UI_WHITE);
+        TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), hud->note,
                    UI_SMALL, UI_CENTRE, UI_DIM);
     } else {
         ClockRect(headerH, &rc);
@@ -2528,7 +2524,7 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     TextInPort((short)(x + t + 4), (short)(top + 2), slot->name, UI_SMALL,
                UI_LEFT, (short)(slot->alive ? UI_P0 + (slot->colour & 3)
                                             : UI_DIM));
-    if (!slot->alive) {     /* cross out the portrait */
+    if (!slot->alive && !slot->left) {     /* cross out the portrait */
         Ink(0xFF3333UL, 0);
         PenSize(2, 2);
         MoveTo((short)(x + 2), (short)(top + 2));
@@ -2539,8 +2535,16 @@ static void DrawSlotTop(const HudSlot *slot, short top)
         NormalColours();
     }
     DrawWins(slot->score, top);
-    DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
-              (short)(top + 5 + Renderer_LineHeight(UI_SMALL)));
+    if (slot->left)     /* gone, not dead: no cross, and said so */
+        TextInPort((short)(x + t + 4),
+                   (short)(top + 2 + Renderer_LineHeight(UI_SMALL)), "Left",
+                   UI_SMALL, UI_LEFT, UI_WARN);
+    else
+        DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
+                  (short)(top + 5 + Renderer_LineHeight(UI_SMALL)));
+    if (slot->isBot)    /* left of the trophy, past the name and marks */
+        DrawCell(SHEET_ICONS, ART_ICON_BOT, 0, (short)(right - 3 * t),
+                 (short)(top + 2), INTO_WINDOW);
 }
 
 /* HudSlot.lift is bombs, range, speed; the icons are in sheet order. */
@@ -2614,7 +2618,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 
     if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
     if (a->active != b->active) return PANEL_ALL;
-    if (a->alive != b->alive || a->colour != b->colour
+    if (a->alive != b->alive || a->left != b->left
+        || a->colour != b->colour
         || a->score != b->score || a->marks != b->marks
         || (a->pop > 0) != (b->pop > 0)
         || strncmp(a->name, b->name, sizeof(a->name)) != 0)
@@ -2629,8 +2634,7 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 
 static int HeaderParts(const HudState *a, const HudState *b)
 {
-    if (a->round != b->round || a->bestOf != b->bestOf ||
-        a->muted != b->muted) return PANEL_ALL;
+    if (a->textSeq != b->textSeq) return PANEL_ALL;
     return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
 }
 
