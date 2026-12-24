@@ -18,7 +18,12 @@
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
 #define LONG_STEP   10   /* a longer frame (a slow Mac) is walked in slices */
 #define SLICE_TICKS 4
-#define NUDGE       80   /* corner slide threshold, units */
+#define NUDGE       80   /* near enough in line to kick a bomb, units */
+/* How far a blocked player is slid to reach a free corridor.  Past half a
+ * tile, so nobody stops dead a third to two thirds off line; only one
+ * squarely facing a wall stays put.  Robots keep the short reach: they steer
+ * by a path (bots, autopilot), and a long slide takes them off it. */
+#define SLIDE_REACH 176
 #define INTERP      6    /* ticks to make good an error in where one is shown */
 #define GUESS_TICKS 24
 
@@ -132,7 +137,14 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
     return Shift(a, dx * s, dy * s) ? s : 0;
 }
 
-/* Blocked straight ahead but nearly lined up with a free corridor: slide. */
+/* Is the corridor at cross position `lane` closed just ahead? */
+static int ShutAhead(int next, int lane, int dx)
+{
+    return dx ? Blocked(next, lane / UNIT) : Blocked(lane / UNIT, next);
+}
+
+/* Blocked straight ahead with a free corridor within reach: slide to it.  The
+ * nearer of the two it overlaps if that one is free, so it never turns back. */
 static void CornerSlide(Actor *a, int dx, int dy, int s)
 {
     int cross = dx ? a->y : a->x;
@@ -141,12 +153,14 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     int target, next, amount;
 
     if (off == 0) return;
-    if (off <= NUDGE) target = cross - off;
-    else if (UNIT - off <= NUDGE) target = cross + (UNIT - off);
-    else return;
-
     next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
-    if (dx ? Blocked(next, target / UNIT) : Blocked(target / UNIT, next))
+    target = off <= UNIT / 2 ? cross - off : cross + (UNIT - off);
+    if (ShutAhead(next, target, dx)) {
+        target = off <= UNIT / 2 ? target + UNIT : target - UNIT;
+        if (ShutAhead(next, target, dx)) return;
+    }
+    if (Apart(target, cross) >
+        (a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH))
         return;
 
     amount = target - cross;
