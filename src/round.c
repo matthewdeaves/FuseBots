@@ -317,42 +317,52 @@ static int AliveCount(int *lastAlive)
     return n;
 }
 
+/* A slot, a wall or nobody, whatever a message says. */
+int Round_Caught(int by)
+{
+    return by < MAX_PLAYERS || by == CAUGHT_WALL ? by : CAUGHT_NONE;
+}
+
 /* Every machine counts from the same reports, so all agree who knocked out
  * how many, whatever else told it of a death first. */
-void Round_Knock(int slot, int by)
+void Round_Knock(int slot, int by, int chain)
 {
     if (!(gC->counted & (1 << slot))) {
         gC->counted |= (unsigned char)(1 << slot);
-        if (by != slot && by >= 0 && by < MAX_PLAYERS) gC->knocks[by]++;
+        gC->by[slot] = (unsigned char)Round_Caught(by);
+        gC->chain[slot] = (unsigned char)Round_Caught(chain);
+        if (by != slot && by < MAX_PLAYERS) gC->knocks[by]++;
     }
     Round_Kill(slot);
 }
 
-static void Die(int slot, int killer)
+static void Die(int slot, int by, int chain)
 {
-    unsigned char m[4];
+    unsigned char m[5];
 
-    Round_Knock(slot, killer);
+    Round_Knock(slot, by, chain);
     NetWire_PutU16(m, gC->round);
     m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)killer;
-    Session_Send(0, MSG_KILLED, m, 4);
+    m[3] = (unsigned char)by;
+    m[4] = (unsigned char)chain;
+    Session_Send(0, MSG_KILLED, m, 5);
 }
 
-/* Whose flame has my actor: another's if any reaches it, else its own. */
+/* The flame that has my actor, as its cell: another's if any reaches it, else
+ * its own. */
 static int Lighter(int slot)
 {
     const Actor *a = &gC->a[slot];
-    int col = a->x / UNIT, row = a->y / UNIT, c, r;
+    int col = a->x / UNIT, row = a->y / UNIT, c, r, at = 0;
 
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
-            if (gC->flameT[r][c] && gC->flameBy[r][c] != slot &&
-                Overlaps(a, c, r, HIT_INSET))
-                return gC->flameBy[r][c];
+            if (!gC->flameT[r][c] || !Overlaps(a, c, r, HIT_INSET)) continue;
+            at = r * MAP_COLS + c;
+            if (gC->flameBy[r][c] != slot) return at;
         }
     }
-    return slot;
+    return at;
 }
 
 /* Flame has reached one of my actors: the shield takes it, or it dies. */
@@ -360,10 +370,12 @@ static void Burn(int slot)
 {
     const Actor *a = &gC->a[slot];
     unsigned char m[4];
+    int at;
 
     if (a->safeT > 0) return;
     if (a->shields <= a->broken) {
-        Die(slot, Lighter(slot));
+        at = Lighter(slot);
+        Die(slot, (&gC->flameBy[0][0])[at], (&gC->flameFrom[0][0])[at]);
         return;
     }
     Round_ShieldBroke(slot, a->shields, 1);
@@ -400,7 +412,7 @@ static void CheckDeath(int slot)
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
     if (gC->closed && gC->map.tiles[row][col] == TILE_WALL)
-        Die(slot, slot);
+        Die(slot, CAUGHT_WALL, CAUGHT_WALL);
 }
 
 /* ---- Bombs ---- */
@@ -574,7 +586,7 @@ static int CapOf(int arm, int end)
     return 0;
 }
 
-static void SetFlame(int col, int row, int piece, int by)
+static void SetFlame(int col, int row, int piece, int by, int from)
 {
     int old = gC->flameT[row][col] ? gC->flamePiece[row][col] : -1;
 
@@ -585,6 +597,7 @@ static void SetFlame(int col, int row, int piece, int by)
     }
     gC->flameT[row][col] = FLAME_TICKS;
     gC->flameBy[row][col] = (unsigned char)by;
+    gC->flameFrom[row][col] = (unsigned char)from;
     gC->lit |= (unsigned short)(1 << row);
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
@@ -645,23 +658,23 @@ int Round_Reach(int col, int row, int d, int range, int pierce)
 
 /* One of the four arms of a blast, `len` tiles long: flame on each tile, and
  * any block there is broken (that is all a receiver needs to know). */
-static void FlameArm(int col, int row, int d, int len, int range, int by)
+static void FlameArm(int col, int row, int d, int len, int by, int from)
 {
     static const unsigned char kEnd[4] = { FLAME_END_UP, FLAME_END_DOWN,
                                            FLAME_END_LEFT, FLAME_END_RIGHT };
     int i, c, r;
 
-    for (i = 1; i <= len && i <= range; i++) {
+    for (i = 1; i <= len && i <= RANGE_MAX; i++) {
         c = col + kDC[d] * i;
         r = row + kDR[d] * i;
         if (!InMap(c, r)) break;
         SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? FLAME_UPDOWN : FLAME_ACROSS,
-                 by);
+                 by, from);
         if (Round_Destroy(c, r)) gC->crates[by]++;
     }
 }
 
-void Round_Blast(int id, int col, int row, int range,
+void Round_Blast(int id, int col, int row, int from,
                  const unsigned char *len)
 {
     int d, by = id / BOMBS_PER_SLOT;
@@ -669,14 +682,13 @@ void Round_Blast(int id, int col, int row, int range,
     if (gC->bombs[id].on && gC->bombs[id].col == col &&
         gC->bombs[id].row == row)
         Round_RemoveBomb(id);
-    if (range > RANGE_MAX) range = RANGE_MAX;
-    SetFlame(col, row, FLAME_CENTRE, by);
-    for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range, by);
+    SetFlame(col, row, FLAME_CENTRE, by, from);
+    for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], by, from);
     EVENT(EV_EXPLODE);
 }
 
 /* Add to the queue every bomb lying on this tile. */
-static void QueueAt(int col, int row, unsigned char *queue,
+static void QueueAt(int col, int row, int from, unsigned char *queue,
                     unsigned char *queued, int *tail)
 {
     int i;
@@ -686,7 +698,7 @@ static void QueueAt(int col, int row, unsigned char *queue,
         if (gC->bombs[i].on && !queued[i] && gC->bombs[i].col == col &&
             gC->bombs[i].row == row) {
             queue[(*tail)++] = (unsigned char)i;
-            queued[i] = 1;
+            queued[i] = (unsigned char)from;
         }
     }
 }
@@ -702,7 +714,8 @@ static void PlanBurn(unsigned char *m, int col, int row)
     m[BLAST_HEAD + m[10]++] = (unsigned char)(row * MAP_COLS + col);
 }
 
-/* The BLAST for bomb `id`, adding the bombs it reaches to the queue. */
+/* The BLAST for bomb `id`, adding the bombs it reaches to the queue: what
+ * queued[] holds is the slot, from 1, whose bomb began it. */
 static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
                       unsigned char *queued, int *tail)
 {
@@ -713,10 +726,10 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
     m[2] = (unsigned char)id;
     m[3] = b->col;
     m[4] = b->row;
-    m[5] = b->range;
+    m[5] = (unsigned char)(queued[id] - 1);
     m[10] = 0;
     PlanBurn(m, b->col, b->row);
-    QueueAt(b->col, b->row, queue, queued, tail);
+    QueueAt(b->col, b->row, queued[id], queue, queued, tail);
     for (d = 0; d < 4; d++) {
         len = Round_Reach(b->col, b->row, d, b->range, b->pierce);
         m[6 + d] = (unsigned char)len;
@@ -724,7 +737,7 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
             int c = b->col + kDC[d] * i, r = b->row + kDR[d] * i;
 
             PlanBurn(m, c, r);
-            QueueAt(c, r, queue, queued, tail);
+            QueueAt(c, r, queued[id], queue, queued, tail);
         }
     }
 }
@@ -744,7 +757,8 @@ static void RefereeBlasts(void)
     }
     if (!tail) return;
     memset(queued, 0, sizeof(queued));
-    for (i = 0; i < tail; i++) queued[queue[i]] = 1;
+    for (i = 0; i < tail; i++)
+        queued[queue[i]] = (unsigned char)(queue[i] / BOMBS_PER_SLOT + 1);
     for (head = 0; head < tail; head++)
         PlanBlast(queue[head], msg[head], queue, queued, &tail);
     for (head = 0; head < tail; head++) {
@@ -1009,6 +1023,8 @@ void Round_Setup(void)
     gC->counted = 0;
     memset(gC->knocks, 0, sizeof(gC->knocks));
     memset(gC->crates, 0, sizeof(gC->crates));
+    memset(gC->by, CAUGHT_NONE, sizeof(gC->by));
+    memset(gC->chain, CAUGHT_NONE, sizeof(gC->chain));
     gC->bombSeq = 0;
     gC->liveOk = 0;
     Round_PlaceShields();

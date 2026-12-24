@@ -1,6 +1,6 @@
 /*
  * session.c -- Lobby, roster, referee, rounds and every message handler
- * (protocol 7). See notes/v2-plan.md and core.h.
+ * (protocol 9). See notes/v2-plan.md and core.h.
  *
  * A sender is identified by its address; it may speak only for the roster
  * slots that machine owns. Referee messages are taken only from the referee
@@ -16,12 +16,12 @@
  *   POS    round16, then for each actor told of {slot, facing (+ 8: walking), x16, y16} 2+6n
  *          (a machine tells of its own; the referee of anyone's)
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
- *   BLAST  round16, id, col, row, range, len[4]  (blocks under it break),
+ *   BLAST  round16, id, col, row, whose bomb began the chain, len[4]  (blocks under it break),
  *          n, n x cell whose pickup it destroys (row * MAP_COLS + col) 11+n
  *   CLAIM  round16, slot, col, row                                       5
  *   GRANT  round16, slot, col, row, shields taken                        6
  *   HIT    round16, slot, shields broken                                 4
- *   KILLED round16, slot, killer                                         4
+ *   KILLED round16, slot, whose flame, who began its chain (CAUGHT_*)    5
  *   KICK   round16, slot, col, row, facing (to the referee)              6
  *   SLIDE  round16, bomb id, col, row it ends on                         5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
@@ -1275,7 +1275,8 @@ static void OnBomb(unsigned long ip, const unsigned char *m)
 
 static int ValidBlast(const unsigned char *m)
 {
-    return m[2] < MAX_BOMBS && m[3] < MAP_COLS && m[4] < MAP_ROWS;
+    return m[2] < MAX_BOMBS && m[3] < MAP_COLS && m[4] < MAP_ROWS &&
+           m[5] < MAX_PLAYERS;
 }
 
 static void OnBlast(unsigned long ip, const unsigned char *m, long len)
@@ -1333,12 +1334,12 @@ static void OnHit(unsigned long ip, const unsigned char *m)
 static void OnKilled(unsigned long ip, const unsigned char *m)
 {
     if (m[2] >= MAX_PLAYERS || SlotOwner(m[2]) != ip) return;
-    Round_Knock(m[2], m[3]);
+    Round_Knock(m[2], m[3], m[4]);
 }
 
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
 static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
-    LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 4, END_LEN, 2, 2, 4,
+    LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 5, END_LEN, 2, 2, 4,
     6, 5
 };
 
@@ -1367,7 +1368,7 @@ static void OnRound(unsigned long ip, unsigned char type,
     }
 }
 
-/* Types outside protocol 7: 1..8 are protocol 6 and older. */
+/* Types outside this protocol: 1..8 are protocol 6 and older. */
 static void OtherType(Peer *p, unsigned char type)
 {
     if (p && type < MSG_FIRST) {

@@ -14,7 +14,7 @@
 
 #include "coredefs.h"
 
-#define BT_PROTOCOL_VERSION 8
+#define BT_PROTOCOL_VERSION 9
 
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
@@ -95,6 +95,9 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
        PW_KICK };
 
 #define WINNER_DRAW 0xFF
+/* Tally.by and Tally.chain, where it is no slot */
+#define CAUGHT_WALL 0xFE    /* crushed by sudden death */
+#define CAUGHT_NONE 0xFF    /* still in, or gone with its machine */
 
 /* What happened, for the screens to turn into sound and animation. */
 enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
@@ -105,7 +108,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_KICK,         /* a bomb was sent sliding */
        EV_COUNT };      /* how many there are */
 
-/* Protocol 8 message types. LOBBY and POS are fast (UDP), the rest
+/* Protocol 9 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
 #define MSG_LOBBY   0x10
 #define MSG_START   0x11
@@ -221,6 +224,9 @@ typedef struct {
 typedef struct {
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS];
     unsigned char matchKnocks[MAX_PLAYERS];
+    /* who put each one out: whose bomb, and whose set that bomb off (the same
+     * where nobody's did); its own slot where it was its own.  CAUGHT_* */
+    unsigned char by[MAX_PLAYERS], chain[MAX_PLAYERS];
     unsigned short matchCrates[MAX_PLAYERS];
     unsigned char why, than, rival;     /* rival: the slot of `than` */
 } Tally;
@@ -259,6 +265,7 @@ typedef struct {
     unsigned char bombGrid[MAP_ROWS][MAP_COLS];
     unsigned char flameT[MAP_ROWS][MAP_COLS];
     unsigned char flameBy[MAP_ROWS][MAP_COLS];  /* whose bomb lit it */
+    unsigned char flameFrom[MAP_ROWS][MAP_COLS]; /* whose began the chain */
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
@@ -285,6 +292,7 @@ typedef struct {
     unsigned char lastIn;       /* a bit a slot: the last two or more in */
     unsigned char counted;      /* a bit a slot: its knockout is counted */
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS]; /* this round */
+    unsigned char by[MAX_PLAYERS], chain[MAX_PLAYERS];  /* as in Tally */
     Tally         tally;        /* of the last round finished */
 
     /* local input for this tick */
@@ -363,7 +371,8 @@ void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_RemoveBomb(int id);   /* gone without a blast */
-void Round_Blast(int id, int col, int row, int range,
+/* from: the slot whose bomb began the chain.  len: how far each arm goes. */
+void Round_Blast(int id, int col, int row, int from,
                  const unsigned char *len);
 /* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */
 int  Round_Reach(int col, int row, int d, int range, int pierce);
@@ -384,7 +393,9 @@ int  Round_Closing(short *col, short *row); /* sudden death's next wall */
 int Round_Destroy(int col, int row);      /* 1: a crate broke */
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);
-void Round_Knock(int slot, int by);     /* killed, by whose flame */
+int  Round_Caught(int by);              /* as Tally.by holds it */
+/* Killed, by whose flame, from a chain that whose bomb began. */
+void Round_Knock(int slot, int by, int chain);
 
 /* How a round that a wall tied was decided. */
 enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };

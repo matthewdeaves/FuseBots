@@ -1835,7 +1835,7 @@ static void SlowVictim(int ownCol, int seenCol, int dies)
     for (i = 0; i < nm; i++) Place(i, s, i == 2 ? ownCol : seenCol, 1);
     for (i = 0; i < nm; i++) {
         Use(i);
-        Round_Blast(0, 1, 1, 1, kNone);
+        Round_Blast(0, 1, 1, 0, kNone);
     }
     Frames(t_now + 60, 0);
     for (i = 0; i < nm; i++)
