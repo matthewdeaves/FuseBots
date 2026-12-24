@@ -22,8 +22,10 @@ long SndRes_Ticks(long length, unsigned long step);
 void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
                     long length, unsigned long step);
 
-/* Copies 16 * groups samples into the high bytes of as many words. */
-void SndRes_Spread(unsigned char *words, const unsigned char *in,
-                   short groups);
+/* Fills the hardware's buffer with the next tick's samples: words SND_LEAD
+ * to the last first, and then words 0 on with the samples after those, which
+ * are played at the start of the next tick. */
+#define SND_LEAD    12
+void SndRes_Tick(unsigned char *words, const unsigned char *in);
 
 #endif /* SNDRES_H */

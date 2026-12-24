@@ -457,20 +457,19 @@ static void TestStretch(void)
 
 static void TestSpread(void)
 {
-    unsigned char in[48], words[2 * 48 + 2];
-    short groups;
-    int i, good;
+    unsigned char in[SND_TICK_SAMPLES], words[2 * SND_TICK_SAMPLES + 2];
+    int i, good = 1;
 
-    for (i = 0; i < 48; i++) in[i] = (unsigned char)(i + 1);
-    for (groups = 0; groups <= 3; groups++) {
-        memset(words, 0xEE, sizeof(words));
-        SndRes_Spread(words, in, groups);
-        for (i = 0, good = 1; i < 49; i++) {
-            if (words[2 * i] != (i < groups * 16 ? in[i] : 0xEE)
-                || words[2 * i + 1] != 0xEE) good = 0;
-        }
-        CHECK(good);
+    for (i = 0; i < SND_TICK_SAMPLES; i++) in[i] = (unsigned char)(i * 7 + 1);
+    memset(words, 0xEE, sizeof(words));
+    SndRes_Tick(words, in);
+    for (i = 0; i < SND_TICK_SAMPLES; i++) {
+        int at = i < SND_LEAD ? i + SND_TICK_SAMPLES - SND_LEAD : i - SND_LEAD;
+
+        if (words[2 * i] != in[at] || words[2 * i + 1] != 0xEE) good = 0;
     }
+    CHECK(good);
+    CHECK(words[2 * i] == 0xEE && words[2 * i + 1] == 0xEE);
 }
 
 /* a block repeated is each of its pixels again, every block's width and

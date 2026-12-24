@@ -171,23 +171,21 @@ static Ptr LowMem(long address)
  * driver in the ROM is not the one below, nothing is replaced.
  *
  * The hardware plays a word per screen line and is at word 0 when the task
- * runs. So the first FILL_LEAD words belong to the next tick and may only be
- * written once it has passed them. The driver leads by 32, for which it is
- * slow enough; a copy has to wait, and a shorter lead means a shorter wait.
- * Counted on an emulated SE at 7.83 MHz: the interrupt is 1,190 cycles old at
- * the first word, the copy takes 3,560 and the wait of 5/16 ms 2,450, so that
- * the lead is written 7,250 cycles in. It has been played after 6,340. A real
- * SE's memory is slower, which only makes all of this later.
+ * runs. So the first SND_LEAD words belong to the next tick and may only be
+ * written once it has passed them: the last of 12 after 3,870 cycles, at 352
+ * a line. Counted on an emulated SE at 7.83 MHz: the interrupt is 1,190
+ * cycles old at the first word and the rest of the tick takes 3,230, so that
+ * the lead is written from 4,420 on. A real SE's memory is slower, which only
+ * makes that later. Nor may the first word be late: word 12 is played after
+ * 4,220. The driver leads by 32, for which a copy would have to wait.
  * The two leads never meet: the driver's tick is the record's last, silence.
  */
-#define FILL_LEAD       18      /* words: 16 and 2; the rest is 22 * 16 */
 #define DRV_SOUND_BASE  (*(unsigned char **)LowMem(0x0266))
 #define DRV_TASK_ADDR   (*(Ptr volatile *)LowMem(0x0270))   /* of its VBLTask */
 #define DRV_TASK_COUNT  (*(volatile short *)LowMem(0x0274))
 #define DRV_DCE         (*(Ptr *)LowMem(0x027A))
 #define DRV_LAST        (*(unsigned char *)LowMem(0x027F))
 #define DRV_POSITION    16      /* in the DCE: Fixed, only its fraction */
-#define TIME_DBRA       (*(unsigned short *)LowMem(0x0D00)) /* dbra per ms */
 #define DRV_FILL_AT     0x02D0  /* from the driver's header to its task */
 
 /* The driver's free-form task in the Mac SE's ROM. */
@@ -205,7 +203,6 @@ static const unsigned short kDriverFill[] = {
 };
 
 static Ptr gDriverFill;         /* the driver's own; NULL: never replaced */
-static short gFillWait;         /* dbra until the lead has been played */
 
 /* It uses more registers than a C function may. */
 static void DriverFill(void)
@@ -220,9 +217,7 @@ static void Fill(void)
 {
     const Ptr dce = DRV_DCE;
     ParmBlkPtr pb = (ParmBlkPtr)((DCtlPtr)dce)->dCtlQHdr.qHead;
-    unsigned char *words = DRV_SOUND_BASE;
     const unsigned char *in;
-    short n;
 
     if (pb == NULL
         || pb->ioParam.ioReqCount - pb->ioParam.ioActCount <= SND_TICK_SAMPLES
@@ -235,14 +230,8 @@ static void Fill(void)
     in = (const unsigned char *)pb->ioParam.ioBuffer + 6
          + pb->ioParam.ioActCount;
     pb->ioParam.ioActCount += SND_TICK_SAMPLES;
-    SndRes_Spread(words + 2 * FILL_LEAD, in, 22);
-    in += SND_TICK_SAMPLES - FILL_LEAD;
-    n = gFillWait;
-    __asm__ volatile ("1: dbra %0,1b" : "+d" (n) : : "cc");
-    SndRes_Spread(words, in, 1);
-    words[32] = in[16];
-    words[34] = in[17];
-    DRV_LAST = in[17];
+    SndRes_Tick(DRV_SOUND_BASE, in);
+    DRV_LAST = in[SND_TICK_SAMPLES - 1];
 }
 
 /* Whether this Mac's driver is the one above. */
@@ -259,7 +248,6 @@ static void FindDriverFill(void)
     if (task < rom || task >= rom + 0x40000L || ((long)task & 1) != 0
         || memcmp(task, kDriverFill, sizeof(kDriverFill)) != 0) return;
     gDriverFill = task;
-    gFillWait = (short)((long)TIME_DBRA * 5 / 16);  /* see FILL_LEAD */
 }
 
 /* After every Write: the driver sets its own task for each request. A tick in

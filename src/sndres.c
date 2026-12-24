@@ -97,31 +97,31 @@ void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
     }
 }
 
-/* Runs at interrupt level, 23 groups every tick a sound plays: movep puts
+/* Runs at interrupt level every tick a sound plays, so no loop: movep puts
  * four bytes into every other one in 24 cycles. */
 /* cppcheck-suppress constParameterPointer; the assembler writes there */
-void SndRes_Spread(unsigned char *words, const unsigned char *in, short groups)
+void SndRes_Tick(unsigned char *words, const unsigned char *in)
 {
 #if defined(__GNUC__) && defined(__mc68000__)
     long four;
 
+/* n longs of samples from byte offset `at` on */
+#define LONGS(at, n) \
+        ".set sndAt," #at "\n\t" ".rept " #n "\n\t" \
+        "move.l (%1)+,%2\n\t" "movep.l %2,sndAt(%0)\n\t" \
+        ".set sndAt,sndAt+8\n\t" ".endr\n\t"
     __asm__ volatile (
-        "bra 2f\n"
-        "1: move.l (%1)+,%3\n\t"
-        "movep.l %3,0(%0)\n\t"
-        "move.l (%1)+,%3\n\t"
-        "movep.l %3,8(%0)\n\t"
-        "move.l (%1)+,%3\n\t"
-        "movep.l %3,16(%0)\n\t"
-        "move.l (%1)+,%3\n\t"
-        "movep.l %3,24(%0)\n\t"
-        "lea 32(%0),%0\n"
-        "2: dbra %2,1b"
-        : "+a" (words), "+a" (in), "+d" (groups), "=&d" (four)
+        LONGS(24, 89)
+        "move.b (%1)+,736(%0)\n\t"
+        "move.b (%1)+,738(%0)\n\t"
+        LONGS(0, 3)
+        : "+a" (words), "+a" (in), "=&d" (four)
         : : "cc", "memory");
+#undef LONGS
 #else
-    long n;
+    short n;
 
-    for (n = (long)groups * 16; n > 0; n--, words += 2) *words = *in++;
+    for (n = SND_LEAD; n < SND_TICK_SAMPLES; n++) words[2 * n] = *in++;
+    for (n = 0; n < SND_LEAD; n++) words[2 * n] = *in++;
 #endif
 }
