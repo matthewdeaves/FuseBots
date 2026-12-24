@@ -1759,13 +1759,14 @@ static void PaintPanel(void)
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);
         }
-        PowerupAt(cx + 4, y + 100, 44, ART_POWER_BOMB, 0);
-        Num(buf, "", s->bombs);
-        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        PowerupAt(cx + 94, y + 100, 44, ART_POWER_FLAME, 0);
+        /* flame, bomb, speed: the classic panels' order, the sheet's too */
+        PowerupAt(cx + 4, y + 100, 44, ART_POWER_FLAME, 0);
         Num(buf, "", s->range);
-        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
+        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        PowerupAt(cx + 94, y + 100, 44, ART_POWER_BOMB, 0);
+        Num(buf, "", s->bombs);
+        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         PowerupAt(cx + 184, y + 100, 44, ART_POWER_SPEED, 0);
         Num(buf, "", s->speed);

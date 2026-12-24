@@ -398,8 +398,8 @@ static void DrawFooter(const View *v, short y)
     short mid = (short)(gGame.winWidth / 2);
     /* nothing else tells a new player how to play */
     const char *hint = v->nlocal == 2
-        ? "1: arrows, Space   2: WASD, Tab   Return: ready   Esc: back"
-        : "Arrows: move   Space: bomb   Return: ready   Esc: back";
+        ? "1: arrows, Space   2: WASD, Tab   Return: ready   Esc: leave"
+        : "Arrows: move   Space: bomb   Return: ready   Esc: leave";
     const char *line[3];
     short widest = 0, i, n = 0;
 

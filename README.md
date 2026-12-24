@@ -112,7 +112,7 @@ Transport set up to play over the network.
 | Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
 
-Return is ready, Esc goes back, M mutes and - / + change the volume. On Mac OS X
+Return is ready, Esc leaves, M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.
 
 ## Power-ups
