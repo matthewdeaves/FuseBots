@@ -63,6 +63,18 @@ static void Click(const SDL_MouseButtonEvent *b)
     Screens_Click((short)x, (short)y);
 }
 
+static void Key(const SDL_Keysym *k)
+{
+    if (k->sym == SDLK_q && (k->mod & (KMOD_GUI | KMOD_CTRL))) {
+        gQuitting = TRUE;
+    } else if (k->sym == SDLK_f ||
+               (k->sym == SDLK_RETURN && (k->mod & (KMOD_GUI | KMOD_ALT)))) {
+        Renderer_ToggleFullscreen();
+    } else if (k->sym == SDLK_F3) {
+        gGame.showFPS = !gGame.showFPS;
+    }
+}
+
 /*
  * PumpEvents -- Drain the SDL event queue: quit, the window shortcuts
  * (F or Alt/Cmd-Return fullscreen, F3 frame counter), focus and controllers.
@@ -88,17 +100,7 @@ static void PumpEvents(void)
             Click(&e.button);
             break;
         case SDL_KEYDOWN:
-            if (e.key.repeat) break;
-            if (e.key.keysym.sym == SDLK_q &&
-                (e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {
-                gQuitting = TRUE;
-            } else if (e.key.keysym.sym == SDLK_f ||
-                       (e.key.keysym.sym == SDLK_RETURN &&
-                        (e.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))) {
-                Renderer_ToggleFullscreen();
-            } else if (e.key.keysym.sym == SDLK_F3) {
-                gGame.showFPS = !gGame.showFPS;
-            }
+            if (!e.key.repeat) Key(&e.key.keysym);
             break;
         default:
             break;

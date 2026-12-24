@@ -241,6 +241,20 @@ static int OutHere(void)
     return 1;
 }
 
+static void NoteText(HudState *h, int state, int who)
+{
+    strcpy(h->note, state == NOTE_OUT ? "Out.  Esc: leave" :
+                    state == NOTE_ASK ? "Again to leave" : "Esc: leave");
+    if (state == NOTE_WAIT)
+        sprintf(h->note, "Waiting for %s",
+                Screens_RobotName(gC->a[who].colour));
+    if (state == NOTE_WATCH) {
+        strcpy(h->title, "Watching, Esc: leave");
+        strcpy(h->note, Session_SeatFree() ? "You play next round"
+                                           : "No free seat yet");
+    }
+}
+
 /* The header's lines, written again only when they would differ. */
 static void HeaderText(HudState *h)
 {
@@ -270,16 +284,7 @@ static void HeaderText(HudState *h)
     h->textSeq++;
     sprintf(h->title, "Round %d, first to %d", gC->matchRound,
             gC->mBestOf / 2 + 1);
-    strcpy(h->note, state == NOTE_OUT ? "Out.  Esc: leave" :
-                    state == NOTE_ASK ? "Again to leave" : "Esc: leave");
-    if (state == NOTE_WAIT)
-        sprintf(h->note, "Waiting for %s",
-                Screens_RobotName(gC->a[who].colour));
-    if (state == NOTE_WATCH) {
-        strcpy(h->title, "Watching, Esc: leave");
-        strcpy(h->note, Session_SeatFree() ? "You play next round"
-                                           : "No free seat yet");
-    }
+    NoteText(h, state, who);
 }
 
 static void UpdateHud(void)
