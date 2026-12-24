@@ -1766,7 +1766,7 @@ void Renderer_ToGame(int *x, int *y)
 
     if (gSDL == NULL || full <= 0) return;
     /* a dense display has more pixels than the window has points */
-    SDL_GetWindowSize(SDL_RenderGetWindow(gSDL), &ww, &wh);
+    SDL_GetWindowSize(gWindow, &ww, &wh);
     SDL_GetRendererOutputSize(gSDL, &ow, &oh);
     if (ww > 0 && wh > 0) {
         *x = *x * ow / ww;
