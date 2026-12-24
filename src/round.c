@@ -912,6 +912,26 @@ void Round_SetClosed(int n)
     }
 }
 
+/* The tile the next wall of sudden death takes, for the screen to mark.  A
+ * wall lands every CLOSE_TICKS, half a second, so the next one is marked from
+ * the moment the last one lands; the first, from half a second before the
+ * clock runs out.  It goes by the walls this machine knows of, not by time, so
+ * a machine that lags marks a tile already gone, never one beyond the next.
+ * A watcher does not know the time until a wall lands.  0 if none. */
+int Round_Closing(short *col, short *row)
+{
+    int c, r;
+
+    if (gC->phase != PHASE_PLAY || gC->closed >= Map_CloseCount()) return 0;
+    if (!gC->closed && (gC->watching || gC->now - gC->playStart <
+                        SUDDEN_DEATH_TICKS - CLOSE_TICKS)) return 0;
+    Map_CloseCell(gC->closed, &c, &r);
+    if (gC->map.tiles[r][c] == TILE_WALL) return 0;    /* a pillar */
+    *col = (short)c;
+    *row = (short)r;
+    return 1;
+}
+
 /* ---- Round ---- */
 
 void Round_Setup(void)

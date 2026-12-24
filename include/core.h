@@ -347,6 +347,7 @@ void Round_SlideBomb(int id, int col, int row);
 void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
+int  Round_Closing(short *col, short *row); /* sudden death's next wall */
 void Round_Destroy(int col, int row);
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);

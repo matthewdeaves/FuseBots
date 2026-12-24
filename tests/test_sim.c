@@ -82,7 +82,7 @@ static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, worstSkew;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tWarned, worstSkew;
 
 static int Rnd(int n)
 {
@@ -664,6 +664,33 @@ static void CheckSeats(void)
     }
 }
 
+/* Every wall of sudden death lands on the tile this machine had marked: the
+ * next in the spiral after the walls it knew of.  Only a pillar, already a
+ * wall, goes unmarked. */
+static void Warned(int i)
+{
+    static int closed[MAXM], mark[MAXM];
+    static unsigned short round[MAXM];
+    short col, row;
+    int c, r;
+
+    if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
+        gC->closed == closed[i] + 1) {
+        Map_CloseCell(closed[i], &c, &r);
+        if (mark[i] >= 0) {
+            CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
+            tWarned++;
+        } else if (closed[i]) {
+            CHECK(Map_Row(gC->mMap, r)[c] == '#', "a wall unmarked");
+        } else {
+            CHECK(!Session_IsReferee(), "the first wall unmarked");
+        }
+    }
+    round[i] = gC->phase == PHASE_PLAY ? gC->round : 0;
+    closed[i] = gC->closed;
+    mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
+}
+
 static void RunMatch(unsigned long seed)
 {
     int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
@@ -854,6 +881,7 @@ static void RunMatch(unsigned long seed)
             }
             Counting(i);
             Record(i);
+            Warned(i);
             if (partitioned || back >= 0) Invariants();
             if (i == late && gC->watching && !lateWatched) {
                 lateWatched = 1;
@@ -1640,6 +1668,8 @@ int main(void)
     printf("  %ld links cut (%ld healed), %ld machines came back\n",
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
+    printf("  %ld walls of sudden death marked before they landed\n", tWarned);
+    CHECK(tWarned > 0 || getenv("SIM_SEED"), "sudden death was marked");
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);

@@ -388,6 +388,12 @@ static void Keyboard(void)
     gC->phase = PHASE_WAIT;
     CHECK(Capture("clock-before"), "a picture before play");
     CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
+
+    /* sudden death: the tile the next wall takes is marked */
+    gC->phase = PHASE_PLAY;
+    gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
+    Round_SetClosed(4);
+    CHECK(Capture("closing"), "a picture of the next wall marked");
 }
 
 int main(int argc, char *argv[])
