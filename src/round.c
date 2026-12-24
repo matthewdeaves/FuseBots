@@ -12,7 +12,6 @@
 #include "raycast.h"
 #include "movement.h"
 #include "net_wire.h"
-#include "artdefs.h"
 #include "bt_profile.h"
 #include <string.h>
 
@@ -544,10 +543,10 @@ static const short kDR[4] = { -1, 1, 0, 0 };
 /* Is `end` the cap of the straight piece `arm`? */
 static int CapOf(int arm, int end)
 {
-    if (arm == ART_FLAME_H)
-        return end == ART_FLAME_END_L || end == ART_FLAME_END_R;
-    if (arm == ART_FLAME_V)
-        return end == ART_FLAME_END_U || end == ART_FLAME_END_D;
+    if (arm == FLAME_ACROSS)
+        return end == FLAME_END_LEFT || end == FLAME_END_RIGHT;
+    if (arm == FLAME_UPDOWN)
+        return end == FLAME_END_UP || end == FLAME_END_DOWN;
     return 0;
 }
 
@@ -558,7 +557,7 @@ static void SetFlame(int col, int row, int piece)
     /* crossing flames read as a centre; a longer arm beats an end cap */
     if (old >= 0 && old != piece) {
         if (CapOf(old, piece)) piece = old;
-        else if (!CapOf(piece, old)) piece = ART_FLAME_CENTRE;
+        else if (!CapOf(piece, old)) piece = FLAME_CENTRE;
     }
     gC->flameT[row][col] = FLAME_TICKS;
     gC->lit |= (unsigned short)(1 << row);
@@ -622,15 +621,15 @@ int Round_Reach(int col, int row, int d, int range, int pierce)
  * any block there is broken (that is all a receiver needs to know). */
 static void FlameArm(int col, int row, int d, int len, int range)
 {
-    static const unsigned char kEnd[4] = { ART_FLAME_END_U, ART_FLAME_END_D,
-                                           ART_FLAME_END_L, ART_FLAME_END_R };
+    static const unsigned char kEnd[4] = { FLAME_END_UP, FLAME_END_DOWN,
+                                           FLAME_END_LEFT, FLAME_END_RIGHT };
     int i, c, r;
 
     for (i = 1; i <= len && i <= range; i++) {
         c = col + kDC[d] * i;
         r = row + kDR[d] * i;
         if (!InMap(c, r)) break;
-        SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? ART_FLAME_V : ART_FLAME_H);
+        SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? FLAME_UPDOWN : FLAME_ACROSS);
         Round_Destroy(c, r);
     }
 }
@@ -645,7 +644,7 @@ void Round_Blast(int id, int col, int row, int range,
         gC->bombs[id].col == col && gC->bombs[id].row == row)
         RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
-    SetFlame(col, row, ART_FLAME_CENTRE);
+    SetFlame(col, row, FLAME_CENTRE);
     for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range);
     EVENT(EV_EXPLODE);
 }

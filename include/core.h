@@ -78,6 +78,11 @@
 #define SLIDE_TICKS         4      /* a kicked bomb takes for each tile */
 #define GHOST_BOMB_TICKS    300
 
+/* The shape of the flame on a tile (flamePiece): the centre of a blast, a
+ * straight piece across or down, or the far end of an arm. */
+enum { FLAME_CENTRE = 0, FLAME_ACROSS, FLAME_UPDOWN, FLAME_END_UP,
+       FLAME_END_DOWN, FLAME_END_LEFT, FLAME_END_RIGHT };
+
 enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
 enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };

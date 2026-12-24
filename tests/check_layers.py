@@ -20,7 +20,8 @@ LAYERS = {
     'rules': (
         ['bot', 'movement', 'net_wire', 'raycast', 'round', 'session', 'tilemap'],
         TOOLBOX | SDL | {'peertalk.h', 'clog.h', 'net.h', 'game.h', 'app.h', 'renderer.h', 'input.h', 'sound.h', 'screens.h', 'stdio.h',
-                         'stdlib.h', 'time.h'},
+                         'stdlib.h', 'time.h',
+                         'artdefs.h', 'anim.h'},
         False),
     'network': (
         ['net'],

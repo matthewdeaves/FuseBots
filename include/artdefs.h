@@ -55,6 +55,8 @@
 /* flame: columns are pieces, rows are frames, cells T x T, masked.
  * 0..1 burst out, 2..5 burn (loop), 6..7 die into smoke. The flame fills the
  * deadly tile for as long as it kills. */
+/* The pieces, in the order of the rules' flame shapes (core.h): a shape is
+ * drawn as the piece of the same number. */
 #define ART_FLAME_CENTRE    0
 #define ART_FLAME_H         1
 #define ART_FLAME_V         2

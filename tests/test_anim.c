@@ -467,9 +467,22 @@ static void TestPodium(void)
              "without the big art");
 }
 
+/* The rules store a flame's shape; drawing uses it as the art's column. */
+static void TestFlameShapes(void)
+{
+    CHECK_EQ(FLAME_CENTRE, ART_FLAME_CENTRE, "centre");
+    CHECK_EQ(FLAME_ACROSS, ART_FLAME_H, "across");
+    CHECK_EQ(FLAME_UPDOWN, ART_FLAME_V, "up and down");
+    CHECK_EQ(FLAME_END_UP, ART_FLAME_END_U, "end up");
+    CHECK_EQ(FLAME_END_DOWN, ART_FLAME_END_D, "end down");
+    CHECK_EQ(FLAME_END_LEFT, ART_FLAME_END_L, "end left");
+    CHECK_EQ(FLAME_END_RIGHT, ART_FLAME_END_R, "end right");
+}
+
 int main(void)
 {
     printf("test_anim\n");
+    TestFlameShapes();
     TestCount();
     TestWalk();
     TestIdle();
