@@ -126,7 +126,14 @@ file's layer; the host build gives a layer only the headers it may include. Rule
 - Every in-round message carries the round number; other rounds are dropped.
 - A member silent for 5 s leaves the round. A machine that hears nothing from the referee for
   `STALL_TICKS` gives the round up and returns to the lobby. A late joiner watches, then plays.
-- **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`, with a sudden-death spiral.
+- **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`. Which crates stand is drawn
+  from the round's seed, by a rule of each map's own, mirrored so that corners are equal.
+- **Sudden death**: the referee draws a corner and a way round, never where most stand; the first tile is
+  marked for a second. The walls rest while 7 x 5 tiles are left.
+- **Sparks** (`spark.c`): a person who is out runs along the rim and may push a crate onto the lane beside
+  it. Only the referee lets one land, never on a robot; it hurts nobody.
+- **Teams** (`gC->mTeams`): slots 0 and 1 against 2 and 3; `Round_Team()`.
+- **Who did it**: `gC->by[]` is whose flame, `gC->chain[]` whose bomb began the chain (`CAUGHT_WALL`: the walls).
 - **Power-ups** (`notes/powerups.md`): only the referee grants. A shield is two counters, `shields` taken
   (set by `GRANT`) and `broken` (set by the actor's own machine, sent in `HIT`); both only go up and `SYNC`
   merges them by maximum, so crossing or lost messages converge. Pierce travels with the bomb.
@@ -168,7 +175,7 @@ the window.
 
 PeerTalk wrapper: discovery, auto-mesh (`PT_EnableAutoMesh`; the app never dials), and the bytes in
 and out of `Session_Message` / `Net_Out`. `LOBBY` and `POS` go `PT_FAST`, everything else `PT_RELIABLE`.
-`BT_PROTOCOL_VERSION 7` (`core.h`); layouts are in the header comment of `session.c`. All multi-byte
+`BT_PROTOCOL_VERSION` is in `core.h`; layouts are in the header comment of `session.c`. All multi-byte
 fields are big-endian through `net_wire.c`. An older version is shown in the lobby as "other version".
 
 ### Global State

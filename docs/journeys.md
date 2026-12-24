@@ -20,7 +20,9 @@ Wants: everyone in one match, with nothing to set up.
 | Return | Ready!; who is still choosing |
 | Everyone is ready | A count; a mark over his own robot, so he knows which one he is before GO |
 | Plays | What is deadly, what each power-up does, time left, who is out |
-| The walls close | The tile the next wall takes is marked half a second before: two steps at the start, three at top speed |
+| Is out | By whose bomb, or the wall, and who began the chain; his spark on the rim |
+| Runs along the rim, bomb key | A mark on the tile beside it, then a crate; none where a robot stands |
+| The walls close | From which corner; the next tile is marked at least half a second before it goes, the first for a second |
 | Round ends | Who won and why in words, beside each robot its player's name, the robots knocked out and crates broken with the deciding count lit, the wins so far and needed |
 | Match ends, again | The match's counts; Return plays again, Esc goes to the title; the same people stay, none left behind |
 

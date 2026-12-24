@@ -7,9 +7,10 @@
  *
  * any others.  MAP: a number, or 3 for all of them in turn.  WHO: easy, normal
  * or hard; hides, a normal one that never drops a bomb; greedy, a normal one
- * that drops one whenever it stands still; hunts, a hard one that never
- * stops to dig; digs, a hard one that never goes after anyone; idle, a person
- * who does nothing.  The company moves on by one seat each round.
+ * that drops one whenever it stands still; rush, a hard one that goes for
+ * its rivals from the start; farm, a hard one that bombs only crates until the
+ * robots turn hunters; idle, a person who does nothing.  The company moves on
+ * by one seat each round.
  *
  *   SKILL_PEOPLE=1    every robot counts as a person, so the clock runs as it
  *                     does among people
@@ -32,9 +33,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { EASY, NORMAL, HARD, HIDES, GREEDY, HUNTS, DIGS, IDLE, KINDS };
+enum { EASY, NORMAL, HARD, HIDES, GREEDY, RUSH, FARM, IDLE, KINDS };
 static const char *const kWho[KINDS] = { "easy", "normal", "hard", "hides",
-                                         "greedy", "hunts", "digs", "idle" };
+                                         "greedy", "rush", "farm", "idle" };
 
 /* What became of one kind. */
 typedef struct {
@@ -68,9 +69,9 @@ static void Habit(int slot, signed char *dx, signed char *dy, unsigned char *bom
     int blocks = 0, enemy = 0, col = Cell(&gC->a[slot]) % MAP_COLS,
         row = Cell(&gC->a[slot]) / MAP_COLS;
 
-    if (*bomb && (Of(slot) == HUNTS || Of(slot) == DIGS)) {
+    if (*bomb && Of(slot) == FARM && !gC->pressing) {
         Aim(slot, col, row, &blocks, &enemy);
-        if (Of(slot) == HUNTS ? !enemy : !blocks) *bomb = 0;
+        if (!blocks) *bomb = 0;
     }
     if (Of(slot) == HIDES) *bomb = 0;
     if (Of(slot) == GREEDY && !*dx && !*dy && gC->now - gC->playStart > 120)
@@ -86,8 +87,12 @@ void Bot_Plan(void)
 
 void Bot_Replan(int slot, short dt)
 {
+    unsigned char was = gC->pressing;
+
     As(slot);
+    if (Of(slot) == RUSH) gC->pressing = 1;
     Real_Replan(slot, dt);
+    if (Of(slot) == RUSH) gC->pressing = was;
 }
 
 void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
@@ -290,7 +295,7 @@ int main(int argc, char **argv)
     static const int kFour[3][4] = { { NORMAL, NORMAL, NORMAL, NORMAL },
                                      { HARD, HARD, HARD, HARD },
                                      { IDLE, NORMAL, NORMAL, NORMAL } };
-    static const int kPlan[2] = { HUNTS, DIGS };
+    static const int kPlan[2] = { RUSH, FARM };
     int company[MAX_PLAYERS], i, k, n = 0;
     long most = argc > 1 ? atol(argv[1]) : 1000;
 
