@@ -16,7 +16,7 @@ CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
           -DBT_HOST_TEST -I. -I../include
 
 # Each test and the core sources it exercises.
-BINS = test_movement test_raycast test_net_wire test_blit1 test_blit8 test_frameplan test_sim test_powerups test_anim
+BINS = test_movement test_raycast test_net_wire test_blit1 test_blit8 test_frameplan test_sim test_powerups test_anim test_input
 RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
         ../src/raycast.c ../src/movement.c ../src/net_wire.c
 
@@ -63,6 +63,10 @@ test_blit1: test_blit1.c ../src/blit1.c ../src/frameplan.c ../src/sndres.c
 
 test_anim: test_anim.c ../src/anim.c ../src/poses.c
 	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c ../src/poses.c
+
+# A classic file as it is, over the Toolbox stand-ins in toolbox/.
+test_input: test_input.c ../src/input.c ../include/input_order.h
+	$(CC) $(CFLAGS) -Itoolbox -o $@ test_input.c ../src/input.c
 
 # A suite that cannot run here is named in the last line, which then never says
 # that all passed. With CI or REQUIRE_ALL set, a skipped suite is a failure.

@@ -192,7 +192,7 @@ client play a match unattended and log `RESULT` lines.
 
 - C89/C90: no `//` comments, no mixed declarations, no VLAs, no stdint.h
 - All memory allocated at init time — no malloc during gameplay
-- GetKeys() for input polling — never use keyDown events for movement. Movement checks both `Input_IsKeyDown()` (held) and `Input_WasKeyPressed()` (accumulated edges) to catch quick taps between frames on slow machines.
+- GetKeys() for input polling — never use keyDown events for movement. `Input_GetIntent()` gives a player's direction and bomb: a direction key counts while it is held, or when it was tapped since the last frame (the accumulated edges); of several held the newest counts (`input_order.h`). Menus ask `Input_WasKeyPressed()`.
 - WaitNextEvent(sleep=0) — never yield CPU in the game loop. During a round it is called twice a second, not every pass: each call costs an SE under MultiFinder about 20 ms
 - GWorld double-buffering — draw to offscreen, CopyBits to window
 - PeerTalk poll-based — call PT_Poll() every frame
