@@ -17,6 +17,7 @@
 #include "sound.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 
 typedef struct {
@@ -347,15 +348,53 @@ static void HeaderText(HudState *h)
     NoteText(h, state, who);
 }
 
+/* What the panel shows of an actor comes first in it and changes seldom; the
+ * library's memcmp goes byte by byte on a 68000. */
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias, aligned(2))) SeenLong;
+#define SEEN_LONGS ((short)(offsetof(Actor, cls) / sizeof(SeenLong)))
+
+static int SameSeen(const Actor *a, const Actor *b)
+{
+    const SeenLong *p = (const SeenLong *)a, *q = (const SeenLong *)b;
+    short n;
+
+    for (n = SEEN_LONGS; n > 0; n--) if (*p++ != *q++) return 0;
+    return 1;
+}
+#else
+#define SameSeen(a, b) (memcmp((a), (b), offsetof(Actor, cls)) == 0)
+#endif
+
+/* Is slot i as the panel had it a frame ago? */
+static int SlotStays(int i)
+{
+    static Actor was[MAX_PLAYERS];
+    static unsigned char score[MAX_PLAYERS], moved[MAX_PLAYERS];
+    const Actor *a = &gC->a[i];
+    int moves = Anim_HudMoves(i);
+
+    if (!(moves | moved[i]) && score[i] == gC->scores[i] &&
+        SameSeen(a, &was[i])) return 1;
+    was[i] = *a;
+    score[i] = gC->scores[i];
+    moved[i] = (unsigned char)moves;
+    return 0;
+}
+
 static void UpdateHud(void)
 {
     static HudState h;               /* keeps the names between frames */
     long left;
     int i;
 
+    h.changed = 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
         HudSlot *s = &h.slot[i];
+
+        if (SlotStays(i)) continue;
+        h.changed |= (short)(1 << i);
         s->active = a->kind != KIND_NONE;
         if (!s->active) continue;
         s->alive = a->alive;

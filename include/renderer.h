@@ -121,6 +121,7 @@ typedef struct {
     short   secondsLeft; /* -1 = sudden death */
     short   muted;       /* sound off: a sign beside the clock */
     short   ask;         /* leaving is being asked: a question's frame */
+    short   changed;     /* a bit for each slot not as at the last call */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);

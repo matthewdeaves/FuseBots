@@ -170,14 +170,15 @@ typedef struct {
 typedef struct {
     /* roster (from GAME_START) */
     unsigned long ip;            /* owner machine; bots: the referee */
-    unsigned char kind, colour, cls, localIdx;
+    unsigned char kind, colour, localIdx;
     /* round state */
-    unsigned char alive, left, facing, moving;
-    unsigned char range, bombsMax, speed, nextBomb;
-    unsigned char pierce, kick;
+    unsigned char alive, left;
+    unsigned char range, bombsMax, speed, pierce, kick;
     /* a shield is held while more were taken than have broken: both only
      * ever go up, so news of them can arrive in any order */
     unsigned char shields, broken;
+    /* up to here is what the side panel shows (screen_game.c) */
+    unsigned char cls, facing, moving, nextBomb;
     short         safeT;         /* ticks no flame can hurt it */
     short         x, y;          /* units */
     short         tx, ty;        /* remote target */

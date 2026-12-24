@@ -3310,9 +3310,9 @@ void Renderer_DrawHud(const HudState *hud)
 
     any = part[0] = gPlan->hudValid ? HeaderParts(hud, &gHud) : PANEL_ALL;
     for (i = 0; i < MAX_PLAYERS; i++) {
-        part[1 + i] = gPlan->hudValid
-                          ? SlotParts(&hud->slot[i], &gHud.slot[i])
-                          : PANEL_ALL;
+        part[1 + i] = !gPlan->hudValid ? PANEL_ALL
+                      : hud->changed & (1 << i)
+                          ? SlotParts(&hud->slot[i], &gHud.slot[i]) : 0;
         any |= part[1 + i];
     }
     if (!any) return;
