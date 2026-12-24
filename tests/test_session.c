@@ -143,6 +143,28 @@ static void TestStartSent(void)
 
 /* Alone with bots there is nobody to wait for; with two at my keyboard both
  * get a seat; and never with fewer than two players. */
+/* I led too, not having heard her: hers is taken if her address is the lower
+ * one, or she and I would play two different rounds. */
+static void TestMineAndHers(void)
+{
+    unsigned char m[START_BYTES];
+    int lower, i;
+
+    for (lower = 0; lower <= 1; lower++) {
+        Wait();
+        HearLobby(HER, 1, PHASE_LOBBY, 1);
+        HearLobby(HIM, 1, PHASE_LOBBY, 1);
+        gC->ready = 1;
+        for (i = 0; i <= START_SETTLE_TICKS; i++) Tick(1);
+        CHECK(gC->phase == PHASE_WAIT && Last(MSG_START), "I lead");
+        PutStartOf(m, gC->round, 0);
+        NetWire_PutU32(m + 8, 0x7777UL);
+        Session_PeerUp(ME - 1, "low", now);
+        Hear(lower ? ME - 1 : HER, MSG_START, m, START_BYTES);
+        CHECK_EQ(gC->seed == 0x7777UL, lower, "the lower address's");
+    }
+}
+
 static void TestStartAlone(void)
 {
     int local, bots, i;
@@ -384,6 +406,12 @@ static void TestTakeOver(void)
         Session_Tick(++now, 1);
     }
     CHECK(!Session_SlotLeft(SLOT_HIM), "she would say so");
+    NetWire_PutU16(m, ROUND);
+    Hear(HER, MSG_LEAVE, m, 2);
+    for (i = 0; i < LIVENESS_TICKS - 1; i++) Session_Tick(++now, 1);
+    CHECK(!Session_SlotLeft(SLOT_HIM), "five seconds to be heard by me");
+    Session_Tick(++now, 1);
+    CHECK(Session_SlotLeft(SLOT_HIM), "and no more");
 }
 
 /* The connection to somebody breaks. The referee's counts at once, another
@@ -826,6 +854,7 @@ int main(void)
     TestLobbySent();
     TestPeers();
     TestStartSent();
+    TestMineAndHers();
     TestStartAlone();
     TestStartWaits();
     TestCount();

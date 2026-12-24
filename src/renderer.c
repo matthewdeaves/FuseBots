@@ -648,13 +648,14 @@ static void ShapePower(short type, short frame, short x, short y, short u,
 static void FxOffset(short kind, short i, short spread, short u, short *dx,
                      short *dy)
 {
-    *dx = (short)((i & 1) ? spread : -spread);
-    *dy = (short)((i & 2) ? spread : -spread);
-    if (kind == ART_FX_DUST) *dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
     if (kind == ART_FX_PICKUP) {    /* a cross, not a square */
         *dx = (short)(i == 0 ? -spread : i == 1 ? spread : 0);
         *dy = (short)(i == 2 ? -spread : i == 3 ? spread : 0);
+        return;
     }
+    *dx = (short)((i & 1) ? spread : -spread);
+    *dy = (short)((i & 2) ? spread : -spread);
+    if (kind == ART_FX_DUST) *dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
 }
 
 /* Show only: small, and never shaped like flame. */
