@@ -117,9 +117,12 @@ elseif(FUSEBOTS_PROFILE)
     list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
 endif()
 
-# The rules run many times a frame: on a 68000 -O3 takes a further tenth off
-# them for 13K of code. session.c would double in size and gains nothing.
+# The rules, and what lists and draws a frame, run many times a second: on a
+# 68000 -O3 takes a further tenth off the rules for 13K of code, and 2% off a
+# busy frame for 19K more. session.c would double in size and gains nothing;
+# nor do frameplan.c and blit1.c, whose loops are written out already.
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
+    src/screen_game.c src/anim.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
 
 # Resource files. The art and sound files are generated (tools/art); the game
