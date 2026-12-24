@@ -140,9 +140,14 @@ static void DrawEffects(int under)
 /* What the panel marks as held. */
 static short Marks(int slot)
 {
-    return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
-                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
-                   (Round_HasKick(slot) ? HUD_MARK_KICK : 0));
+    const Actor *a = &gC->a[slot];
+
+    /* read straight off the actor where that is all an asking would do: an
+     * SE has no time for the calls, four players a frame */
+    if (!(a->shields | a->pierce | a->kick)) return 0;
+    return (short)((ACTOR_SHIELDED(a) ? HUD_MARK_SHIELD : 0) |
+                   (a->pierce ? HUD_MARK_PIERCE : 0) |
+                   (a->kick ? HUD_MARK_KICK : 0));
 }
 
 /* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */
@@ -256,7 +261,9 @@ static void UpdateHud(void)
     if (gC->phase <= PHASE_PLAY) {   /* full time before play */
         left = SUDDEN_DEATH_TICKS;
         if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
-        left = left > 0 && !gC->closed ? (left + 59) / 60 : -1;
+        /* a 16-bit divide: the clock is short, a long one costs an SE dear */
+        left = left > 0 && !gC->closed
+                   ? (short)((unsigned short)(left + 59) / 60U) : -1;
         /* taking the referee's clock never turns ours back: it waits */
         if (gC->phase < PHASE_PLAY || gC->watching || left < gClock)
             gClock = (short)left;
@@ -468,10 +475,12 @@ static void DrawPlayers(void)
  * robot, or under it on the top row.  Nothing is drawn once play starts. */
 static void DrawTags(void)
 {
-    short ts = gGame.tileSize, line = Renderer_LineHeight(UI_NORMAL);
+    short ts, line;
     int i;
 
-    if (gC->phase != PHASE_WAIT) return;
+    if (gC->phase != PHASE_WAIT) return;    /* play pays nothing */
+    ts = gGame.tileSize;
+    line = Renderer_LineHeight(UI_NORMAL);
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
         short here = HereAs(a), x, y, w;

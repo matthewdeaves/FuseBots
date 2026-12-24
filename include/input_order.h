@@ -20,8 +20,11 @@ typedef struct {
  * order of the bits. */
 static int NewestDir(KeyOrder *o, int held)
 {
-    int fresh = held & ~o->was;
+    int fresh;
 
+    /* none or one, as nearly every frame: nothing to order */
+    if (!(held & (held - 1))) return o->top = o->was = (unsigned char)held;
+    fresh = held & ~o->was;
     o->was = (unsigned char)held;
     if (fresh) o->top = (unsigned char)(fresh & -fresh);
     else if (!(o->top & held)) o->top = (unsigned char)(held & -held);

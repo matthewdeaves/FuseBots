@@ -266,6 +266,7 @@ typedef struct {
     long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
     unsigned char countShown;    /* the number last announced */
     long          closeAt;
+    long          rushLook;     /* when to next look for a player alive */
 
     /* local input for this tick */
     signed char   inDx[2], inDy[2];
@@ -347,6 +348,8 @@ void Round_ShieldBroke(int slot, int broken, int tell);
 /* for the screens */
 int  Round_HasShield(int slot);
 int  Round_SafeTicks(int slot);        /* blink while above 0 */
+/* Round_HasShield for a caller that has the actor and is asked each frame. */
+#define ACTOR_SHIELDED(a) ((a)->alive && (a)->shields > (a)->broken)
 int  Round_HasPierce(int slot);
 int  Round_HasKick(int slot);
 void Round_SlideBomb(int id, int col, int row);

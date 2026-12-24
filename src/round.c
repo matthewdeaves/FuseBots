@@ -257,7 +257,7 @@ int Round_HasShield(int slot)
 {
     const Actor *a = &gC->a[slot];
 
-    return a->alive && a->shields > a->broken;
+    return ACTOR_SHIELDED(a);
 }
 
 int Round_SafeTicks(int slot)
@@ -1008,20 +1008,13 @@ static int NobodyPlaying(void)
     return 1;
 }
 
-/* With no person left to play, sudden death comes at once and runs fast: the
- * robots finish the round by the usual rules instead of anyone waiting. */
 static void RefereeClose(void)
 {
-    int rush = NobodyPlaying();
+    long since = gC->now - gC->closeAt;
 
-    if (rush && gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_TICKS) {
-        /* the first wall is still marked before it lands, everywhere */
-        gC->playStart = gC->now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS);
-        Session_SendSync(0);
-    }
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
-        gC->closed >= Map_CloseCount() ||
-        gC->now - gC->closeAt < (rush ? RUSH_TICKS : CLOSE_TICKS))
+        gC->closed >= Map_CloseCount() || since < RUSH_TICKS ||
+        (since < CLOSE_TICKS && !NobodyPlaying()))
         return;
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
@@ -1035,6 +1028,17 @@ static void RefereeResult(void)
 
     if (n > 1) {
         gC->settleAt = 0;
+        /* With no person left to play, sudden death comes at once and runs
+         * fast: the robots finish the round by the usual rules. */
+        /* looked at twice a second: an SE has no time for every frame */
+        if (gC->now - gC->rushLook < 0) return;
+        gC->rushLook = gC->now + 30;
+        if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_TICKS &&
+            NobodyPlaying()) {
+            /* the first wall is still marked before it lands, everywhere */
+            gC->playStart = gC->now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS);
+            Session_SendSync(0);
+        }
         return;
     }
     /* wait for reports from everyone a last blast may have caught */
