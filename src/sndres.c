@@ -68,3 +68,59 @@ long SndRes_Header(const unsigned char *data, long size, long *ticks)
     }
     return -1;
 }
+
+long SndRes_Ticks(long length, unsigned long step)
+{
+    unsigned long frac = 0;
+    long pos = 0, n = 0;
+
+    while (pos < length) {
+        frac += step;
+        pos += (long)(frac >> 16);
+        frac &= 0xFFFF;
+        n++;
+    }
+    return (n + SND_TICK_SAMPLES - 1) / SND_TICK_SAMPLES;
+}
+
+void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
+                    long length, unsigned long step)
+{
+    unsigned long frac = 0;
+    long pos = 0, n;
+
+    for (n = ticks * SND_TICK_SAMPLES; n > 0; n--) {
+        *out++ = (unsigned char)(pos < length ? in[pos] : 0);
+        frac += step;
+        pos += (long)(frac >> 16);
+        frac &= 0xFFFF;
+    }
+}
+
+/* Runs at interrupt level, 23 groups every tick a sound plays: movep puts
+ * four bytes into every other one in 24 cycles. */
+void SndRes_Spread(unsigned char *words, const unsigned char *in, short groups)
+{
+#if defined(__GNUC__) && defined(__mc68000__)
+    long four;
+
+    __asm__ volatile (
+        "bra 2f\n"
+        "1: move.l (%1)+,%3\n\t"
+        "movep.l %3,0(%0)\n\t"
+        "move.l (%1)+,%3\n\t"
+        "movep.l %3,8(%0)\n\t"
+        "move.l (%1)+,%3\n\t"
+        "movep.l %3,16(%0)\n\t"
+        "move.l (%1)+,%3\n\t"
+        "movep.l %3,24(%0)\n\t"
+        "lea 32(%0),%0\n"
+        "2: dbra %2,1b"
+        : "+a" (words), "+a" (in), "+d" (groups), "=&d" (four)
+        : : "cc", "memory");
+#else
+    long n;
+
+    for (n = (long)groups * 16; n > 0; n--, words += 2) *words = *in++;
+#endif
+}

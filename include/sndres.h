@@ -10,4 +10,20 @@
  * *ticks receives the playing time in 1/60 s (at least 1). */
 long SndRes_Header(const unsigned char *data, long size, long *ticks);
 
+/* The hardware of a Mac Plus or SE plays a buffer of this many samples every
+ * tick, one in the high byte of each word. */
+#define SND_TICK_SAMPLES 370
+
+/* The samples of `ticks` whole ticks at the hardware's rate, picked from in
+ * as the Sound Driver picks them: every 1/60 s it steps through them by the
+ * Fixed step. After the last come zeros, as from the driver. SndRes_Ticks
+ * says how many ticks there are. */
+long SndRes_Ticks(long length, unsigned long step);
+void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
+                    long length, unsigned long step);
+
+/* Copies 16 * groups samples into the high bytes of as many words. */
+void SndRes_Spread(unsigned char *words, const unsigned char *in,
+                   short groups);
+
 #endif /* SNDRES_H */

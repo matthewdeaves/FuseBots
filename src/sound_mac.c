@@ -6,7 +6,8 @@
  *
  * Without Sound Manager 3 the effects go straight to the Sound Driver (the
  * free-form synthesiser: an asynchronous Write to .Sound, KillIO to stop).
- * No channel and no command queue. See OldDriver().
+ * No channel and no command queue. See OldDriver(). On a Mac whose ROM has
+ * the driver we know, a faster routine fills the hardware's buffer: Fill().
  *
  * Everything is asynchronous and every
  * sound is loaded and locked at startup, so playing one costs a few traps
@@ -45,7 +46,8 @@ typedef struct {
     Handle res;
     Ptr    header;              /* SoundHeader inside the locked resource */
     long   ticks;               /* playing time */
-    long   bytes;               /* Sound Driver: size of the free-form record */
+    long   bytes;               /* Sound Driver: samples of the record to play */
+    Ptr    own;                 /* Sound Driver: record at the hardware's rate */
 } Sample;
 
 typedef struct {
@@ -117,6 +119,10 @@ static void FreeSample(Sample *s)
     }
     s->res = NULL;
     s->header = NULL;
+#ifndef BT_CARBON
+    if (s->own != NULL) DisposePtr(s->own);
+    s->own = NULL;
+#endif
 }
 
 static void Command(SndChannelPtr chan, unsigned short cmd, Ptr param2)
@@ -136,6 +142,147 @@ static void Silence(SndChannelPtr chan)
 }
 
 #ifndef BT_CARBON
+/* A fixed address, which the compiler would take for a mistake. */
+static Ptr LowMem(long address)
+{
+    __asm__ ("" : "+a" (address));
+    return (Ptr)address;
+}
+
+/*
+ * The filler. While a free-form sound plays, a VBL task of the Sound Driver
+ * steps through the record and stores 370 samples one at a time: about 25,000
+ * cycles, a fifth of a Mac SE. Fill() takes that task's place. The records
+ * are stretched beforehand to the hardware's rate (step 1.0) with the samples
+ * the driver would have picked, so what is left is a copy.
+ *
+ * The driver stays in charge. It starts, ends and kills requests as before
+ * and keeps its position in its own variables, so its routine can take over
+ * at any tick, and does for the last one and for anything unexpected. If the
+ * driver in the ROM is not the one below, nothing is replaced.
+ *
+ * The hardware plays a word per screen line and is at word 0 when the task
+ * runs. So the first FILL_LEAD words belong to the next tick and may only be
+ * written once it has passed them. The driver leads by 32, for which it is
+ * slow enough; a copy has to wait, and a shorter lead means a shorter wait.
+ * The two leads never meet: the driver's tick is the record's last, silence.
+ */
+#define FILL_LEAD       18      /* words: 16 and 2; the rest is 22 * 16 */
+#define DRV_SOUND_BASE  (*(unsigned char **)LowMem(0x0266))
+#define DRV_TASK_ADDR   (*(Ptr volatile *)LowMem(0x0270))   /* of its VBLTask */
+#define DRV_TASK_COUNT  (*(volatile short *)LowMem(0x0274))
+#define DRV_DCE         (*(Ptr *)LowMem(0x027A))
+#define DRV_LAST        (*(unsigned char *)LowMem(0x027F))
+#define DRV_POSITION    16      /* in the DCE: Fixed, only its fraction */
+#define TIME_DBRA       (*(unsigned short *)LowMem(0x0D00)) /* dbra per ms */
+#define DRV_FILL_AT     0x02D0  /* from the driver's header to its task */
+
+/* The driver's free-form task in the Mac SE's ROM. */
+static const unsigned short kDriverFill[] = {
+    0x2278, 0x027A, 0x2029, 0x0008, 0x660A, 0x6100, 0xFD7A, 0x6100, 0xFD88,
+    0x4E75, 0x2040, 0x2028, 0x0028, 0xB0A8, 0x0024, 0x6D06, 0x6100, 0xFEA0,
+    0x60DA, 0x2629, 0x0010, 0x31FC, 0x0001, 0x0274, 0x2F0C, 0x2268, 0x0020,
+    0x5449, 0x2219, 0x2649, 0xD7E8, 0x0024, 0xD3C0, 0x2478, 0x0266, 0xD4FC,
+    0x0040, 0x49EA, 0x02A4, 0x4267, 0x343C, 0x0151, 0x7000, 0x1491, 0x544A,
+    0xD681, 0x4843, 0xD2C3, 0xD043, 0x4243, 0x4843, 0xB7C9, 0x5FCA, 0xFFEC,
+    0xD1A8, 0x0028, 0x4A5F, 0x6736, 0x4A42, 0x6B12, 0x7000, 0x1480, 0x544A,
+    0xB9CA, 0x6E04, 0x2478, 0x0266, 0x51CA, 0xFFF2, 0x2278, 0x027A, 0x2343,
+    0x0010, 0x11EA, 0xFFFE, 0x027F, 0x285F, 0x2028, 0x0028, 0xB0A8, 0x0024,
+    0x6D04, 0x6100, 0xFE24, 0x4E75
+};
+
+static Ptr gDriverFill;         /* the driver's own; NULL: never replaced */
+static short gFillWait;         /* dbra until the lead has been played */
+
+/* It uses more registers than a C function may. */
+static void DriverFill(void)
+{
+    __asm__ volatile ("jsr (%0)" : : "a" (gDriverFill)
+                      : "d0", "d1", "d2", "d3", "a1", "a2", "a3",
+                        "cc", "memory");
+}
+
+/* VBL task, at interrupt level. */
+static void Fill(void)
+{
+    const Ptr dce = DRV_DCE;
+    ParmBlkPtr pb = (ParmBlkPtr)((DCtlPtr)dce)->dCtlQHdr.qHead;
+    unsigned char *words = DRV_SOUND_BASE;
+    const unsigned char *in;
+    short n;
+
+    if (pb == NULL
+        || pb->ioParam.ioReqCount - pb->ioParam.ioActCount <= SND_TICK_SAMPLES
+        || *(long *)(pb->ioParam.ioBuffer + 2) != 0x00010000L
+        || *(long *)(dce + DRV_POSITION) != 0) {
+        DriverFill();
+        return;
+    }
+    DRV_TASK_COUNT = 1;                         /* again next tick */
+    in = (const unsigned char *)pb->ioParam.ioBuffer + 6
+         + pb->ioParam.ioActCount;
+    pb->ioParam.ioActCount += SND_TICK_SAMPLES;
+    SndRes_Spread(words + 2 * FILL_LEAD, in, 22);
+    in += SND_TICK_SAMPLES - FILL_LEAD;
+    n = gFillWait;
+    __asm__ volatile ("1: dbra %0,1b" : "+d" (n) : : "cc");
+    SndRes_Spread(words, in, 1);
+    words[32] = in[16];
+    words[34] = in[17];
+    DRV_LAST = in[17];
+}
+
+/* Whether this Mac's driver is the one above. */
+static void FindDriverFill(void)
+{
+    const DCtlHandle dce =
+        ((DCtlHandle *)LMGetUTableBase())[-SOUND_REFNUM - 1];
+    const Ptr rom = LMGetROMBase();
+    Ptr task;
+
+    gDriverFill = NULL;
+    if (!gGame.isMacSE || dce == NULL || *dce == NULL) return;
+    task = (Ptr)(*dce)->dCtlDriver + DRV_FILL_AT;
+    if (task < rom || task >= rom + 0x40000L || ((long)task & 1) != 0
+        || memcmp(task, kDriverFill, sizeof(kDriverFill)) != 0) return;
+    gDriverFill = task;
+    gFillWait = (short)((long)TIME_DBRA * 7 / 16);  /* see FILL_LEAD */
+}
+
+/* After every Write: the driver sets its own task for each request. A tick in
+ * between is played by the driver, which only costs time. */
+static void HookFill(void)
+{
+    if (gDriverFill != NULL && DRV_TASK_ADDR == gDriverFill)
+        DRV_TASK_ADDR = (Ptr)Fill;
+}
+
+/* The task may outlive the last request by a tick, but not the application. */
+static void UnhookFill(void)
+{
+    if (DRV_TASK_ADDR == (Ptr)Fill) DRV_TASK_ADDR = gDriverFill;
+}
+
+/* The record at the hardware's rate, with a silent tick at the end. Without
+ * the memory for it the driver plays the original. */
+static void StretchFreeForm(Sample *s, long length)
+{
+    const unsigned long step = *(unsigned long *)(s->header + 2);
+    const long ticks = SndRes_Ticks(length, step);
+    const long bytes = (ticks + 1) * SND_TICK_SAMPLES;
+    Ptr ff = NewPtrClear(6 + bytes);
+
+    if (ff == NULL) return;
+    *(long *)(ff + 2) = 0x00010000L;
+    SndRes_Stretch((unsigned char *)ff + 6, ticks,
+                   (const unsigned char *)s->header + 6, length, step);
+    HUnlock(s->res);
+    ReleaseResource(s->res);
+    s->res = NULL;
+    s->own = s->header = ff;
+    s->bytes = bytes;
+}
+
 /*
  * The Sound Driver wants a free-form record: a mode word, a Fixed step and
  * the samples. The six bytes before a SoundHeader's samples (loop end,
@@ -153,6 +300,7 @@ static int MakeFreeForm(Sample *s)
     *(long *)(ff + 2) = rate / FF_RATE;
     s->header = ff;
     s->bytes = (length + 6) & ~1L;
+    if (gDriverFill != NULL) StretchFreeForm(s, length);
     return TRUE;
 }
 
@@ -182,6 +330,7 @@ static void DriverStop(void)
 static void DriverDrain(void)
 {
     while (DriverResult() > 0) DriverStop();
+    UnhookFill();
 }
 
 static void DriverPlay(const Sample *s)
@@ -195,6 +344,7 @@ static void DriverPlay(const Sample *s)
     gWrite.ioParam.ioPosMode = fsAtMark;
     gWrite.ioParam.ioPosOffset = 0;
     PBWriteAsync(&gWrite);
+    HookFill();
 }
 #endif
 
@@ -334,7 +484,11 @@ static int ChooseOutput(short *voices, short *base)
 #ifndef BT_CARBON
     gDriver = OldDriver();
     if (!gDriver && !HaveSoundManager()) return FALSE;
-    if (gDriver) CLOG_WARN("Sound: using the Sound Driver");
+    if (gDriver) {
+        FindDriverFill();
+        CLOG_WARN("Sound: using the Sound Driver%s",
+                  gDriverFill != NULL ? ", with our own filler" : "");
+    }
     if (gGame.isMacSE || gDriver || !System7()) {
         *voices = 1;
         *base = ID_SND_11K;
@@ -476,7 +630,7 @@ void Sound_Post(short id)
     unsigned long now;
 
     if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
-        || gSample[id].res == NULL) return;
+        || gSample[id].header == NULL) return;
 
     now = TickCount();
     pick = PickVoice(id, now);

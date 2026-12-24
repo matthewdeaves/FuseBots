@@ -396,6 +396,71 @@ static void TestSnd(void)
     CHECK(ticks == (22050L * 60) / 22254 + 1);
 }
 
+/* The Sound Driver's loop, one tick of it: what it stores, sample by sample,
+ * and where it is afterwards. */
+static long DriverTick(unsigned char *out, const unsigned char *in, long at,
+                       long length, unsigned long step, unsigned long *frac)
+{
+    long n;
+
+    for (n = 0; n < SND_TICK_SAMPLES; n++) {
+        out[n] = (unsigned char)(at < length ? in[at] : 0);
+        if (at >= length) continue;
+        *frac += step;
+        at += (long)(*frac >> 16);
+        *frac &= 0xFFFF;
+    }
+    return at;
+}
+
+static void TestStretch(void)
+{
+    static const unsigned long steps[] = {
+        0x7EF1, 0x8000, 0x10000, 0xFDE2, 0x18000, 1
+    };
+    static unsigned char in[2000], out[2000 * 70], tick[SND_TICK_SAMPLES];
+    unsigned int i;
+    long n, length, at, ticks;
+
+    for (i = 0; i < sizeof(in); i++) in[i] = (unsigned char)(1 + i % 251);
+    for (i = 0; i < 6; i++) {
+        unsigned long frac = 0;
+
+        length = i == 5 ? 1 : 1999 - (long)i * 111;
+        if (i == 5) {
+            CHECK(SndRes_Ticks(length, steps[i]) == 65536L / 370 + 1);
+            continue;
+        }
+        ticks = SndRes_Ticks(length, steps[i]);
+        CHECK(ticks > 0 && ticks * SND_TICK_SAMPLES <= (long)sizeof(out));
+        SndRes_Stretch(out, ticks, in, length, steps[i]);
+        for (n = 0, at = 0; n < ticks; n++) {
+            CHECK(at < length);
+            at = DriverTick(tick, in, at, length, steps[i], &frac);
+            CHECK(memcmp(tick, out + n * SND_TICK_SAMPLES, sizeof(tick)) == 0);
+        }
+        CHECK(at >= length);
+    }
+}
+
+static void TestSpread(void)
+{
+    unsigned char in[48], words[2 * 48 + 2];
+    short groups;
+    int i, good;
+
+    for (i = 0; i < 48; i++) in[i] = (unsigned char)(i + 1);
+    for (groups = 0; groups <= 3; groups++) {
+        memset(words, 0xEE, sizeof(words));
+        SndRes_Spread(words, in, groups);
+        for (i = 0, good = 1; i < 49; i++) {
+            if (words[2 * i] != (i < groups * 16 ? in[i] : 0xEE)
+                || words[2 * i + 1] != 0xEE) good = 0;
+        }
+        CHECK(good);
+    }
+}
+
 int main(void)
 {
     TestBlit();
@@ -408,6 +473,8 @@ int main(void)
     TestClipAndLayout();
     TestSum();
     TestSnd();
+    TestStretch();
+    TestSpread();
     printf("test_blit1: %ld checks, %ld failures\n", gChecks, gFails);
     return gFails ? 1 : 0;
 }
