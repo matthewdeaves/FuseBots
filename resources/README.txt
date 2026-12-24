@@ -11,6 +11,11 @@ PowerPC Macs with Mac OS X 10.3.9 or later, Intel Macs with 10.6 or later and
 every Apple Silicon Mac. A new macOS asks whether FuseBots may find devices on
 your network: say yes, or it cannot see the other players.
 
+Mac OS 6 to 9: copy the program to your hard disk and open it. The .bin
+files are MacBinary: if the Mac shows a document in place of the program, let
+StuffIt Expander unpack it there. To play with others, MacTCP or Open Transport
+has to be set up in its control panel.
+
 Linux: unpack the folder anywhere and run ./FuseBots in it. Keep the resources
 folder beside the program. It needs SDL2, which most desktops have. If it says
 "libSDL2-2.0.so.0: cannot open shared object file", install it:

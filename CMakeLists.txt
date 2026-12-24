@@ -140,8 +140,22 @@ bt_pascal_hex("FuseBots ${BT_VERSION}" BT_LONG_HEX)
 string(APPEND BT_VERS_HEX "${BT_SHORT_HEX}${BT_LONG_HEX}")
 configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
 
+# The README and the licence travel in every copy of the program, a MacBinary
+# file having no room beside it: as text a Mac can read, lines ending in CR.
+file(READ resources/README.txt BT_TEXT)
+string(REPLACE "@VERSION@" "${BT_VERSION}" BT_TEXT "${BT_TEXT}")
+string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/README "${BT_TEXT}")
+file(READ LICENSE BT_TEXT)
+string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/LICENSE "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fusebots_text.r
+    "data 'TEXT' (128, \"README\", purgeable) { $$read(\"${CMAKE_CURRENT_BINARY_DIR}/README\") };\n"
+    "data 'TEXT' (129, \"LICENSE\", purgeable) { $$read(\"${CMAKE_CURRENT_BINARY_DIR}/LICENSE\") };\n")
+
 set(GAME_RESOURCES
     resources/fusebots.r
+    ${CMAKE_CURRENT_BINARY_DIR}/fusebots_text.r
     ${CMAKE_CURRENT_BINARY_DIR}/fusebots_version.r
     resources/fusebots_size.r
 )
