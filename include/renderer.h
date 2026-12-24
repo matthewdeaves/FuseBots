@@ -137,6 +137,9 @@ void Renderer_DrawHud(const HudState *hud);
  * Renderer_EndSpriteDraw (the 3, 2, 1, GO count). The screen redraws the
  * whole field while such text is up or moving.
  *
+ * Renderer_DrawEffect may also be called in a screen draw, in window pixels
+ * (the sparks on the title).
+ *
  * Renderer_DrawActor may also be called in a screen draw, between
  * Renderer_BeginScreenDraw and Renderer_EndScreenDraw (characters in the
  * lobby, the winner on the score card). pixelX and pixelY are then window

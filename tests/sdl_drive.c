@@ -170,6 +170,8 @@ static void Windows(void)
     /* a still menu draws nothing until something happens */
     CHECK(!Capture("still"), "a still menu is not redrawn");
     Renderer_SaveScreenshot("/dev/null");
+    for (w = 0; w < 4; w++) Screens_Update();   /* 8 ticks, no key */
+    CHECK(Capture("spark"), "the fuses on the title spark");
 
     SDL_SetWindowSize(gWin, 900, 700);
     XSync(gDpy, False);

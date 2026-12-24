@@ -1,5 +1,6 @@
 /*
- * screen_menu.c -- Main menu: Play, Volume or Quit. Redrawn only when it changes.
+ * screen_menu.c -- Main menu: Play, Volume or Quit. Redrawn when it changes;
+ * the sparks on the title's fuses redraw only their own small squares.
  */
 #include "screens.h"
 #include "core.h"
@@ -16,6 +17,21 @@ static short gSelection = ROW_PLAY;
 static int gDirty = TRUE;
 static short gSoundShown = -1;
 static short gIrisShown;
+
+/* Where the title picture's five fuses burn (tools/art/reduce.py and
+ * se_pics.py bake a still spark there), in the Mac SE and the 640 wide
+ * picture; the 1280 wide one is the latter doubled. */
+#define FUSES       5
+#define SPARK_TICKS 8               /* one frame of a twinkle */
+#define SPARK_CYCLE 10              /* the frames, then a rest */
+static const short kFuseSE[FUSES][2] = {
+    {43, 204}, {135, 204}, {419, 203}, {497, 207}, {484, 50}
+};
+static const short kFuseColour[FUSES][2] = {
+    {51, 189}, {161, 226}, {517, 225}, {616, 177}, {598, 67}
+};
+static short gSparkTicks;
+static short gSpark, gSparkShown;   /* 0 .. SPARK_CYCLE - 1 */
 
 void Menu_Init(void)
 {
@@ -41,8 +57,37 @@ static short SoundShown(void)
     return Sound_IsEnabled() ? Sound_Volume() : (short)(SND_VOLUME_MAX + 1);
 }
 
+/* The square fuse i's twinkle is drawn in: its top left. */
+static void FuseCell(short i, short *x, short *y)
+{
+    short ts = gGame.tileSize;
+    short times = (short)(gGame.winWidth >= 1280 ? 2 : 1);
+    const short *at = gGame.winWidth >= 640 ? kFuseColour[i] : kFuseSE[i];
+
+    *x = (short)(at[0] * times - ts / 2);
+    *y = (short)(at[1] * times - ts / 2);
+}
+
+static void DrawSparks(void)
+{
+    short i, x, y, frame;
+
+    for (i = 0; i < FUSES; i++) {
+        /* each fuse at its own point of the cycle */
+        frame = (short)((gSpark + i * 3) % SPARK_CYCLE);
+        if (frame >= ART_FX_FRAMES) continue;
+        FuseCell(i, &x, &y);
+        Renderer_DrawEffect(x, y, ART_FX_PICKUP, frame);
+    }
+}
+
 void Menu_Update(void)
 {
+    gSparkTicks = (short)(gSparkTicks + gGame.deltaTicks);
+    while (gSparkTicks >= SPARK_TICKS) {
+        gSparkTicks = (short)(gSparkTicks - SPARK_TICKS);
+        gSpark = (short)((gSpark + 1) % SPARK_CYCLE);
+    }
     if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(ROWS - 1);
     if (Input_WasKeyPressed(KEY_DOWN_ARROW)) Select(1);
     if (gSelection == ROW_VOLUME) {
@@ -109,8 +154,19 @@ void Menu_Draw(void)
     short normal = Renderer_LineHeight(UI_NORMAL);
     short iris = Screens_Iris();
 
-    if (!gDirty && gSoundShown == SoundShown() && iris == gIrisShown)
-        return;
+    UiRect fuses[FUSES];
+    short i, fx, fy, only;
+
+    only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
+    if (only && gSpark == gSparkShown) return;
+    gSparkShown = gSpark;
+    for (i = 0; i < FUSES; i++) {
+        FuseCell(i, &fx, &fy);
+        fuses[i].left = fx;
+        fuses[i].top = fy;
+        fuses[i].right = (short)(fx + gGame.tileSize);
+        fuses[i].bottom = (short)(fy + gGame.tileSize);
+    }
     gDirty = FALSE;
     gSoundShown = SoundShown();
     gIrisShown = iris;
@@ -119,9 +175,11 @@ void Menu_Draw(void)
     cx = (short)(x + w / 2);
     boxW = (short)(w * 5 / 8);
 
-    Renderer_BeginScreenDraw();
+    if (!only || !Renderer_BeginScreenPatch(fuses, FUSES))
+        Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
+    DrawSparks();
     y = (short)(y + h - big * 3 - normal * 2);
     Choice(cx, y, boxW, gSelection == ROW_PLAY ? "> Play <" : "Play",
            gSelection == ROW_PLAY);
