@@ -1,0 +1,59 @@
+# FuseBots: user journeys
+
+Each journey starts from what the player wants. **Never** is a promise the code
+must keep, with a test. **Open** lists what is missing or unproved today: it is the
+work list. Take a line out only when it was seen working on every kind of machine
+it names, and say in the commit how. A new screen, message or rule starts here.
+
+**Who plays:** friends and family in one house, on whatever Macs they have; some have
+never seen the game, some have not used a Mac this old before.
+**Why:** a quick, loud, fair laugh together. A round is two minutes; "again!" is the goal.
+
+## J1 "Let's all play"
+Wants: everyone in one match, with nothing to set up.
+
+| Player does | Player sees and understands |
+|---|---|
+| Opens the game, Return on Play | The lobby; own robot marked (you) |
+| Waits | Each friend's robot steps onto a podium by itself |
+| Left, Right on Robot | A robot nobody else has; if it was taken, which one he got instead and why |
+| Return | Ready!; who is still choosing |
+| Everyone is ready | A count; a mark over his own robot, so he knows which one he is before GO |
+| Plays | What is deadly, what each power-up does, time left, who is out |
+| Round ends | Who won and why, the score, how many wins are needed |
+| Match ends, again | The same people in the lobby, none left behind |
+
+Never: a round that cannot end; two machines with different winners; a rematch without a friend who is still reading the winner's card.
+Open: mark over the own robot (SE has none); name the robot really given; "first to 2" wording; the rematch waits for everyone; the sudden-death alarm on every machine, not the referee's alone.
+
+## J2 "Show me how, I'm alone"
+Wants: to be playing in seconds and to learn by doing.
+
+| Player does | Player sees and understands |
+|---|---|
+| Opens the game, Return, Return | A match against a bot; the keys were on the lobby screen |
+| Drops a first bomb | How far it reaches, and that it can kill him |
+| Dies | What killed him; the next round comes soon |
+| Wins often | Where to make the bots harder, or add more |
+
+Never: an error or an empty wait because there is no network.
+Open: once no human is left alive the bots play on: end it soon.
+
+## J3 "Two of us, one keyboard"
+Wants: to share one Mac. Sets "At this computer" to 2 players; both sets of keys are shown; each robot carries its number at the start.
+Never: one player's key moves the other; a held key blocks the other player's.
+Open: player 2 gets no mark at the start; the newest direction key must win.
+
+## J4 "Room for one more?" and "I have to go"
+Wants: to join or leave without spoiling it. A late friend sees that he is watching and plays from the next round. When somebody goes, the others see that he left, which is not the same as being blown up, and play on.
+Never: a freeze, a ghost robot, a kicked lobby.
+Open: "watching" and "left" are not said; READY does not say who is awaited.
+
+## J5 "Which one do I download?"
+Wants: the game on an old Mac, starting from a modern one. The README's table names his Mac, one file and the steps; the package has the game, a README and the licence.
+Never: a file that arrives broken with no hint.
+Open: steps not all tried on real Macs; the Linux package has no README.
+
+## J6 "Enough for today"
+Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were.
+Open: Esc is not shown during a round; on the match card two keys do the same thing.
