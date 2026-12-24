@@ -1365,41 +1365,38 @@ void Renderer_SetTheme(short theme)
     gNeedRebuild = TRUE;
 }
 
-/* Copy a run of background tiles into the work buffer. */
-static void RestoreRun(short row, short start, short len)
+/* The background's tiles that are to be restored, into the work buffer. */
+static void RestoreTiles(void)
 {
-    short ts = gGame.tileSize;
+    PixMapHandle from, to;
+    const unsigned char *src;
+    unsigned char *dst;
+    TileBits row;
+    short fromRow, toRow, r, start, len, ts = gGame.tileSize;
 
 #ifndef BT_CARBON
     if (gGame.isMacSE) {
-        /* byte exact: the field ends in the middle of a word; a tile is
-         * three bytes wide.  Both products fit 16 bits. */
-        unsigned short down = (unsigned short)(row * ts);
-        const unsigned char *src = (const unsigned char *)gBgBits.baseAddr
-            + (unsigned short)(down * (unsigned short)gBgBits.rowBytes);
-        unsigned char *dst = (unsigned char *)gWorkBits.baseAddr
-            + (unsigned short)(down * (unsigned short)gWorkBits.rowBytes);
-        short first = (short)((start * ts) >> 3);
-        short end = (short)(((start + len) * ts) >> 3);
-
-        Copy_Rect(dst, gWorkBits.rowBytes, src, gBgBits.rowBytes,
-                  first, end, ts);
+        Copy_Tiles((unsigned char *)gWorkBits.baseAddr, gWorkBits.rowBytes,
+                   (const unsigned char *)gBgBits.baseAddr, gBgBits.rowBytes,
+                   gPlan->dirty, gRows);
         return;
     }
 #endif
-    {
-        /* a byte a pixel, and both have our colours */
-        PixMapHandle from = GetGWorldPixMap(gBgWorld);
-        PixMapHandle to = GetGWorldPixMap(gWorkWorld);
-        short fromRow = (short)((**from).rowBytes & 0x3FFF);
-        short toRow = (short)((**to).rowBytes & 0x3FFF);
-
-        Copy_Rect((unsigned char *)GetPixBaseAddr(to) + (long)row * ts * toRow,
-                  toRow,
-                  (const unsigned char *)GetPixBaseAddr(from)
-                      + (long)row * ts * fromRow,
-                  fromRow, (short)(start * ts), (short)((start + len) * ts),
-                  ts);
+    /* a byte a pixel, and both have our colours */
+    from = GetGWorldPixMap(gBgWorld);
+    to = GetGWorldPixMap(gWorkWorld);
+    src = (const unsigned char *)GetPixBaseAddr(from);
+    dst = (unsigned char *)GetPixBaseAddr(to);
+    fromRow = (short)((**from).rowBytes & 0x3FFF);
+    toRow = (short)((**to).rowBytes & 0x3FFF);
+    for (r = 0; r < gRows; r++) {
+        row = gPlan->dirty[r];
+        while (row) {
+            Dirty_NextRun(&row, &start, &len);
+            Copy_Rect(dst + (long)r * ts * toRow, toRow,
+                      src + (long)r * ts * fromRow, fromRow,
+                      (short)(start * ts), (short)((start + len) * ts), ts);
+        }
     }
 }
 
@@ -1521,8 +1518,6 @@ static void DrawPlanned(void)
 static void FinishSprites(void)
 {
     PortSave save;
-    TileBits row;
-    short r, start, len;
 
     if (gPlanned) return;
     gPlanned = TRUE;
@@ -1530,13 +1525,7 @@ static void FinishSprites(void)
     PROF_BEGIN(PROF_RESTORE);
     Plan_Resolve(gPlan);
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
-    for (r = 0; r < gRows; r++) {
-        row = gPlan->dirty[r];
-        while (row) {
-            Dirty_NextRun(&row, &start, &len);
-            RestoreRun(r, start, len);
-        }
-    }
+    RestoreTiles();
     PROF_END(PROF_RESTORE);
 
     PROF_BEGIN(PROF_SPRITES);

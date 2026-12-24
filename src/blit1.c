@@ -578,6 +578,92 @@ void Copy_Rect(unsigned char *dst, short dstRowBytes,
     }
 }
 
+/* ---- Mac SE tiles ---- */
+
+/* One tile, or two side by side, SE_TILE rows: three or six bytes a row, in
+ * the widest pieces that start on even addresses. The skips are what is left
+ * of a row after them. Asked for some fifty times a frame. */
+#if defined(__GNUC__) && defined(__mc68000__)
+#define SKIP    "adda.l %[srcSkip],%[s]\n\t" "adda.l %[dstSkip],%[d]\n\t"
+#define MOVE(size)  "move." size " (%[s])+,(%[d])+\n\t"
+#define EIGHT(row)  row row row row row row row row
+#define TILE(row) \
+    do { \
+        short n = SE_TILE / 8; \
+        __asm__ volatile( \
+            "1: " EIGHT(row SKIP) "subq.w #1,%[n]\n\t" "bne.s 1b" \
+            : [s] "+a" (s), [d] "+a" (d), [n] "+d" (n) \
+            : [srcSkip] "r" (srcSkip), [dstSkip] "r" (dstSkip) \
+            : "cc", "memory"); \
+    } while (0)
+
+static void TileOne(unsigned char *d, long dstSkip, const unsigned char *s,
+                    long srcSkip, short odd)
+{
+    if (odd) TILE(MOVE("b") MOVE("w"));
+    else TILE(MOVE("w") MOVE("b"));
+}
+
+static void TileTwo(unsigned char *d, long dstSkip, const unsigned char *s,
+                    long srcSkip, short odd)
+{
+    if (odd) TILE(MOVE("b") MOVE("l") MOVE("b"));
+    else TILE(MOVE("l") MOVE("w"));
+}
+#undef SKIP
+#undef MOVE
+#undef EIGHT
+#undef TILE
+#else
+static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
+                      long srcStep, short n)
+{
+    short r;
+
+    for (r = 0; r < SE_TILE; r++, d += dstStep, s += srcStep)
+        memcpy(d, s, (size_t)n);
+}
+#define TileOne(d, dstSkip, s, srcSkip, odd) \
+    TileBytes(d, (dstSkip) + 3, s, (srcSkip) + 3, 3)
+#define TileTwo(d, dstSkip, s, srcSkip, odd) \
+    TileBytes(d, (dstSkip) + 6, s, (srcSkip) + 6, 6)
+#endif
+
+void Copy_Tiles(unsigned char *dst, short dstRowBytes,
+                const unsigned char *src, short srcRowBytes,
+                const TileBits *grid, short rows)
+{
+    long dstDown = (long)dstRowBytes * SE_TILE;
+    long srcDown = (long)srcRowBytes * SE_TILE;
+    unsigned char *d;
+    const unsigned char *s;
+    TileBits left;
+    short odd, wide;
+
+    for (; rows > 0; rows--, dst += dstDown, src += srcDown) {
+        left = *grid++;
+        for (d = dst, s = src, odd = 0; left; ) {
+            wide = 1;
+            if ((left & 3) == 3) {
+                TileTwo(d, dstRowBytes - 6L, s, srcRowBytes - 6L, odd);
+                wide = 2;
+            } else if (left & 1) {
+                TileOne(d, dstRowBytes - 3L, s, srcRowBytes - 3L, odd);
+            }
+            if (wide == 2) {
+                d += 6;
+                s += 6;
+                left >>= 2;
+            } else {
+                d += 3;
+                s += 3;
+                left >>= 1;
+                odd ^= 1;
+            }
+        }
+    }
+}
+
 short Iris_Half(short radius, short dy)
 {
     long left;

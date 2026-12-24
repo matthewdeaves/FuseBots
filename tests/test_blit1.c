@@ -193,6 +193,33 @@ static void TestCopyRect(void)
     }
 }
 
+/* Every pattern of a row's dirty tiles, and the row under it. */
+static void TestCopyTiles(void)
+{
+    enum { COLS = 10, DST = 32, SRC = 36, HIGH = 3 * SE_TILE };
+    static unsigned int to[DST * HIGH / 4], from[SRC * HIGH / 4];
+    unsigned char *got = (unsigned char *)to;
+    unsigned char *src = (unsigned char *)from;
+    TileBits grid[2];
+    int n, i, x, y, bad;
+
+    for (i = 0; i < SRC * HIGH; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (n = 0; n < (1 << COLS); n++) {
+        memset(to, 0xFF, sizeof(to));
+        grid[0] = (TileBits)n;
+        grid[1] = (TileBits)(n * 37 & ((1 << COLS) - 1));
+        Copy_Tiles(got, DST, src, SRC, grid, 2);
+        for (y = bad = 0; y < HIGH; y++) {
+            for (x = 0; x < DST; x++) {
+                int on = y < 2 * SE_TILE && (grid[y / SE_TILE] >> (x / 3)) & 1;
+
+                bad += got[y * DST + x] != (on ? src[y * SRC + x] : 0xFF);
+            }
+        }
+        CHECK(bad == 0);
+    }
+}
+
 static void TestIris(void)
 {
     int radius, dy;
@@ -340,6 +367,7 @@ int main(void)
 {
     TestBlit();
     TestPacked();
+    TestCopyTiles();
     TestCopyRect();
     TestIris();
     TestRuns();

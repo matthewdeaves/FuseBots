@@ -66,6 +66,14 @@ void Copy_Rect(unsigned char *dst, short dstRowBytes,
                const unsigned char *src, short srcRowBytes,
                short first, short end, short rows);
 
+#define SE_TILE 24          /* pixels a side: three bytes a row */
+
+/* Copy the tiles set in a grid (bit c of each of so many rows of tiles) from
+ * the same places in src, byte exact. Both sides start on even addresses. */
+void Copy_Tiles(unsigned char *dst, short dstRowBytes,
+                const unsigned char *src, short srcRowBytes,
+                const TileBits *grid, short rows);
+
 /* Half the width of a circle of this radius, dy rows from its centre;
  * 0 outside it. radius up to 2000. */
 short Iris_Half(short radius, short dy);
