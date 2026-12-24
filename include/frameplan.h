@@ -16,8 +16,9 @@
 typedef struct {
     short x, y;                     /* field pixels, top left */
     unsigned char w, h;
-    unsigned char which, col, row;  /* sheet and cell: what it looks like */
-} PlanSprite;                       /* two longs and a byte: see Same */
+    unsigned char which, col;       /* sheet and cell: what it looks like */
+    unsigned short row;
+} PlanSprite;                       /* two longs and a word: see Same */
 
 /* The tiles a sprite touches: bit c of cols for each column, in `rows` rows
  * from r0. No rows when none. */

@@ -1541,7 +1541,7 @@ void DrawSprite(short which, short col, short row, short x, short y)
     q->h = (which & SPRITE_LOW) ? c->lowH : c->h;
     q->which = (unsigned char)which;
     q->col = (unsigned char)col;
-    q->row = (unsigned char)row;
+    q->row = (unsigned short)row;
     Plan_Added(gPlan);
 }
 

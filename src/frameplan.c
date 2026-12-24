@@ -235,6 +235,57 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
     return j;
 }
 
+/* Where Pair() is: this frame's next sprite, the one of last frame's it is
+ * held against, and the tiles of both. */
+typedef struct {
+    const PlanSprite *q, *like;
+    PlanSpan *is;
+    const PlanSpan *was;
+} Place;
+
+/* Steps over the sprites that are just as they were, n at most, whose tiles
+ * stay too. Returns how many of the n are left. Two in three sprites of a
+ * busy frame go this way. */
+#if defined(__GNUC__) && defined(__mc68000__)
+static __inline__ short Unchanged(Place *at, short n)
+{
+    n--;
+    __asm__ volatile(
+        "1: cmpm.l (%[q])+,(%[like])+\n\t"
+        "bne.s 2f\n\t"
+        "cmpm.l (%[q])+,(%[like])+\n\t"
+        "bne.s 3f\n\t"
+        "cmpm.w (%[q])+,(%[like])+\n\t"
+        "bne.s 4f\n\t"
+        "move.l (%[was])+,(%[is])+\n\t"
+        "dbra %[n],1b\n\t"
+        "bra.s 5f\n"
+        "4: subq.l #2,%[q]\n\t"
+        "subq.l #2,%[like]\n"
+        "3: subq.l #4,%[q]\n\t"
+        "subq.l #4,%[like]\n"
+        "2: subq.l #4,%[q]\n\t"
+        "subq.l #4,%[like]\n"
+        "5:"
+        : [q] "+a" (at->q), [like] "+a" (at->like), [is] "+a" (at->is),
+          [was] "+a" (at->was), [n] "+d" (n)
+        : : "cc", "memory");
+    return (short)(n + 1);
+}
+typedef char SpriteTen[sizeof(PlanSprite) == 10 && sizeof(PlanSpan) == 4
+                       ? 1 : -1];
+#else
+static short Unchanged(Place *at, short n)
+{
+    for (; n > 0 && Same(at->q, at->like); n--) {
+        at->q++;
+        at->like++;
+        *at->is++ = *at->was++;
+    }
+    return n;
+}
+#endif
+
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
  * after the last one paired. Those passed over are gone. One that shows
@@ -243,55 +294,53 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
  * costs as much as pairing them all. */
 static void Pair(FramePlan *p)
 {
-    const PlanSprite *q = p->list[p->now];
-    const PlanSprite *prev = p->list[p->now ^ 1], *like = prev;
-    const PlanSpan *was = p->span[p->now ^ 1];
-    PlanSpan *is = p->span[p->now];
-    unsigned char *draw = p->draw;
-    short left, k, next = 0;        /* first of last frame's not yet paired */
-    short prevCount = p->prevCount, chained = 0;
+    const PlanSprite *prev = p->list[p->now ^ 1];
+    short left = p->count, old = p->prevCount;  /* not yet paired */
+    short n, k, next, chained = 0;
+    Place at;
 
-    for (left = p->count; left > 0; left--, q++, is++) {
-        if (next < prevCount && Same(q, like)) {
-            next++;
-            like++;
-            *is = *was++;           /* in the same place: the same tiles */
-            *draw++ = 0;
-            continue;
+    at.q = p->list[p->now];
+    at.like = prev;
+    at.is = p->span[p->now];
+    at.was = p->span[p->now ^ 1];
+    memset(p->draw, 0, (size_t)left);
+    for (;;) {
+        n = left < old ? left : old;
+        if (n > 0) {
+            n = (short)(n - Unchanged(&at, n));
+            left = (short)(left - n);
+            old = (short)(old - n);
         }
-        if (next < prevCount && SamePlace(q, like)) {
-            next++;                 /* the next picture of what was there */
-            like++;
-            *is = *was++;
-            MarkSpan(p, is);
-            *draw++ = 1;
-            continue;
-        }
-        if (next < prevCount && Moved(q, like, p->tile)) {
-            next++;
-            like++;
-            MarkSpan(p, was++);
-            SpanOf(p, q, is);
-            MarkSpan(p, is);
-            *draw++ = 1;
-            continue;
-        }
-        if (!chained) Chain(prev, next, prevCount);
-        chained = 1;
-        k = Find(prev, q, next);
-        if (k >= 0) {
-            for (; next < k; next++) MarkSpan(p, was++);        /* gone */
-            next++;
-            like = prev + next;
-            *is = *was++;
-            *draw++ = 0;
+        if (left == 0) break;
+        if (old > 0 && SamePlace(at.q, at.like)) {
+            *at.is = *at.was++;     /* the next picture of what was there */
+            at.like++;
+            old--;
+        } else if (old > 0 && Moved(at.q, at.like, p->tile)) {
+            MarkSpan(p, at.was++);
+            at.like++;
+            old--;
+            SpanOf(p, at.q, at.is);
         } else {
-            SpanOf(p, q, is);
-            MarkSpan(p, is);                                    /* new */
-            *draw++ = 1;
+            next = (short)(p->prevCount - old);
+            if (!chained) Chain(prev, next, p->prevCount);
+            chained = 1;
+            k = Find(prev, at.q, next);
+            if (k >= 0) {
+                for (; next < k; next++) MarkSpan(p, at.was++);     /* gone */
+                at.like = prev + k;
+                old = (short)(p->prevCount - k);
+                continue;                   /* and these two are the same */
+            }
+            SpanOf(p, at.q, at.is);                                 /* new */
         }
+        MarkSpan(p, at.is);
+        p->draw[p->count - left] = 1;
+        left--;
+        at.q++;
+        at.is++;
     }
-    for (; next < prevCount; next++) MarkSpan(p, was++);
+    for (; old > 0; old--) MarkSpan(p, at.was++);
 }
 
 void Plan_Resolve(FramePlan *p)
