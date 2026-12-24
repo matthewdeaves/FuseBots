@@ -1557,7 +1557,7 @@ static void LobbyTick(void)
         if (p->used && !p->lobbyAt &&
             gC->now - p->lastHeard < LIVENESS_TICKS)
             waiting++;
-        if (OnCard(p, gC->now)) waiting++;
+        waiting += OnCard(p, gC->now);
         if (!LobbyPeer(p)) continue;
         others++;
         if (!gC->peers[i].ready) waiting++;
