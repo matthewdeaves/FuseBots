@@ -69,7 +69,7 @@ static void TestPacked(void)
     memset(sheets, 0, sizeof(sheets));
     sheets[1].cells = packed;
     sheets[1].cols = 3;
-    sheets[1].rows = 2;
+    sheets[1].count = 6;
 
     for (n = 0; n < 40000; n++) {
         int height = 1 + rand() % ROWS;
@@ -122,7 +122,7 @@ static void TestPacked(void)
                       src + skip * SRC_ROW, mask + skip * SRC_ROW, w,
                       h - skip);
         } else {
-            CHECK(x < 0 || x + w > width || x / 16 + 3 > W_WORDS);
+            CHECK(x < 0 || x + w > width || x + w > (W_WORDS - 2) * 16);
         }
         CHECK(memcmp(got, want, sizeof(got)) == 0);
     }

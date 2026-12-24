@@ -984,7 +984,7 @@ static void FreeSheet(short which)
             if (s->packed != NULL) DisposePtr((Ptr)s->packed);
         }
         s->packed = NULL;
-        gPacked[which].cols = 0;
+        gPacked[which].count = 0;
         SetLoaded(which, FALSE);
         return;
     }
@@ -1093,7 +1093,7 @@ static void PackSheet(short which)
     short c, r, i = 0;
 
     s->packed = NULL;
-    gPacked[which].cols = 0;
+    gPacked[which].count = 0;
     if (which == SHEET_BIG || which == SHEET_ICONS
         || s->cellW > BLIT1_PACK_W || s->cellH > BLIT1_PACK_H) return;
     s->packed = (Blit1Packed *)NewPtr((long)cells * sizeof(Blit1Packed)
@@ -1101,8 +1101,8 @@ static void PackSheet(short which)
     if (s->packed == NULL) return;
     gPacked[which].cells = s->packed;
     gPacked[which].half = longs;
-    gPacked[which].cols = (unsigned char)kSheetCols[which];
-    gPacked[which].rows = (unsigned char)SheetRows(which);
+    gPacked[which].cols = kSheetCols[which];
+    gPacked[which].count = (unsigned short)cells;
     gPacked[which].h = s->cellH;
     pairs = (unsigned int *)(s->packed + cells);
     cell.rowWords = s->rowWords;
@@ -1205,9 +1205,9 @@ static void AllocArmed(void)
     gPacked[SHEET_ARMED].cells = s->packed;
     gPacked[SHEET_ARMED].half = pairs;
     gPacked[SHEET_ARMED].h = s->cellH;
-    gPacked[SHEET_ARMED].rows = (unsigned char)rows;
-    gPacked[SHEET_ARMED].cols =
-        (unsigned char)(s->packed != NULL ? ART_BOMB_FRAMES : 0);
+    gPacked[SHEET_ARMED].cols = ART_BOMB_FRAMES;
+    gPacked[SHEET_ARMED].count =
+        (unsigned short)(s->packed != NULL ? rows * ART_BOMB_FRAMES : 0);
     SetLoaded(SHEET_ARMED, TRUE);
 }
 

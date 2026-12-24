@@ -51,14 +51,14 @@ typedef struct {
 void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
                 Blit1Packed *out);
 
-/* A sheet of packed cells, rows of cols of them, each h pixels high. No cols
- * when it has none. */
+/* A sheet of packed cells, rows of cols of them, each h pixels high. count is
+ * 0 when it has none. */
 typedef struct {
     const Blit1Packed *cells;
     long half;
-    unsigned char cols, rows;
-    short h;
-    short spare[2];             /* 16 bytes: an index is a shift */
+    unsigned short count;       /* of all its cells */
+    short cols, h;
+    short spare;                /* 16 bytes: an index is a shift */
 } Blit1Sheet;
 
 /* In PlanSprite's which: the sheet, and a sprite that is not drawn solid. */

@@ -189,62 +189,72 @@ static void Pairs(const unsigned int *pair, long half, unsigned short *d,
     else PairsLeft(pair, d, step, rows, (short)(16 - shift));
 }
 
-/* Rows of the cell left out at its top: the plan has the lower part of it, or
- * it starts above the surface. y is where the rows of the cell start. */
-static short RowsCut(const Blit1Sheet *sheet, const PlanSprite *q,
-                     short first, short *y)
+/* What is drawn of a cell: rows of it from pair on, the first at y. */
+typedef struct {
+    const unsigned int *pair;
+    short y, rows;
+} Shown;
+
+/* The same when it is not the whole cell: the plan has the lower part of it,
+ * or it hangs over the top or the bottom. Seldom, so out of the way. */
+#ifdef __GNUC__
+__attribute__((noinline))
+#endif
+static void CutRows(const Blit1Sheet *sheet, const PlanSprite *q, short first,
+                    short height, Shown *s)
 {
     short cut = (short)(sheet->h - q->h - first);
+    short y = (short)(q->y - cut);
 
-    *y = (short)(q->y - cut);
     if (cut < 0) cut = 0;
-    if ((short)(*y + cut) < 0) cut = (short)-*y;
-    *y = (short)(*y + cut);
-    return cut;
+    if ((short)(y + cut) < 0) cut = (short)-y;
+    s->y = (short)(y + cut);
+    s->pair += cut * 2;
+    s->rows = (short)(s->rows - cut);
+    if (s->rows > height - s->y) s->rows = (short)(height - s->y);
 }
 
 /* One loop over all of a frame's sprites, with the parts that follow in it:
- * with a call for each, half the time of one was getting there. All sums fit
- * 16 bits. */
+ * with a call for each, half the time of one was getting there. Thirty are
+ * drawn in a busy frame, so an x below 0 is found as a large unsigned one,
+ * and a surface is wider than a cell. All sums fit 16 bits. */
 short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
                      const FramePlan *plan, short from)
 {
     const PlanSprite *q = Plan_Sprites(plan) + from;
     const unsigned char *draw = plan->draw + from;
-    short count = plan->count, rowWords = dst->rowWords;
-    unsigned short last = (unsigned short)((rowWords - 2) * 16);
+    short count = plan->count, rowWords = dst->rowWords, height = dst->height;
+    /* a sprite's two longs must be in the row, wherever the surface ends */
+    short last = (short)((rowWords - 2) * 16);
+    short right = dst->width < last ? dst->width : last;
     long step = (long)rowWords * 2;
 
     for (; from < count; from++, q++) {
         const Blit1Sheet *sheet;
         const Blit1Packed *cell;
-        const unsigned int *pair;
-        short x, y, rows, room;
+        unsigned short *d;
+        Shown s;
+        short x, index;
 
         if (!*draw++) continue;
-        x = q->x;
         sheet = &sheets[q->which & (BLIT1_SHEETS - 1)];
-        /* no packed cell, or not wholly on the surface; from `last` on its
-         * two longs may not be, and below 0 is more */
-        if ((q->which & BLIT1_FAINT) || q->col >= sheet->cols
-            || q->row >= sheet->rows || (unsigned short)x >= last
-            || (short)(x + q->w) > dst->width) return from;
-        cell = sheet->cells + q->col;
-        if (q->row) cell += (short)(q->row * sheet->cols);
-        pair = cell->pair;
-        rows = cell->rows;
-        y = (short)(q->y + cell->first);
-        if (y < 0 || q->h != sheet->h) {
-            short cut = RowsCut(sheet, q, cell->first, &y);
-
-            pair += cut * 2;
-            rows = (short)(rows - cut);
-        }
-        room = (short)(dst->height - y);
-        if (rows > room) rows = room;
-        if (rows <= 0) continue;
-        Pairs(pair, sheet->half, dst->base + (long)y * rowWords + (x >> 4),
-              step, rows, (short)(x & 15));
+        index = q->col;
+        if (q->row) index = (short)(index + (short)(q->row * sheet->cols));
+        x = q->x;
+        if ((unsigned short)index >= sheet->count ||
+            (unsigned short)x > (unsigned short)(right - q->w) ||
+            (q->which & BLIT1_FAINT)) return from;
+        cell = sheet->cells + index;
+        s.pair = cell->pair;
+        s.rows = cell->rows;
+        s.y = (short)(q->y + cell->first);
+        if (q->h != sheet->h || s.y < 0 || (short)(s.y + s.rows) > height)
+            CutRows(sheet, q, cell->first, height, &s);
+        if (s.rows <= 0) continue;
+        d = dst->base + (x >> 4);
+        if (rowWords == SE_ROW / 2) d += s.y * (SE_ROW / 2);
+        else d += (long)s.y * rowWords;
+        Pairs(s.pair, sheet->half, d, step, s.rows, (short)(x & 15));
     }
     return count;
 }
