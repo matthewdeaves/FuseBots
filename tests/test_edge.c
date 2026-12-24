@@ -103,7 +103,7 @@ static const Said kSaid[] = {
     { "SLIDE", 0, PHASE_PLAY, HER, MSG_SLIDE, 5, { 1, 2, 1 },
       { { 2, 32 }, { 3, 15 }, { 4, 13 } } },
     { "END", 0, PHASE_MATCH, HER, MSG_END, END_BYTES, { 0, SLOT_HIM, 0, 0, 1 },
-      { { 2, 4 } } }
+      { { 2, 5 } } }
 };
 
 /* The case's message: a CLAIM's tile is found first. */
