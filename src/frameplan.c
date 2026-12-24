@@ -298,22 +298,26 @@ void Plan_Resolve(FramePlan *p)
 {
     const PlanSpan *s;
     unsigned char *draw;
-    short left;
-    int again;
+    short i, end, last = p->count;
 
     Pair(p);
     /* whatever stands on a tile to be restored is drawn again, and so its
-     * own tiles are restored too, which may be under yet another */
+     * own tiles are restored too, which may be under yet another: under one
+     * before it, for which there is another turn, up to the last that did
+     * so and on to the end only when it finds one more */
     do {
-        again = 0;
+        end = last;
+        last = 0;
         draw = p->draw;
         s = p->span[p->now];
-        for (left = p->count; left > 0; left--, draw++, s++) {
+        for (i = 0; i < end; i++, draw++, s++) {
             if (*draw || !SpanDirty(p, s)) continue;
             *draw = 1;
-            if (MarkSpan(p, s)) again = 1;
+            if (!MarkSpan(p, s)) continue;
+            last = i;
+            end = p->count;
         }
-    } while (again);
+    } while (last > 0);
 }
 
 const PlanSprite *Plan_Sprites(const FramePlan *p)
