@@ -143,9 +143,10 @@ static short gTheme = 0;
 static int   gScreenInWork = TRUE;      /* work buffer holds a screen */
 
 /* Redrawing part of a screen (Renderer_BeginScreenPatch). */
-#define PATCH_MAX   64
+#define PATCH_MAX   72
 #define LOG_MAX     48
 static Rect      gPatch[PATCH_MAX];
+static Rect gPatchBound;            /* around all of them */
 static short     gPatchCount;           /* 0: not patching */
 static Rect      gDrawn[LOG_MAX];       /* where the screen's sprites are */
 static short     gDrawnCount;           /* over LOG_MAX: lost count */
@@ -1448,12 +1449,13 @@ static int LoadBig(void)
     if (!gReady || gBigTried) return FALSE;
     gBigTried = TRUE;
 
-    /* the sheet and its mask; the picture wants as much again to load */
+    /* the sheet and its mask; the packed picture takes a third as much
+       again while it loads (96 K of 297 K in colour) */
     bytes = gGame.isMacSE
         ? 2L * (kSheetCols[SHEET_BIG] * BLIT1_PITCH / 8) * h
         : (long)w * h + (long)w * h / 8;
     PurgeSpace(&total, &contig);
-    if (total < 2 * bytes + BIG_SPARE || contig < bytes) {
+    if (total < bytes + bytes / 2 + BIG_SPARE || contig < bytes) {
         CLOG_WARN("No big bombers: %ld free", total);
         return FALSE;
     }
@@ -2240,7 +2242,8 @@ static void PieceMono(const Piece *p, short how, const Rect *from,
                  : BLIT1_OR);
     for (i = 0; i < (gPatchCount ? gPatchCount : 1); i++) {
         if (!gPatchCount) r = *to;
-        else if (!SectRect(&gPatch[i], to, &r)) continue;
+        else if (!Meets(to, &gPatch[i])
+                 || !SectRect(&gPatch[i], to, &r)) continue;
         cut.sx = (short)(from->left + r.left - to->left);
         cut.sy = (short)(from->top + r.top - to->top);
         cut.w = (short)(r.right - r.left);
@@ -2254,9 +2257,12 @@ static int Unseen(const Rect *to)
 {
     short i;
 
+    if (!gPatchCount) return FALSE;
+    /* nearly every piece of a card is outside all of them */
+    if (!Meets(to, &gPatchBound)) return TRUE;
     for (i = 0; i < gPatchCount; i++)
         if (Meets(to, &gPatch[i])) return FALSE;
-    return gPatchCount > 0;
+    return TRUE;
 }
 
 static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
@@ -2296,6 +2302,16 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
         RestorePort(&save);
     }
     return TRUE;
+}
+
+void Renderer_Prepare(void)
+{
+    short i;
+
+    if (!gReady) return;
+    (void)LoadBig();
+    if (!gGame.isMacSE) return;     /* the colour ones go with a round */
+    for (i = 0; i < UIS_SHEETS; i++) (void)UiSheet(i);
 }
 
 int Renderer_UiRepeats(short sheet)
@@ -2596,6 +2612,25 @@ static void ShapePicture(short pic)
     NormalColours();
 }
 
+/* A part of a whole picture to the same place: CopyBits takes much longer
+ * over a card's twenty small ones. */
+static void PictureMono(const BitMap *bm, const Rect *r)
+{
+    Blit1Surf out;
+    Blit1Image in;
+    Blit1Cut cut;
+
+    MonoSurf(&out);
+    in.bits = (const unsigned short *)bm->baseAddr;
+    in.mask = NULL;
+    in.rowWords = (short)(bm->rowBytes / 2);
+    cut.sx = r->left;
+    cut.sy = r->top;
+    cut.w = (short)(r->right - r->left);
+    cut.h = (short)(r->bottom - r->top);
+    Blit1_Part(&out, r->left, r->top, &in, &cut, BLIT1_COPY);
+}
+
 void Renderer_DrawPicture(short pic)
 {
     PortSave save;
@@ -2615,13 +2650,10 @@ void Renderer_DrawPicture(short pic)
             return;
         }
         if (gPatchCount > 0) {      /* clipped to the patch */
-            EnterBuffer(&save, FALSE);
-            for (i = 0; i < gPatchCount; i++) { /* not the screen, clipped */
+            for (i = 0; i < gPatchCount; i++) {
                 if (SectRect(&gPatch[i], &r, &part))
-                    CopyBits(&gPicBits[pic], &gWorkBits, &part, &part,
-                             srcCopy, NULL);
+                    PictureMono(&gPicBits[pic], &part);
             }
-            RestorePort(&save);
         } else {
             BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,
                       (long)gWorkBits.rowBytes * gGame.winHeight);
@@ -3091,7 +3123,9 @@ int Renderer_BeginScreenPatch(const UiRect *rects, short count)
     gPatchCount = count;
     TakeInSprites();
     SetEmptyRgn(gPatchRgn);
+    gPatchBound = gPatch[0];
     for (i = 0; i < gPatchCount; i++) {
+        UnionRect(&gPatchBound, &gPatch[i], &gPatchBound);
         RectRgn(gOneRgn, &gPatch[i]);
         UnionRgn(gPatchRgn, gOneRgn, gPatchRgn);
     }

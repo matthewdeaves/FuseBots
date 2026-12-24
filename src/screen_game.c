@@ -1082,6 +1082,35 @@ static void ColumnRect(short k, short n, UiRect *out)
     out->bottom = gGame.winHeight;
 }
 
+/* What of player i's column a pose, or the cups, take. */
+static void RobotRect(short mid, int won, UiRect *out)
+{
+    LayPlace crate, foot;
+    short t = gGame.tileSize;
+
+    Ui_Place(won ? UI_CARD_WON : UI_CARD_LOST, mid, 0, &crate);
+    Ui_Place(UI_CARD_FOOT, 0, 0, &foot);
+    out->left = (short)(Ui_Scaled(mid) - t);
+    out->right = (short)(Ui_Scaled(mid) + t);
+    out->bottom = (short)(crate.y + foot.y);
+    out->top = (short)(out->bottom - 3 * t);
+}
+
+static void CupsRect(short i, short mid, int won, const Card *now,
+                     UiRect *out)
+{
+    LayPlace at, cup;
+    short need = (short)(gC->mBestOf / 2 + 1);
+    short lift = now->lift[i] > gCard.lift[i] ? now->lift[i] : gCard.lift[i];
+
+    Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
+    Ui_Place(UI_CARD_CUP, 0, at.y, &cup);
+    out->left = (short)(Ui_Scaled(mid) - need * cup.w / 2);
+    out->right = (short)(Ui_Scaled(mid) + need * cup.w / 2 + Ui_Scaled(2));
+    out->top = (short)(cup.y - Pixels(lift));
+    out->bottom = (short)(cup.y + cup.h);
+}
+
 /* The players' columns that differ from the card shown, as rects. */
 static short ColumnChanges(const Card *now, short winner, UiRect *out)
 {
@@ -1090,16 +1119,18 @@ static short ColumnChanges(const Card *now, short winner, UiRect *out)
 
     for (k = 0; k < players; k++) {
         short i = slot[k];
-        int mine = winner == i && now->trophy != gCard.trophy;
+        short mid = CardMiddle(k, players);
 
-        if (mine || now->pose[i] != gCard.pose[i] ||
-            now->score[i] != gCard.score[i] ||
-            now->lift[i] != gCard.lift[i]) {
+        if (winner == i && now->trophy != gCard.trophy) {
             ColumnRect(k, players, &out[n]);
-            if (mine)
-                out[n].top = 0;         /* it drops from the very top */
-            n++;
+            out[n++].top = 0;           /* it drops from the very top */
+            continue;
         }
+        if (now->pose[i] != gCard.pose[i])
+            RobotRect(mid, winner == i, &out[n++]);
+        if (now->score[i] != gCard.score[i] ||
+            now->lift[i] != gCard.lift[i])
+            CupsRect(i, mid, winner == i, now, &out[n++]);
     }
     return n;
 }
@@ -1134,7 +1165,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
 
 static void DrawCard(void)
 {
-    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS];
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 2];
     short count;
     short players, winner;
     Card now;

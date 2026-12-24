@@ -1709,6 +1709,11 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
     return 1;
 }
 
+/* SDL loads nothing slowly. */
+void Renderer_Prepare(void)
+{
+}
+
 /* SDL draws the pieces fast enough. */
 int Renderer_UiRepeats(short sheet)
 {

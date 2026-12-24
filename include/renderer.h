@@ -217,6 +217,8 @@ enum {
 #define UI_INK_WHITE 1
 int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                       short ink);
+/* Loads ahead what the menus would otherwise wait for. */
+void Renderer_Prepare(void);
 /* TRUE when a frame of this sheet may be made by repeating what was drawn:
  * opaque pieces, and the whole screen being drawn. */
 int Renderer_UiRepeats(short sheet);
