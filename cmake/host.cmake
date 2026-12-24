@@ -105,6 +105,7 @@ endfunction()
 
 set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
 bt_test(test_movement movement.c)
+bt_test(test_layout layout.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
 bt_test(test_blit1 blit1.c frameplan.c sndres.c)

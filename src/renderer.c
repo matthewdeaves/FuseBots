@@ -2100,13 +2100,16 @@ static void UiFont(short size)
             font = kFontIDGeneva;
             points = 9;
         } else {
-            font = systemFont;
+            font = systemFont;      /* UI_NORMAL and UI_STRONG */
             points = (short)(size == UI_BIG ? 24 : 12);
         }
     } else {
         font = kFontIDGeneva;
         if (size == UI_SMALL) {
             points = 12;
+        } else if (size == UI_STRONG) {
+            points = 12;
+            face = bold;
         } else {
             points = (short)(size == UI_BIG ? 24 : 14);
             face = bold;
@@ -2121,7 +2124,7 @@ static void UiFont(short size)
 short Renderer_LineHeight(short size)
 {
     if (gGame.isMacSE) {
-        return (short)(size == UI_BIG ? 28 : (size == UI_NORMAL ? 15 : 11));
+        return (short)(size == UI_BIG ? 28 : (size == UI_SMALL ? 11 : 15));
     }
     return (short)(size == UI_BIG ? 30 : (size == UI_NORMAL ? 18 : 15));
 }
@@ -2129,7 +2132,7 @@ short Renderer_LineHeight(short size)
 static short Baseline(short size)
 {
     if (gGame.isMacSE) {
-        return (short)(size == UI_BIG ? 22 : (size == UI_NORMAL ? 11 : 9));
+        return (short)(size == UI_BIG ? 22 : (size == UI_SMALL ? 9 : 11));
     }
     return (short)(size == UI_BIG ? 23 : (size == UI_NORMAL ? 14 : 12));
 }

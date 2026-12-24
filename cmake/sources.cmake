@@ -44,7 +44,7 @@ set(BT_NOT_FOR_main peertalk.h)
 # include/: links to what it may use, and an #error for each of the rest, so
 # that a breach does not compile and the compiler says by which way it came.
 file(GLOB BT_HEADERS RELATIVE ${PROJECT_SOURCE_DIR}/include
-     CONFIGURE_DEPENDS include/*.h)
+     CONFIGURE_DEPENDS include/*.h include/*.def)
 foreach(layer rules network screens backends main)
     set(folder ${CMAKE_BINARY_DIR}/layers/${layer})
     file(REMOVE_RECURSE ${folder})

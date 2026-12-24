@@ -1526,6 +1526,7 @@ static int TextPx(int v)
 
 static short SizeIndex(short size)
 {
+    if (size == UI_STRONG) return UI_SMALL;
     return (size < 0 || size >= SDL_FONT_SIZES) ? UI_NORMAL : size;
 }
 

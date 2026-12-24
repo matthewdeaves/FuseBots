@@ -186,6 +186,7 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_SMALL        0
 #define UI_NORMAL       1
 #define UI_BIG          2
+#define UI_STRONG       3   /* Chicago 12 on the SE; SDL: UI_SMALL */
 #define UI_LEFT         0
 #define UI_CENTRE       1
 #define UI_RIGHT        2
