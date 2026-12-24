@@ -1911,8 +1911,7 @@ void Renderer_DrawShield(short pixelX, short pixelY, short frame)
 
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
 {
-    if (frame < 0) frame = 0;
-    DrawSprite(SHEET_POWER, type, (short)(frame % ART_POWER_FRAMES),
+    DrawSprite(SHEET_POWER, type, frame,
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
 }
 

@@ -35,6 +35,7 @@ typedef struct {
 /* a cell of the floor with something to draw in it */
 typedef struct {
     unsigned char c, r, power;   /* PW_*, PW_NONE if it only crumbles */
+    unsigned char phase;         /* how many pictures ahead of tile 0, 0 */
 } FloorCell;
 
 /* What the floor list was made from: it is made again when this changes. */
@@ -460,6 +461,7 @@ static void ListFloor(void)
             f->c = (unsigned char)c;
             f->r = (unsigned char)r;
             f->power = (unsigned char)p;
+            f->phase = (unsigned char)((c * 2 + r) % ART_POWER_FRAMES);
             f++;
         }
     }
@@ -615,12 +617,13 @@ static void DrawRim(void)
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
-    short n;
+    short n, first = (short)Anim_PowerFrame(0, 0), frame;
 
     for (n = gFloorCount; n > 0; n--, f++) {
+        frame = (short)(first + f->phase);      /* Anim_PowerFrame(c, r) */
+        if (frame >= ART_POWER_FRAMES) frame -= ART_POWER_FRAMES;
         if (f->power != PW_NONE)
-            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1),
-                                 (short)Anim_PowerFrame(f->c, f->r));
+            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1), frame);
         if (gC->crumbleT[f->r][f->c])
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
