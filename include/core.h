@@ -272,6 +272,7 @@ typedef struct {
     unsigned char countShown;    /* the number last announced */
     long          closeAt;
     long          rushLook;     /* when to next look for a player alive */
+    unsigned char lastIn;       /* a bit a slot: the last two or more in */
 
     /* local input for this tick */
     signed char   inDx[2], inDy[2];

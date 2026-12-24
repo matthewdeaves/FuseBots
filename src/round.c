@@ -963,6 +963,7 @@ void Round_Setup(void)
     gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
+    gC->lastIn = 0;
     gC->bombSeq = 0;
     gC->liveOk = 0;
     Round_PlaceShields();
@@ -1040,6 +1041,40 @@ static void RefereeClose(void)
     Session_SendSync(0);
 }
 
+/* A wall takes a whole tile, so it can take the last ones together, and
+ * neither was first: they draw lots, and somebody wins.  Only the referee
+ * draws.  A draw stands if the last ones did not go under walls. */
+static int WalledTogether(void)
+{
+    unsigned char in[MAX_PLAYERS];
+    int i, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        if ((gC->lastIn & (1 << i)) && !a->left &&
+            gC->map.tiles[(a->y + UNIT / 2) / UNIT]
+                         [(a->x + UNIT / 2) / UNIT] == TILE_WALL)
+            in[n++] = (unsigned char)i;
+    }
+    if (n < 2) return WINNER_DRAW;
+    i = (int)((((gC->seed ^ (gC->round * 2654435761UL)) & 0xFFFFFFFFUL)
+               >> 16) % (unsigned long)n);
+    return in[i];
+}
+
+/* Who is in, a bit a slot. */
+static unsigned char SlotsIn(void)
+{
+    unsigned char in = 0;
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && gC->a[i].alive)
+            in |= (unsigned char)(1 << i);
+    }
+    return in;
+}
+
 static void RefereeResult(void)
 {
     int last = WINNER_DRAW;
@@ -1048,6 +1083,7 @@ static void RefereeResult(void)
 
     if (n > 1) {
         gC->settleAt = 0;
+        gC->lastIn = SlotsIn();
         /* Each one out brings sudden death nearer, so nobody sits long.
          * With no person left to play it comes at once and runs fast.  The
          * others take the referee's clock. */
@@ -1066,7 +1102,7 @@ static void RefereeResult(void)
     /* wait for reports from everyone a last blast may have caught */
     if (gC->settleAt == 0) gC->settleAt = gC->now + ROUND_SETTLE_TICKS;
     else if (gC->now - gC->settleAt >= 0)
-        Session_EndRound(n == 1 ? last : WINNER_DRAW);
+        Session_EndRound(n == 1 ? last : WalledTogether());
 }
 
 /* Whether any of the row still burns or crumbles. */

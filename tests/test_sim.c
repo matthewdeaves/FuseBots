@@ -1969,6 +1969,34 @@ static void TestOutBringsDeath(void)
     nq = 0;
 }
 
+/* A wall that takes the last two together: one of them wins, by lot, and
+ * both machines name the same one. */
+static void TestWalledTogether(void)
+{
+    int round, i, won[2] = { 0, 0 };
+
+    for (round = 0; round < 16; round++) {
+        StartRound(2, 0);
+        period[1] = 2;
+        cores[0].seed = (unsigned long)(round + 1) << 16;
+        for (i = 0; i < nm; i++) {
+            Actor *a = &cores[i].a[i];    /* both to the first corner */
+            a->x = a->tx = UNIT;
+            a->y = a->ty = UNIT;
+        }
+        Frames(t_now + 30, 0);
+        for (i = 0; i < nm; i++)
+            cores[i].playStart = t_now - SUDDEN_DEATH_TICKS;
+        Frames(t_now + ROUND_SETTLE_TICKS + 60, 0);
+        CHECK(!cores[0].a[0].alive && !cores[0].a[1].alive, "both walled in");
+        CHECK(cores[0].winner < 2, "and one of them wins");
+        CHECK_EQ(cores[1].winner, cores[0].winner, "the same on both");
+        if (cores[0].winner < 2) won[cores[0].winner]++;
+        nq = 0;
+    }
+    CHECK(won[0] && won[1], "by lot, not by seat");
+}
+
 static void TestNewestKey(void)
 {
     KeyOrder o = { 0, 0 };
@@ -2007,6 +2035,7 @@ int main(void)
     TestNewestKey();
     TestNoHumanLeft();
     TestOutBringsDeath();
+    TestWalledTogether();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
