@@ -362,6 +362,9 @@ static void BuildReport(const Scene *s)
     AddLine(text);
     SceneLine("normal", &s[0]);
     SceneLine("busy", &s[1]);
+    sprintf(text, "ticks for the %d frames: %ld / %ld", BENCH_FRAMES,
+            gScene[0].ticks, gScene[1].ticks);
+    AddLine(text);
     AddLine("ms a frame, normal / busy");
     PhaseLine("events", PROF_EVENTS, s);
     PhaseLine("net", PROF_NET, s);
