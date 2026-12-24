@@ -314,6 +314,29 @@ static int System7(void)
 }
 
 /*
+ * The Sound Manager's major version. Not SndSoundManagerVersion() on a 68k
+ * Mac: it returns a 4-byte struct, which the trap leaves on the stack, as
+ * Pascal does, but which the compiler looks for at an address of its own. It
+ * leaves no room, so the trap writes over a register the caller saved, and
+ * the version read is whatever was in memory. The same bytes as a long are
+ * safe.
+ */
+#ifdef __m68k__
+pascal long SoundVersionLong(void) FOURWORDINLINE(0x203C, 0x000C, 0x0008,
+                                                  0xA800);
+
+static short SoundManagerMajor(void)
+{
+    return (short)((SoundVersionLong() >> 24) & 0xFF);
+}
+#else
+static short SoundManagerMajor(void)
+{
+    return SndSoundManagerVersion().majorRev;
+}
+#endif
+
+/*
  * TRUE without Sound Manager 3, where one channel would be interrupted by the
  * next sound. NOT proven to be the cause of the System 6 freeze.
  */
@@ -321,7 +344,7 @@ static int OldDriver(void)
 {
     if (NGetTrapAddress(0xA800, ToolTrap)           /* _SoundDispatch */
         == NGetTrapAddress(0xA89F, ToolTrap)) return TRUE;
-    return SndSoundManagerVersion().majorRev < 3;
+    return SoundManagerMajor() < 3;
 }
 #endif
 
