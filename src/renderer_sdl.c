@@ -1726,6 +1726,22 @@ static void Portrait(int x, int y, short colour)
         IconAt(x + 6, y + 16, 64, colour);
 }
 
+/* Sound off: the classic panels' sign, a speaker and an x, 7 x 7. */
+static void MutedSign(int x, int y, int unit)
+{
+    static const unsigned char kRow[7] = { 0x08, 0x18, 0x7D, 0x7A, 0x7D,
+                                           0x18, 0x08 };
+    int r, c;
+
+    for (r = 0; r < 7; r++) {
+        for (c = 0; c < 7; c++) {
+            if (kRow[r] & (0x40 >> c))
+                Fill(x + c * unit, y + r * unit, unit, unit,
+                     255, 153, 51, 255);
+        }
+    }
+}
+
 static void PaintPanel(void)
 {
     int x = gGame.playWidth, w = gGame.winWidth - gGame.playWidth;
@@ -1756,6 +1772,8 @@ static void PaintPanel(void)
         Renderer_DrawText((short)(x + w / 2), 56, "SUDDEN DEATH", UI_NORMAL,
                           UI_CENTRE, UI_WARN);
     }
+
+    if (gHud.muted) MutedSign(x + 16, 56, 4);
 
     Renderer_DrawText((short)(x + w / 2), 118, gHud.note, UI_SMALL,
                       UI_CENTRE, UI_DIM);

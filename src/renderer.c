@@ -592,11 +592,13 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
     ShapeArm(piece, x, y, u, (short)(half - U(3)));
 }
 
-/* 7 x 7, a bit per pixel: shield, pierce, kick. */
-static const unsigned char kGlyph[HUD_MARKS][7] = {
+/* 7 x 7, a bit per pixel: shield, pierce, kick, and sound off. */
+#define GLYPH_MUTED HUD_MARKS
+static const unsigned char kGlyph[HUD_MARKS + 1][7] = {
     { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
     { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
-    { 0x38, 0x38, 0x38, 0x3C, 0x3F, 0x3F, 0x36 }     /* a boot */
+    { 0x38, 0x38, 0x38, 0x3C, 0x3F, 0x3F, 0x36 },    /* a boot */
+    { 0x08, 0x18, 0x7D, 0x7A, 0x7D, 0x18, 0x08 }     /* a speaker, an x */
 };
 
 static void DrawGlyph(short which, short x, short y, short unit)
@@ -2488,6 +2490,12 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
         PanelClear(rc);
     }
     DrawClock(hud->secondsLeft);
+    if (hud->muted) {       /* beside the clock: there in every state */
+        Ink(0xFF9933UL, 0);
+        DrawGlyph(GLYPH_MUTED, (short)(x + 6),
+                  (short)(3 + 2 * Renderer_LineHeight(UI_SMALL)), 2);
+        NormalColours();
+    }
 }
 
 /* Rounds won: the count near the panel's edge, a trophy before it. */
@@ -2705,7 +2713,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 static int HeaderParts(const HudState *a, const HudState *b)
 {
     if (a->textSeq != b->textSeq) return PANEL_ALL;
-    return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
+    return a->secondsLeft != b->secondsLeft || a->muted != b->muted
+               ? PANEL_CLOCK : 0;
 }
 
 void Renderer_DrawHud(const HudState *hud)

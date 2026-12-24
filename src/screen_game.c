@@ -196,7 +196,7 @@ static void HeaderText(HudState *h)
 {
     static long was = -1, next;
     static int wasPhase = -1;
-    int state = NOTE_PLAY, who, muted;
+    int state = NOTE_PLAY, who;
     long key;
 
     /* looked at four times a second: an SE has no time to do it each frame */
@@ -207,16 +207,16 @@ static void HeaderText(HudState *h)
     if (gC->watching) state = NOTE_WATCH;
     else if (who >= 0) state = NOTE_WAIT;
     else if (gC->phase >= PHASE_PLAY && OutHere()) state = NOTE_OUT;
-    muted = !Sound_IsEnabled();
+    h->muted = (short)!Sound_IsEnabled();
     key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 4L *
-          (muted + 2L * (state == NOTE_WAIT ? gC->a[who].colour :
-                         state == NOTE_WATCH ? Session_SeatFree() : 0))));
+          (state == NOTE_WAIT ? gC->a[who].colour :
+           state == NOTE_WATCH ? Session_SeatFree() : 0)));
     if (key == was) return;
     was = key;
     h->textSeq++;
     sprintf(h->title, "Round %d, first to %d", gC->matchRound,
             gC->mBestOf / 2 + 1);
-    strcpy(h->note, muted ? "Esc: leave, muted" : "Esc: leave");
+    strcpy(h->note, "Esc: leave");
     if (state == NOTE_OUT) strcpy(h->note, "Out.  Esc: leave");
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",

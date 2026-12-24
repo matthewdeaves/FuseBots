@@ -113,6 +113,7 @@ typedef struct {
     char    note[24];   /* the player should know (Esc, out, waiting) */
     short   textSeq;    /* changes whenever either line does */
     short   secondsLeft; /* -1 = sudden death */
+    short   muted;       /* sound off: a sign beside the clock */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);
