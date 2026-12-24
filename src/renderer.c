@@ -80,8 +80,7 @@ typedef struct {
     unsigned short *mask;       /* 1-bit tier */
     short           rowWords;   /* 1-bit tier */
     Blit1Packed    *packed;     /* 1-bit tier: the cells for the field, or
-                                 * NULL */
-    long            half;       /* see Blit1Packed */
+                                 * NULL; the rest is in gPacked */
     short           cellW;
     short           cellH;
     short           pitch;      /* from one cell to the next, across */
@@ -98,6 +97,7 @@ typedef struct {
 } CellSize;
 
 static CellSize gCell[SHEET_COUNT];
+static Blit1Sheet gPacked[SHEET_COUNT];
 
 #define LOW_SKIP(h)    ((h) * 3 / 8)    /* rows SPRITE_LOW leaves out */
 
@@ -834,6 +834,7 @@ static void FreeSheet(short which)
             if (s->packed != NULL) DisposePtr((Ptr)s->packed);
         }
         s->packed = NULL;
+        gPacked[which].cols = 0;
         SetLoaded(which, FALSE);
         return;
     }
@@ -942,12 +943,17 @@ static void PackSheet(short which)
     short c, r, i = 0;
 
     s->packed = NULL;
+    gPacked[which].cols = 0;
     if (which == SHEET_BIG || which == SHEET_ICONS
         || s->cellW > BLIT1_PACK_W) return;
     s->packed = (Blit1Packed *)NewPtr((long)cells * sizeof(Blit1Packed)
                                       + longs * 2 * sizeof(unsigned int));
     if (s->packed == NULL) return;
-    s->half = longs;
+    gPacked[which].cells = s->packed;
+    gPacked[which].half = longs;
+    gPacked[which].cols = kSheetCols[which];
+    gPacked[which].rows = kSheetRows[which];
+    gPacked[which].h = s->cellH;
     pairs = (unsigned int *)(s->packed + cells);
     cell.rowWords = s->rowWords;
     cell.w = s->cellW;
@@ -1090,7 +1096,7 @@ static void LoadSheetColour(short which)
 /* Added to a sheet number: draw every other pixel of the cell, so a player
  * who is safe for a moment stays in sight. It is part of the sprite's look,
  * so the frame plan redraws when it comes and goes. */
-#define SPRITE_FAINT   0x80
+#define SPRITE_FAINT   BLIT1_FAINT
 #define SPRITE_LOW     0x40    /* only the lower part of the cell */
 #define SPRITE_FLAGS   (SPRITE_FAINT | SPRITE_LOW)
 #define FAINT_ROWS     48           /* the tallest actor cell */
@@ -1473,48 +1479,35 @@ static void EnterGameFrame(void)
     RestorePort(&save);
 }
 
-/* Restore what has to be, then draw the sprites that stand on it. */
-#ifndef BT_CARBON
-/* The SE's short cut for a sprite over the field. FALSE when it takes the
- * long way: no packed cells, half off the field, or faint. */
-static int DrawPackedCell(const Blit1Surf *field, const PlanSprite *q)
-{
-    short which = (short)(q->which & ~SPRITE_FLAGS), skip = 0;
-    const Sheet *s = &gSheet[which];
-
-    if (s->packed == NULL || (q->which & SPRITE_FAINT)
-        || q->col >= kSheetCols[which] || q->row >= kSheetRows[which])
-        return FALSE;
-    if (q->which & SPRITE_LOW) skip = (short)(s->cellH - q->h);
-    return Blit1_DrawPacked(field, q->x, (short)(q->y - skip),
-                            &s->packed[(short)(q->row * kSheetCols[which])
-                                       + q->col],
-                            s->half, s->cellW, skip);
-}
-#endif
-
 static void DrawPlanned(void)
 {
-    const PlanSprite *q = Plan_Sprites(gPlan);
-    const unsigned char *draw = gPlan->draw;
+    const PlanSprite *sprites = Plan_Sprites(gPlan), *q;
     short i;
-#ifndef BT_CARBON
-    Blit1Surf field;
 
-    field.base = (unsigned short *)gWorkBits.baseAddr;
-    field.rowWords = (short)(gWorkBits.rowBytes / 2);
-    field.width = gGame.playWidth;
-    field.height = gGame.playHeight;
-#endif
-    for (i = gPlan->count; i > 0; i--, q++) {
-        if (!*draw++) continue;
 #ifndef BT_CARBON
-        if (gGame.isMacSE && DrawPackedCell(&field, q)) continue;
+    if (gGame.isMacSE) {
+        Blit1Surf field;
+
+        field.base = (unsigned short *)gWorkBits.baseAddr;
+        field.rowWords = (short)(gWorkBits.rowBytes / 2);
+        field.width = gGame.playWidth;
+        field.height = gGame.playHeight;
+        i = 0;
+        while ((i = Blit1_DrawList(&field, gPacked, gPlan, i))
+               < gPlan->count) {
+            q = &sprites[i++];
+            DrawCell(q->which, q->col, q->row, q->x, q->y, INTO_FIELD);
+        }
+        return;
+    }
 #endif
-        DrawCell(q->which, q->col, q->row, q->x, q->y, INTO_FIELD);
+    for (i = 0, q = sprites; i < gPlan->count; i++, q++) {
+        if (gPlan->draw[i])
+            DrawCell(q->which, q->col, q->row, q->x, q->y, INTO_FIELD);
     }
 }
 
+/* Restore what has to be, then draw the sprites that stand on it. */
 static void FinishSprites(void)
 {
     PortSave save;

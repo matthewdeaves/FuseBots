@@ -12,6 +12,7 @@
 #define BLIT1_H
 
 #include "coredefs.h"
+#include "frameplan.h"
 
 typedef struct {
     unsigned short *base;
@@ -53,10 +54,25 @@ typedef struct {
 void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
                 Blit1Packed *out);
 
-/* Draws rows skip and down of a packed cell w pixels wide, whose top left is
- * x, y. FALSE, and nothing drawn, unless it lies between the sides. */
-int Blit1_DrawPacked(const Blit1Surf *dst, short x, short y,
-                     const Blit1Packed *cell, long half, short w, short skip);
+/* A sheet of packed cells, rows of cols of them, each h pixels high. No cols
+ * when it has none. */
+typedef struct {
+    const Blit1Packed *cells;
+    long half;
+    short cols, rows, h;
+    short spare;                /* 16 bytes: an index is a shift */
+} Blit1Sheet;
+
+/* In PlanSprite's which: the sheet, and a sprite that is not drawn solid. */
+#define BLIT1_SHEETS    64
+#define BLIT1_FAINT     0x80
+
+/* Draws the plan's sprites that are to be drawn, from number `from` on. A
+ * sprite lower than its cell is the lower part of it. Returns the number of
+ * the first that has to be drawn another way (no packed cell, faint, or over
+ * a side of the surface), or the plan's count. */
+short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
+                     const FramePlan *plan, short from);
 
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its

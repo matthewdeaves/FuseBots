@@ -59,8 +59,8 @@ test_frameplan: test_frameplan.c ../src/frameplan.c ../include/frameplan.h
 test_blit8: test_blit8.c ../src/blit8.c
 	$(CC) $(CFLAGS) -o $@ test_blit8.c ../src/blit8.c
 
-test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
-	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c
+test_blit1: test_blit1.c ../src/blit1.c ../src/frameplan.c ../src/sndres.c
+	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/frameplan.c ../src/sndres.c
 
 test_anim: test_anim.c ../src/anim.c
 	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c

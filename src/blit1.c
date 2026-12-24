@@ -404,40 +404,68 @@ static void PairsLeft(const unsigned int *pair, unsigned short *d, long step,
 }
 #endif
 
-/* Drawn for every sprite on the field: 16-bit sums, which all fit. */
-int Blit1_DrawPacked(const Blit1Surf *dst, short x, short y,
-                     const Blit1Packed *cell, long half, short w, short skip)
+/* One loop over all of a frame's sprites, with the parts that follow in it:
+ * with a call for each, half the time of one was getting there. All sums fit
+ * 16 bits. */
+static int Packs(const Blit1Surf *dst, const Blit1Sheet *sheet,
+                 const PlanSprite *q)
 {
-    const unsigned int *pair = cell->pair;
-    short rows = cell->rows, word, shift, cut;
-    unsigned short *d;
-    long step;
+    short x = q->x;
 
-    if (x < 0 || (short)(x + w) > dst->width) return 0;
-    word = (short)(x >> 4);
-    shift = (short)(x & 15);
-    if (word > (short)(dst->rowWords - (shift > 8 ? 3 : 2))) return 0;
+    if ((q->which & BLIT1_FAINT) || q->col >= sheet->cols
+        || q->row >= sheet->rows) return 0;
+    return x >= 0 && (short)(x + q->w) <= dst->width
+        && (x >> 4) <= (short)(dst->rowWords - ((x & 15) > 8 ? 3 : 2));
+}
 
-    /* rows left out at the top: asked for, or above the surface */
-    y = (short)(y + cell->first);
-    cut = (short)(skip - cell->first);
-    if (cut < (short)-y) cut = (short)-y;
-    if (cut > 0) {
-        pair += cut * 2;
-        y = (short)(y + cut);
-        rows = (short)(rows - cut);
-    }
-    cut = (short)(dst->height - y);
-    if (rows > cut) rows = cut;
-    if (rows <= 0) return 1;
-
-    d = dst->base + (long)y * dst->rowWords + word;
-    step = (long)dst->rowWords * 2;
-    if (shift == 8) PairsStraight(pair + half, d, step, rows);
-    else if (shift == 0) PairsStraight(pair, d, step, rows);
+static void Pairs(const unsigned int *pair, long half, unsigned short *d,
+                  long step, short rows, short shift)
+{
+    if (rows <= 0) return;
+    if (shift == 8) pair += half;
+    if (!(shift & 7)) PairsStraight(pair, d, step, rows);
     else if (shift < 8) PairsRight(pair, d, step, rows, shift);
     else PairsLeft(pair, d, step, rows, (short)(16 - shift));
-    return 1;
+}
+
+short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
+                     const FramePlan *plan, short from)
+{
+    const PlanSprite *q = Plan_Sprites(plan) + from;
+    const unsigned char *draw = plan->draw + from;
+    short count = plan->count, rowWords = dst->rowWords;
+    long step = (long)rowWords * 2;
+
+    for (; from < count; from++, q++) {
+        const Blit1Sheet *sheet;
+        const Blit1Packed *cell;
+        const unsigned int *pair;
+        short y, rows, cut;
+
+        if (!*draw++) continue;
+        sheet = &sheets[q->which & (BLIT1_SHEETS - 1)];
+        if (!Packs(dst, sheet, q)) return from;
+        cell = sheet->cells + q->col;
+        if (q->row) cell += (short)(q->row * sheet->cols);
+        pair = cell->pair;
+        rows = cell->rows;
+        /* rows left out at the top: the plan has the lower part of the cell,
+         * or it starts above the surface */
+        cut = (short)(sheet->h - q->h - cell->first);
+        y = (short)(q->y - cut);
+        if (cut < 0) cut = 0;
+        if ((short)(y + cut) < 0) cut = (short)-y;
+        if (cut) {
+            pair += cut * 2;
+            y = (short)(y + cut);
+            rows = (short)(rows - cut);
+        }
+        cut = (short)(dst->height - y);
+        if (rows > cut) rows = cut;
+        Pairs(pair, sheet->half, dst->base + (long)y * rowWords + (q->x >> 4),
+              step, rows, (short)(q->x & 15));
+    }
+    return count;
 }
 
 /* One Mac SE tile, three bytes a row: a word and a byte, whichever has the

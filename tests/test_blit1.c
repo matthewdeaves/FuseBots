@@ -60,8 +60,16 @@ static void TestPacked(void)
     static unsigned int pairs[36 * 2 * 2];
     Blit1Surf s;
     Blit1Src cell;
-    Blit1Packed packed;
+    static FramePlan plan;
+    PlanSprite *q;
+    Blit1Packed packed[6];
+    Blit1Sheet sheets[2];
     int n, i, drawn = 0;
+
+    memset(sheets, 0, sizeof(sheets));
+    sheets[1].cells = packed;
+    sheets[1].cols = 3;
+    sheets[1].rows = 2;
 
     for (n = 0; n < 40000; n++) {
         int height = 1 + rand() % ROWS;
@@ -88,10 +96,27 @@ static void TestPacked(void)
         cell.rowWords = SRC_ROW;
         cell.w = (short)w;
         cell.h = (short)h;
-        Blit1_Pack(&cell, pairs, 72, &packed);
-        CHECK(packed.rows >= 0 && packed.first + packed.rows <= h);
-        if (Blit1_DrawPacked(&s, (short)x, (short)y, &packed, 72, (short)w,
-                             (short)skip)) {
+        memset(packed, 0, sizeof(packed));
+        i = rand() % 6;
+        Blit1_Pack(&cell, pairs, 72, &packed[i]);
+        CHECK(packed[i].rows >= 0 && packed[i].first + packed[i].rows <= h);
+        /* the second of the plan's sprites; the first is not to be drawn */
+        plan.count = 2;
+        plan.draw[0] = 0;
+        plan.draw[1] = 1;
+        q = &plan.list[plan.now][1];
+        q->x = (short)x;
+        q->y = (short)(y + skip);
+        q->w = (unsigned char)w;
+        q->h = (unsigned char)(h - skip);
+        q->which = 1;
+        q->col = (unsigned char)(i % 3);
+        q->row = (unsigned char)(i / 3);
+        sheets[1].half = 72;
+        sheets[1].h = (short)h;
+        i = Blit1_DrawList(&s, sheets, &plan, 0);
+        CHECK(i == 1 || i == 2);
+        if (i == 2) {
             drawn++;
             Reference(want + GUARD * W_WORDS, width, height, x, y + skip,
                       src + skip * SRC_ROW, mask + skip * SRC_ROW, w,
@@ -102,6 +127,14 @@ static void TestPacked(void)
         CHECK(memcmp(got, want, sizeof(got)) == 0);
     }
     CHECK(drawn > 10000);
+    /* faint, or a sheet without packed cells: left to the caller */
+    q = &plan.list[plan.now][1];
+    q->x = q->y = 0;
+    q->which = 1 | BLIT1_FAINT;
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 0) == 1);
+    q->which = 0;
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 0) == 1);
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 2) == 2);
 }
 
 static void TestBlit(void)
