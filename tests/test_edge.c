@@ -505,7 +505,9 @@ static void TestSync(void)
     PutSync(m);
     memcpy(m + POWERS_AT + 6, kFull, 6);
     m[COUNT_AT] = 3;
-    m[BOMBS_AT] = 200;                      /* no such bomb: the next counts */
+    m[BOMBS_AT] = MAX_BOMBS;                /* no such bomb: the next counts */
+    m[BOMBS_AT + 1] = 3;
+    m[BOMBS_AT + 2] = 1;
     m[BOMBS_AT + 5] = 9;
     m[BOMBS_AT + 6] = 2;
     m[BOMBS_AT + 7] = 1;
@@ -522,6 +524,7 @@ static void TestSync(void)
           gC->bombs[9].range == 4 && gC->bombs[9].pierce == 1 &&
           gC->bombs[9].fuse == 33, "the bomb");
     CHECK_EQ(Round_LiveBombs(), 1, "and no other");
+    CHECK(gC->bombGrid[1][3] == 0 && gC->bombs[10].fuse == 0, "nor a trace of one");
 
     /* she knows where a bomb slid to, but none lies in a wall */
     m[BOMBS_AT + 6] = 3;

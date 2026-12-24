@@ -1134,7 +1134,7 @@ static void SyncBombs(const unsigned char *p, int n, int authority)
             continue;
         }
         Round_AddBomb(p[0], p[1], p[2], p[3] & 0x7F, p[3] >> 7);
-        if (p[1] < MAP_COLS && p[2] < MAP_ROWS)
+        if (gC->bombs[p[0]].on)     /* it is, unless there is no such tile */
             gC->bombs[p[0]].fuse = p[4];
     }
     for (i = 0; authority && i < MAX_BOMBS; i++) {
