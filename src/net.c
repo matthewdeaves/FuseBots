@@ -9,23 +9,17 @@
 #include "bt_profile.h"
 #include "app.h"
 #include "core.h"
-#include "net_wire.h"
 #include <peertalk.h>
 #include <clog.h>
 #include <string.h>
 
 static PT_Context *gPTCtx = NULL;
 
-static unsigned long PeerIp(const PT_Peer *peer)
-{
-    return NetWire_ParseIp(PT_PeerAddress(peer));
-}
-
 static void OnUp(PT_Peer *peer, void *user)
 {
     (void)user;
     CLOG_INFO("Connected: %s", PT_PeerAddress(peer));
-    Session_PeerUp(PeerIp(peer), PT_PeerName(peer), App_Ticks());
+    Session_PeerUp(PT_PeerIP(peer), PT_PeerName(peer), App_Ticks());
 }
 
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
@@ -33,13 +27,13 @@ static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
     (void)user;
     (void)reason;   /* only logged */
     CLOG_INFO("Disconnected: %s (%d)", PT_PeerAddress(peer), (int)reason);
-    Session_PeerDown(PeerIp(peer));
+    Session_PeerDown(PT_PeerIP(peer));
 }
 
 static void OnLost(PT_Peer *peer, void *user)
 {
     (void)user;
-    Session_PeerDown(PeerIp(peer));
+    Session_PeerDown(PT_PeerIP(peer));
 }
 
 /* On MacTCP this can fail for a moment, leaving us seen but not joinable:
@@ -53,12 +47,12 @@ static void StartDiscovery(void)
     Session_NetStarted(status == PT_OK, App_Ticks());
 }
 
-/* One handler for every type: the type travels as the user data. */
-static void OnMessage(PT_Peer *peer, const void *data, size_t len, void *user)
+static void OnMessage(PT_Peer *peer, unsigned char type, const void *data,
+                      size_t len, void *user)
 {
-    PROF_MESSAGE(0, (unsigned char)(long)user, (long)len);
-    Session_Message(PeerIp(peer), (unsigned char)(long)user, data, (long)len,
-                    App_Ticks());
+    (void)user;
+    PROF_MESSAGE(0, type, (long)len);
+    Session_Message(PT_PeerIP(peer), type, data, (long)len, App_Ticks());
 }
 
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
@@ -71,7 +65,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (i = 0; i < count; i++) {
         peer = PT_GetPeer(gPTCtx, i);
         if (!peer || PT_GetPeerState(peer) != PT_PEER_CONNECTED) continue;
-        if (ip && PeerIp(peer) != ip) continue;
+        if (ip && PT_PeerIP(peer) != ip) continue;
         PROF_MESSAGE(1, type, len);
         PT_Send(gPTCtx, peer, type, data, (size_t)len);
     }
@@ -121,11 +115,11 @@ void Net_Init(const char *playerName)
     }
 
 #ifdef NETLOG
-    PT_EnableDebugBroadcast(gPTCtx, 0);
+    PT_StartDebugBroadcast(gPTCtx, 0);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif
 
-    Session_Init(NetWire_ParseIp(PT_LocalAddress(gPTCtx)), playerName,
+    Session_Init(PT_LocalIP(gPTCtx, NULL), playerName,
                  SpeedClass(), (unsigned long)App_Ticks());
 
     /* 1..8 were protocol 6: heard only so an old version can be named */
@@ -134,8 +128,7 @@ void Net_Init(const char *playerName)
         PT_RegisterMessage(gPTCtx, (unsigned char)type,
                            type == MSG_LOBBY || type == MSG_POS ? PT_FAST
                                                                 : PT_RELIABLE);
-        PT_OnMessage(gPTCtx, (unsigned char)type, OnMessage,
-                     (void *)(long)type);   /* NOLINT(performance-no-int-to-ptr) */
+        PT_OnMessage(gPTCtx, (unsigned char)type, OnMessage, NULL);
     }
     PT_OnConnected(gPTCtx, OnUp, NULL);
     PT_OnDisconnected(gPTCtx, OnDown, NULL);
