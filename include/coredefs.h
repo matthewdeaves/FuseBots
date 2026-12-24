@@ -11,12 +11,12 @@
 #define COREDEFS_H
 
 /* ---- Grid Constants ---- */
-#define GRID_COLS       15
-#define GRID_ROWS       13
+#define MAP_COLS        15
+#define MAP_ROWS        13
 #define MAX_GRID_COLS   31
 #define MAX_GRID_ROWS   25
 
-/* A row of the map as bits: bit c is column c. GRID_COLS must fit. */
+/* A row of the map as bits: bit c is column c. MAP_COLS must fit. */
 typedef unsigned short TileBits;
 
 /* Tile size is set at runtime based on screen dimensions:

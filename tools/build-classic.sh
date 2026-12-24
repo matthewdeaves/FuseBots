@@ -11,6 +11,7 @@
 #   IMG                      toolchain image (default home-server/retro68:1;
 #                            not used when RETRO68_TOOLCHAIN is already set)
 #   OUT                      output folder (default dist)
+#   PREFIX                   put before each target's folder name
 #   CMAKE_ARGS               extra arguments, e.g. -DFUSEBOTS_DEBUG=OFF
 #   JOBS                     make jobs per target (default 2)
 set -euo pipefail
@@ -52,7 +53,7 @@ for target in "$@"; do
                     args=(-DPT_PLATFORM=OT) ;;
         *) echo "unknown target: $target" >&2; exit 2 ;;
     esac
-    build="$OUT/$target"
+    build="$OUT/${PREFIX:-}$target"
     rm -rf "$build"
     mkdir -p "$build"
     cmd='tc=${RETRO68_TOOLCHAIN:-/Retro68-build/toolchain}

@@ -16,8 +16,6 @@
 
 #define BT_PROTOCOL_VERSION 7
 
-#define MAP_COLS        15
-#define MAP_ROWS        13
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
 #define MAP_COUNT       3

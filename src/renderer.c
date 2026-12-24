@@ -1944,7 +1944,7 @@ void Renderer_EndFrame(void)
                          (short)((block.col + block.width) * ts),
                          (short)((block.row + block.height) * ts));
         }
-        Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
+        Hud_Layout(ts, MAP_ROWS, &headerH, &slotH);
         PresentHeader(&p, gPanelDirty[0], headerH);
         for (i = 0; i < MAX_PLAYERS; i++)
             PresentSlot(&p, gPanelDirty[1 + i],
@@ -2574,7 +2574,7 @@ void Renderer_DrawHud(const HudState *hud)
     PROF_BEGIN(PROF_HUD);
     gHud = *hud;
     gPlan->hudValid = 1;
-    Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
+    Hud_Layout(gGame.tileSize, MAP_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
     gOnBlack = TRUE;
