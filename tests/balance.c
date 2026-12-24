@@ -21,10 +21,16 @@
 
 #define LENGTHS 16384
 
+/* Why nobody won.  The last two go in one tick, or the one left over follows
+ * before the round has settled.  No clock ends a round in a draw. */
+enum { DRAW_BLAST, DRAW_WALLS, DRAW_MIXED, DRAW_AFTER_BOMB, DRAW_AFTER_WALL,
+       DRAW_KINDS };
+
 typedef struct {
     long rounds, draws, walls;      /* walls: ended by the closing spiral */
     long kills, selfKills, crushed; /* how each death happened */
     long reached;                   /* rounds that got to sudden death */
+    long drawn[DRAW_KINDS];         /* what the last death of a draw was */
     long band;                      /* decided by bombs in 45 to 100 s */
     long crates;                    /* left standing at the end */
     long shields;                   /* shields spent saving a life */
@@ -39,8 +45,8 @@ static int idle, people;
 static long firstDeath;             /* 0 while everybody is in */
 static long started;                /* the clock may be moved: not this */
 static unsigned char owners[MAP_ROWS][MAP_COLS];  /* whose flame: bit a slot */
-static long lastDeath;
-static int lastByWall;
+static long lastDeath, prevDeath;
+static int lastByWall, prevByWall;
 
 /* A death report: who did it? */
 static void Death(int slot)
@@ -58,6 +64,8 @@ static void Death(int slot)
             if (owners[r][c] & ~(1 << slot)) others = 1;
         }
     }
+    prevDeath = lastDeath;
+    prevByWall = lastByWall;
     lastDeath = gC->now;
     if (firstDeath == 0) firstDeath = gC->now;
     lastByWall = !own && !others;
@@ -99,13 +107,24 @@ static void ForgetFlames(void)
     }
 }
 
+static int DrawKind(void)
+{
+    if (lastDeath != prevDeath)
+        return lastByWall ? DRAW_AFTER_WALL : DRAW_AFTER_BOMB;
+    if (lastByWall != prevByWall) return DRAW_MIXED;
+    return lastByWall ? DRAW_WALLS : DRAW_BLAST;
+}
+
 static void EndOfRound(void)
 {
     int c, r;
     long secs = (lastDeath - started) / 60;
 
     st->rounds++;
-    if (gC->winner == WINNER_DRAW) st->draws++;
+    if (gC->winner == WINNER_DRAW) {
+        st->draws++;
+        st->drawn[DrawKind()]++;
+    }
     if (lastByWall) st->walls++;
     else if (secs >= 45 && secs <= 100) st->band++;
     if (gC->closed) st->reached++;
@@ -210,6 +229,18 @@ static void Add(Stats *sum, const Stats *s)
     for (i = 0; i < s->wn && sum->wn < LENGTHS; i++)
         sum->waits[sum->wn++] = s->waits[i];
     for (i = 0; i < MAX_PLAYERS; i++) sum->seat[i] += s->seat[i];
+    for (i = 0; i < DRAW_KINDS; i++) sum->drawn[i] += s->drawn[i];
+}
+
+/* Shares of all rounds, not of the draws. */
+static void Draws(const char *label, const Stats *s)
+{
+    int i;
+
+    printf("%-16s %5.1f%% ", label, 100.0 * s->draws / s->rounds);
+    for (i = 0; i < DRAW_KINDS; i++)
+        printf(" %5.1f%%", 100.0 * s->drawn[i] / s->rounds);
+    printf("\n");
 }
 
 static void Waits(const char *label, Stats *s)
@@ -274,5 +305,8 @@ int main(void)
     printf("\n                 first out waits (s)        wins by seat\n"
            "level     players   50   90  max  >60s      1    2    3    4\n");
     for (i = 0; i < nkept; i++) Waits(names[i], &kept[i]);
+    printf("\n                  draws   same tick            one left, then\n"
+           "level     players        blast walls  both   bomb  wall\n");
+    for (i = 0; i < nkept; i++) Draws(names[i], &kept[i]);
     return 0;
 }
