@@ -8,9 +8,8 @@
 #   make check SAN="-fsanitize=address,undefined -g"   # same, under sanitizers
 #   make clean
 #
-# test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
-# Python, so its tests are too. They skip when python3 or Pillow is
-# missing rather than failing the suite.
+# The layer check, the code health check (needs lizard) and the art tests
+# (need Pillow) are Python. See `check` below for what a missing tool does.
 
 CC     ?= cc
 CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
@@ -65,30 +64,42 @@ test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
 test_anim: test_anim.c ../src/anim.c
 	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c
 
+# A suite that cannot run here is named in the last line, which then never says
+# that all passed. With CI or REQUIRE_ALL set, a skipped suite is a failure.
+# (The Python tests exit 77 when a module they need is missing.)
+PYTHON ?= python3
+
 check: $(BINS)
-	@fail=0; \
+	@fail=0; skipped=""; \
+	run() { "$$@"; rc=$$?; \
+	  if [ $$rc -eq 77 ]; then skipped="$$skipped $$suite"; \
+	  elif [ $$rc -ne 0 ]; then fail=1; fi; }; \
 	for t in $(BINS); do \
 	  ./$$t || fail=1; \
 	done; \
-	if command -v python3 >/dev/null 2>&1; then \
-	  python3 check_layers.py || fail=1; \
+	if command -v $(PYTHON) >/dev/null 2>&1; then \
+	  suite=check_layers.py; run $(PYTHON) check_layers.py; \
+	  if $(PYTHON) -c 'import lizard' >/dev/null 2>&1; then \
+	    suite=code_health.py; run $(PYTHON) ../tools/code_health.py; \
+	  else \
+	    echo "skipping code_health.py (needs lizard)"; \
+	    skipped="$$skipped code_health.py"; \
+	  fi; \
+	  for suite in test_png2pict.py test_art_resources.py; do \
+	    run $(PYTHON) $$suite; \
+	  done; \
 	else \
-	  echo "skipping check_layers.py (needs python3)"; \
+	  echo "skipping the Python suites (needs python3)"; \
+	  skipped=" check_layers.py code_health.py test_png2pict.py test_art_resources.py"; \
 	fi; \
-	if python3 -c 'import lizard' >/dev/null 2>&1; then \
-	  python3 ../tools/code_health.py || fail=1; \
-	else \
-	  echo "skipping code_health.py (needs python3 with lizard)"; \
-	fi; \
-	if command -v python3 >/dev/null 2>&1; then \
-	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \
-	else \
-	  echo "skipping the art tests (needs python3)"; \
-	fi; \
-	if [ $$fail -eq 0 ]; then \
-	  echo "ALL HOST TESTS PASSED"; \
-	else \
+	if [ $$fail -ne 0 ]; then \
 	  echo "HOST TESTS FAILED"; exit 1; \
+	elif [ -z "$$skipped" ]; then \
+	  echo "ALL HOST TESTS PASSED"; \
+	elif [ -n "$$CI$(REQUIRE_ALL)" ]; then \
+	  echo "HOST TESTS FAILED: not run:$$skipped"; exit 1; \
+	else \
+	  echo "HOST TESTS PASSED, BUT NOT RUN:$$skipped"; \
 	fi
 
 clean:

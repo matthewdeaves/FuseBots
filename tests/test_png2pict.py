@@ -24,7 +24,7 @@ try:
     from PIL import Image
 except ImportError:
     print('skipping test_png2pict.py (needs Pillow; run in the game-art container)')
-    sys.exit(0)
+    sys.exit(77)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)

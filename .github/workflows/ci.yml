@@ -76,6 +76,13 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      # CI is set here, so a suite that cannot run fails the job.
+      - name: Install what the Python suites need
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
       - name: Run host unit tests
         run: make -C tests check
 
