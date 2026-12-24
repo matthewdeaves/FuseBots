@@ -1746,11 +1746,17 @@ static unsigned char *ScreenDirect(WindowPtr window)
         || qd.screenBits.rowBytes != SE_ROW
         || gWorkBits.rowBytes != SE_ROW) return NULL;
     if ((**vis).rgnSize != 10
-        || !EqualRect(&(**vis).rgnBBox, &window->portRect)) return NULL;
-    at.h = at.v = 0;
-    LocalToGlobal(&at);
-    SetRect(&r, at.h, at.v, (short)(at.h + gGame.winWidth),
-            (short)(at.v + gGame.winHeight));
+        || (**vis).rgnBBox.top != window->portRect.top
+        || (**vis).rgnBBox.left != window->portRect.left
+        || (**vis).rgnBBox.bottom != window->portRect.bottom
+        || (**vis).rgnBBox.right != window->portRect.right) return NULL;
+    /* LocalToGlobal and SetRect without the traps: this is every frame */
+    at.h = (short)-window->portBits.bounds.left;
+    at.v = (short)-window->portBits.bounds.top;
+    r.left = at.h;
+    r.top = at.v;
+    r.right = (short)(at.h + gGame.winWidth);
+    r.bottom = (short)(at.v + gGame.winHeight);
     if ((at.h & 15) != 0 || r.left < 0 || r.top < 0
         || r.right > qd.screenBits.bounds.right
         || r.bottom > qd.screenBits.bounds.bottom) return NULL;
@@ -1767,7 +1773,6 @@ static int PresentBegin(Present *p, WindowPtr window)
     GetPort(&p->savePort);
     UsePalette(window);
     BT_SetWindowPort(window);
-    NormalColours();
     p->window = window;
     p->table = NULL;
     if (DeviceHasOurColours()) {
@@ -1780,6 +1785,7 @@ static int PresentBegin(Present *p, WindowPtr window)
 #ifndef BT_CARBON
     p->screen = ScreenDirect(window);
 #endif
+    if (p->screen == NULL) NormalColours();     /* for CopyBits */
     return TRUE;
 }
 
