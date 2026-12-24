@@ -1,8 +1,8 @@
 #!/bin/sh
 # sources.sh BUILD [LAYER] -- the files of a build (classic or sdl) out of
 # src/SOURCES, for the scripts that run where there is no CMake.
-# sources.sh libs -- the files of clog and PeerTalk that an SDL build needs,
-# from CLOG_DIR and PEERTALK_DIR.
+# sources.sh libs -- the files of clog, PeerTalk and GameKit that an SDL build
+# needs, from CLOG_DIR, PEERTALK_DIR and GAMEKIT_DIR.
 set -eu
 [ $# -ge 1 ] || { echo "usage: $0 classic|sdl [LAYER] | libs" >&2; exit 2; }
 if [ "$1" = libs ]; then
@@ -11,6 +11,7 @@ if [ "$1" = libs ]; then
         echo "${PEERTALK_DIR:?}/src/$f.c"
     done
     echo "${CLOG_DIR:?}/src/clog_posix.c"
+    echo "${GAMEKIT_DIR:?}/src/core/font8x8_data.c"
     exit 0
 fi
 awk -v build="$1" -v layer="${2:-}" '

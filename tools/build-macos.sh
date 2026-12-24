@@ -10,6 +10,7 @@
 #   MIN           oldest macOS (default 11.0)
 #   SDL_SRC       an SDL2 source tree to use in place of the pinned commit
 #   PEERTALK_DIR  default ../peertalk        CLOG_DIR  default ../clog
+#   GAMEKIT_DIR   default ../gamekit
 #   OUT           default build-macos        JOBS      default 4
 #   PROFILE=1     timing build (notes/performance.md)
 set -euo pipefail
@@ -17,6 +18,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 PEERTALK_DIR="${PEERTALK_DIR:-$ROOT/../peertalk}"
 CLOG_DIR="${CLOG_DIR:-$ROOT/../clog}"
+GAMEKIT_DIR="${GAMEKIT_DIR:-$ROOT/../gamekit}"
 OUT="${OUT:-$ROOT/build-macos}"
 ARCHS="${ARCHS:-arm64}"
 MIN="${MIN:-11.0}"
@@ -56,11 +58,11 @@ ARCHFLAGS=""
 for a in $ARCHS; do ARCHFLAGS="$ARCHFLAGS -arch $a"; done
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
-SOURCES="$(tools/sources.sh sdl) $(PEERTALK_DIR="$PEERTALK_DIR" CLOG_DIR="$CLOG_DIR" tools/sources.sh libs)"
+SOURCES="$(tools/sources.sh sdl) $(PEERTALK_DIR="$PEERTALK_DIR" CLOG_DIR="$CLOG_DIR" GAMEKIT_DIR="$GAMEKIT_DIR" tools/sources.sh libs)"
 # shellcheck disable=SC2046,SC2086
 xcrun --sdk macosx clang $ARCHFLAGS -mmacosx-version-min="$MIN" -O2 -std=gnu89 -Wall -Wextra \
   $DEFS -Iinclude -I"$PEERTALK_DIR/include" \
-  -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -isystem "$SDL/include" \
+  -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$SDL/include" \
   $SOURCES \
   $("$SDL/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots"
 strip -S "$OUT/FuseBots"

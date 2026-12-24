@@ -13,11 +13,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
 endif()
 
 option(BT_NEED_SDL "Fail without SDL2 in place of building the tests only" OFF)
-find_package(PkgConfig)
-if(PKG_CONFIG_FOUND)
-    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
-endif()
-
 if(SDL2_FOUND)
     message(STATUS "SDL2 ${SDL2_VERSION}")
     # One target a layer, with only the headers it may use (sources.cmake).
@@ -36,15 +31,16 @@ if(SDL2_FOUND)
         target_link_libraries(${layer} PRIVATE clog)
     endforeach()
     target_link_libraries(network PRIVATE peertalk)
-    target_link_libraries(backends PRIVATE PkgConfig::SDL2)
-    target_link_libraries(main PRIVATE PkgConfig::SDL2)
+    target_link_libraries(backends PRIVATE gk_core PkgConfig::SDL2)
+    target_link_libraries(main PRIVATE gk_platform PkgConfig::SDL2)
 
     set(objects)
     foreach(layer rules screens backends network)
         list(APPEND objects $<TARGET_OBJECTS:${layer}>)
     endforeach()
     add_executable(FuseBots $<TARGET_OBJECTS:main> ${objects})
-    target_link_libraries(FuseBots PRIVATE peertalk clog PkgConfig::SDL2 m)
+    target_link_libraries(FuseBots PRIVATE gk_platform peertalk clog
+                          PkgConfig::SDL2 m)
 
     # The game driven on an X server: tools/test-sdl.sh. Not in ctest, which
     # would have nothing to show it on.
@@ -54,8 +50,8 @@ if(SDL2_FOUND)
         target_include_directories(sdl_drive PRIVATE include)
         target_compile_options(sdl_drive PRIVATE -std=gnu89 -Wall -Wextra)
         target_compile_definitions(sdl_drive PRIVATE BT_POSIX PT_PLATFORM_POSIX)
-        target_link_libraries(sdl_drive PRIVATE peertalk clog PkgConfig::SDL2
-                              ${X11_LIB} m)
+        target_link_libraries(sdl_drive PRIVATE gk_platform peertalk clog
+                              PkgConfig::SDL2 ${X11_LIB} m)
     endif()
 
     # The Mac OS X PowerPC build links SDL 2.0.3: any newer call must fail.
@@ -71,6 +67,8 @@ if(SDL2_FOUND)
             -Werror=implicit-function-declaration)
         target_compile_definitions(sdl203_api PRIVATE BT_POSIX
                                    PT_PLATFORM_POSIX)
+        target_include_directories(sdl203_api PRIVATE
+            ${gamekit_SOURCE_DIR}/src/core ${gamekit_SOURCE_DIR}/src/platform)
         target_link_libraries(sdl203_api PRIVATE clog peertalk)
         message(STATUS "Checking the calls against SDL 2.0.3")
     else()

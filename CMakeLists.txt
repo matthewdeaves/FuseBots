@@ -70,7 +70,12 @@ endif()
 if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
     set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}")
 endif()
-set(GAMEKIT_SDL OFF CACHE BOOL "" FORCE)
+# its SDL part only where the SDL game is built: cmake/host.cmake
+find_package(PkgConfig)
+if(PKG_CONFIG_FOUND AND BT_PLATFORM STREQUAL "HOST")
+    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
+endif()
+set(GAMEKIT_SDL "${SDL2_FOUND}" CACHE BOOL "" FORCE)
 
 if(DEFINED GAMEKIT_DIR)
     message(STATUS "Using local gamekit: ${GAMEKIT_DIR}")
