@@ -26,7 +26,7 @@ rounds with scores, bots, and more than one player per machine.
 | Referee | One machine, named in GAME_START, owns blasts, blocks, pickups and results | One answer to every race. The fastest machine is chosen so the SE is not the bottleneck |
 | Referee lost | Next in roster order takes over; every machine holds the same order | No election traffic |
 | Deaths | The victim's machine decides | Its position is the only exact one |
-| OS X | SDL2 on every OS X version (10.3.9 and up); Carbon stays as a fallback build | One modern renderer and one sound path |
+| OS X | SDL2 on every OS X version (10.3.9 and up) | One modern renderer and one sound path |
 | Art | Blender renders, reduced by scripts to 64 px, 32 px 8-bit, 16 px 1-bit | Free, repeatable, runs in a container on Linux. Replaces the Mac-only pixeltrue step |
 | Principle VI | Amended: rendered, animated art. Rectangle fallback stays | Matt asked for excellent graphics |
 

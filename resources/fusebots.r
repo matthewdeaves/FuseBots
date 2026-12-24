@@ -32,7 +32,7 @@ resource 'MENU' (129, "File") {
 
 /* The bundle; its signature and the version are in fusebots_version.r.in. The icon family (id 128) is generated art:
  * resources/fusebots_icons.r. The Finder only reads the BNDL when the file's
- * "has bundle" bit is set, which tools/set-bundle-bit.sh does after the build.
+ * "has bundle" bit is set, which tools/macfile.c sets after the build.
  */
 data 'BNDL' (128, purgeable) {
     $"46555342000000014652454600000000"

@@ -72,18 +72,7 @@ rm -f "$OUT"/[a-d]-*.png "$OUT/FuseBots Log"
 fail() { echo "smoke: FAILED: $1 (pictures in $OUT)" >&2; exit 1; }
 [ -s "$OUT/d-end.png" ] || fail "the emulator left no pictures"
 hmount "$WORK/game.hfs" >/dev/null || fail "the game's disk is damaged"
-hcopy -r ":FuseBots Log" "$OUT/log.mac" 2>/dev/null ||
+hcopy -r ":FuseBots Log" "$WORK/log.mac" 2>/dev/null ||
     fail "the game wrote no log: it did not start, or logging is off in this build"
 humount
-tr '\r' '\n' < "$OUT/log.mac" > "$OUT/FuseBots Log"
-rm "$OUT/log.mac"
-has() { grep -q "$1" "$OUT/FuseBots Log"; }
-has "RESULT round=" || fail "no round was played to its end"
-has "AUTOPLAY done" || fail "the match did not end"
-has "Shutting down" || fail "the game did not quit"
-# the emulated Mac has no network, which the game may say
-if grep -F '[ERR]' "$OUT/FuseBots Log" | grep -v "PT_Init failed" >&2; then
-    fail "it logged an error"
-fi
-echo "smoke: $(basename "$BIN") played a round and quit"
-grep "RESULT round=" "$OUT/FuseBots Log"
+sh "$(dirname "$0")/smoke-log.sh" "$WORK/log.mac" "$OUT" "$(basename "$BIN")"

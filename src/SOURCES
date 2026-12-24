@@ -1,0 +1,41 @@
+# Every source file of the game: its layer (notes/architecture.md), the builds
+# it is in, its name. CMakeLists.txt reads this, and so do the build scripts
+# for Macs that have no CMake (tools/sources.sh). The classic program is linked
+# in this order.
+#
+# builds: classic, sdl, or both; timing and match only with FUSEBOTS_PROFILE
+
+main      classic  main.c
+screens   both     screens.c
+screens   both     screen_loading.c
+screens   both     screen_menu.c
+screens   both     screen_lobby.c
+screens   both     screen_game.c
+screens   both     anim.c
+rules     both     tilemap.c
+rules     both     session.c
+rules     both     round.c
+rules     both     bot.c
+rules     both     raycast.c
+backends  classic  renderer.c
+backends  classic  blit1.c
+backends  classic  blit8.c
+backends  classic  fullscreen.c
+backends  classic  frameplan.c
+backends  both     poses.c
+rules     both     movement.c
+backends  classic  input.c
+network   both     net.c
+rules     both     net_wire.c
+backends  classic  sound_mac.c
+backends  classic  sndres.c
+main      match    matchstat.c
+main      timing   bench.c
+backends  sdl      renderer_sdl.c
+backends  sdl      input_sdl.c
+backends  sdl      platform_posix.c
+backends  sdl      sound_sdl.c
+backends  sdl      assets_sdl.c
+backends  sdl      shot_sdl.c
+screens   sdl      profile.c
+main      sdl      main_posix.c

@@ -1,0 +1,166 @@
+# The SDL game, the tests and the checks, on any computer. CMakeLists.txt reads
+# this for every build that is not for a classic Mac.
+#
+#   cmake -B build && cmake --build build && ctest --test-dir build
+#   cmake --build build --target health
+#
+# Without SDL2 the game is left out and the tests still run.
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
+    set(CMAKE_C_FLAGS_DEBUG "")
+    add_compile_options(-O2)
+endif()
+
+option(BT_NEED_SDL "Fail without SDL2 in place of building the tests only" OFF)
+find_package(PkgConfig)
+if(PKG_CONFIG_FOUND)
+    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
+endif()
+
+if(SDL2_FOUND)
+    message(STATUS "SDL2 ${SDL2_VERSION}")
+    # One target a layer, with only the headers it may use (sources.cmake).
+    # gnu89 for the SDL headers.
+    set(layers rules screens backends network main)
+    foreach(layer ${layers})
+        bt_sources(files LAYER ${layer} BUILDS both sdl)
+        add_library(${layer} OBJECT ${files})
+        target_include_directories(${layer} PRIVATE ${BT_LAYER_${layer}})
+        target_compile_options(${layer} PRIVATE -std=gnu89 -Wall -Wextra)
+        target_compile_definitions(${layer} PRIVATE BT_POSIX PT_PLATFORM_POSIX
+            $<$<BOOL:${FUSEBOTS_PROFILE}>:BT_PROFILE>)
+    endforeach()
+    foreach(layer screens backends network main)
+        target_link_libraries(${layer} PRIVATE clog)
+    endforeach()
+    target_link_libraries(network PRIVATE peertalk)
+    target_link_libraries(backends PRIVATE PkgConfig::SDL2)
+    target_link_libraries(main PRIVATE PkgConfig::SDL2)
+
+    set(objects)
+    foreach(layer rules screens backends network)
+        list(APPEND objects $<TARGET_OBJECTS:${layer}>)
+    endforeach()
+    add_executable(FuseBots $<TARGET_OBJECTS:main> ${objects})
+    target_link_libraries(FuseBots PRIVATE peertalk clog PkgConfig::SDL2 m)
+
+    # The game driven on an X server: tools/test-sdl.sh. Not in ctest, which
+    # would have nothing to show it on.
+    find_library(X11_LIB X11)
+    if(X11_LIB)
+        add_executable(sdl_drive EXCLUDE_FROM_ALL tests/sdl_drive.c ${objects})
+        target_include_directories(sdl_drive PRIVATE include)
+        target_compile_options(sdl_drive PRIVATE -std=gnu89 -Wall -Wextra)
+        target_compile_definitions(sdl_drive PRIVATE BT_POSIX PT_PLATFORM_POSIX)
+        target_link_libraries(sdl_drive PRIVATE peertalk clog PkgConfig::SDL2
+                              ${X11_LIB} m)
+    endif()
+
+    # The Mac OS X PowerPC build links SDL 2.0.3: any newer call must fail.
+    if(EXISTS "${SDL203_INCLUDE}/SDL.h")
+        file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/sdl203)
+        file(CREATE_LINK ${SDL203_INCLUDE} ${CMAKE_BINARY_DIR}/sdl203/SDL2
+             SYMBOLIC)
+        bt_sources(files BUILDS sdl)
+        add_library(sdl203_api OBJECT ${files})
+        target_include_directories(sdl203_api PRIVATE include
+            ${CMAKE_BINARY_DIR}/sdl203)
+        target_compile_options(sdl203_api PRIVATE -std=gnu89
+            -Werror=implicit-function-declaration)
+        target_compile_definitions(sdl203_api PRIVATE BT_POSIX
+                                   PT_PLATFORM_POSIX)
+        target_link_libraries(sdl203_api PRIVATE clog peertalk)
+        message(STATUS "Checking the calls against SDL 2.0.3")
+    else()
+        message(STATUS "No SDL 2.0.3 headers (SDL203_INCLUDE): not checked")
+    endif()
+else()
+    if(BT_NEED_SDL)
+        message(FATAL_ERROR "SDL2 dev package and pkg-config needed")
+    endif()
+    message(STATUS "No SDL2: tests only")
+endif()
+
+# ---- Tests ----
+enable_testing()
+
+# A program in tests/ with the sources it exercises, their Toolbox types from
+# tests/host_mac_types.h.
+function(bt_program NAME)
+    set(sources)
+    foreach(file ${ARGN})
+        list(APPEND sources src/${file})
+    endforeach()
+    add_executable(${NAME} tests/${NAME}.c ${sources})
+    target_include_directories(${NAME} PRIVATE tests include)
+    target_compile_definitions(${NAME} PRIVATE BT_HOST_TEST)
+    target_compile_options(${NAME} PRIVATE -std=c89 -Wall -Wextra
+                           -Wno-unused-function)
+endfunction()
+function(bt_test NAME)
+    bt_program(${NAME} ${ARGN})
+    add_test(NAME ${NAME} COMMAND ${NAME})
+endfunction()
+
+set(RULES session.c round.c bot.c tilemap.c raycast.c movement.c net_wire.c)
+bt_test(test_movement movement.c)
+bt_test(test_raycast raycast.c)
+bt_test(test_net_wire net_wire.c)
+bt_test(test_blit1 blit1.c frameplan.c sndres.c)
+bt_test(test_blit8 blit8.c)
+bt_test(test_frameplan frameplan.c)
+bt_test(test_powerups ${RULES})
+bt_test(test_anim anim.c poses.c)
+bt_test(test_sim ${RULES})
+# a classic file as it is, over the Toolbox stand-ins in toolbox/
+bt_test(test_input input.c)
+target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
+
+# The art read back out of its resources; skipped where Pillow is missing
+foreach(name test_art_resources test_png2pict)
+    add_test(NAME ${name}
+        COMMAND python3 -B ${PROJECT_SOURCE_DIR}/tests/${name}.py)
+    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
+# What include paths cannot say: these layers do not test for a platform.
+bt_sources(shared LAYER rules BUILDS both)
+bt_sources(files LAYER screens BUILDS both sdl)
+add_test(NAME layers_no_platform
+    COMMAND sh -c "! grep -nE '^ *# *(if|ifdef|ifndef|elif).*(BT_POSIX|BT_SDL|__APPLE__|__linux__|PT_PLATFORM|TARGET_API)' \"$@\""
+            sh ${shared} ${files}
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+# Run by hand (tests/Makefile): how rounds between bots go, and how late each
+# machine shows the others' players.
+bt_program(balance ${RULES})
+bt_program(lag ${RULES})
+set_target_properties(balance lag PROPERTIES EXCLUDE_FROM_ALL ON)
+
+# The Mac file formats our packages need, and a test of it
+add_executable(macfile tools/macfile.c)
+target_compile_options(macfile PRIVATE -std=c89 -pedantic -Wall -Wextra)
+if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME test_macfile COMMAND
+        sh ${PROJECT_SOURCE_DIR}/tests/test_macfile.sh $<TARGET_FILE:macfile>)
+endif()
+
+# ---- Health ----
+# Function sizes (lizard), dead code (cppcheck), clones of ten lines or more
+# (jscpd) and the shell scripts (shellcheck). A missing tool fails the target.
+# jscpd takes a share of all lines, renamed copies included: the threshold is
+# just above what there is, so a longer clone fails.
+file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
+     build-all.sh tools/*.sh tools/art/*.sh tests/*.sh)
+add_custom_target(health
+    COMMAND lizard -C 15 -a 7 -T nloc=80 -W tools/lizard-whitelist.txt
+            --warnings_only src include
+    COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
+            --check-level=exhaustive --suppress=staticFunction
+            -DBT_PROFILE -DBT_AUTOPLAY_TEXT=1 -D__m68k__=1 -Iinclude src
+    COMMAND jscpd --min-lines 10 --ignore-identifiers --reporters console
+            --threshold 1 src include
+    COMMAND shellcheck -S warning ${BT_SCRIPTS}
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    VERBATIM)

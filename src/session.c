@@ -45,8 +45,12 @@
 #define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
 
+#ifdef BT_HOST_TEST
 static Core sCore;
 Core *gC = &sCore;
+#else
+Core gCore;
+#endif
 
 /* match state that needs no screen access */
 #define SYNC_BOMB_AGE 120
@@ -1363,7 +1367,8 @@ static void OnMember(unsigned long ip, unsigned char type,
     idx = OrderIndex(ip);
     if (idx < 0) return;
     if (type == MSG_LEAVE) {
-        MemberGone(idx);
+        /* one of an earlier round is old news: they are back since */
+        if ((short)(NetWire_GetU16(m) - gC->round) >= 0) MemberGone(idx);
         return;
     }
     if (NetWire_GetU16(m) != gC->round || (gone & (1 << idx))) return;

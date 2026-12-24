@@ -91,12 +91,9 @@ if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
 rm -rf /out/obj
 mkdir -p /out/obj
 
-# The game sources are the list in build-sdl.sh.
-SOURCES="$(sed -n '/^GAME_SOURCES="/,/^"/p' /bt/tools/build-sdl.sh | grep -o 'src/[a-z0-9_]*\.c')"
+SOURCES="$(/bt/tools/sources.sh sdl) $(PEERTALK_DIR=/peertalk CLOG_DIR=/clog /bt/tools/sources.sh libs)"
 OBJS=""
-for src in $SOURCES /peertalk/src/core/pt_core.c /peertalk/src/core/pt_memory.c \
-           /peertalk/src/core/pt_discovery.c /peertalk/src/core/pt_messaging.c \
-           /peertalk/src/platform/posix/pt_posix.c /clog/src/clog_posix.c; do
+for src in $SOURCES; do
   case "$src" in /*) path="$src" ;; *) path="/bt/$src" ;; esac
   obj="/out/obj/$(basename "${src%.c}").o"
   # shellcheck disable=SC2086

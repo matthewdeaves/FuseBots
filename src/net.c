@@ -94,7 +94,7 @@ static void log_to_debug(const char *msg, int len, void *user_data)
 
 static int SpeedClass(void)
 {
-#if defined(BT_POSIX) || defined(BT_CARBON)
+#ifdef BT_POSIX
     return 3;
 #elif defined(__powerpc__) || defined(__ppc__)
     return 2;

@@ -31,6 +31,15 @@ jobs:
             -DFUSEBOTS_SE_ONLY=ON
           cmake --build build-68k-se
 
+      # The Mac SE build stands in for the two PowerPC ones: this tries the
+      # packing, not the programs.
+      - name: Pack the classic downloads as a release does
+        run: |
+          mkdir -p dist/68k dist/68k-se dist/ppc-mactcp dist/ppc-ot
+          cp build-68k/FuseBots.bin dist/68k/
+          for d in 68k-se ppc-mactcp ppc-ot; do cp build-68k-se/FuseBots.bin dist/$d/; done
+          bash tools/make-classic-disks.sh dist out
+
   build-ppc-ot:
     runs-on: ubuntu-24.04
     container:
@@ -72,16 +81,7 @@ jobs:
       - name: Checkout peertalk + clog
         run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
-      - name: Run cppcheck
-        run: |
-          cppcheck --error-exitcode=1 \
-            --enable=warning,performance \
-            --suppress=missingIncludeSystem \
-            --inline-suppr \
-            -I include \
-            src/
-
-      - name: Run clang-tidy and scan-build
+      - name: Run cppcheck, clang-tidy and scan-build
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
@@ -94,14 +94,18 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      # CI is set here, so a suite that cannot run fails the job.
-      - name: Install what the Python suites need
+      # CI is set here, so a health check that cannot run fails the job.
+      - name: Install the health checkers, and Pillow for the art tests
         run: |
+          sudo apt-get update && sudo apt-get install -y cppcheck shellcheck
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          curl -sSfLo /tmp/jscpd.tgz https://registry.npmjs.org/jscpd-linux-x64-musl/-/jscpd-linux-x64-musl-5.4.4.tgz
+          echo "ef07b354791ca5c47ec466c46a30d83a8ae0e78ea39d53e4db561bc1c987b07a  /tmp/jscpd.tgz" | sha256sum -c
+          tar xzf /tmp/jscpd.tgz -C /tmp && echo /tmp/package/bin >> "$GITHUB_PATH"
 
-      - name: Run host unit tests
+      - name: Host tests, layers, function sizes, dead code, clones, shell scripts
         run: make -C tests check
 
   build-sdl:
@@ -134,9 +138,40 @@ jobs:
           bash tools/package-linux.sh
           bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
 
+  tests-powerpc:
+    # The rules and the wire format as PowerPC code, big-endian as every
+    # PowerPC and 68k Mac is. Not the PowerPC app: its compiler needs Apple's
+    # SDK, which CI may not have.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Install a PowerPC compiler and emulator
+        run: sudo apt-get update && sudo apt-get install -y gcc-powerpc-linux-gnu qemu-user
+
+      - name: Build the tests and run them
+        env:
+          SIM_SEEDS: 50
+          SIM_FUZZ: 20000
+        run: |
+          cmake -B build -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_C_COMPILER=powerpc-linux-gnu-gcc \
+            -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
+            "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-ppc;-L;/usr/powerpc-linux-gnu"
+          cmake --build build -j2
+          ctest --test-dir build --output-on-failure
+
   build-macos:
-    # The Apple Silicon part of the Mac app, with its own SDL built in.
-    runs-on: macos-latest
+    # The Mac app with its own SDL built in, on both kinds of Mac GitHub has.
+    # The Intel part we ship is made for 10.6 with an old Xcode and has an
+    # i386 part, neither of which today's Xcode can make: this is the same code
+    # for the oldest system it can.
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64, min: '11.0' }
+          - { os: macos-15-intel, arch: x86_64, min: '10.13' }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -147,6 +182,8 @@ jobs:
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          ARCHS: ${{ matrix.arch }}
+          MIN: ${{ matrix.min }}
         run: bash tools/build-macos.sh
 
       - name: Start the app

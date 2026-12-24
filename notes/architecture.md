@@ -29,5 +29,5 @@ rules       session, rounds, movement, blasts, maps, bots, wire encoding
 - **Backends** never decide a rule and never talk to the network. The window belongs to them and to main.
 - **Network** never draws, plays a sound or reads a key.
 
-`tests/check_layers.py` checks this from the includes, also through headers, and runs with the host tests. A new source file must be given a
-layer there.
+The host build checks this: `src/SOURCES` gives each file its layer, and `cmake/sources.cmake` gives each layer only the headers it may include, so a
+wrong include does not compile, also through another header. A file without a layer stops CMake.

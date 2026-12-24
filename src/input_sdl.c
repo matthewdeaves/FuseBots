@@ -6,7 +6,7 @@
  * (KEY_UP_ARROW = 0x7E, etc.). We keep that exact contract so the screens are
  * unchanged: this file samples SDL's keyboard state, maps each SDL
  * scancode back to its Mac scan code, and stores held bits + accumulated edges
- * in the same byte/bit layout Input_IsKeyDown/WasKeyPressed expect.
+ * in the byte and bit layout of GetKeys(), as input.c has them.
  *
  * Edge accumulation mirrors input.c: Input_Poll runs every loop iteration and
  * ORs new key-down transitions into an accumulator so brief taps between frames
@@ -294,12 +294,6 @@ void Input_ConsumeFrame(void)
     SDL_zero(gAccumEdges);
     SDL_zero(gPadEdges);
     for (i = 0; i < MAX_PADS; i++) gPad[i].bombEdge = 0;
-}
-
-int Input_IsKeyDown(unsigned char keyCode)
-{
-    return ((gCurrentKeys[keyCode >> 3] | gPadKeys[keyCode >> 3]) >>
-            (keyCode & 7)) & 1;
 }
 
 int Input_WasKeyPressed(unsigned char keyCode)

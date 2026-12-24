@@ -98,6 +98,7 @@ static int SpanDirty(const FramePlan *p, const PlanSpan *s)
     TileBits cols = s->cols;
     short r;
 
+    if (s->rows == 1) return (*row & cols) != 0;    /* nearly all of them */
     for (r = s->rows; r > 0; r--) {
         if (*row++ & cols) return 1;
     }
@@ -186,6 +187,16 @@ static int SamePlace(const PlanSprite *a, const PlanSprite *b)
 }
 #endif
 
+/* From the same sheet and less than a tile away: a thing that moved. Two
+ * things of one sheet stand a tile apart, or both move. */
+static int Moved(const PlanSprite *a, const PlanSprite *b, short tile)
+{
+    short dx = (short)(a->x - b->x), dy = (short)(a->y - b->y);
+
+    return a->which == b->which && dx < tile && dx > -tile
+        && dy < tile && dy > -tile;
+}
+
 /* Most stand on a tile, 24 or 32 pixels apart: the low bits say little. */
 static short Bucket(const PlanSprite *q)
 {
@@ -227,8 +238,9 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
  * after the last one paired. Those passed over are gone. One that shows
- * another picture in the same place takes the very next. Only when neither
- * is so are last frame's chained, so that none is searched for in vain. */
+ * another picture in the same place takes the very next, and so does one
+ * that moved. Only when none of it is so are last frame's chained: that
+ * costs as much as pairing them all. */
 static void Pair(FramePlan *p)
 {
     const PlanSprite *q = p->list[p->now];
@@ -251,6 +263,15 @@ static void Pair(FramePlan *p)
             next++;                 /* the next picture of what was there */
             like++;
             *is = *was++;
+            MarkSpan(p, is);
+            *draw++ = 1;
+            continue;
+        }
+        if (next < prevCount && Moved(q, like, p->tile)) {
+            next++;
+            like++;
+            MarkSpan(p, was++);
+            SpanOf(p, q, is);
             MarkSpan(p, is);
             *draw++ = 1;
             continue;

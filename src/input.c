@@ -1,9 +1,9 @@
 /*
  * input.c -- Keyboard polling via GetKeys()
  *
- * GetKeys() returns 128 bits representing all keyboard keys.
- * A bit that was clear at the last poll is a key-down edge. Accumulated edges capture brief taps between frames (critical for
- * slow machines like Mac SE at ~6fps).
+ * GetKeys() returns 128 bits, one for each key: key code K is bit K % 8 of
+ * byte K / 8. A bit that was clear at the last poll is a key-down edge.
+ * Accumulated edges catch brief taps between the frames of a slow Mac.
  * Source: Black Art (1996) Ch. 4, Mac Game Programming (2002) Ch. 7.
  */
 
@@ -12,20 +12,12 @@
 #include "game.h"
 #include <clog.h>
 
-/* KeyMap is 16 bytes on every target. On Classic Mac it is 4 longs, but
- * under Carbon it is an array of big-endian UInt32 structs, so element-wise
- * arithmetic on KeyMap[i] does not compile. We store the state as four raw
- * 32-bit words instead and view GetKeys() output through a word pointer:
- * bitwise accumulate/compare is byte-order-agnostic, and the bit extractors
- * (Input_IsKeyDown / Input_WasKeyPressed) use byte access, so the result is
- * identical on 68k, PPC, and Intel. (011-macosx-sdl2)
- *
- * NOTE: this assumes 32-bit `long` (ILP32): 4 words == KeyMap's 16 bytes.
- * True on every current target (68k, PPC, i386). A future LP64 build
- * (arm64/x86-64) would need `unsigned int[4]` or a 16-byte memcpy instead
- * -- but that path (SDL2) won't call GetKeys() at all. */
-static unsigned long gCurrentKeys[4];
-static unsigned long gAccumEdges[4];  /* accumulated key-down edges between frames */
+/* KeyMap is 16 bytes on every target. It is compared as four words, which a
+ * 68000 does four times as fast, and single keys are looked up in bytes.
+ */
+typedef unsigned int KeyWord;     /* 32 bits on every target */
+static KeyWord gCurrentKeys[4];
+static KeyWord gAccumEdges[4];  /* accumulated key-down edges between frames */
 
 void Input_Init(void)
 {
@@ -46,15 +38,13 @@ void Input_Init(void)
 void Input_Poll(void)
 {
     KeyMap newKeys;
-    unsigned long *nw;
+    KeyWord *nw;
     short i;
     static long sLogTick = 0;
     long now;
 
     GetKeys(newKeys);
-    /* Word view, taken after GetKeys() has filled the KeyMap. See Input_Init
-     * for why we read the KeyMap as four raw 32-bit words. */
-    nw = (unsigned long *)newKeys;
+    nw = (KeyWord *)newKeys;
 
     /* OR new key-down edges into accumulator */
     for (i = 0; i < 4; i++) {
@@ -105,20 +95,6 @@ void Input_ConsumeFrame(void)
 {
     short i;
     for (i = 0; i < 4; i++) gAccumEdges[i] = 0;
-}
-
-/*
- * Input_IsKeyDown -- Is this key currently held?
- *
- * KeyMap is 128 bits (16 bytes). Key code K lives in byte K/8, bit K%8.
- * Byte-based access is endian-independent (both 68k and PPC are big-endian,
- * but long-based bit extraction maps bits to wrong bytes on big-endian).
- * Source: Black Art (1996) p.87, Inside Macintosh: Toolbox Essentials.
- */
-int Input_IsKeyDown(unsigned char keyCode)
-{
-    const unsigned char *keys = (const unsigned char *)gCurrentKeys;
-    return (keys[keyCode >> 3] >> (keyCode & 7)) & 1;
 }
 
 /*

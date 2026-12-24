@@ -1,5 +1,5 @@
 /*
- * sound_mac.c -- sound effects for the classic and Carbon builds
+ * sound_mac.c -- sound effects for the classic builds
  *
  * Sound Manager 3 on a colour Mac: three effect channels, 22 kHz, plus a
  * channel for the title loop. Mac SE and System 6: one voice, 11 kHz.
@@ -25,12 +25,10 @@
 #include <clog.h>
 #include <string.h>
 
-#ifndef BT_CARBON
 #include <Devices.h>
 #include <Gestalt.h>
 #include <LowMem.h>
 #include <Patches.h>
-#endif
 
 #define ID_SND_22K      1000    /* + SND_* */
 #define ID_SND_11K      1100
@@ -82,12 +80,10 @@ static unsigned long gMusicEnd = 0;
 static short  gTrack = MUS_NONE;
 static int    gEnabled = TRUE;
 static short  gVolume = SND_VOLUME_DEFAULT;
-#ifndef BT_CARBON
 static int    gDriver = FALSE;  /* play through the Sound Driver */
 static ParamBlockRec gWrite;    /* its one outstanding request */
 static short  gMacLevel;        /* the speaker level the Mac was set to */
 static short  gOurLevel = -1;   /* the one in force, -1 = the Mac's own */
-#endif
 
 static int LoadSample(Sample *s, short id)
 {
@@ -119,10 +115,8 @@ static void FreeSample(Sample *s)
     }
     s->res = NULL;
     s->header = NULL;
-#ifndef BT_CARBON
     if (s->own != NULL) DisposePtr(s->own);
     s->own = NULL;
-#endif
 }
 
 static void Command(SndChannelPtr chan, unsigned short cmd, Ptr param2)
@@ -141,7 +135,6 @@ static void Silence(SndChannelPtr chan)
     Command(chan, flushCmd, NULL);
 }
 
-#ifndef BT_CARBON
 #ifdef __m68k__
 /* A fixed address, which the compiler would take for a mistake. */
 static Ptr LowMem(long address)
@@ -166,6 +159,10 @@ static Ptr LowMem(long address)
  * runs. So the first FILL_LEAD words belong to the next tick and may only be
  * written once it has passed them. The driver leads by 32, for which it is
  * slow enough; a copy has to wait, and a shorter lead means a shorter wait.
+ * Counted on an emulated SE at 7.83 MHz: the interrupt is 1,190 cycles old at
+ * the first word, the copy takes 3,560 and the wait of 5/16 ms 2,450, so that
+ * the lead is written 7,250 cycles in. It has been played after 6,340. A real
+ * SE's memory is slower, which only makes all of this later.
  * The two leads never meet: the driver's tick is the record's last, silence.
  */
 #define FILL_LEAD       18      /* words: 16 and 2; the rest is 22 * 16 */
@@ -247,7 +244,7 @@ static void FindDriverFill(void)
     if (task < rom || task >= rom + 0x40000L || ((long)task & 1) != 0
         || memcmp(task, kDriverFill, sizeof(kDriverFill)) != 0) return;
     gDriverFill = task;
-    gFillWait = (short)((long)TIME_DBRA * 7 / 16);  /* see FILL_LEAD */
+    gFillWait = (short)((long)TIME_DBRA * 5 / 16);  /* see FILL_LEAD */
 }
 
 /* After every Write: the driver sets its own task for each request. A tick in
@@ -354,9 +351,7 @@ static void DriverPlay(const Sample *s)
     PBWriteAsync(&gWrite);
     HookFill();
 }
-#endif
 
-#ifndef BT_CARBON
 /*
  * The Sound Driver has no volume of its own, only the speaker level, 0 to 7,
  * which belongs to the whole Mac. So the game takes its share of the level
@@ -401,7 +396,6 @@ static void DriverLevel(void)
     CLOG_INFO("Sound: speaker level %d of the Mac's %d, now %d",
               (int)level, (int)gMacLevel, (int)SpeakerLevel());
 }
-#endif
 
 /* volumeCmd (Sound Manager 3) takes right and left, 0x0100 being full. It
  * holds for the channel until changed. */
@@ -411,36 +405,30 @@ static void ApplyVolume(void)
     Ptr both = (Ptr)((side << 16) | side);
     short i;
 
-#ifndef BT_CARBON
     if (gDriver) {
         if (gVoices > 0 && gEnabled) DriverLevel();
         return;
     }
-#endif
     for (i = 0; i < gVoices; i++) Command(gVoice[i].chan, volumeCmd, both);
     if (gMusicChan != NULL) Command(gMusicChan, volumeCmd, both);
 }
 
 static void StopVoice(const Voice *v)
 {
-#ifndef BT_CARBON
     if (gDriver) {
         DriverStop();
         return;
     }
-#endif
     Silence(v->chan);
 }
 
 static void PlayVoice(const Voice *v, const Sample *s)
 {
     StopVoice(v);
-#ifndef BT_CARBON
     if (gDriver) {
         DriverPlay(s);
         return;
     }
-#endif
     Command(v->chan, bufferCmd, s->header);
 }
 
@@ -454,7 +442,6 @@ static SndChannelPtr OpenChannel(void)
     return chan;
 }
 
-#ifndef BT_CARBON
 static int HaveSoundManager(void)
 {
     UniversalProcPtr missing = NGetTrapAddress(0xA89F, ToolTrap);
@@ -504,7 +491,6 @@ static int OldDriver(void)
         == NGetTrapAddress(0xA89F, ToolTrap)) return TRUE;
     return SoundManagerMajor() < 3;
 }
-#endif
 
 /* How many voices to ask for and which sample set to prefer. FALSE when
  * this Mac can make no sound. */
@@ -512,7 +498,6 @@ static int ChooseOutput(short *voices, short *base)
 {
     *voices = MAX_EFFECT_CH;
     *base = ID_SND_22K;
-#ifndef BT_CARBON
     gDriver = OldDriver();
     if (!gDriver && !HaveSoundManager()) return FALSE;
     if (gDriver) {
@@ -524,7 +509,6 @@ static int ChooseOutput(short *voices, short *base)
         *voices = 1;
         *base = ID_SND_11K;
     }
-#endif
     return TRUE;
 }
 
@@ -535,9 +519,7 @@ static int OpenVoice(Voice *v)
     v->start = v->end = 0;
     v->id = -1;
     v->priority = 0;
-#ifndef BT_CARBON
     if (gDriver) return TRUE;
-#endif
     v->chan = OpenChannel();
     return v->chan != NULL;
 }
@@ -548,12 +530,10 @@ static int LoadEffect(short i, short base)
 
     if (!LoadSample(&gSample[i], (short)(base + i))
         && !LoadSample(&gSample[i], (short)(other + i))) return FALSE;
-#ifndef BT_CARBON
     if (gDriver && !MakeFreeForm(&gSample[i])) {
         FreeSample(&gSample[i]);
         return FALSE;
     }
-#endif
     return TRUE;
 }
 
@@ -587,12 +567,10 @@ void Sound_Shutdown(void)
     short i;
 
     /* output first: it is reading the sample data */
-#ifndef BT_CARBON
     if (gDriver) {
         DriverDrain();
         DriverLevelBack();
     }
-#endif
     for (i = 0; i < gVoices; i++) {
         if (gVoice[i].chan == NULL) continue;       /* Sound Driver voice */
         SndDisposeChannel(gVoice[i].chan, TRUE);
@@ -701,9 +679,7 @@ void Sound_SetEnabled(int on)
         gVoice[i].end = 0;
     }
     if (gMusicChan != NULL) Silence(gMusicChan);
-#ifndef BT_CARBON
     if (gDriver) DriverLevelBack();
-#endif
 }
 
 int Sound_IsEnabled(void)

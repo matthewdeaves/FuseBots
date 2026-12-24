@@ -1,5 +1,5 @@
 /*
- * renderer.c -- Double-buffered rendering for the classic and Carbon builds
+ * renderer.c -- Double-buffered rendering for the classic builds
  *
  * Two tiers, chosen at startup (gGame.isMacSE):
  *   colour -- 32 px tiles, 8-bit GWorlds with one fixed colour table at any
@@ -30,11 +30,9 @@
 #include <clog.h>
 #include <string.h>
 
-#ifndef BT_CARBON   /* Carbon gets these from <Carbon/Carbon.h> */
 #include <QDOffscreen.h>
 #include <Gestalt.h>
 #include <Palettes.h>
-#endif
 
 /* ---- Resource ids (notes/v2-plan.md, art delivery) ---- */
 #define SHEET_TILES     0
@@ -112,7 +110,6 @@ static int       gPaletteSet = FALSE;
 static long      gDeviceSeed = -1;
 static int       gDeviceMatches = FALSE;
 
-#ifndef BT_CARBON   /* GrafPort is opaque under Carbon; 1-bit never runs there */
 static GrafPort gBgPort;
 static GrafPort gWorkPort;
 static GrafPort gDrawPort;              /* for drawing into sheets */
@@ -120,7 +117,6 @@ static BitMap   gBgBits;
 static BitMap   gWorkBits;
 static BitMap   gPicBits[ART_PICS];
 static int      gPicHas[ART_PICS];
-#endif
 
 static int gReady = FALSE;
 
@@ -172,24 +168,20 @@ typedef struct {
 
 static void SaveCurrentPort(PortSave *save)
 {
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         GetPort((GrafPtr *)&save->port);
         save->device = NULL;
         return;
     }
-#endif
     GetGWorld(&save->port, &save->device);
 }
 
 static void RestorePort(const PortSave *save)
 {
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         SetPort((GrafPtr)save->port);
         return;
     }
-#endif
     SetGWorld(save->port, save->device);
 }
 
@@ -203,12 +195,9 @@ static void NormalColours(void)
 static void EnterBuffer(PortSave *save, int background)
 {
     SaveCurrentPort(save);
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         SetPort(background ? &gBgPort : &gWorkPort);
-    } else
-#endif
-    {
+    } else {
         SetGWorld(background ? gBgWorld : gWorkWorld, NULL);
     }
     NormalColours();
@@ -216,11 +205,7 @@ static void EnterBuffer(PortSave *save, int background)
 
 static BitMap *WorldBits(GWorldPtr gw)
 {
-#ifdef BT_CARBON
-    return (BitMap *)GetPortBitMapForCopyBits(gw);
-#else
     return (BitMap *)*GetGWorldPixMap(gw);
-#endif
 }
 
 /* ==== Small drawing helpers (current port) ==== */
@@ -265,14 +250,12 @@ static void FillDot(short l, short t, short r, short b)
     PaintOval(&rc);
 }
 
-#ifndef BT_CARBON
 static void PatternBox(short l, short t, short r, short b, const Pattern *pat)
 {
     Rect rc;
     SetRect(&rc, l, t, r, b);
     FillRect(&rc, pat);
 }
-#endif
 
 /* ==== Fallback shapes ====
  * Coordinates are in sixteenths of a tile so one routine serves both tiers.
@@ -332,14 +315,12 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         }
         break;
     case ART_TILE_BLOCK:
-#ifndef BT_CARBON
         if (se) {
             ForeColor(blackColor);
             PatternBox(l, t, r, b, &qd.gray);
             FrameBox(l, t, r, b);
             break;
         }
-#endif
         SetColour(0x996633UL);
         FillBox(l, t, r, b);
         SetColour(0x663300UL);
@@ -352,10 +333,8 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         FillBox(l, t, r, b);
         if (col == ART_TILE_FLOOR_SHADE) {
             if (se) {
-#ifndef BT_CARBON
                 ForeColor(blackColor);
                 PatternBox(l, t, r, (short)(y + U(3)), &qd.gray);
-#endif
             } else {
                 SetColour(0x333333UL);
                 FillBox(l, t, r, (short)(y + U(3)));
@@ -393,9 +372,7 @@ static void ShapeBody(short colour, short l, short t, short r, short b,
             FillBox(l, i, r, (short)(i + 1));
         }
     } else if (colour == 3) {
-#ifndef BT_CARBON
         PatternBox(l, t, r, b, &qd.gray);
-#endif
     }
     FrameRect(&rc);
 }
@@ -829,7 +806,6 @@ static void FreeSheet(short which)
 {
     Sheet *s = &gSheet[which];
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         if (s->ok) {
             DisposePtr((Ptr)s->bits);
@@ -841,7 +817,6 @@ static void FreeSheet(short which)
         SetLoaded(which, FALSE);
         return;
     }
-#endif
     if (s->gw != NULL) DisposeGWorld(s->gw);
     if (s->maskBM.baseAddr != NULL) DisposePtr(s->maskBM.baseAddr);
     s->gw = NULL;
@@ -867,7 +842,6 @@ static PicHandle SheetPicture(short id, short w, short h)
     return pic;
 }
 
-#ifndef BT_CARBON
 static void OpenBitsPort(GrafPort *port, BitMap *bits)
 {
     OpenPort(port);
@@ -950,14 +924,14 @@ static void PackSheet(short which)
     s->packed = NULL;
     gPacked[which].cols = 0;
     if (which == SHEET_BIG || which == SHEET_ICONS
-        || s->cellW > BLIT1_PACK_W) return;
+        || s->cellW > BLIT1_PACK_W || s->cellH > BLIT1_PACK_H) return;
     s->packed = (Blit1Packed *)NewPtr((long)cells * sizeof(Blit1Packed)
                                       + longs * 2 * sizeof(unsigned int));
     if (s->packed == NULL) return;
     gPacked[which].cells = s->packed;
     gPacked[which].half = longs;
-    gPacked[which].cols = kSheetCols[which];
-    gPacked[which].rows = kSheetRows[which];
+    gPacked[which].cols = (unsigned char)kSheetCols[which];
+    gPacked[which].rows = (unsigned char)kSheetRows[which];
     gPacked[which].h = s->cellH;
     pairs = (unsigned int *)(s->packed + cells);
     cell.rowWords = s->rowWords;
@@ -1015,7 +989,6 @@ static void LoadSheetMono(short which)
     PackSheet(which);
     CLOG_INFO("Sheet %d: %s", (int)which, art ? "PICT" : "shapes");
 }
-#endif /* !BT_CARBON */
 
 static GWorldPtr NewColourWorld(short w, short h)
 {
@@ -1100,7 +1073,6 @@ static void LoadSheetColour(short which)
 #define FAINT_ROWS     48           /* the tallest actor cell */
 #define FAINT_BYTES    4            /* a row of up to 32 pixels */
 
-#ifndef BT_CARBON
 /* Swap a 1-bit cell for a copy of it with a checkered mask. */
 static void FaintCell1(Blit1Src *cell)
 {
@@ -1120,7 +1092,6 @@ static void FaintCell1(Blit1Src *cell)
     cell->mask = mask;
     cell->rowWords = 2;
 }
-#endif
 
 static int Meets(const Rect *a, const Rect *b)
 {
@@ -1159,7 +1130,6 @@ typedef struct {
     short col, row, skip, h, into, faint;
 } CellPick;
 
-#ifndef BT_CARBON
 /* 1-bit: the blitter, into one of the two buffers. */
 static void DrawCell1(const CellPick *p, short x, short y)
 {
@@ -1188,7 +1158,6 @@ static void DrawCell1(const CellPick *p, short x, short y)
     }
     Blit1_Cell(&surf, x, y, &cell);
 }
-#endif
 
 /* Colour: straight from the sheet's world to the buffer. Every world has 8
  * bits a pixel and the same colours, and its pixels stay locked. */
@@ -1254,12 +1223,10 @@ static void DrawCell(short which, short col, short row, short x, short y,
     p.row = (row < 0 || row >= kSheetRows[which]) ? 0 : row;
     if (into == INTO_WINDOW && gScreenInWork
         && !LogSprite(x, y, p.s->cellW, p.h)) return;
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         DrawCell1(&p, x, y);
         return;
     }
-#endif
     DrawCellColour(&p, x, y);
 }
 
@@ -1409,14 +1376,12 @@ static void RestoreTiles(void)
     TileBits row;
     short fromRow, toRow, r, start, len, ts = gGame.tileSize;
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         Copy_Tiles((unsigned char *)gWorkBits.baseAddr, gWorkBits.rowBytes,
                    (const unsigned char *)gBgBits.baseAddr, gBgBits.rowBytes,
                    gPlan->dirty, gRows);
         return;
     }
-#endif
     /* a byte a pixel, and both have our colours */
     from = GetGWorldPixMap(gBgWorld);
     to = GetGWorldPixMap(gWorkWorld);
@@ -1479,12 +1444,9 @@ static int LoadBig(void)
     ReleaseResource((Handle)pic);
 
     SaveCurrentPort(&save);
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         LoadSheetMono(SHEET_BIG);
-    } else
-#endif
-    {
+    } else {
         LoadSheetColour(SHEET_BIG);
     }
     RestorePort(&save);
@@ -1513,7 +1475,6 @@ static void DrawPlanned(void)
     const PlanSprite *sprites = Plan_Sprites(gPlan), *q;
     short i;
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         Blit1Surf field;
 
@@ -1529,7 +1490,6 @@ static void DrawPlanned(void)
         }
         return;
     }
-#endif
     for (i = 0, q = sprites; i < gPlan->count; i++, q++) {
         if (gPlan->draw[i])
             DrawCell(q->which, q->col, q->row, q->x, q->y, INTO_FIELD);
@@ -1724,7 +1684,6 @@ typedef struct {
     unsigned char *screen;  /* the window's top left, when rows may go there */
 } Present;
 
-#ifndef BT_CARBON
 /* EqualRect without the trap. */
 static int SameRect(const Rect *a, const Rect *b)
 {
@@ -1771,14 +1730,13 @@ static unsigned char *ScreenDirect(WindowPtr window)
     return (unsigned char *)qd.screenBits.baseAddr
            + (long)at.v * qd.screenBits.rowBytes + at.h / 8;
 }
-#endif
 
 static int PresentBegin(Present *p, WindowPtr window)
 {
     if (window == NULL || !gReady) return FALSE;
     GetPort(&p->savePort);
     UsePalette(window);
-    BT_SetWindowPort(window);
+    SetPort(window);
     p->window = window;
     p->table = NULL;
     if (DeviceHasOurColours()) {
@@ -1788,9 +1746,7 @@ static int PresentBegin(Present *p, WindowPtr window)
         (**p->table).ctSeed = gDeviceSeed;
     }
     p->screen = NULL;
-#ifndef BT_CARBON
     p->screen = ScreenDirect(window);
-#endif
     if (p->screen == NULL) NormalColours();     /* for CopyBits */
     return TRUE;
 }
@@ -1800,7 +1756,6 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
     Rect rc;
 
     SetRect(&rc, l, t, r, b);
-#ifndef BT_CARBON
     if (p->screen != NULL) {
         long from;
 
@@ -1820,12 +1775,11 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
         rc.left &= ~15;
         rc.right = (short)((rc.right + 15) & ~15);
         if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
-        CopyBits(&gWorkBits, BT_WindowCopyBitsBits(p->window), &rc, &rc,
+        CopyBits(&gWorkBits, &p->window->portBits, &rc, &rc,
                  srcCopy, NULL);
         return;
     }
-#endif
-    CopyBits(WorldBits(gWorkWorld), BT_WindowCopyBitsBits(p->window),
+    CopyBits(WorldBits(gWorkWorld), &p->window->portBits,
              &rc, &rc, srcCopy, NULL);
 }
 
@@ -1856,7 +1810,7 @@ static void PresentField(const Present *p, short l, short t, short r, short b)
     to = from;
     OffsetRect(&to, gShakeX, gShakeY);
     /* only the colour tier shakes */
-    CopyBits(WorldBits(gWorkWorld), BT_WindowCopyBitsBits(p->window),
+    CopyBits(WorldBits(gWorkWorld), &p->window->portBits,
              &from, &to, srcCopy, NULL);
 }
 
@@ -1866,13 +1820,11 @@ static void PresentTiles(const Present *p)
     DirtyBlock block;
     short ts = gGame.tileSize;
 
-#ifndef BT_CARBON
     if (p->screen != NULL) {
         Show_Tiles(p->screen, (const unsigned char *)gWorkBits.baseAddr,
                    gPlan->dirty, gRows);
         return;
     }
-#endif
     block.row = 0;
     while (Dirty_TakeBlock(gPlan->dirty, gRows, &block)) {
         PresentField(p, (short)(block.col * ts), (short)(block.row * ts),
@@ -2081,7 +2033,6 @@ void Renderer_DrawIris(short cx, short cy, short step)
 
 void Renderer_Wipe(void)
 {
-#ifndef BT_CARBON               /* never a Mac SE */
     GrafPtr was;
     Rect r;
     unsigned long done;
@@ -2111,7 +2062,6 @@ void Renderer_Wipe(void)
     }
     SetPort(was);
     gBandsValid = FALSE;        /* the window is not the last screen now */
-#endif
 }
 
 /* ==== Text ==== */
@@ -2212,7 +2162,6 @@ static void TextInPort(short x, short y, const char *text, short size,
     base = (short)(y + Baseline(size));
     if (colour < 0 || colour > UI_P0 + 3) colour = UI_WHITE;
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         Rect box;
         SetRect(&box, (short)(x - 2), y, (short)(x + w + 2),
@@ -2235,7 +2184,6 @@ static void TextInPort(short x, short y, const char *text, short size,
         TextMode(srcOr);
         return;
     }
-#endif
     ForeColor(blackColor);                  /* drop shadow */
     TextAt((short)(x + 1), (short)(base + 1), (ConstStr255Param)s);
     SetColour(kTextRGB[colour]);
@@ -2353,15 +2301,12 @@ void Renderer_DrawPicture(short pic)
     PortSave save;
     Rect r;
     PicHandle p;
-#ifndef BT_CARBON
     Rect part;
     short i;
-#endif
 
     if (!gReady || pic < 0 || pic >= ART_PICS) return;
     SetRect(&r, 0, 0, gGame.winWidth, gGame.winHeight);
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         if (!gPicHas[pic]) {
             EnterBuffer(&save, FALSE);
@@ -2383,7 +2328,6 @@ void Renderer_DrawPicture(short pic)
         }
         return;
     }
-#endif
     if (gPicWorld != NULL && gPicLoaded != pic) {
         SaveCurrentPort(&save);
         SetGWorld(gPicWorld, NULL);
@@ -2786,12 +2730,9 @@ void Renderer_BeginScreenDraw(void)
     gScreenInWork = TRUE;
     gDrawnCount = 0;
     /* leave the work port current: screens draw with plain QuickDraw */
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         SetPort(&gWorkPort);
-    } else
-#endif
-    {
+    } else {
         SetGWorld(gWorkWorld, NULL);
     }
     NormalColours();
@@ -2857,12 +2798,9 @@ int Renderer_BeginScreenPatch(const UiRect *rects, short count)
         UnionRgn(gPatchRgn, gOneRgn, gPatchRgn);
     }
     ClipWork(gPatchRgn);
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         SetPort(&gWorkPort);
-    } else
-#endif
-    {
+    } else {
         SetGWorld(gWorkWorld, NULL);
     }
     NormalColours();
@@ -2879,13 +2817,10 @@ static void EndScreenPatch(WindowPtr window)
     ClipWork(NULL);
     SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
     /* off the offscreen's device before anything touches the window */
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         SetPort(window);
-    } else
-#endif
-    {
-        SetGWorld(BT_WindowCGrafPort(window), GetMainDevice());
+    } else {
+        SetGWorld((CGrafPtr)window, GetMainDevice());
     }
     if (PresentBegin(&p, window)) {
         for (i = 0; i < gPatchCount; i++) {
@@ -2915,18 +2850,15 @@ void Renderer_EndScreenDraw(void)
         return;
     }
     gScreenShown = TRUE;
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         base = gWorkBits.baseAddr;
         rowBytes = gWorkBits.rowBytes;
         SetPort(window);
-    } else
-#endif
-    {
+    } else {
         PixMapHandle pm = GetGWorldPixMap(gWorkWorld);
         base = (const char *)GetPixBaseAddr(pm);
         rowBytes = (**pm).rowBytes & 0x3FFF;
-        SetGWorld(BT_WindowCGrafPort(window), GetMainDevice());
+        SetGWorld((CGrafPtr)window, GetMainDevice());
     }
 
     if (!PresentBegin(&p, window)) return;
@@ -2967,7 +2899,7 @@ void Renderer_DrawFPS(short fps)
     UiPascal(line, s);
 
     GetPort(&savePort);
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
     UiFont(UI_SMALL);
     w = StringWidth((ConstStr255Param)s);
     x = (short)(gGame.playWidth - w - 3);
@@ -3037,7 +2969,6 @@ static void InitColour(void)
                           pmTolerant + pmExplicit, 0);
 }
 
-#ifndef BT_CARBON
 static void InitMono(void)
 {
     short i;
@@ -3063,7 +2994,6 @@ static void InitMono(void)
         ReleaseResource((Handle)pic);
     }
 }
-#endif
 
 void Renderer_Init(void *window)
 {
@@ -3090,12 +3020,9 @@ void Renderer_Init(void *window)
     if (gPlan == NULL) Fatal("no memory for the frame plan");
 
     freeBefore = FreeMem();
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         InitMono();
-    } else
-#endif
-    {
+    } else {
         InitColour();
     }
     RequireSheets();
@@ -3118,7 +3045,6 @@ void Renderer_Init(void *window)
               gGame.isMacSE ? "1-bit" : "8-bit");
 }
 
-#ifndef BT_CARBON
 static void FreeMono(void)
 {
     short i;
@@ -3133,7 +3059,6 @@ static void FreeMono(void)
     }
     for (i = 0; i < SHEET_COUNT; i++) FreeSheet(i);
 }
-#endif
 
 static void FreeColour(void)
 {
@@ -3166,21 +3091,16 @@ void Renderer_Shutdown(void)
      * into it and the next application crashes drawing text (Sex, Lies and
      * Video Games p.104). */
     if (gGame.window) {
-#ifndef BT_CARBON
         if (gGame.isMacSE) {
             SetPort(gGame.window);
-        } else
-#endif
-        {
-            SetGWorld(BT_WindowCGrafPort(gGame.window), GetMainDevice());
+        } else {
+            SetGWorld((CGrafPtr)gGame.window, GetMainDevice());
         }
     }
 
-#ifndef BT_CARBON
     if (gGame.isMacSE) {
         FreeMono();
         return;
     }
-#endif
     FreeColour();
 }

@@ -23,7 +23,7 @@ needs:
 invariants:
   - one protocol and one set of rules on every machine; no machine-specific rule
   - 68k Mac SE, 4 MB, System 6.0.8 stays playable at 10 fps or better
-  - C89 shared code; layers as in ../architecture.md, enforced by tests/check_layers.py
+  - C89 shared code; layers as in ../architecture.md, enforced by the host build
   - PeerTalk's public API stays source compatible; no allocation after PT_Init; clog stays tiny
   - original characters, art, names and music; free licences recorded
   - no host names, addresses or personal details in these public repos

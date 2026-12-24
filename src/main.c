@@ -20,12 +20,10 @@
 #include "core.h"
 #endif
 #include <clog.h>
-#ifndef BT_CARBON
 #include <Gestalt.h>
 #ifdef BT_PROFILE
 #include <Patches.h>
 #include <Timer.h>
-#endif
 #endif
 
 /* The single global game state */
@@ -35,9 +33,7 @@ GameState gGame;
 static int      gQuitting = FALSE;
 static int      gSuspended = FALSE;     /* another application is in front */
 static int      gSoundBeforeSuspend = TRUE;
-#ifndef BT_CARBON
 static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
-#endif
 
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
@@ -63,7 +59,6 @@ static long     gFPSLastTick = 0;
 unsigned long Prof_Clock(void)
 {
     UnsignedWide now;
-#ifndef BT_CARBON
     static int checked = 0;
 
     if (checked == 0) {
@@ -71,7 +66,6 @@ unsigned long Prof_Clock(void)
                   != NGetTrapAddress(0xA89F, ToolTrap) ? 1 : -1;
     }
     if (checked < 0) return (unsigned long)TickCount() * 16626UL;
-#endif
     Microseconds(&now);
     return now.lo;
 }
@@ -86,17 +80,6 @@ unsigned long Prof_Clock(void)
  */
 static void InitToolbox(void)
 {
-#ifdef BT_CARBON
-    /* Carbon on OS X: the Toolbox is already initialized by the time main()
-     * runs — no InitGraf/InitWindows/qd globals. Just transform this plain
-     * Mach-O into a foreground UI process so it can own windows and the
-     * menu bar (011-macosx-sdl2). */
-    ProcessSerialNumber psn;
-    psn.highLongOfPSN = 0;
-    psn.lowLongOfPSN = kCurrentProcess;
-    TransformProcessType(&psn, kProcessTransformToForegroundApplication);
-    SetFrontProcess(&psn);
-#else
     MaxApplZone();
     MoreMasters();
     MoreMasters();
@@ -113,71 +96,15 @@ static void InitToolbox(void)
     InitCursor();
 
     qd.randSeed = TickCount();
-#endif
 }
 
-/*
- * BT_GetScreenBounds -- Main-screen bounds, portably.
- *
- * Classic: qd.screenBits.bounds. Carbon: qd globals are gone, so read the
- * screen BitMap via the accessor (011-macosx-sdl2).
- */
+/* The main screen. */
 static void BT_GetScreenBounds(Rect *out)
 {
-#ifdef BT_CARBON
-    BitMap sb;
-    GetQDGlobalsScreenBits(&sb);
-    *out = sb.bounds;
-#else
     /* the device knows its size after a change of resolution */
     *out = gGame.isMacSE ? qd.screenBits.bounds
                          : (**GetMainDevice()).gdRect;
-#endif
 }
-
-#ifdef BT_CARBON
-/*
- * BT_OpenBundleResources -- Add the app bundle's PICT resources to the
- * Resource Manager chain (011-macosx-sdl2).
- *
- * A Mach-O app has no resource fork, so GetPicture() finds nothing and the
- * renderer falls back to colored shapes. We ship the classic PICTs as a
- * data-fork resource file at
- * Contents/Resources/FuseBots.rsrc (built by Rez in tools/build-macosx.sh)
- * and open it here, before Renderer_Init loads the sheets. Missing or
- * unopenable resources are non-fatal — the fallback path still works
- * (Constitution VI). Run either as the .app or as the inner binary; CFBundle
- * locates the enclosing bundle from the executable path.
- */
-static void BT_OpenBundleResources(void)
-{
-    CFBundleRef bundle;
-    CFURLRef    url;
-    FSRef       ref;
-
-    bundle = CFBundleGetMainBundle();
-    if (bundle == NULL) { CLOG_WARN("No main bundle; PICT resources skipped"); return; }
-
-    url = CFBundleCopyResourceURL(bundle, CFSTR("FuseBots"), CFSTR("rsrc"), NULL);
-    if (url == NULL) { CLOG_WARN("FuseBots.rsrc not in bundle; using fallback graphics"); return; }
-
-    if (CFURLGetFSRef(url, &ref)) {
-        HFSUniStr255    dataForkName;
-        ResFileRefNum   refNum;
-        OSErr           err;
-
-        FSGetDataForkName(&dataForkName);
-        err = FSOpenResourceFile(&ref, dataForkName.length, dataForkName.unicode,
-                                 fsRdPerm, &refNum);
-        if (err != noErr) {
-            CLOG_WARN("FSOpenResourceFile(FuseBots.rsrc) failed: %d", (int)err);
-        } else {
-            CLOG_INFO("Opened bundle PICT resources (refNum %d)", (int)refNum);
-        }
-    }
-    CFRelease(url);
-}
-#endif
 
 /*
  * SetupMenus -- Apple menu + File menu with Quit
@@ -209,9 +136,6 @@ static void SetupMenus(void)
  */
 static void DetectMachine(void)
 {
-#ifdef BT_CARBON
-    gGame.isMacSE = FALSE;
-#else
     long qdVersion = 0;
     Rect screenRect;
 
@@ -224,12 +148,10 @@ static void DetectMachine(void)
         && (**(**GetMainDevice()).gdPMap).pixelSize > 1) {
         gGame.isMacSE = FALSE;
     }
-#endif
     gGame.tileSize = gGame.isMacSE ? TILE_SIZE_SMALL : TILE_SIZE_LARGE;
     /* playWidth/playHeight set after TileMap_Init (dynamic grid dims) */
 }
 
-#ifndef BT_CARBON
 /*
  * The game is a plain box with no title bar. Where the screen is bigger than
  * that, a black window behind it hides the desktop: all of it in colour, where
@@ -252,20 +174,14 @@ static void PaintBackdrop(void)
     GrafPtr save;
 
     GetPort(&save);
-    BT_SetWindowPort(gBackdrop);
+    SetPort(gBackdrop);
     ForeColor(blackColor);
     PaintRect(&(((GrafPtr)gBackdrop)->portRect));
     SetPort(save);
 }
 
-#endif
-
-/* Full screen on the classic Mac OS, so no title bar; Carbon keeps one. */
-#ifdef BT_CARBON
-#define kWindowProc noGrowDocProc
-#else
+/* Full screen, so no title bar. */
 #define kWindowProc plainDBox
-#endif
 
 /*
  * CreateGameWindow -- Open the game window sized to play area
@@ -290,21 +206,12 @@ static void CreateGameWindow(void)
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
     } else {
-#ifndef BT_CARBON
         winTop = (screenH - gGame.winHeight) / 2;   /* the menu bar is away */
-#else
-        winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
-        if (winTop < 39) winTop = 39;           /* menu bar and title bar */
-        if (winTop + gGame.winHeight > screenH) {
-            winTop = screenH - gGame.winHeight;
-        }
-#endif
     }
 
     SetRect(&bounds, winLeft, winTop,
             winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
-#ifndef BT_CARBON
     if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
         CreateBackdrop(&screenRect);
     }
@@ -313,9 +220,7 @@ static void CreateGameWindow(void)
         gGame.window = NewWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             plainDBox, (WindowPtr)-1L, FALSE, 0L);
-    } else
-#endif
-    {
+    } else {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             kWindowProc, (WindowPtr)-1L, FALSE, 0L);
@@ -328,7 +233,7 @@ static void CreateGameWindow(void)
         ExitToShell();
     }
 
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
 }
 
 /*
@@ -383,15 +288,13 @@ static void SetSuspended(int suspended)
     }
 }
 
-/* Zone size and use. Carbon has no application zone to measure. */
+/* Zone size and use. */
 static void LogHeapZone(long obtainable)
 {
-#ifndef BT_CARBON
     long size = (long)(GetApplLimit() - (Ptr)ApplicationZone());
 
     CLOG_WARN("Heap zone: %ld bytes, %ld in use", size, size - obtainable);
     (void)size;     /* unused when logging is off */
-#endif
     (void)obtainable;
 }
 
@@ -446,10 +349,8 @@ static void HandleEvent(EventRecord *event)
             }
             break;
         case inContent:
-#ifndef BT_CARBON
             /* a click on the black surround must not cover the game */
             if (whichWindow == gBackdrop) break;
-#endif
             if (whichWindow != FrontWindow())
                 SelectWindow(whichWindow);
             else
@@ -466,12 +367,9 @@ static void HandleEvent(EventRecord *event)
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
         BeginUpdate(whichWindow);
-#ifndef BT_CARBON
         if (whichWindow == gBackdrop) {
             PaintBackdrop();
-        } else
-#endif
-        {
+        } else {
             Renderer_BlitToWindow();    /* the whole window */
         }
         EndUpdate(whichWindow);
@@ -487,7 +385,6 @@ static void HandleEvent(EventRecord *event)
 
 #define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
 
-#ifndef BT_CARBON
 /* Is a key press waiting? Only reads the system's queue: no time is given away. */
 static int KeyWaiting(void)
 {
@@ -500,7 +397,6 @@ static int KeyWaiting(void)
     }
     return FALSE;
 }
-#endif
 
 /*
  * Every WaitNextEvent hands time to other programs: some 20 ms a pass on a real
@@ -512,7 +408,6 @@ static int KeyWaiting(void)
 static void PumpEvents(long sleep)
 {
     EventRecord event;
-#ifndef BT_CARBON
     static long lastLook;
     short n;
 
@@ -529,7 +424,6 @@ static void PumpEvents(long sleep)
         }
         return;
     }
-#endif
     if (WaitNextEvent(everyEvent, &event, sleep, NULL)) HandleEvent(&event);
 }
 
@@ -545,24 +439,12 @@ static void MainLoop(void)
     int shown = -1;     /* the screen Fullscreen_Keep last saw to */
     long currentTick;
     long elapsed;
-    /* WaitNextEvent sleep. KI-007: on OS X the loop runs on a preemptive
-     * kernel, so a sleep=0 WaitNextEvent pins a CPU core (the G5's fans
-     * spin up). Yield ~1 tick per iteration there: a frame is a tick at
-     * the least, deltaTicks absorbs the jitter, and Net_Poll still runs
-     * ~60x/sec, ample for this game. The Classic Macs keep
-     * sleep=0 (Constitution VII): those CPUs have nothing to yield to and
-     * need every cycle. */
-#ifdef BT_CARBON
-    const long kEventSleep = 1L;
-#else
-    const long kEventSleep = EVENT_TICKS;
-#endif
 
     gLastFrameTick = TickCount();
 
     while (!gQuitting) {
         PROF_BEGIN(PROF_EVENTS);
-        PumpEvents(kEventSleep);
+        PumpEvents(EVENT_TICKS);
         PROF_END(PROF_EVENTS);
 
         PROF_BEGIN(PROF_NET);
@@ -730,12 +612,6 @@ int main(void)
 
     CLOG_INFO("FuseBots starting");
 
-#ifdef BT_CARBON
-    /* OS X: pull PICT resources out of the app bundle into the resource
-     * chain before anything loads pictures (011-macosx-sdl2). */
-    BT_OpenBundleResources();
-#endif
-
     /* Load tilemap early so dimensions are known for window/buffer sizing */
     TileMap_Init();
 
@@ -807,9 +683,7 @@ int main(void)
         DisposeWindow(gGame.window);
         gGame.window = NULL;
     }
-#ifndef BT_CARBON
     if (gBackdrop != NULL) DisposeWindow(gBackdrop);
-#endif
     Fullscreen_Leave();
 
 #ifndef CLOG_STRIP

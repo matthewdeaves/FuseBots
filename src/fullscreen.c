@@ -13,14 +13,6 @@
  */
 #include "fullscreen.h"
 
-#ifdef BT_CARBON
-
-void Fullscreen_Enter(int colour) { (void)colour; }
-void Fullscreen_Keep(void) { }
-void Fullscreen_Leave(void) { }
-void Fullscreen_ShowMenuBar(int show) { (void)show; }
-
-#else
 
 #include <ControlStrip.h>
 #include <Displays.h>
@@ -310,4 +302,3 @@ void Fullscreen_Leave(void)
     }
 }
 
-#endif /* BT_CARBON */

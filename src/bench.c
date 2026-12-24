@@ -17,10 +17,8 @@
 #include <clog.h>
 #include <stdio.h>
 #include <string.h>
-#ifndef BT_CARBON
 #include <Gestalt.h>
 #include <LowMem.h>
-#endif
 
 #define BENCH_DT        4       /* ticks a frame stands for */
 #define BENCH_START     100000L /* the scene's clock when the match is set up */
@@ -89,11 +87,7 @@ long Prof_Ticks(long ticks)
 
 static unsigned long *StackFloor(void)
 {
-#ifndef BT_CARBON
     return (unsigned long *)(((unsigned long)GetApplLimit() + 19UL) & ~3UL);
-#else
-    return NULL;
-#endif
 }
 
 static void StackFill(void)
@@ -109,16 +103,12 @@ static void StackFill(void)
 /* Bytes of stack ever used since StackFill, and how many there are. */
 static void StackUsed(long *used, long *size)
 {
-#ifndef BT_CARBON
     unsigned long *p = StackFloor();
     unsigned long base = (unsigned long)LMGetCurStackBase();
 
     *size = (long)(base - (unsigned long)p);
     while ((unsigned long)p < base && *p == STACK_FILL) p++;
     *used = (long)(base - (unsigned long)p);
-#else
-    *used = *size = 0;
-#endif
 }
 
 /* ---- The scenes ---- */
@@ -162,9 +152,7 @@ static void KeepBusy(long frame)
  * the map's items and the robots' choices, by 4% of the busy scene. */
 static void Pin(void)
 {
-#ifndef BT_CARBON
     qd.randSeed = BENCH_SEED;
-#endif
     gClock = gC->now = BENCH_START;
     gC->rng = BENCH_SEED;
     gGame.deltaTicks = BENCH_DT;
@@ -324,7 +312,6 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
     AddLine(text);
 }
 
-#ifndef BT_CARBON
 /* Replaces what an open file holds with the report. */
 static int WriteReport(short ref)
 {
@@ -343,12 +330,10 @@ static int WriteReport(short ref)
     FlushVol(NULL, 0);
     return err == noErr;
 }
-#endif
 
 /* The report as a text file beside the program, for reading later. */
 static int SaveReport(void)
 {
-#ifndef BT_CARBON
     static const unsigned char kName[] = "\pFuseBots Bench";
     short ref;
     OSErr err;
@@ -357,23 +342,16 @@ static int SaveReport(void)
     if (err != noErr && err != dupFNErr) return 0;
     if (FSOpen(kName, 0, &ref) != noErr) return 0;
     return WriteReport(ref);
-#else
-    return 0;
-#endif
 }
 
 /* LaunchAPPL's server leaves a file "out" beside the program it starts and
  * sends it back when that quits. It is written only if it is there. */
 static int SendReport(void)
 {
-#ifndef BT_CARBON
     short ref;
 
     if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return 0;
     return WriteReport(ref);
-#else
-    return 0;
-#endif
 }
 
 static void BuildReport(const Scene *s)
@@ -427,7 +405,6 @@ static void BuildReport(const Scene *s)
 /* The report is taller than the SE's game window. */
 static void ReportWindow(void)
 {
-#ifndef BT_CARBON
     Rect screen = qd.screenBits.bounds;
     short w = 400, h = (short)(REPORT_LINES * LINE_STEP + 8);
 
@@ -435,7 +412,6 @@ static void ReportWindow(void)
     if (h > screen.bottom - 30) h = (short)(screen.bottom - 30);
     MoveWindow(gGame.window, (short)((screen.right - w) / 2), 24, false);
     SizeWindow(gGame.window, w, h, false);
-#endif
 }
 
 static void ShowReport(void)
@@ -443,7 +419,7 @@ static void ShowReport(void)
     Rect all;
     short i;
 
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
     ForeColor(blackColor);
     BackColor(whiteColor);
     SetRect(&all, 0, 0, 1024, 1024);

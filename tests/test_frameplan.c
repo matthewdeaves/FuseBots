@@ -63,6 +63,23 @@ static void RefMark(TileBits d[MAX_GRID_ROWS],
         for (c = s.c0; c <= s.c1; c++) d[r] |= (TileBits)(1 << c);
 }
 
+static int RefSame(const PlanSprite *a, const PlanSprite *b)
+{
+    return a->x == b->x && a->y == b->y && a->col == b->col
+        && a->row == b->row && a->which == b->which && a->w == b->w
+        && a->h == b->h;
+}
+
+/* The next picture of what was there, or the same thing less than a tile
+ * away. */
+static int RefFollows(const PlanSprite *a, const PlanSprite *b)
+{
+    if (RefSame(a, b)) return 0;
+    if (a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h) return 1;
+    return a->which == b->which && abs(a->x - b->x) < plan.tile
+        && abs(a->y - b->y) < plan.tile;
+}
+
 static void RefResolve(TileBits d[MAX_GRID_ROWS],
                        unsigned char *draw)
 {
@@ -73,21 +90,13 @@ static void RefResolve(TileBits d[MAX_GRID_ROWS],
 
     for (i = 0; i < plan.count; i++) {
         j = next;
-        if (j < plan.prevCount && cur[i].x == prev[j].x
-            && cur[i].y == prev[j].y && cur[i].w == prev[j].w
-            && cur[i].h == prev[j].h
-            && (cur[i].col != prev[j].col || cur[i].row != prev[j].row
-                || cur[i].which != prev[j].which)) {
-            RefMark(d, &cur[i]);    /* the next picture of what was there */
+        if (j < plan.prevCount && RefFollows(&cur[i], &prev[j])) {
+            RefMark(d, &prev[next++]);
+            RefMark(d, &cur[i]);
             draw[i] = 1;
-            next++;
             continue;
         }
-        while (j < plan.prevCount
-               && !(cur[i].x == prev[j].x && cur[i].y == prev[j].y
-                    && cur[i].col == prev[j].col && cur[i].row == prev[j].row
-                    && cur[i].which == prev[j].which
-                    && cur[i].w == prev[j].w && cur[i].h == prev[j].h)) j++;
+        while (j < plan.prevCount && !RefSame(&cur[i], &prev[j])) j++;
         if (j < plan.prevCount) {
             while (next < j) RefMark(d, &prev[next++]);
             next++;
