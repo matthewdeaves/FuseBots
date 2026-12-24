@@ -30,7 +30,7 @@ endif()
 # ---- What a layer must not reach, directly or through a header ----
 set(BT_TOOLBOX Quickdraw.h QDOffscreen.h Windows.h Events.h Fonts.h Menus.h
     TextEdit.h Dialogs.h Memory.h Resources.h ToolUtils.h OSUtils.h Sound.h
-    Gestalt.h Files.h game.h fullscreen.h)
+    Gestalt.h Files.h game.h)
 set(BT_SDL SDL2/SDL.h SDL.h sdl_backend.h)
 set(BT_NOT_FOR_rules ${BT_TOOLBOX} ${BT_SDL} peertalk.h clog.h net.h app.h
     renderer.h input.h sound.h screens.h artdefs.h anim.h

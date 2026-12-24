@@ -23,7 +23,6 @@ rules     both     raycast.c
 backends  classic  renderer.c
 backends  classic  blit1.c
 backends  classic  blit8.c
-backends  classic  fullscreen.c
 backends  classic  frameplan.c
 backends  both     poses.c
 rules     both     movement.c

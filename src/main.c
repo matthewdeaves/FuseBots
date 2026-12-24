@@ -9,7 +9,6 @@
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
-#include "fullscreen.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
@@ -17,6 +16,7 @@
 #include "artdefs.h"
 #include "bt_profile.h"
 #include "core.h"
+#include <gk_full.h>
 #include <clog.h>
 #include <Gestalt.h>
 #include <MixedMode.h>
@@ -153,7 +153,7 @@ static void DetectMachine(void)
 /*
  * The game is a plain box with no title bar. Where the screen is bigger than
  * that, a black window behind it hides the desktop: all of it in colour, where
- * the menu bar is hidden (fullscreen.c), and what is below the menu bar on the
+ * the menu bar is hidden (GkFull), and what is below the menu bar on the
  * 1-bit tier, a few rows on a Mac SE.
  */
 static void CreateBackdrop(const Rect *screen)
@@ -226,7 +226,6 @@ static void CreateGameWindow(void)
 
     if (gGame.window == NULL) {
         CLOG_ERR("Failed to create game window");
-        Fullscreen_Leave();
         SysBeep(30);
         ExitToShell();
     }
@@ -276,7 +275,7 @@ static void SetSuspended(int suspended)
 {
     if (suspended == gSuspended) return;
     gSuspended = suspended;
-    Fullscreen_ShowMenuBar(suspended);
+    GkFull_MenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
     if (suspended) {
         gSoundBeforeSuspend = Sound_IsEnabled();
@@ -443,7 +442,7 @@ static void PumpEvents(long sleep)
  */
 static void MainLoop(void)
 {
-    int shown = -1;     /* the screen Fullscreen_Keep last saw to */
+    int shown = -1;     /* the screen GkFull_Keep last saw to */
     long currentTick;
     long elapsed;
 
@@ -485,7 +484,7 @@ static void MainLoop(void)
             Screens_Update();
             if ((int)gGame.currentScreen != shown) {
                 shown = gGame.currentScreen;
-                Fullscreen_Keep();
+                GkFull_Keep();
             }
             PROF_END(PROF_UPDATE);
             PROF_BEGIN(PROF_DRAW);
@@ -610,7 +609,7 @@ static void LetGo(void)
     if (gGame.window != NULL) DisposeWindow(gGame.window);
     if (gBackdrop != NULL) DisposeWindow(gBackdrop);
     gGame.window = gBackdrop = NULL;
-    Fullscreen_Leave();
+    GkFull_Leave();
 }
 
 #define EXIT_TO_SHELL 0xA9F4
@@ -638,6 +637,16 @@ static void CatchExit(void)
     if (ours == NULL) return;
     gRealExit = NGetTrapAddress(EXIT_TO_SHELL, ToolTrap);
     NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
+}
+
+/* 640 x 480 if the monitor can, and no menu bar. Before the first window. */
+static void TakeScreen(void)
+{
+    switch (GkFull_Enter()) {
+    case GK_FULL_SWITCHED: CLOG_INFO("Screen: switched to 640 x 480"); break;
+    case GK_FULL_NONE: CLOG_INFO("Screen: no 640 x 480 to switch to"); break;
+    case GK_FULL_FAILED: CLOG_WARN("Screen: the switch to 640 x 480 failed");
+    }
 }
 
 /* ---- Entry Point ---- */
@@ -675,7 +684,7 @@ int main(void)
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
-    Fullscreen_Enter(!gGame.isMacSE);
+    if (!gGame.isMacSE) TakeScreen();   /* the SE's picture fits below the bar */
     CreateGameWindow();
     InitGameState();
 

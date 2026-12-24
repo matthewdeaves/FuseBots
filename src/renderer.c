@@ -25,7 +25,6 @@
 #include "layout.h"
 #include "blit1.h"
 #include "blit8.h"
-#include "fullscreen.h"
 #include "frameplan.h"
 #include "bt_profile.h"
 #include <gk_bits1.h>
@@ -3215,8 +3214,7 @@ static void Fatal(const char *what)
     CLOG_ERR("Renderer: %s", what);
     (void)what;
     SysBeep(30);
-    Fullscreen_Leave();
-    ExitToShell();
+    ExitToShell();      /* main.c lets go of the screen and the rest */
 }
 
 /* A sheet that could not be allocated would draw nothing at all, so bombers
