@@ -120,7 +120,7 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
     int dir = dx ? dx : dy;
     int lead, newLead, npos, c, lo, hi;
 
-    npos = pos + dir * s;
+    npos = dir > 0 ? pos + s : pos - s;     /* no long multiplies here */
     lead = dir > 0 ? (pos + UNIT - 1) / UNIT : pos / UNIT;
     newLead = dir > 0 ? (npos + UNIT - 1) / UNIT : npos / UNIT;
     if (newLead != lead) {
@@ -134,7 +134,8 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
         }
     }
     s = Apart(npos, pos);
-    return Shift(a, dx * s, dy * s) ? s : 0;
+    if (dir < 0) s = -s;
+    return Shift(a, dx ? s : 0, dx ? 0 : s) ? Apart(s, 0) : 0;
 }
 
 /* Is the corridor at cross position `lane` closed just ahead? */
@@ -166,7 +167,7 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     amount = target - cross;
     if (amount > s) amount = s;
     if (amount < -s) amount = -s;
-    Shift(a, amount * (dx == 0), amount * (dx != 0));
+    Shift(a, dx ? 0 : amount, dx ? amount : 0);
 }
 
 /* Pushing straight at a bomb: kick it.  Only the referee moves bombs, so
