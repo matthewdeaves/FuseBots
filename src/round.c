@@ -122,7 +122,6 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
     npos = pos + dir * s;
     lead = dir > 0 ? (pos + UNIT - 1) / UNIT : pos / UNIT;
     newLead = dir > 0 ? (npos + UNIT - 1) / UNIT : npos / UNIT;
-    if (npos < 0) npos = 0;
     if (newLead != lead) {
         lo = cross / UNIT;
         hi = (cross + UNIT - 1) / UNIT;
@@ -1034,14 +1033,11 @@ void Round_Setup(void)
         a->deathT = 0;
         a->animT = 0;
         a->claimCell = -1;
-        a->claimAt = 0;
         a->kickAt = gC->now - KICK_RETRY_TICKS;
         a->sentX = -1;
         a->sentY = -1;
         a->sentFacing = 0;
-        a->movedAt = a->turnedAt = 0;
         a->walks = 0;
-        a->unheard = 0;
     }
     Bot_Reset();
 }

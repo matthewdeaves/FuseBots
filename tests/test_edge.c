@@ -23,6 +23,26 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
     return memcmp(&was, &is, sizeof(was)) != 0;
 }
 
+/* ---- A SYNC as the layout in session.c has it ---- */
+
+#define TAKEN_AT  (2 + MASK_BYTES)
+#define DEAD_AT   (2 + 2 * MASK_BYTES)
+#define POWERS_AT (DEAD_AT + 5)
+#define COUNT_AT  (POWERS_AT + 4 * 6)
+#define BOMBS_AT  (COUNT_AT + 1)
+
+/* What the referee knows, as it stands at the start of a round */
+static void PutSync(unsigned char *m)
+{
+    int i;
+
+    memset(m, 0, MSG_MAXLEN);
+    NetWire_PutU16(m, ROUND);
+    NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
+    for (i = 0; i < MAX_PLAYERS; i++)
+        m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;
+}
+
 /* ---- Messages of a round ---- */
 
 typedef struct {
@@ -50,6 +70,9 @@ static const Said kSaid[] = {
         { 4, 5 } } },
     { "BLAST", 0, PHASE_MATCH, HER, MSG_BLAST, 11, { 9, 2, 1, 1 },
       { { 2, 32 }, { 3, 15 }, { 4, 13 }, { 10, 1 } } },
+    { "KICK", 1, PHASE_PLAY, HER, MSG_KICK, 6, { SLOT_HER, 7, 7, DIR_LEFT },
+      { { 2, SLOT_ME }, { 2, SLOT_HIM }, { 2, SLOT_BOT + 1 }, { 3, 15 },
+        { 4, 13 }, { 5, 0 }, { 5, 5 }, { 3, 6 } } },
     { "CLAIM", 1, PHASE_PLAY, HER, MSG_CLAIM, 5, { SLOT_HER, 0, 0 },
       { { 2, SLOT_ME }, { 2, SLOT_HIM }, { 2, SLOT_BOT + 1 }, { 3, 15 },
         { 4, 13 }, { 3, 1 } } },
@@ -74,6 +97,11 @@ static void Make(const Said *s, unsigned char *m)
     memset(m, 0, 64);
     NetWire_PutU16(m, ROUND);
     memcpy(m + 2, s->body, sizeof(s->body));
+    if (s->type == MSG_KICK) {
+        gC->map.tiles[7][6] = gC->map.tiles[7][7] = TILE_FLOOR;
+        gC->a[SLOT_HER].kick = gC->a[SLOT_HIM].kick = gC->a[SLOT_ME].kick = 1;
+        Round_AddBomb(8, 7, 7, 1, 0);
+    }
     if (s->type != MSG_CLAIM) return;
     for (r = 1; r < MAP_ROWS; r++) {
         for (c = 1; c < MAP_COLS; c++) {
@@ -84,6 +112,22 @@ static void Make(const Said *s, unsigned char *m)
             m[4] = (unsigned char)r;
             return;
         }
+    }
+}
+
+/* Who is not the referee grants nothing, and moves no bomb. */
+static void TestNotReferee(void)
+{
+    unsigned char m[64];
+    int i;
+
+    for (i = 0; i < (int)(sizeof(kSaid) / sizeof(kSaid[0])); i++) {
+        Said s = kSaid[i];
+
+        if (!s.referee) continue;
+        s.referee = 0;
+        Make(&s, m);
+        CHECK(!Changes(s.from, s.type, m, s.len), s.what);
     }
 }
 
@@ -165,6 +209,7 @@ static void TestBombOnce(void)
 {
     static const unsigned char kBomb[8] = { ROUND >> 8, ROUND & 255, 8, SLOT_HER,
                                             2, 1, 9, 1 };
+    unsigned char m[13];
 
     Begin(0);
     Hear(HER, MSG_BOMB, kBomb, 8);
@@ -174,6 +219,21 @@ static void TestBombOnce(void)
     CHECK_EQ(gC->bombGrid[1][2], 1, "on its tile");
     gC->bombs[8].fuse = 9;
     CHECK(!Changes(HER, MSG_BOMB, kBomb, 8), "the second copy");
+    memcpy(m, kBomb, 8);
+    m[2] = MAX_BOMBS;
+    m[3] = MAX_BOMBS / BOMBS_PER_SLOT;
+    CHECK(!Changes(HER, MSG_BOMB, m, 8), "of a player there is not");
+    /* a pickup it burns: none beyond the map */
+    memset(m, 0, sizeof(m));
+    NetWire_PutU16(m, ROUND);
+    m[3] = 2;
+    m[4] = 1;
+    m[10] = 2;
+    m[11] = MAP_CELLS - 1;
+    m[12] = MAP_CELLS;
+    Hear(HER, MSG_BLAST, m, 13);
+    CHECK(MASK_GET(gC->taken, MAP_CELLS - 1), "the last tile");
+    CHECK(!MASK_GET(gC->taken, MAP_CELLS), "and none after it");
 }
 
 /* The first result stands, unless an earlier referee gave another; its own
@@ -236,6 +296,10 @@ static void TestStart(void)
     }
     Wait();
     PutStartOf(m, ROUND, 0);
+    m[5] = MAP_COUNT;
+    m[6] = m[7] = 0;
+    CHECK(!Changes(HER, MSG_START, m, START_BYTES), "no such map, nor its sum");
+    PutStartOf(m, ROUND, 0);
     CHECK(!Changes(HER, MSG_START, m, START_BYTES - 1), "one byte short");
     PutSeat(m, SLOT_HIM, 0, KIND_HUMAN, 1);
     CHECK(!Changes(HER, MSG_START, m, START_BYTES), "a player with no machine");
@@ -265,7 +329,7 @@ static void TestStart(void)
 /* Not ready and with no seat I stay out; ready, I watch. */
 static void TestStartWithoutMe(void)
 {
-    unsigned char m[START_BYTES];
+    unsigned char m[MSG_MAXLEN];
 
     Wait();
     PutStartOf(m, ROUND, 0);
@@ -276,6 +340,13 @@ static void TestStartWithoutMe(void)
     CHECK_EQ(gC->phase, PHASE_PLAY, "I see it played");
     CHECK_EQ(gC->watching, 1, "and only watch");
     CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine");
+    CHECK_EQ(now - gC->playStart, SUDDEN_DEATH_TICKS, "the clock is unknown");
+    PutSync(m);
+    m[POWERS_AT + 6 + 4] = m[POWERS_AT + 6 + 5] = 1;
+    gC->events = 0;
+    Hear(HER, MSG_SYNC, m, BOMBS_AT);
+    CHECK_EQ(gC->a[SLOT_HER].broken, 1, "I catch up");
+    CHECK_EQ(gC->events, 0, "without a sound");
     Session_Quit();
     CHECK(!Changes(HER, MSG_START, m, START_BYTES), "not from the menu");
 }
@@ -294,6 +365,35 @@ static void TestNextStart(void)
     CHECK(!Changes(HIM, MSG_START, m, START_BYTES), "not from him");
     CHECK(Changes(HER, MSG_START, m, START_BYTES), "the next");
     CHECK_EQ(gC->round, ROUND + 1, "round");
+}
+
+/* Two led at once, neither having heard the other: all take the START of the
+ * lower address, whichever comes first, until the round is played. */
+static void TestTwoStarts(void)
+{
+    static const struct { int round, first, played, takes; } kSecond[] = {
+        { ROUND, 1, 0, 1 }, { ROUND + 3, 1, 0, 1 }, { ROUND - 1, 1, 0, 0 },
+        { ROUND, 2, 0, 0 }, { ROUND, 1, 1, 0 }
+    };
+    unsigned char m[START_BYTES];
+    int i;
+
+    for (i = 0; i < (int)(sizeof(kSecond) / sizeof(kSecond[0])); i++) {
+        Wait();
+        PutStartOf(m, ROUND, 0);
+        m[3] = (unsigned char)kSecond[i].first;
+        Hear(HIM, MSG_START, m, START_BYTES);
+        if (kSecond[i].played) gC->phase = PHASE_PLAY;
+        PutStartOf(m, ROUND, 0);
+        NetWire_PutU32(m + 8, 0x7777UL);
+        CHECK(!Changes(HIM, MSG_START, m, START_BYTES), "his own again");
+        NetWire_PutU16(m + 1, (unsigned short)kSecond[i].round);
+        Hear(HER, MSG_START, m, START_BYTES);
+        CHECK_EQ(gC->seed == 0x7777UL, kSecond[i].takes, "hers");
+        NetWire_PutU32(m + 8, 0x8888UL);
+        Hear(HIM, MSG_START, m, START_BYTES);
+        CHECK(gC->seed != 0x8888UL, "and then no higher one's");
+    }
 }
 
 /* ---- LOBBY ---- */
@@ -352,27 +452,19 @@ static void TestLobby(void)
     NetWire_PutU16(m + 14, 699);
     Hear(HER, MSG_LOBBY, m, 16);
     CHECK_EQ(gC->highRound, 700, "the highest round heard of");
+    Hear(HIM, 1, 0, 0);
+    CHECK(gC->peers[1].lobbyAt == now && gC->peers[1].version == 0,
+          "a machine with protocol 6 or older");
+    /* in a match my address stays what the seats say */
+    Begin(0);
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    NetWire_PutU32(m + 10, STRANGER);
+    Hear(HER, MSG_LOBBY, m, 16);
+    CHECK(gC->myIp == ME, "mine");
 }
 
 /* ---- SYNC ---- */
-
-#define TAKEN_AT  (2 + MASK_BYTES)
-#define DEAD_AT   (2 + 2 * MASK_BYTES)
-#define POWERS_AT (DEAD_AT + 5)
-#define COUNT_AT  (POWERS_AT + 4 * 6)
-#define BOMBS_AT  (COUNT_AT + 1)
-
-/* What the referee knows, as it stands at the start of a round */
-static void PutSync(unsigned char *m)
-{
-    int i;
-
-    memset(m, 0, MSG_MAXLEN);
-    NetWire_PutU16(m, ROUND);
-    NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
-    for (i = 0; i < MAX_PLAYERS; i++)
-        m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;
-}
 
 static void TestSync(void)
 {
@@ -414,6 +506,21 @@ static void TestSync(void)
           gC->bombs[9].range == 4 && gC->bombs[9].pierce == 1 &&
           gC->bombs[9].fuse == 33, "the bomb");
     CHECK_EQ(Round_LiveBombs(), 1, "and no other");
+
+    /* she knows where a bomb slid to, but none lies in a wall */
+    m[BOMBS_AT + 6] = 3;
+    Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
+    CHECK_EQ(gC->bombs[9].col, 3, "there");
+    m[BOMBS_AT + 6] = 0;
+    Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
+    CHECK_EQ(gC->bombs[9].col, 3, "still there");
+    /* what somebody took is taken, whoever says so */
+    MASK_SET(m + TAKEN_AT, 20);
+    Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
+    memset(m + TAKEN_AT, 0, MASK_BYTES);
+    MASK_SET(m + TAKEN_AT, 21);
+    Hear(HIM, MSG_SYNC, m, BOMBS_AT + 15);
+    CHECK(MASK_GET(gC->taken, 20) && MASK_GET(gC->taken, 21), "both");
 
     /* another member's word only adds, and says nothing of bombs */
     PutSync(m);
@@ -488,12 +595,14 @@ static void TestClock(void)
 int main(void)
 {
     TestSaid();
+    TestNotReferee();
     TestLimits();
     TestBombOnce();
     TestResult();
     TestStart();
     TestStartWithoutMe();
     TestNextStart();
+    TestTwoStarts();
     TestLobby();
     TestSync();
     TestClock();

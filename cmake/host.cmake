@@ -93,6 +93,11 @@ function(bt_test_options NAME)
         $<$<BOOL:${CMAKE_TEST_LAUNCHER}>:BT_MUTANTS>)
     target_compile_options(${NAME} PRIVATE -std=c89 -Wall -Wextra
                            -Wno-unused-function)
+    # a mutant that reads past an array stops there
+    if(CMAKE_TEST_LAUNCHER)
+        target_compile_options(${NAME} PRIVATE -fsanitize=bounds
+                               -fsanitize-trap=bounds)
+    endif()
 endfunction()
 
 # The rules are compiled once for all the tests that need the whole of them

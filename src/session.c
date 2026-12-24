@@ -99,7 +99,6 @@ static Peer *AddPeer(unsigned long ip)
             memset(p, 0, sizeof(*p));
             p->used = 1;
             p->ip = ip;
-            p->lastHeard = gC->now;
             return p;
         }
     }
@@ -327,11 +326,10 @@ static int RefereeLive(void)
 
 /* Where a slow Mac is at one end, the referee passes my news on to `p` and I
  * send it none myself: one datagram there instead of one from each of us.
- * Only while the referee is heard from. */
+ * Only while the referee is heard from, which it never is by itself. */
 static int LeftToReferee(const Peer *p)
 {
-    return InMatch() && !Session_IsReferee() &&
-           p->ip != gC->order[gC->refIdx] &&
+    return p->ip != gC->order[gC->refIdx] &&
            (gC->myClass == 0 || p->cls == 0) && RefereeLive();
 }
 
@@ -415,7 +413,7 @@ void Session_SendPositions(void)
 {
     int i;
 
-    if (!InMatch() || gC->watching) return;
+    if (gC->watching) return;
     NoteMoves();
     for (i = 0; i < MAX_PEERS; i++) {
         if (gC->peers[i].used && Follows(&gC->peers[i]))
@@ -474,8 +472,7 @@ static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
     NetWire_PutU32(m + 8, r->seed);
     m[12] = (unsigned char)r->level;
     /* who referees now: not the first seat for one who joins late */
-    m[13] = (unsigned char)
-        (r->round == gC->round && InMatch() ? gC->refIdx : 0);
+    m[13] = (unsigned char)(r->round == gC->round ? gC->refIdx : 0);
     memcpy(m + 14, gC->scores, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++) {
         unsigned char *p = m + 18 + i * 8;
@@ -535,7 +532,6 @@ void Session_SendSync(unsigned long ip)
     unsigned char *p;
     int i, n = 0;
 
-    if (!InMatch()) return;
     NetWire_PutU16(m, gC->round);
     DestroyedMask(m + 2);
     memcpy(m + 2 + MASK_BYTES, gC->taken, MASK_BYTES);
@@ -1248,7 +1244,7 @@ static void OnPos(unsigned long ip, const unsigned char *m, long len)
 static void OnBomb(unsigned long ip, const unsigned char *m)
 {
     if (m[2] >= MAX_BOMBS || m[3] != m[2] / BOMBS_PER_SLOT ||
-        m[4] >= MAP_COLS || m[5] >= MAP_ROWS || gC->phase > PHASE_PLAY)
+        gC->phase > PHASE_PLAY)
         return;
     if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
     if (gC->bombs[m[2]].on) return;     /* the referee's SYNC told me first */

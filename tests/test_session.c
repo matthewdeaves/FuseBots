@@ -298,6 +298,7 @@ static void TestLateJoiner(void)
     gC->a[SLOT_HER].broken = 1;
     Round_AddBomb(9, 2, 1, 3, 1);
     gC->scores[SLOT_HIM] = 1;
+    gC->a[SLOT_HER].localIdx = 1;
     Session_PeerUp(STRANGER, "new", now);
     HearLobby(STRANGER, 0, PHASE_LOBBY, 1);
     nSent = 0;
@@ -311,6 +312,7 @@ static void TestLateJoiner(void)
     CHECK(NetWire_GetU16(s->data + 1) == ROUND && s->data[3] == 1 && s->data[4] == 3 &&
           s->data[14 + SLOT_HIM] == 1 && NetWire_GetU32(s->data + 8) == 0x01234567UL &&
           NetWire_GetU32(s->data + SEATS_AT + 8) == HER &&
+          s->data[SEATS_AT + 12] == 1 && s->data[SEATS_AT + 4] == 0 &&
           s->data[SEATS_AT + 29] == KIND_BOT, "this round's");
     s = Last(MSG_SYNC);
     m = s->data;
@@ -369,7 +371,10 @@ static void TestTakeOver(void)
         CHECK_EQ(Session_SeatFree(), 1, "her seat is free");
         CHECK(Last(MSG_SYNC) != 0, "everyone hears how I see it");
         /* he is silent too, a while after her */
-        for (i = 0; i < LIVENESS_TICKS + 1; i++) Session_Tick(++now, 1);
+        for (i = 0; i < LIVENESS_TICKS - 1; i++) Session_Tick(++now, 1);
+        CHECK(!Session_SlotLeft(SLOT_HIM), "he gets five seconds of mine");
+        Session_Tick(++now, 1);
+        Session_Tick(++now, 1);
         CHECK(Session_SlotLeft(SLOT_HIM), "and I may give him up");
     }
     /* one who is not the referee leaves that to the referee */
@@ -379,6 +384,64 @@ static void TestTakeOver(void)
         Session_Tick(++now, 1);
     }
     CHECK(!Session_SlotLeft(SLOT_HIM), "she would say so");
+}
+
+/* The second in line has gone before the first: the third takes over. */
+static void TestThirdInLine(void)
+{
+    unsigned char m[START_BYTES];
+    int watching;
+
+    for (watching = 0; watching <= 1; watching++) {
+        Wait();
+        PutStartOf(m, ROUND, 0);
+        PutSeat(m, SLOT_ME, watching ? STRANGER : ME, KIND_HUMAN, 0);
+        gC->ready = 1;
+        Hear(HER, MSG_START, m, START_BYTES);
+        NetWire_PutU16(m, ROUND);
+        CHECK_EQ(gC->order[1] == HIM, 1, "he is second");
+        Hear(HER, MSG_READY, m, 2);
+        CHECK_EQ(Session_Awaited(), watching ? -1 : SLOT_HIM, "for him");
+        Hear(HIM, MSG_LEAVE, m, 2);
+        CHECK_EQ(Session_Awaited(), -1, "no longer");
+        CHECK(!Session_IsReferee() && Session_SlotLeft(SLOT_HIM), "he is gone");
+        Hear(HER, MSG_LEAVE, m, 2);
+        CHECK_EQ(gC->refIdx, 2, "the third");
+        if (!watching) {
+            CHECK(Session_IsReferee(), "that is me");
+            continue;
+        }
+        Session_PeerUp(STRANGER, "s", now);
+        CHECK_EQ(gC->phase, PHASE_PLAY, "still something to watch");
+        Hear(STRANGER, MSG_LEAVE, m, 2);
+        CHECK_EQ(gC->phase, PHASE_LOBBY, "a match that is no more");
+    }
+}
+
+/* The referee says in the round that it is in its lobby: it never got the
+ * START or has dropped out, and is not waited for however well it is heard. */
+static void TestAbsent(void)
+{
+    static const struct { int phase, after, round, gone; } kCase[] = {
+        { PHASE_LOBBY, LIVENESS_TICKS, PHASE_PLAY, 1 },
+        { PHASE_LOBBY, LIVENESS_TICKS - 1, PHASE_PLAY, 0 },
+        { PHASE_OFF, LIVENESS_TICKS, PHASE_WAIT, 1 },
+        { PHASE_PLAY, LIVENESS_TICKS, PHASE_PLAY, 0 },
+        { PHASE_LOBBY, LIVENESS_TICKS, PHASE_SCORE, 0 }
+    };
+    int i;
+
+    for (i = 0; i < (int)(sizeof(kCase) / sizeof(kCase[0])); i++) {
+        Begin(0);
+        gC->phase = (unsigned char)kCase[i].round;
+        gC->phaseStart = now;
+        gC->countAt = kCase[i].round == PHASE_WAIT ? now + 999 : 0;
+        now += kCase[i].after;
+        Hear(HIM, 0xFF, 0, 0);
+        HearLobby(HER, 0, kCase[i].phase, 1);
+        Session_Tick(now, 0);
+        CHECK_EQ(Session_IsReferee(), kCase[i].gone, "is she given up?");
+    }
 }
 
 /* The next but one speaks as the referee: only if the one before it has been
@@ -533,6 +596,51 @@ static void TestNextRound(void)
     }
 }
 
+/* Who sits in the next round when it is full or nobody is left. */
+static void TestNextSeats(void)
+{
+    unsigned char m[2];
+    int i;
+
+    /* a new one takes the bot's seat; she, back in her lobby, keeps hers */
+    Begin(1);
+    Session_PeerUp(STRANGER, "new", now);
+    HearLobby(STRANGER, 1, 0x80 | PHASE_PLAY, 2);
+    HearLobby(HER, 1, PHASE_LOBBY, 2);
+    Win(SLOT_HER);
+    for (i = 0; i < ROUND_SETTLE_TICKS; i++) Tick(1);
+    Session_Continue();
+    CHECK(gC->a[SLOT_BOT].kind == KIND_HUMAN && gC->a[SLOT_BOT].ip == STRANGER,
+          "the bot makes room");
+    CHECK(gC->a[SLOT_HER].ip == HER && gC->a[SLOT_HIM].ip == HIM &&
+          gC->a[SLOT_ME].ip == ME, "the others stay");
+
+    /* gone after the round: only the membership knows, and the match ends */
+    Begin(1);
+    gC->a[SLOT_BOT].kind = KIND_NONE;
+    Win(SLOT_ME);
+    CHECK_EQ(Session_SlotLeft(SLOT_HER), 0, "still here");
+    NetWire_PutU16(m, ROUND);
+    Hear(HER, MSG_LEAVE, m, 2);
+    CHECK(Session_SlotLeft(SLOT_HER) && !Session_SlotLeft(SLOT_HIM), "she has left");
+    Hear(HIM, MSG_LEAVE, m, 2);
+    CHECK_EQ(gC->matchOver, 0, "there would be another round");
+    for (i = 0; i < ROUND_SETTLE_TICKS; i++) Tick(1);
+    nSent = 0;
+    Session_Continue();
+    CHECK(gC->phase == PHASE_SCORE && gC->matchOver, "but nobody is left");
+    CHECK(Last(MSG_END) && Last(MSG_END)->data[8] == 1, "whoever watches is told");
+
+    /* the referee goes while the points are shown: they are told of again */
+    Begin(0);
+    gC->haveResult = 1;
+    gC->phase = PHASE_SCORE;
+    gC->scores[SLOT_HIM] = 2;
+    nSent = 0;
+    Hear(HER, MSG_LEAVE, m, 2);
+    CHECK(Last(MSG_END) && Last(MSG_END)->data[4 + SLOT_HIM] == 2, "by the next");
+}
+
 /* ---- Who is told where the players are ---- */
 
 static void Walk(int ticks)
@@ -598,6 +706,14 @@ static void TestPositions(void)
     CHECK(Count(MSG_POS, HER) > 0 && Count(MSG_POS, HIM) > 0, "both hear");
 }
 
+/* The referee of a match that I leave is no referee in the lobby. */
+static void TestNoReferee(void)
+{
+    Begin(1);
+    Session_LeaveMatch();
+    CHECK(!Session_IsReferee() && !Session_SlotIsMine(SLOT_BOT), "nothing is mine");
+}
+
 /* A START names me: I leave for the menu, and then say that I am gone. */
 static void TestLeaving(void)
 {
@@ -607,6 +723,7 @@ static void TestLeaving(void)
     nSent = 0;
     Session_LeaveMatch();
     CHECK(Count(MSG_LEAVE, 0) == 1 && gC->phase == PHASE_LOBBY && !gC->ready, "out");
+    CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine in the lobby");
     PutStartOf(m, ROUND + 1, 0);
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_LOBBY, "she had not heard it yet");
@@ -635,11 +752,15 @@ int main(void)
     TestOrder();
     TestLateJoiner();
     TestTakeOver();
+    TestThirdInLine();
+    TestAbsent();
     TestSuspect();
     TestStalled();
     TestMatchOver();
     TestNextRound();
+    TestNextSeats();
     TestPositions();
+    TestNoReferee();
     TestLeaving();
     return TEST_RESULT();
 }

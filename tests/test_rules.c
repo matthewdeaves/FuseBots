@@ -136,6 +136,12 @@ static void TestLongFrame(void)
     Go(DIR_RIGHT, 20, 20);
     CHECK(!a->alive, "burns where it stood");
     CHECK(a->x < 8 * UNIT, "and gets no further");
+    Open(1);                                /* also if it is nearly out */
+    gC->flameT[7][7] = 3;
+    gC->lit = 1 << 7;
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    Go(DIR_RIGHT, 20, 20);
+    CHECK(!a->alive, "it was there at the start");
 
     Open(1);
     a->bombsMax = 3;
@@ -256,7 +262,7 @@ static void TestShapes(void)
 {
     static const unsigned char kArms[4] = { 2, 2, 2, 2 };
     static const unsigned char kLong[4] = { 0, 0, 3, 3 };
-    static const unsigned char kTall[4] = { 4, 3, 0, 0 };
+    static const unsigned char kTall[4] = { 5, 3, 0, 0 };
     int c, r, n;
 
     Open(1);
@@ -299,12 +305,12 @@ static void TestShapes(void)
     /* the same up and down */
     Open(1);
     Round_Blast(0, 7, 5, 2, kArms);
-    Round_Blast(8, 7, 7, 4, kTall);
+    Round_Blast(8, 7, 7, 5, kTall);
     CHECK_EQ(Piece(7, 6), FLAME_UPDOWN, "in line");
-    CHECK_EQ(Piece(7, 4), FLAME_UPDOWN, "a longer arm beats an end");
+    CHECK_EQ(Piece(7, 3), FLAME_UPDOWN, "a longer arm beats an end");
     CHECK_EQ(Piece(7, 5), FLAME_CENTRE, "the first one's centre");
     Round_Blast(0, 7, 5, 2, kArms);
-    CHECK_EQ(Piece(7, 4), FLAME_UPDOWN, "still an arm");
+    CHECK_EQ(Piece(7, 3), FLAME_UPDOWN, "still an arm");
 }
 
 /* A flame kills an eighth of a tile in, from each side, and no less. */
@@ -532,6 +538,7 @@ static void TestMayKick(void)
 static void TestSlidAhead(void)
 {
     const CBomb *b = &gC->bombs[8];
+    int c;
 
     Open(0);
     Round_SlideBomb(8, 3, 9);
@@ -540,6 +547,12 @@ static void TestSlidAhead(void)
     CHECK(b->col == 3 && b->row == 9, "where it slid to");
     CHECK(b->slideC == -1 && b->slideR == 0 && b->slideT == 4 * SLIDE_TICKS,
           "seen to slide");
+    for (c = 1; c <= 13; c += 12) {             /* the ends of a row */
+        Round_SlideBomb(16, c, 9);
+        Round_AddBomb(16, 7, 9, 1, 0);
+        CHECK(gC->bombs[16].col == c && gC->bombs[16].row == 9, "that far");
+        Round_RemoveBomb(16);
+    }
     Round_AddBomb(8, 7, 7, 1, 0);
     CHECK(b->col == 7 && b->row == 7 && b->slideT == 0, "the next stays");
     Round_SlideBomb(8, 9, 9);
@@ -743,7 +756,7 @@ static void TestWinner(void)
     CHECK_EQ(gC->scores[SLOT_ME], 1, "a point");
     s = Last(MSG_END);
     CHECK(s && s->data[2] == 0 && s->data[3] == SLOT_ME && s->data[4] == 1 &&
-          s->data[8] == 0 && s->len == 35, "told of");
+          s->data[8] == 0 && s->len == 35 && s->data[34] == 0xE, "told of");
     CHECK_EQ(Round_Why(SLOT_ME), WHY_NONE, "nothing to explain");
     /* nobody left: a draw, and no point */
     Open(1);
