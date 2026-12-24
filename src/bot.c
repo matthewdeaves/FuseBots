@@ -166,12 +166,14 @@ static void MarkFlames(unsigned char *d)
 
     for (; rows; rows >>= 1) {
         if (!(rows & 1)) {
-            flame += MAP_COLS;
+            flame += ROW_BYTES;
             d += MAP_COLS;
             continue;
         }
-        for (i = MAP_COLS; i > 0; i--, d++)
-            if (*flame++) *d = 1;
+        for (i = 0; i < MAP_COLS; i++)
+            if (flame[i]) d[i] = 1;
+        flame += ROW_BYTES;
+        d += MAP_COLS;
     }
 }
 
@@ -247,6 +249,7 @@ static void FillCells(unsigned char *cells, int v)
 /* does not compile when these would start at an odd address */
 typedef char DistEven[offsetof(Planner, dist) % 2 == 0 ? 1 : -1];
 typedef char DangerEven[offsetof(Core, danger) % 2 == 0 ? 1 : -1];
+typedef char RowsEven[offsetof(Core, flameT) % 2 == 0 ? 1 : -1];   /* ANY4 */
 
 /* The blasts to come.  Nothing but a new bomb changes them while the actors
  * move, so they are worked out once a frame for everyone who asks

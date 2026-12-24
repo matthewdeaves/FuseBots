@@ -1887,7 +1887,14 @@ void Renderer_DrawFlames(short row, const unsigned char *left,
     short first = (short)(gGame.isMacSE ? ART_SE_FLAME_FIRST : 0);
     short ts = gGame.tileSize, y = (short)(row * ts), x = 0, n;
 
-    for (n = gCols; n > 0; n--, left++, piece++, x = (short)(x + ts)) {
+    for (n = 0; n < gCols; n++, left++, piece++, x = (short)(x + ts)) {
+        if (!(n & 3) && !ANY4(left)) {
+            n = (short)(n + 3);
+            left += 3;
+            piece += 3;
+            x = (short)(x + 3 * ts);
+            continue;
+        }
         if (*left) DrawSprite(SHEET_FLAME, *piece,
                               (short)(frames[*left] - first), x, y);
     }

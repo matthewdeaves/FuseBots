@@ -19,6 +19,16 @@
 /* A row of the map as bits: bit c is column c. MAP_COLS must fit. */
 typedef unsigned short TileBits;
 
+/* A row that is looked through each frame is 16 bytes long, and starts on an
+ * even address: ANY4 looks at four of its tiles in one go. */
+#define ROW_BYTES       16
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
+#define ANY4(p)         (*(const FourTiles *)(const void *)(p) != 0)
+#else
+#define ANY4(p)         ((p)[0] | (p)[1] | (p)[2] | (p)[3])
+#endif
+
 /* Tile size is set at runtime based on screen dimensions:
  * 32x32 for 640x480+ (color Macs), 24x24 for 512x342 (Mac SE).
  * These are the defaults for color Macs. */

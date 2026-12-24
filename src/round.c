@@ -1299,10 +1299,16 @@ static void RefereeResult(void)
 static int FadeRow(unsigned char *flame, unsigned char *crumble, short dt)
 {
     unsigned char left = 0;
-    int i;
+    short i;
 
-    for (i = 0; i < MAP_COLS; i++, flame++, crumble++) {
-        if (!(*flame | *crumble)) continue; /* nearly every tile */
+    for (i = ROW_BYTES; i > 0; i--, flame++, crumble++) {
+        if (!(i & 3) && !ANY4(flame) && !ANY4(crumble)) {
+            i -= 3;                         /* nearly every tile */
+            flame += 3;
+            crumble += 3;
+            continue;
+        }
+        if (!(*flame | *crumble)) continue;
         /* one lit since the last frame is seen at least once */
         if (*flame)
             *flame = (unsigned char)(*flame > dt ? *flame - dt :

@@ -76,9 +76,9 @@ static struct {
     Fx             fx[ANIM_FX_MAX];
     Track          p[MAX_PLAYERS];
     short          seatT[ANIM_SEATS];
+    unsigned char  flame[MAP_ROWS][ROW_BYTES];      /* for ANY4: after a short */
+    unsigned char  crumble[MAP_ROWS][ROW_BYTES];
     unsigned char  seatOn[ANIM_SEATS];
-    unsigned char  flame[MAP_ROWS][MAP_COLS];
-    unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
     unsigned short takenSeq;
@@ -382,6 +382,12 @@ static int TrackFlames(const Core *c)
 
         if (!(rows & 1)) continue;
         for (col = 0; col < MAP_COLS; col++, flame++, was++) {
+            if (!(col & 3) && !ANY4(flame) && !ANY4(was)) {
+                col += 3;
+                flame += 3;
+                was += 3;
+                continue;
+            }
             if (*flame == *was) continue;
             if (*flame > *was) blast = 1;
             if (!*flame && !c->bombGrid[row][col])

@@ -296,12 +296,12 @@ typedef struct {
     TileMap       map;
     TileBits      laid[MAP_ROWS];  /* a crate stands here, or did */
     unsigned short tileSeq;      /* bumps whenever a tile of map changes */
+    unsigned char flameT[MAP_ROWS][ROW_BYTES];      /* for ANY4 */
+    unsigned char crumbleT[MAP_ROWS][ROW_BYTES];
     unsigned char bombGrid[MAP_ROWS][MAP_COLS];
-    unsigned char flameT[MAP_ROWS][MAP_COLS];
     unsigned char flameBy[MAP_ROWS][MAP_COLS];  /* whose bomb lit it */
     unsigned char flameFrom[MAP_ROWS][MAP_COLS]; /* whose began the chain */
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
-    unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
     unsigned short takenSeq;     /* bumps whenever that changes */
     unsigned short lit;          /* bit r: row r of flameT or crumbleT may be
