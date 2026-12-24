@@ -151,11 +151,13 @@ static HudState gHud;
 static int gOnBlack;       /* Mac SE: the text goes onto the black panel */
 
 /* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
- * Slot: PANEL_ALL, PANEL_TOP and a PANEL_COUNT for each number. */
+ * Slot: PANEL_ALL, PANEL_TOP, PANEL_SHIELD and a PANEL_COUNT for each
+ * number. */
 #define PANEL_COUNT(i) (1 << (i))       /* i: the icon's order */
 #define PANEL_TOP      8                /* all above the icons */
 #define PANEL_CLOCK    8
 #define PANEL_ALL      16
+#define PANEL_SHIELD   32               /* of the top, only that mark */
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -599,14 +601,15 @@ static const unsigned char kGlyph[HUD_MARKS][7] = {
 
 static void DrawGlyph(short which, short x, short y, short unit)
 {
-    short r, c;
+    short r, c, from;
 
     for (r = 0; r < 7; r++) {
         for (c = 0; c < 7; c++) {
-            if (kGlyph[which][r] & (0x40 >> c))
-                FillBox((short)(x + c * unit), (short)(y + r * unit),
-                        (short)(x + (c + 1) * unit),
-                        (short)(y + (r + 1) * unit));
+            if (!(kGlyph[which][r] & (0x40 >> c))) continue;
+            from = c;       /* a box for the whole run: each is a trap */
+            while (kGlyph[which][r] & (0x40 >> (c + 1))) c++;
+            FillBox((short)(x + from * unit), (short)(y + r * unit),
+                    (short)(x + (c + 1) * unit), (short)(y + (r + 1) * unit));
         }
     }
 }
@@ -1931,6 +1934,21 @@ static void CountRect(short i, short top, short height, Rect *rc)
             (short)(top + height));
 }
 
+/* A dot of the marks under a player's name. */
+#define MARK_UNIT ((short)(gGame.tileSize >= 32 ? 3 : 2))
+
+/* All that the shield's mark can cover on a Mac SE: between the portrait and
+ * the next mark, under the name. */
+static void ShieldRect(short top, Rect *rc)
+{
+    short unit = MARK_UNIT;
+    short x = (short)(gGame.playWidth + gGame.tileSize + 4);
+    short y = (short)(top + 5 + Renderer_LineHeight(UI_SMALL));
+
+    SetRect(rc, (short)(x - unit), (short)(y - unit), (short)(x + 8 * unit),
+            (short)(y + 8 * unit));
+}
+
 static void PresentHeader(const Present *p, int parts, short headerH)
 {
     Rect rc;
@@ -1956,6 +1974,10 @@ static void PresentSlot(const Present *p, int parts, short top, short height)
     if (parts & PANEL_TOP)
         PresentRect(p, gGame.playWidth, top, gGame.winWidth,
                     CountsTop(top, height));
+    if (parts & PANEL_SHIELD) {
+        ShieldRect(top, &rc);
+        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
+    }
     for (i = 0; i <= ART_POWER_SPEED; i++) {
         if (!(parts & PANEL_COUNT(i))) continue;
         CountRect(i, top, height, &rc);
@@ -2481,33 +2503,51 @@ static void DrawWins(short score, short top)
              (short)(top + 2), INTO_WINDOW);
 }
 
-/* What the player holds, under the name: lit is the glyph, unlit a dot.
- * pop: the shield was just won or lost, so its mark is shown inverted. */
-static void DrawMarks(short marks, int pop, short x, short y)
+/* What the player holds, under the name: lit is the glyph, unlit a dot. */
+static void DrawMark(short i, int lit, int inverted, short x, short y)
 {
     static const unsigned long kInk[HUD_MARKS] = { 0x66CCFFUL, 0xFF9933UL,
                                                    0xFF66AAUL };
-    short unit = (short)(gGame.tileSize >= 32 ? 3 : 2);
+    short unit = MARK_UNIT;
+
+    if (inverted) {
+        Ink(kInk[i], 0);
+        FillBox((short)(x - unit), (short)(y - unit),
+                (short)(x + 8 * unit), (short)(y + 8 * unit));
+    }
+    if (lit) {
+        Ink(inverted ? 0x000000UL : kInk[i], inverted);
+        DrawGlyph(i, x, y, unit);
+    } else {
+        Ink(inverted ? 0x000000UL : 0x666666UL, inverted);
+        FillBox((short)(x + 3 * unit), (short)(y + 3 * unit),
+                (short)(x + 4 * unit), (short)(y + 4 * unit));
+    }
+}
+
+/* pop: the shield was just won or lost, so its mark is shown inverted. */
+static void DrawMarks(short marks, int pop, short x, short y)
+{
     short i;
 
-    for (i = 0; i < HUD_MARKS; i++) {
-        short gx = (short)(x + i * 10 * unit);
-        int inverted = pop && i == 0;
+    for (i = 0; i < HUD_MARKS; i++)
+        DrawMark(i, marks & (HUD_MARK_SHIELD << i), pop && i == 0,
+                 (short)(x + i * 10 * MARK_UNIT), y);
+    NormalColours();
+}
 
-        if (inverted) {
-            Ink(kInk[i], 0);
-            FillBox((short)(gx - unit), (short)(y - unit),
-                    (short)(gx + 8 * unit), (short)(y + 8 * unit));
-        }
-        if (marks & (HUD_MARK_SHIELD << i)) {
-            Ink(inverted ? 0x000000UL : kInk[i], inverted);
-            DrawGlyph(i, gx, y, unit);
-        } else {
-            Ink(inverted ? 0x000000UL : 0x666666UL, inverted);
-            FillBox((short)(gx + 3 * unit), (short)(y + 3 * unit),
-                    (short)(gx + 4 * unit), (short)(y + 4 * unit));
-        }
-    }
+/* The mark alone, on a Mac SE: in a fight it changes far more often than the
+ * name, trophy and portrait, which take much longer. */
+static void DrawShield(const HudSlot *slot, short top)
+{
+    short unit = MARK_UNIT;
+    Rect rc;
+
+    ShieldRect(top, &rc);
+    PanelInk();
+    PaintRect(&rc);
+    DrawMark(0, slot->marks & HUD_MARK_SHIELD, slot->pop > 0,
+             (short)(rc.left + unit), (short)(rc.top + unit));
     NormalColours();
 }
 
@@ -2578,6 +2618,7 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
     if (!slot->active) return;
 
     if (parts & (PANEL_ALL | PANEL_TOP)) DrawSlotTop(slot, top);
+    else if (parts & PANEL_SHIELD) DrawShield(slot, top);
     for (i = 0; i <= ART_POWER_SPEED; i++) {
         CountRect(i, top, height, &rc);
         if (parts & PANEL_ALL) {
@@ -2615,10 +2656,12 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
     if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
     if (a->active != b->active) return PANEL_ALL;
     if (a->alive != b->alive || a->colour != b->colour
-        || a->score != b->score || a->marks != b->marks
-        || (a->pop > 0) != (b->pop > 0)
+        || a->score != b->score
+        || ((a->marks ^ b->marks) & ~HUD_MARK_SHIELD)
         || strncmp(a->name, b->name, sizeof(a->name)) != 0)
         parts = PANEL_TOP;
+    else if (a->marks != b->marks || (a->pop > 0) != (b->pop > 0))
+        parts = a->alive && gGame.isMacSE ? PANEL_SHIELD : PANEL_TOP;
     for (i = 0; i <= ART_POWER_SPEED; i++) {
         if (CountOf(a, i) != CountOf(b, i)
             || a->lift[kLiftOf[i]] != b->lift[kLiftOf[i]])
