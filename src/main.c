@@ -19,8 +19,9 @@
 #include "core.h"
 #include <clog.h>
 #include <Gestalt.h>
-#ifdef BT_PROFILE
+#include <MixedMode.h>
 #include <Patches.h>
+#ifdef BT_PROFILE
 #include <Timer.h>
 #endif
 
@@ -36,9 +37,8 @@ static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
  *
- * All quit paths MUST go through this instead of calling ExitToShell()
- * directly, so the shutdown sequence in main() runs (Net_Shutdown,
- * Renderer_Shutdown port redirection, DisposeWindow, clog_shutdown).
+ * The way to quit: ExitToShell() lets go of the Mac too (Leave), but keeps
+ * neither the choices nor the last lines of the log.
  * Source: Macintosh Game Programming Techniques (1996) Ch. 4 — global
  * quit flag pattern: while (!bQuitting) ... then CleanupDesertTrek().
  */
@@ -591,11 +591,61 @@ void App_WriteChoices(const unsigned char *bytes, int len)
     FlushVol(NULL, 0);
 }
 
+/* ---- Leaving ---- */
+
+/* What must not outlive the program, each safe to call twice. */
+static void LetGo(void)
+{
+    /* The network first: no MacTCP or Open Transport completion may come for
+     * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
+     * the connections, so two machines quitting together cannot wait on each
+     * other. */
+    Net_Shutdown();
+    /* On a Mac SE the sound driver's interrupt reads our samples, with our
+     * code (sound_mac.c): the Finder loaded over them bombs. */
+    Sound_Shutdown();
+    /* turns QuickDraw to the window before the GWorlds go: Sex, Lies & Video
+     * Games (1996) p.104 */
+    Renderer_Shutdown();
+    if (gGame.window != NULL) DisposeWindow(gGame.window);
+    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
+    gGame.window = gBackdrop = NULL;
+    Fullscreen_Leave();
+}
+
+#define EXIT_TO_SHELL 0xA9F4
+
+static UniversalProcPtr gRealExit;
+
+/*
+ * ExitToShell is patched because everything ends there: Quit, a library that
+ * gives up, "Force Quit" and the button of a debugger. The patch lies in our
+ * memory too, so it goes first. After a bomb a Mac starts anew.
+ */
+static pascal void Leave(void)
+{
+    (void)SetCurrentA5();
+    NSetTrapAddress(gRealExit, EXIT_TO_SHELL, ToolTrap);
+    LetGo();
+    ExitToShell();
+}
+
+static void CatchExit(void)
+{
+    UniversalProcPtr ours = (UniversalProcPtr)NewRoutineDescriptor(
+        (ProcPtr)Leave, kPascalStackBased, GetCurrentArchitecture());
+
+    if (ours == NULL) return;
+    gRealExit = NGetTrapAddress(EXIT_TO_SHELL, ToolTrap);
+    NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
+}
+
 /* ---- Entry Point ---- */
 int main(void)
 {
     InitToolbox();
     DetectMachine();
+    CatchExit();
 
 #ifndef CLOG_STRIP
     clog_set_file("FuseBots Log");
@@ -659,32 +709,8 @@ int main(void)
     MainLoop();
 
     CLOG_INFO("Shutting down");
-
-    /* Shut down networking first: clears the clog UDP sink and tears
-     * down MacTCP/OT streams before we free GWorlds and the window.
-     * Prevents async MacTCP completions from referencing freed buffers
-     * after ExitToShell reclaims the app heap.
-     *
-     * No goodbye is sent to the peers first: PT_Shutdown drops the
-     * connections abortively, so two machines quitting together cannot
-     * wait on each other. */
     Screens_KeepChoices();
-    Net_Shutdown();
-
-    Sound_Shutdown();
-
-    /* Renderer_Shutdown redirects QuickDraw to the window before
-     * disposing GWorlds — required per Sex, Lies & Video Games (1996)
-     * p.104 to avoid leaving stale Font Manager references in the
-     * System heap (Bus Error in Finder's StdText after exit). */
-    Renderer_Shutdown();
-
-    if (gGame.window) {
-        DisposeWindow(gGame.window);
-        gGame.window = NULL;
-    }
-    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
-    Fullscreen_Leave();
+    LetGo();
 
 #ifndef CLOG_STRIP
     clog_shutdown();
