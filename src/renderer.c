@@ -197,8 +197,7 @@ static void EnterBuffer(PortSave *save, int background)
     SaveCurrentPort(save);
     if (gGame.isMacSE) {
         SetPort(background ? &gBgPort : &gWorkPort);
-    } else
-    {
+    } else {
         SetGWorld(background ? gBgWorld : gWorkWorld, NULL);
     }
     NormalColours();
@@ -1445,8 +1444,7 @@ static int LoadBig(void)
     SaveCurrentPort(&save);
     if (gGame.isMacSE) {
         LoadSheetMono(SHEET_BIG);
-    } else
-    {
+    } else {
         LoadSheetColour(SHEET_BIG);
     }
     RestorePort(&save);
@@ -2686,8 +2684,7 @@ void Renderer_BeginScreenDraw(void)
     /* leave the work port current: screens draw with plain QuickDraw */
     if (gGame.isMacSE) {
         SetPort(&gWorkPort);
-    } else
-    {
+    } else {
         SetGWorld(gWorkWorld, NULL);
     }
     NormalColours();
@@ -2755,8 +2752,7 @@ int Renderer_BeginScreenPatch(const UiRect *rects, short count)
     ClipWork(gPatchRgn);
     if (gGame.isMacSE) {
         SetPort(&gWorkPort);
-    } else
-    {
+    } else {
         SetGWorld(gWorkWorld, NULL);
     }
     NormalColours();
@@ -2775,8 +2771,7 @@ static void EndScreenPatch(WindowPtr window)
     /* off the offscreen's device before anything touches the window */
     if (gGame.isMacSE) {
         SetPort(window);
-    } else
-    {
+    } else {
         SetGWorld((CGrafPtr)window, GetMainDevice());
     }
     if (PresentBegin(&p, window)) {
@@ -2811,8 +2806,7 @@ void Renderer_EndScreenDraw(void)
         base = gWorkBits.baseAddr;
         rowBytes = gWorkBits.rowBytes;
         SetPort(window);
-    } else
-    {
+    } else {
         PixMapHandle pm = GetGWorldPixMap(gWorkWorld);
         base = (const char *)GetPixBaseAddr(pm);
         rowBytes = (**pm).rowBytes & 0x3FFF;
@@ -2980,8 +2974,7 @@ void Renderer_Init(void *window)
     freeBefore = FreeMem();
     if (gGame.isMacSE) {
         InitMono();
-    } else
-    {
+    } else {
         InitColour();
     }
     RequireSheets();
@@ -3052,8 +3045,7 @@ void Renderer_Shutdown(void)
     if (gGame.window) {
         if (gGame.isMacSE) {
             SetPort(gGame.window);
-        } else
-        {
+        } else {
             SetGWorld((CGrafPtr)gGame.window, GetMainDevice());
         }
     }

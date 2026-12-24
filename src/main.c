@@ -180,7 +180,6 @@ static void PaintBackdrop(void)
     SetPort(save);
 }
 
-
 /* Full screen, so no title bar. */
 #define kWindowProc plainDBox
 
@@ -221,8 +220,7 @@ static void CreateGameWindow(void)
         gGame.window = NewWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             plainDBox, (WindowPtr)-1L, FALSE, 0L);
-    } else
-    {
+    } else {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             kWindowProc, (WindowPtr)-1L, FALSE, 0L);
@@ -358,8 +356,7 @@ static void HandleEvent(EventRecord *event)
         BeginUpdate(whichWindow);
         if (whichWindow == gBackdrop) {
             PaintBackdrop();
-        } else
-        {
+        } else {
             Renderer_BlitToWindow();    /* the whole window */
         }
         EndUpdate(whichWindow);
@@ -560,7 +557,6 @@ int main(void)
 #endif
 
     CLOG_INFO("FuseBots starting");
-
 
     /* Load tilemap early so dimensions are known for window/buffer sizing */
     TileMap_Init();
