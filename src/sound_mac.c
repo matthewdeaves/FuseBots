@@ -166,6 +166,10 @@ static Ptr LowMem(long address)
  * runs. So the first FILL_LEAD words belong to the next tick and may only be
  * written once it has passed them. The driver leads by 32, for which it is
  * slow enough; a copy has to wait, and a shorter lead means a shorter wait.
+ * Counted on an emulated SE at 7.83 MHz: the interrupt is 1,190 cycles old at
+ * the first word, the copy takes 3,560 and the wait of 5/16 ms 2,450, so that
+ * the lead is written 7,250 cycles in. It has been played after 6,340. A real
+ * SE's memory is slower, which only makes all of this later.
  * The two leads never meet: the driver's tick is the record's last, silence.
  */
 #define FILL_LEAD       18      /* words: 16 and 2; the rest is 22 * 16 */
@@ -247,7 +251,7 @@ static void FindDriverFill(void)
     if (task < rom || task >= rom + 0x40000L || ((long)task & 1) != 0
         || memcmp(task, kDriverFill, sizeof(kDriverFill)) != 0) return;
     gDriverFill = task;
-    gFillWait = (short)((long)TIME_DBRA * 7 / 16);  /* see FILL_LEAD */
+    gFillWait = (short)((long)TIME_DBRA * 5 / 16);  /* see FILL_LEAD */
 }
 
 /* After every Write: the driver sets its own task for each request. A tick in
