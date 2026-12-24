@@ -224,7 +224,6 @@ static void DrawBanner(int banner, short lift)
                       kText[banner], UI_BIG, UI_CENTRE, UI_ACCENT);
 }
 
-/* Take the theme and map as they are now; restore what needs restoring. */
 /* Lists the cells with a power-up or a crumbling block. A block starts to
  * crumble as its tile turns to floor, so no cell joins without a change that
  * SyncField sees. */
@@ -266,6 +265,7 @@ static void ThinFloor(void)
     memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
 }
 
+/* Take the theme and map as they are now; restore what needs restoring. */
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);

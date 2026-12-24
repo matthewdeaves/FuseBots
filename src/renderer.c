@@ -1051,10 +1051,6 @@ static void LoadSheetColour(short which)
 
 /* ==== Cells ==== */
 
-/*
- * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
- * boundW x boundH. The buffer's port must be current on the colour tier.
- */
 /* where DrawCell() draws, and what it clips to */
 #define INTO_FIELD      0   /* sprite over the field, in the work buffer */
 #define INTO_WINDOW     1   /* sprite anywhere in the window */
@@ -1203,6 +1199,10 @@ static void DrawCellColour(const CellPick *p, short x, short y)
     }
 }
 
+/*
+ * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
+ * boundW x boundH. The buffer's port must be current on the colour tier.
+ */
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
@@ -2589,7 +2589,6 @@ void Renderer_BeginScreenDraw(void)
     FillBox(0, 0, gGame.winWidth, gGame.winHeight);
 }
 
-/* Show only the horizontal bands that changed since the last screen. */
 /* Grow each rect until no sprite on the screen is half in it. */
 static void TakeInSprites(void)
 {
@@ -2690,6 +2689,7 @@ static void EndScreenPatch(WindowPtr window)
     gBandsValid = FALSE;        /* the sums are of the screen before */
 }
 
+/* Show only the horizontal bands that changed since the last screen. */
 void Renderer_EndScreenDraw(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
