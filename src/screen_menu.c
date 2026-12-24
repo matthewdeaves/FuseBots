@@ -23,6 +23,7 @@ static short gIrisShown;
  * picture; the 1280 wide one is the latter doubled. */
 #define FUSES       5
 #define SPARK_TICKS 8               /* one frame of a twinkle */
+#define SPARK_TICKS_SE 16           /* some 57 ms of work each there */
 #define SPARK_CYCLE 10              /* the frames, then a rest */
 static const short kFuseSE[FUSES][2] = {
     {43, 204}, {135, 204}, {419, 203}, {497, 207}, {484, 50}
@@ -83,9 +84,11 @@ static void DrawSparks(void)
 
 void Menu_Update(void)
 {
+    short step = gGame.isMacSE ? SPARK_TICKS_SE : SPARK_TICKS;
+
     gSparkTicks = (short)(gSparkTicks + gGame.deltaTicks);
-    while (gSparkTicks >= SPARK_TICKS) {
-        gSparkTicks = (short)(gSparkTicks - SPARK_TICKS);
+    while (gSparkTicks >= step) {
+        gSparkTicks = (short)(gSparkTicks - step);
         gSpark = (short)((gSpark + 1) % SPARK_CYCLE);
     }
     if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(ROWS - 1);
