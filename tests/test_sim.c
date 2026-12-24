@@ -2057,7 +2057,7 @@ static void TestPlaces(void)
             Round_Setup();
             seen[people - 3] |= 1 << ((a->x > MAP_COLS * UNIT / 2) +
                                       2 * (a->y > MAP_ROWS * UNIT / 2));
-            CHECK(a->x != b->x && a->y != b->y, "the first two stay apart");
+            CHECK(a->x != b->x || a->y != b->y, "each a corner of their own");
         }
         nq = 0;
     }

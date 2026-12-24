@@ -981,17 +981,22 @@ int Round_Closing(short *col, short *row)
 
 /* ---- Round ---- */
 
-/* Three leave a corner empty, and the one across from nobody wins more: their
- * places are drawn each round, the same on every machine.  Flipping a bit of
- * the place keeps two who were diagonal diagonal. */
+/* Three leave a corner empty, and who sits where beside it matters: all
+ * the places are drawn each round, the same on every machine. */
 int Round_Place(int slot)
 {
-    unsigned long h = ((gC->seed ^ (gC->round * 2246822519UL)) *
-                       2654435761UL) & 0xFFFFFFFFUL;
-    int i, n = 0;
+    unsigned long h = (((gC->seed ^ (gC->round * 2246822519UL)) *
+                        2654435761UL) & 0xFFFFFFFFUL) >> 16;
+    int left[MAX_PLAYERS] = { 0, 1, 2, 3 };
+    int i, j, k, n = 0;
 
     for (i = 0; i < MAX_PLAYERS; i++) n += gC->a[i].kind != KIND_NONE;
-    return n == 3 ? slot ^ (int)(h >> 30) : slot;
+    if (n != 3) return slot;
+    for (i = 0; ; i++, h /= (unsigned long)(MAX_PLAYERS + 1 - i)) {
+        k = (int)(h % (unsigned long)(MAX_PLAYERS - i));
+        if (i == slot) return left[k];
+        for (j = k; j < MAX_PLAYERS - 1; j++) left[j] = left[j + 1];
+    }
 }
 
 void Round_Setup(void)
