@@ -29,6 +29,7 @@ typedef struct {
     short row;
     unsigned char leader;
     unsigned char mapId, bestOf, bots, level, ready, colour, nlocal, volume;
+    unsigned char teams;        /* two against two */
     unsigned char given;        /* the robot the seat really is */
     const char *status;
     char note[LINE_LEN];        /* who else is about but not seated */
@@ -59,7 +60,8 @@ void Lobby_Redraw(void)
 }
 
 /* The bot count to choose after the one seated: never fewer than a match
- * needs or more than there are seats, so the row agrees with the podiums. */
+ * needs or more than there are seats, so the row agrees with the podiums.
+ * -1: past them all, two against two. */
 static int NextBots(int step)
 {
     Seat s[MAX_PLAYERS];
@@ -75,9 +77,25 @@ static int NextBots(int step)
     least = humans < 2 ? 2 - humans : 0;
     most = MAX_PLAYERS - humans;
     if (most > 3) most = 3;             /* all that START can carry */
-    if (most <= least) return gC->bots; /* no choice to make */
+    if (gC->teams) return step > 0 || most < least ? least : most;
+    if (most <= least) return -1;       /* no count to choose */
     bots += step;
-    return bots > most ? least : bots < least ? most : bots;
+    return bots > most || bots < least ? -1 : bots;
+}
+
+/* The next of the Bots row.  Two against two asks for all the bots there
+ * can be: START fills the seats, and so does the lobby's picture of them. */
+static void ChangeBots(int step)
+{
+    int bots = NextBots(step);
+
+    if (bots < 0) {
+        gC->teams = 1;
+        gC->bots = 3;
+    } else {
+        gC->teams = 0;
+        gC->bots = (unsigned char)bots;
+    }
 }
 
 /* The match settings, which the leading computer makes for everyone. */
@@ -88,8 +106,6 @@ static int LeadersRow(int row)
 
 static void Change(int step)
 {
-    int bots;
-
     if (LeadersRow(gRow) && !Session_Leader()) return;
     switch (gRow) {
     case ROW_VOLUME:        /* this computer's own: nobody else is told */
@@ -110,9 +126,7 @@ static void Change(int step)
         gC->bestOf = (unsigned char)((gC->bestOf / 2 + 3 + step) % 3 * 2 + 1);
         break;
     case ROW_BOTS:
-        bots = NextBots(step);
-        if (bots == gC->bots) return;
-        gC->bots = (unsigned char)bots;
+        ChangeBots(step);
         break;
     case ROW_LEVEL:
         gC->botLevel = (unsigned char)((gC->botLevel + 3 + step) % 3);
@@ -314,6 +328,15 @@ static void Explain(View *v)
     const Peer *lead = Session_LeaderPeer();
 
     if (v->note[0]) return;
+    if (v->teams) {             /* the seats pair off, left and right */
+        if (v->seatUsed[0] && v->seatUsed[1] && v->seatUsed[2] &&
+            v->seatUsed[3])
+            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s", v->seatName[0],
+                    v->seatName[1], v->seatName[2], v->seatName[3]);
+        else
+            strcpy(v->note, "Two against two: the left pair, the right pair");
+        return;
+    }
     if (v->given != v->colour)  /* someone else sat there first */
         sprintf(v->note, "%s is taken: you play %s",
                 Screens_RobotName(v->colour), Screens_RobotName(v->given));
@@ -333,6 +356,7 @@ static void Rules(View *v)
     v->bestOf = lead ? lead->bestOf : gC->bestOf;
     v->bots = lead ? lead->bots : gC->bots;
     v->level = lead ? lead->botLevel : gC->botLevel;
+    v->teams = lead ? lead->teams : gC->teams;
 }
 
 static void Gather(View *v)
@@ -368,7 +392,10 @@ static void Value(const View *v, int row, char *out)
         if (v->volume > SND_VOLUME_MAX) strcpy(out, "Off");
         else sprintf(out, "%d%%", v->volume * 100 / SND_VOLUME_MAX);
         break;
-    case ROW_BOTS:    sprintf(out, "%d", v->bots); break;
+    case ROW_BOTS:
+        if (v->teams) strcpy(out, "2 v 2");
+        else sprintf(out, "%d", v->bots);
+        break;
     case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
     default:          /* First to: the wins it takes */
         sprintf(out, "%d", v->bestOf / 2 + 1);

@@ -17,12 +17,14 @@
  *                   shields: as game, all four shielded, pierce
  *                   held; player 4's shield breaks at frame 4 (it is blinking
  *                   after) and player 1's at frame 20 (breaking);
+ *                   rim: as game, two of them out and on the rim;
  *                   burn: as game, pickups opened at frame 2 and burnt at
  *                   frame 10;
  *                   stage: a set gameplay frame using every sprite and the
  *                   panel; ui: text, icons and pictures
  *   BT_PEERS        0..3 pretend machines in the lobby and the match
  *   BT_LOCAL        2 for two players at this machine
+ *   BT_TEAMS        1 for two against two
  *   BT_THEME        0..2, for stage
  *   BT_TILE         32 or 24: the window and layout of the classic builds
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
@@ -38,6 +40,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "core.h"
+#include "spark.h"
 #include "sdl_backend.h"
 #include <stdlib.h>
 #include <string.h>
@@ -224,6 +227,7 @@ static void SetUp(const char *screen)
 {
     gC->nlocal = (unsigned char)(Number("BT_LOCAL", 1) == 2 ? 2 : 1);
     Session_EnterLobby();
+    gC->teams = (unsigned char)(Number("BT_TEAMS", 0) == 1);
     Screens_TransitionTo(SCREEN_LOBBY);
     if (strcmp(screen, "lobby") == 0) {
         if (Number("BT_PEERS", 0) == 0) gC->bots = (unsigned char)
@@ -250,7 +254,19 @@ static void Stage(const char *screen, int frame, int frames)
     if (strcmp(screen, "end") == 0) {
         if (frame < frames) return;
         Session_EndRound(0);
+    } else if (strcmp(screen, "rim") == 0) {
+        if (frame < 2) return;
+        Round_Kill(2);
+        Round_Kill(3);
+        Spark_Begin(2);
+        Spark_Begin(3);
+        gC->shove[2].cell = 5 * MAP_COLS + 3;
+        gC->shove[2].mark = SCORE_TICKS;
     } else if (Is(screen, " score match draw ")) {
+        /* how the others went, for the card's lines */
+        gC->by[1] = gC->chain[1] = 0;
+        gC->by[2] = gC->chain[2] = CAUGHT_WALL;
+        gC->by[3] = gC->chain[3] = 3;
         Session_EndRound(strcmp(screen, "draw") == 0 ? WINNER_DRAW : 0);
         gC->phaseStart = gC->now - (strcmp(screen, "match") == 0
                                         ? SCORE_TICKS : ROUND_SETTLE_TICKS);

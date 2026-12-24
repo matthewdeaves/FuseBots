@@ -1297,6 +1297,28 @@ static void PaintScorch(int x, int y, int ts)
     }
 }
 
+/* One who is out: a burst with its owner's rivets. */
+static void PaintSpark(int x, int y, int ts, short colour)
+{
+    SDL_Color gold = { 255, 200, 60, 255 };
+    SDL_Color white = { 255, 255, 255, 255 };
+
+    Disc(x + ts / 2, y + ts * 3 / 8, ts * 5 / 16, &gold);
+    Disc(x + ts / 2, y + ts * 3 / 8, ts / 8, &white);
+    PaintRivets(x, y, ts, colour);
+}
+
+/* A crate is about to stand here: its outline. */
+static void PaintComing(int x, int y, int ts)
+{
+    int a = ts / 8, w = ts / 12, d = ts - a * 2;
+
+    Fill(x + a, y + a, d, w, 255, 255, 255, 255);
+    Fill(x + a, y + a + d - w, d, w, 255, 255, 255, 255);
+    Fill(x + a, y + a, w, d, 255, 255, 255, 255);
+    Fill(x + a + d - w, y + a, w, d, 255, 255, 255, 255);
+}
+
 void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
 {
     int ts = gGame.tileSize;
@@ -1304,6 +1326,10 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     if (gSDL == NULL || look < 0 || look >= ART_MARK_COLS) return;
     if (look == ART_MARK_SCORCH) {
         PaintScorch(pixelX, pixelY, ts);
+    } else if (look == ART_MARK_SPARK) {
+        PaintSpark(pixelX, pixelY, ts, (short)(colour & 3));
+    } else if (look == ART_MARK_COMING) {
+        PaintComing(pixelX, pixelY, ts);
     } else if (look == ART_MARK_PUFF) {
         SDL_Color white = { 235, 235, 240, 255 };
 

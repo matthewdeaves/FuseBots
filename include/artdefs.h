@@ -112,7 +112,9 @@
 #define ART_MARK_SIZES      3       /* reach 1 and 2, 3 and 4, 5 and more */
 #define ART_MARK_SCORCH     (ART_MARK_SIZES * 2)    /* after the piercing 3 */
 #define ART_MARK_PUFF       (ART_MARK_SCORCH + 1)
-#define ART_MARK_COLS       (ART_MARK_PUFF + 1)
+#define ART_MARK_SPARK      (ART_MARK_PUFF + 1)     /* one who is out */
+#define ART_MARK_COMING     (ART_MARK_PUFF + 2)     /* a crate is about to */
+#define ART_MARK_COLS       (ART_MARK_COMING + 1)
 
 /* fx: columns are frames, cells T x T, masked. Played once,
  * for show only: an effect never looks like flame and never hides a bomb. */

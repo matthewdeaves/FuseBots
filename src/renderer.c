@@ -630,6 +630,27 @@ static void ShapePuff(short x, short y, short u, int maskPass)
     }
 }
 
+/* Who is out, on the rim: a burst over its owner's rivets. */
+static void ShapeSpark(short colour, short x, short y, short u, int maskPass)
+{
+    static const signed char kRay[] = {
+        7, 1, 7, 9,   3, 5, 11, 5,   4, 2, 10, 8,   10, 2, 4, 8
+    };
+
+    Strokes(kRay, 4, x, y, u, maskPass);
+    ShapeRivets(colour, x, y, u, maskPass);
+}
+
+/* A crate is about to stand here: its outline. */
+static void ShapeComing(short x, short y, short u, int maskPass)
+{
+    static const signed char kBox[] = {
+        2, 2, 12, 2,   12, 2, 12, 12,   12, 12, 2, 12,   2, 12, 2, 2
+    };
+
+    Strokes(kBox, 4, x, y, u, maskPass);
+}
+
 static void ShapeMark(short col, short colour, short x, short y, short u,
                       int maskPass)
 {
@@ -637,6 +658,10 @@ static void ShapeMark(short col, short colour, short x, short y, short u,
         ShapeScorch(x, y, u, maskPass);
     } else if (col == ART_MARK_PUFF) {
         ShapePuff(x, y, u, maskPass);
+    } else if (col == ART_MARK_SPARK) {
+        ShapeSpark(colour, x, y, u, maskPass);
+    } else if (col == ART_MARK_COMING) {
+        ShapeComing(x, y, u, maskPass);
     } else {
         if (col >= ART_MARK_SIZES) ShapeSpikes(x, y, u, maskPass);
         ShapeBands((short)(col % ART_MARK_SIZES), x, y, u, maskPass);

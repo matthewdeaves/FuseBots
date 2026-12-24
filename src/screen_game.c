@@ -8,6 +8,7 @@
 #include "screens.h"
 #include "ui.h"
 #include "core.h"
+#include "spark.h"
 #include "tilemap.h"
 #include "renderer.h"
 #include "artdefs.h"
@@ -299,7 +300,7 @@ static int OutHere(void)
 
 static void NoteText(HudState *h, int state, int who)
 {
-    strcpy(h->note, state == NOTE_OUT ? "Out.  Esc: leave" :
+    strcpy(h->note, state == NOTE_OUT ? "Bomb: push crate" :
                     state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",
@@ -536,12 +537,47 @@ static void DrawScorches(void)
     }
 }
 
+/* Where the crates of those who are out are about to stand. */
+static void DrawComing(void)
+{
+    short ts = gGame.tileSize, i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Shove *v = &gC->shove[i];
+
+        if (v->mark > 0)
+            Renderer_DrawMarks((short)(v->cell % MAP_COLS * ts),
+                               (short)(v->cell / MAP_COLS * ts),
+                               ART_MARK_COMING, 0);
+    }
+}
+
+/* Those who are out, on the rim, between the tile they leave and the next. */
+static void DrawRim(void)
+{
+    short ts = gGame.tileSize, i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        short c, r, nc, nr, part, at;
+
+        if (!Spark_On(i)) continue;
+        at = gC->spark[i].at;
+        part = (short)((short)((at % UNIT) * ts) / UNIT);
+        at = (short)(at / UNIT);
+        Spark_RimCell(at, &c, &r);
+        Spark_RimCell((at + 1) % RIM_CELLS, &nc, &nr);
+        Renderer_DrawMarks((short)(c * ts + (nc - c) * part),
+                           (short)(r * ts + (nr - r) * part),
+                           ART_MARK_SPARK, gC->a[i].colour);
+    }
+}
+
 /* What is set into the floor: power-ups, crumbling blocks and the mark of
  * the next wall. */
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
-    short n, col, row;
+    short n;
 
     for (n = gFloorCount; n > 0; n--, f++) {
         if (f->power != PW_NONE)
@@ -551,8 +587,12 @@ static void DrawFloor(void)
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
-    if (Round_Closing(&col, &row))
-        Renderer_DrawFalling(col, row);
+    for (n = 0; n < CLOSE_AHEAD; n++) {     /* the walls to come */
+        short wc, wr;
+
+        if (Round_ClosingAt(n, &wc, &wr)) Renderer_DrawFalling(wc, wr);
+    }
+    DrawComing();
     DrawScorches();
 }
 
@@ -705,6 +745,7 @@ static void DrawField(void)
     DrawPlayers();
     DrawEffects(FALSE);
     DrawPuff();
+    DrawRim();
     Renderer_EndSpriteDraw();
     DrawBanner(banner, lift);
     DrawTags();
@@ -742,6 +783,12 @@ static short TheOneLeft(void)
     return one;
 }
 
+/* The winner, or on the winner's side. */
+static int Won(int i, short winner)
+{
+    return winner < MAX_PLAYERS && Round_Team(i) == Round_Team(winner);
+}
+
 /* How many play, and who the card calls the winner: of the round, or, once
  * the match is over, whoever alone has the most. */
 static short CardWinner(int over, short *players)
@@ -756,7 +803,8 @@ static short CardWinner(int over, short *players)
             best = gC->scores[i];
             leaders = 1;
             if (over) winner = i;
-        } else if (gC->scores[i] == best) {
+        } else if (gC->scores[i] == best &&
+                   !(gC->mTeams && over && Won(i, winner))) {
             leaders++;
         }
     }
@@ -783,7 +831,7 @@ static void CardNow(Card *now)
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
         now->left[i] = (short)Session_SlotLeft(i);
-        now->pose[i] = (short)(winner == i
+        now->pose[i] = (short)(Won(i, winner)
             ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
     }
     now->trophy = over ? (short)Anim_TrophyLift() : 0;
@@ -876,7 +924,14 @@ static void CardTitle(int over, short winner)
 {
     char text[UI_WORDS_MAX], name[24];
 
-    if (winner < MAX_PLAYERS) {
+    if (winner < MAX_PLAYERS && gC->mTeams) {
+        char mate[24];
+
+        Shout((short)(winner & ~1), name);
+        Shout((short)(winner | 1), mate);
+        sprintf(text, "%s AND %s WIN THE %s", name, mate,
+                over ? "MATCH!" : "ROUND");
+    } else if (winner < MAX_PLAYERS) {
         Shout(winner, name);
         sprintf(text, "%s WINS THE %s", name, over ? "MATCH!" : "ROUND");
     } else {
@@ -1003,17 +1058,45 @@ static const char *CardWho(int i, int left)
     return "Another player";
 }
 
+/* Who or what put them out, or NULL. */
+static const char *CaughtBy(int i)
+{
+    static char text[UI_WORDS_MAX];
+    int by = gC->tally.by[i], chain = gC->tally.chain[i];
+
+    if (by == CAUGHT_WALL) return "The wall";
+    if (by >= MAX_PLAYERS) return NULL;
+    if (chain < MAX_PLAYERS && chain != by) {
+        sprintf(text, "%s's chain", Screens_RobotName(gC->a[chain].colour));
+    } else if (by == i) {
+        return "Own bomb";
+    } else {
+        sprintf(text, "Caught by %s", Screens_RobotName(gC->a[by].colour));
+    }
+    return text;
+}
+
 /* The crate a player stands on, the winner's higher, and on its front their
  * name, wins and counts.  `top` is the crate's, in the table's pixels. */
 static void CardPlate(int i, short mid, short top, int won, const Card *now)
 {
     int why = won ? gC->tally.why : WHY_NONE;
     int over = now->over;
+    const char *who = CardWho(i, now->left[i]);
+    const char *caught = over || now->left[i] ? NULL : CaughtBy(i);
+    char name[UI_WORDS_MAX];
+    const Actor *a = &gC->a[i];
+
+    /* how they went takes the line of who plays: that goes by the name */
+    strcpy(name, Screens_RobotName(a->colour));
+    if (caught) {
+        if (HereAs(a)) strcat(name, HereAs(a) == 2 ? " (you 2)" : " (you)");
+        who = caught;
+    }
 
     Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
-    Ui_Words(UI_CARD_NAME, mid, top, Screens_RobotName(gC->a[i].colour),
-             UI_INK);
-    Ui_Words(UI_CARD_WHO, mid, top, CardWho(i, now->left[i]), UI_INK);
+    Ui_Words(UI_CARD_NAME, mid, top, name, UI_INK);
+    Ui_Words(UI_CARD_WHO, mid, top, who, UI_INK);
     CardCups(i, mid, top, now);
     CardCount(&kOut, mid, top,
               over ? gC->tally.matchKnocks[i] : gC->tally.knocks[i],
@@ -1067,7 +1150,7 @@ static void CardTable(short winner, const Card *now)
         }
     CardTitle(now->over, winner);
     for (k = 0; k < n; k++)
-        CardPlayer(slot[k], CardMiddle(k, n), winner == slot[k], now);
+        CardPlayer(slot[k], CardMiddle(k, n), Won(slot[k], winner), now);
 }
 
 /* What keeps this computer from going on, or NULL. */
