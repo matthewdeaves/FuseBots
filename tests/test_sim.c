@@ -116,6 +116,17 @@ static Packet *Push(void)
 static int counting;
 static long nMsg[MAXM][MAXM][MSG_LAST + 1], nByte[MAXM][MAXM];
 
+/* A machine of another protocol version, or -1. It and the others see each
+ * other's version one lower, in the two messages that carry it. */
+static int otherVersion = -1;
+
+static void Version(Packet *p)
+{
+    if ((p->src == otherVersion) != (p->dst == otherVersion) &&
+        (p->type == MSG_LOBBY || p->type == MSG_START))
+        p->data[0] = (unsigned char)(p->data[0] - 1);
+}
+
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 {
     int d, fast = type == MSG_LOBBY || type == MSG_POS;
@@ -145,6 +156,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
         p->type = type;
         p->len = len;
         memcpy(p->data, data, (size_t)len);
+        Version(p);
     }
 }
 
@@ -1653,6 +1665,73 @@ static void TestRelayFailover(void)
     nq = 0;
 }
 
+/* Three machines in the lobby, all ready, the last of another version. */
+static void MixedLobby(void)
+{
+    int i, j;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    otherVersion = 2;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "v", i, 99UL);  /* the odd one is the fastest */
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) Connect(i, j);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->bots = 0;
+        gC->ready = 1;
+        Session_Changed();
+    }
+}
+
+/* It is kept out of the match, which starts without it, and plays a bot. Every
+ * lobby says why. */
+static void TestOtherVersion(void)
+{
+    int i, s;
+
+    MixedLobby();
+    Frames(t_now + 100, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK(Session_OtherVersion(), "the lobby knows of the other version");
+    }
+    while ((cores[0].phase != PHASE_PLAY || cores[1].phase != PHASE_PLAY) &&
+           t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[0].phase, PHASE_PLAY, "the match starts without it");
+    CHECK_EQ(cores[1].phase, PHASE_PLAY, "for both of the same version");
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        CHECK(cores[0].a[s].kind == KIND_NONE || cores[0].a[s].ip != Ip(2),
+              "it has no seat");
+        CHECK_EQ(cores[0].a[s].kind, cores[1].a[s].kind, "seats agree");
+        CHECK(cores[2].a[s].kind != KIND_HUMAN || cores[2].a[s].ip == Ip(2),
+              "nor have they one in its own match");
+    }
+    CHECK_EQ(SlotOf(0) >= 0 && SlotOf(1) >= 0, 1, "both have a seat");
+    Crash(2);
+    Frames(t_now + 200, 0);
+    Use(0);
+    CHECK(!Session_OtherVersion(), "and is forgotten once it has gone");
+    CHECK_EQ(gC->phase, PHASE_PLAY, "which disturbs nobody");
+    otherVersion = -1;
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1691,6 +1770,7 @@ int main(void)
     TestNoBotsWhileWaiting();
     TestSlowMachine();
     TestCutOff();
+    TestOtherVersion();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
