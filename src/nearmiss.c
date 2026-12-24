@@ -12,18 +12,14 @@
 /* A ring of the places of all the players at once: `head` is the newest. */
 static struct {
     unsigned short at[KEPT];                    /* when it was */
-    unsigned char  col[KEPT][MAX_PLAYERS], row[KEPT][MAX_PLAYERS];
+    short          x[KEPT][MAX_PLAYERS], y[KEPT][MAX_PLAYERS];
     unsigned short fire[MAP_ROWS];              /* as at the last blast */
     unsigned short now, bombs;                  /* ticks; Core's bombSeq */
     short          head, since, rest;
 } n;
 
 /* A player stands on the tile nearest to it. */
-static void Stands(const Actor *a, unsigned char *col, unsigned char *row)
-{
-    *col = (unsigned char)((a->x + UNIT / 2) / UNIT);
-    *row = (unsigned char)((a->y + UNIT / 2) / UNIT);
-}
+#define TILE_AT(x) (((x) + UNIT / 2) / UNIT)
 
 void Near_Reset(void)
 {
@@ -59,7 +55,8 @@ static int NewFire(const Core *c, unsigned short *fresh)
 
 static void Remember(const Core *c, short dt)
 {
-    int i;
+    const Actor *a = c->a;
+    short *x, *y, i;
 
     n.now = (unsigned short)(n.now + dt);
     n.since = (short)(n.since + dt);
@@ -67,8 +64,12 @@ static void Remember(const Core *c, short dt)
     n.since = 0;
     n.head = (short)(n.head + 1 < KEPT ? n.head + 1 : 0);
     n.at[n.head] = n.now;
-    for (i = 0; i < MAX_PLAYERS; i++)
-        Stands(&c->a[i], &n.col[n.head][i], &n.row[n.head][i]);
+    x = n.x[n.head];
+    y = n.y[n.head];
+    for (i = MAX_PLAYERS; i > 0; i--, a++) {
+        *x++ = a->x;            /* which tile that is, only when asked */
+        *y++ = a->y;
+    }
 }
 
 /* Is there a bit of `mask` within `by` tiles of (col, row)? */
@@ -87,15 +88,16 @@ static int Within(const unsigned short *mask, int col, int row, int by)
 static int GotAway(const Core *c, int slot, const unsigned short *fresh)
 {
     const Actor *a = &c->a[slot];
-    unsigned char col, row;
-    int k;
+    int col, row, k;
 
     if (a->kind == KIND_NONE || !a->alive || a->safeT > 0) return 0;
-    Stands(a, &col, &row);
+    col = TILE_AT(a->x);
+    row = TILE_AT(a->y);
     if (Within(n.fire, col, row, 0) || !Within(fresh, col, row, 1)) return 0;
     for (k = 0; k < KEPT; k++)
         if ((unsigned short)(n.now - n.at[k]) <= NEAR_AGO &&
-            Within(fresh, n.col[k][slot], n.row[k][slot], 0)) return 1;
+            Within(fresh, TILE_AT(n.x[k][slot]), TILE_AT(n.y[k][slot]),
+                   0)) return 1;
     return 0;
 }
 
