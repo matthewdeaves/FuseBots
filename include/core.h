@@ -52,6 +52,11 @@
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
 #define RUSH_TICKS          10      /* between walls with no player left */
+/* with a person out: the most left before sudden death, the same with two
+ * out, and between walls */
+#define OUT_FIRST_TICKS     1200
+#define OUT_MORE_TICKS      600
+#define OUT_CLOSE_TICKS     15
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
 #define POS_SEND_TICKS      12

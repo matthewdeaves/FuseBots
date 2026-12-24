@@ -1907,6 +1907,68 @@ static void TestNoHumanLeft(void)
     nq = 0;
 }
 
+/* The clock as every machine has it, the furthest behind and ahead. */
+static void Elapsed(long *low, long *high)
+{
+    int i;
+
+    *low = *high = t_now - cores[0].playStart;
+    for (i = 1; i < nm; i++) {
+        long e = t_now - cores[i].playStart;
+
+        if (e < *low) *low = e;
+        if (e > *high) *high = e;
+    }
+}
+
+/* The next player of a kind goes out, on every machine. */
+static void PutOut(int kind)
+{
+    int i, s;
+
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        if (cores[0].a[s].kind == kind && cores[0].a[s].alive) break;
+    }
+    CHECK(s < MAX_PLAYERS, "one to put out");
+    for (i = 0; i < nm && s < MAX_PLAYERS; i++) cores[i].a[s].alive = 0;
+}
+
+/* A person out brings sudden death near for those still sitting, a second
+ * nearer still, and its walls come faster; a bot out changes nothing. */
+static void TestOutBringsDeath(void)
+{
+    long low, high;
+    int closed;
+
+    StartRound(2, 2);
+    period[1] = 2;
+    PutOut(KIND_BOT);
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    Elapsed(&low, &high);
+    CHECK(high < 4 * SYNC_TICKS + 600, "a bot is not waiting");
+    nq = 0;
+
+    StartRound(3, 1);             /* three people and a bot */
+    period[2] = 2;
+    PutOut(KIND_HUMAN);
+    Frames(t_now + 100, 0);
+    Elapsed(&low, &high);
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_FIRST_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS - OUT_MORE_TICKS,
+          "one out: sudden death is near, on every machine");
+    PutOut(KIND_HUMAN);
+    Frames(t_now + 100, 0);
+    Elapsed(&low, &high);
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_MORE_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS, "two out: nearer");
+    Frames(t_now + OUT_MORE_TICKS, 0);
+    closed = cores[0].closed;
+    CHECK(closed > 0, "and then the walls close");
+    Frames(t_now + 8 * OUT_CLOSE_TICKS, 0);
+    CHECK(cores[0].closed - closed >= 6, "faster than with everybody in");
+    nq = 0;
+}
+
 static void TestNewestKey(void)
 {
     KeyOrder o = { 0, 0 };
@@ -1944,6 +2006,7 @@ int main(void)
     TestSuddenDeath();
     TestNewestKey();
     TestNoHumanLeft();
+    TestOutBringsDeath();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

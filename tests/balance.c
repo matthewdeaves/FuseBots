@@ -7,6 +7,11 @@
  *   BALANCE_DT=n      ticks per frame (default 2, the SDL client; 5 is about
  *                     what an SE manages)
  *   BALANCE_IDLE=1    one player is a human who never touches a key
+ *   BALANCE_PEOPLE=1  every player counts as a person (the bot brain still
+ *                     plays them), so nothing hurries a round along
+ *
+ * The second table is about the first one out: how long it then sits until
+ * the round is over, and which seat wins.
  */
 #include "core.h"
 #include "tilemap.h"
@@ -25,10 +30,14 @@ typedef struct {
     long shields;                   /* shields spent saving a life */
     long n;
     short secs[LENGTHS];
+    short waits[LENGTHS];           /* seconds the first one out sat */
+    long wn, seat[MAX_PLAYERS];     /* rounds with one out; wins by seat */
 } Stats;
 
 static Stats *st;
-static int idle;
+static int idle, people;
+static long firstDeath;             /* 0 while everybody is in */
+static long started;                /* the clock may be moved: not this */
 static unsigned char owners[MAP_ROWS][MAP_COLS];  /* whose flame: bit a slot */
 static long lastDeath;
 static int lastByWall;
@@ -50,6 +59,7 @@ static void Death(int slot)
         }
     }
     lastDeath = gC->now;
+    if (firstDeath == 0) firstDeath = gC->now;
     lastByWall = !own && !others;
     if (others) st->kills++;
     else if (own) st->selfKills++;
@@ -89,10 +99,10 @@ static void ForgetFlames(void)
     }
 }
 
-static void EndOfRound(long playStart)
+static void EndOfRound(void)
 {
     int c, r;
-    long secs = (lastDeath - playStart) / 60;
+    long secs = (lastDeath - started) / 60;
 
     st->rounds++;
     if (gC->winner == WINNER_DRAW) st->draws++;
@@ -106,6 +116,22 @@ static void EndOfRound(long playStart)
         }
     }
     if (st->n < LENGTHS) st->secs[st->n++] = (short)secs;
+    if (firstDeath != 0 && st->wn < LENGTHS)
+        st->waits[st->wn++] = (short)((gC->now - firstDeath) / 60);
+    if (gC->winner != WINNER_DRAW) st->seat[gC->winner]++;
+    firstDeath = 0;
+}
+
+/* Every seat taken by a person at this machine. */
+static void AllPeople(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_BOT) continue;
+        gC->a[i].kind = KIND_HUMAN;
+        gC->a[i].ip = gC->myIp;
+    }
 }
 
 static void Play(int level, int map, int players, long rounds, short dt)
@@ -130,9 +156,11 @@ static void Play(int level, int map, int players, long rounds, short dt)
         }
         now += dt;
         Session_Tick(now, dt);
+        if (people && gC->phase == PHASE_WAIT) AllPeople();
         ForgetFlames();
         if (gC->phase == PHASE_SCORE && phase == PHASE_PLAY)
-            EndOfRound(gC->playStart);
+            EndOfRound();
+        if (gC->phase == PHASE_PLAY && phase != PHASE_PLAY) started = gC->now;
         if (gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH)
             Session_Continue();
         phase = gC->phase;
@@ -179,6 +207,23 @@ static void Add(Stats *sum, const Stats *s)
     sum->shields += s->shields;
     for (i = 0; i < s->n && sum->n < LENGTHS; i++)
         sum->secs[sum->n++] = s->secs[i];
+    for (i = 0; i < s->wn && sum->wn < LENGTHS; i++)
+        sum->waits[sum->wn++] = s->waits[i];
+    for (i = 0; i < MAX_PLAYERS; i++) sum->seat[i] += s->seat[i];
+}
+
+static void Waits(const char *label, Stats *s)
+{
+    long i, over = 0;
+
+    if (s->wn == 0) return;
+    qsort(s->waits, (size_t)s->wn, sizeof(s->waits[0]), ByValue);
+    for (i = 0; i < s->wn; i++) over += s->waits[i] > 60;
+    printf("%-16s %4d %4d %4d  %4ld%%   %4ld%% %4ld%% %4ld%% %4ld%%\n", label,
+           s->waits[s->wn / 2], s->waits[s->wn * 9 / 10],
+           s->waits[s->wn - 1], 100 * over / s->wn,
+           100 * s->seat[0] / s->rounds, 100 * s->seat[1] / s->rounds,
+           100 * s->seat[2] / s->rounds, 100 * s->seat[3] / s->rounds);
 }
 
 int main(void)
@@ -188,14 +233,18 @@ int main(void)
     const char *e;
     long rounds = 200;
     short dt = 2;
-    int level, map, players;
-    char label[32];
+    int level, map, players, i;
+    static Stats kept[12];
+    char label[32], names[12][32];
+    int nkept = 0;
 
     if ((e = getenv("BALANCE_ROUNDS")) != 0) rounds = atol(e);
     if ((e = getenv("BALANCE_DT")) != 0) dt = (short)atoi(e);
     idle = (e = getenv("BALANCE_IDLE")) != 0 && atoi(e);
+    people = (e = getenv("BALANCE_PEOPLE")) != 0 && atoi(e);
     printf("%ld rounds a row, %d ticks a frame, %s\n", rounds, dt,
-           idle ? "one idle human" : "bots only");
+           idle ? "one idle human" : people ? "all count as people"
+                                            : "bots only");
     printf("                 seconds (p10/50/90/max)  bombs  wall  s.d. draw   "
            "deaths by            crates shields\n");
     printf("level map players                    45-100  ends  seen        "
@@ -216,9 +265,14 @@ int main(void)
             }
             sprintf(label, "%-6s all %d", kLevel[level], players);
             Row(label, &sum);
+            strcpy(names[nkept], label);
+            kept[nkept++] = sum;
         }
         sprintf(label, "%-6s total", kLevel[level]);
         Row(label, &whole);
     }
+    printf("\n                 first out waits (s)        wins by seat\n"
+           "level     players   50   90  max  >60s      1    2    3    4\n");
+    for (i = 0; i < nkept; i++) Waits(names[i], &kept[i]);
     return 0;
 }

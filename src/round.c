@@ -1008,13 +1008,32 @@ static int NobodyPlaying(void)
     return 1;
 }
 
+/* The most that may still be left before sudden death.  Each person out of
+ * the round brings it nearer, so that nobody sits long: a bot or one who has
+ * left is not waiting.  With no person left to play it comes at once. */
+static long ClockCap(void)
+{
+    int i, out = 0;
+
+    if (NobodyPlaying()) return CLOSE_TICKS;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
+    }
+    if (!out) return SUDDEN_DEATH_TICKS;
+    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
+}
+
+/* The next wall.  It comes sooner while a person who is out waits, sooner
+ * yet with none left to play, and not at all once the round is decided. */
 static void RefereeClose(void)
 {
     long since = gC->now - gC->closeAt;
 
-    if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
+    if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS || gC->settleAt != 0 ||
         gC->closed >= Map_CloseCount() || since < RUSH_TICKS ||
-        (since < CLOSE_TICKS && !NobodyPlaying()))
+        (since < CLOSE_TICKS && !NobodyPlaying() &&
+         (since < OUT_CLOSE_TICKS || ClockCap() == SUDDEN_DEATH_TICKS)))
         return;
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
@@ -1025,18 +1044,21 @@ static void RefereeResult(void)
 {
     int last = WINNER_DRAW;
     int n = Round_AliveCount(&last);
+    long from;
 
     if (n > 1) {
         gC->settleAt = 0;
-        /* With no person left to play, sudden death comes at once and runs
-         * fast: the robots finish the round by the usual rules. */
+        /* Each one out brings sudden death nearer, so nobody sits long.
+         * With no person left to play it comes at once and runs fast.  The
+         * others take the referee's clock. */
         /* looked at twice a second: an SE has no time for every frame */
         if (gC->now - gC->rushLook < 0) return;
         gC->rushLook = gC->now + 30;
-        if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_TICKS &&
-            NobodyPlaying()) {
-            /* the first wall is still marked before it lands, everywhere */
-            gC->playStart = gC->now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS);
+        /* never back: a clock already further on is left alone.  Its first
+         * wall is still marked before it lands, everywhere */
+        from = gC->now - (SUDDEN_DEATH_TICKS - ClockCap());
+        if (from - gC->playStart < 0) {
+            gC->playStart = from;
             Session_SendSync(0);
         }
         return;
