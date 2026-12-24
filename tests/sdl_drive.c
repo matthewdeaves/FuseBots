@@ -356,6 +356,16 @@ static void Keyboard(void)
     Tap(XK_Return);
     Frames(20);
     CHECK(gGame.currentScreen == SCREEN_LOBBY, "Return chooses Play");
+
+    /* alone, one bot is seated whatever was chosen: the row says one, and
+     * steps from there */
+    gC->bots = 0;
+    Tap(XK_Up); Tap(XK_Up);
+    Tap(XK_Right);
+    CHECK(gC->bots == 2, "Right from the one seated bot gives two");
+    Tap(XK_Left); Tap(XK_Left);
+    CHECK(gC->bots == 3, "fewer than one goes round to three");
+    Tap(XK_Down); Tap(XK_Down);
     gC->nlocal = 2;
     gC->bots = 0;
     gC->ready = 1;

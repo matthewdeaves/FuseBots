@@ -492,7 +492,7 @@ static void CardTitle(int over, short winner)
         SlotName(winner, name);
         /* no second line here to say what it is */
         sprintf(text, "%s%s wins%s", name,
-                gC->a[winner].kind == KIND_BOT ? " (CPU)" : "",
+                gC->a[winner].kind == KIND_BOT ? " (bot)" : "",
                 over ? " the match!" : "");
     } else {
         strcpy(text, over ? "The match is drawn" : "Draw");
@@ -577,7 +577,7 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
     Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
     if (gC->a[i].kind == KIND_BOT)
-        Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
+        Renderer_DrawText(cx, (short)(text + small), "Bot", UI_SMALL,
                           UI_CENTRE, UI_DIM);
     CardTrophies(i, cx, (short)(text + small * 2), now);
     if (won && now->over)       /* the match: a trophy drops in, clear of

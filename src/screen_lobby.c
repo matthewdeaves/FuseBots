@@ -54,8 +54,32 @@ void Lobby_Redraw(void)
     gDirty = TRUE;
 }
 
+/* The bot count to choose after the one seated: never fewer than a match
+ * needs or more than there are seats, so the row agrees with the podiums. */
+static int NextBots(int step)
+{
+    Seat s[MAX_PLAYERS];
+    int i, bots = 0, humans = 0, least, most;
+
+    if (Session_MatchElsewhere())       /* none are seated: the choice */
+        return (gC->bots + 4 + step) % 4;
+    Session_LobbySeats(s);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (s[i].kind == KIND_BOT) bots++;
+        else if (s[i].kind != KIND_NONE) humans++;
+    }
+    least = humans < 2 ? 2 - humans : 0;
+    most = MAX_PLAYERS - humans;
+    if (most > 3) most = 3;             /* all that START can carry */
+    if (most <= least) return gC->bots; /* no choice to make */
+    bots += step;
+    return bots > most ? least : bots < least ? most : bots;
+}
+
 static void Change(int step)
 {
+    int bots;
+
     if (gRow >= ROW_MAP && gRow <= ROW_LEVEL && !Session_Leader()) return;
     switch (gRow) {
     case ROW_COLOUR:
@@ -73,7 +97,9 @@ static void Change(int step)
         gC->bestOf = (unsigned char)((gC->bestOf / 2 + 3 + step) % 3 * 2 + 1);
         break;
     case ROW_BOTS:
-        gC->bots = (unsigned char)((gC->bots + 4 + step) % 4);
+        bots = NextBots(step);
+        if (bots == gC->bots) return;
+        gC->bots = (unsigned char)bots;
         break;
     case ROW_LEVEL:
         gC->botLevel = (unsigned char)((gC->botLevel + 3 + step) % 3);
@@ -197,7 +223,7 @@ static int Others(View *v)
         if (!v->note[0]) Aside(v, p);
     }
     if (!others)
-        strcpy(v->note, "Start FuseBots on another computer to play them");
+        strcpy(v->note, "Run FuseBots on another computer to join in");
     if (gC->dropped)
         strcpy(v->note, "You lost contact with the match");
     return others;
@@ -212,10 +238,11 @@ static const char *Status(int others)
         return gC->ready ? "You join at the next round"
                          : "Match running: ready to join";
     if (others) return "Starts when all are ready";
-    if (gC->bots > 1) return "Alone: ready plays the bots";
+    /* two at this keyboard are not alone */
+    if (gC->nlocal > 1) return "Ready starts the match";
     /* one player never plays alone: Session_LobbySeats adds a bot */
-    return gC->bots || gC->nlocal < 2 ? "Alone: ready plays one bot"
-                                      : "Ready starts the match";
+    return gC->bots > 1 ? "Alone: ready plays the bots"
+                        : "Alone: ready plays one bot";
 }
 
 /* The match settings are the leader's. */
@@ -242,6 +269,11 @@ static void Gather(View *v)
     v->nlocal = gC->nlocal;
     others = Others(v);
     Seats(v);
+    if (!Session_MatchElsewhere()) {    /* the Bots row counts the seated */
+        int i;
+
+        for (v->bots = 0, i = 0; i < SEATS; i++) v->bots += v->seatBot[i];
+    }
     v->iris = Screens_Iris();
     v->status = Status(others);
 }
@@ -336,7 +368,7 @@ static void DrawSeat(View *v, int i, short top, short height)
     short cx = (short)(column * i + column / 2);
     short text = (short)(top + ts / 6 + 3);
     short colour = (short)(UI_P0 + v->seatColour[i]);
-    const char *state = v->seatBot[i] ? "Computer" :
+    const char *state = v->seatBot[i] ? "Bot" :
                         v->seatReady[i] ? "Ready!" : "choosing";
 
     Screens_Podium(cx, top, (short)(column - w / 40), height);
