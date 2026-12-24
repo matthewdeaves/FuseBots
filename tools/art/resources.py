@@ -31,7 +31,9 @@ PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
          ("shield", 309, 409, 417), ("bigbots", 310, 419, 418)]
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
-          "round_start", "round_win", "draw", "hurry", "count", "shield"]
+          "round_start", "round_win", "draw", "hurry", "count", "shield",
+          "kick", "place2", "place3", "explode2"]
+SE_LEFT_OUT = ["explode2"]      # a one voice Mac plays the first take only
 
 
 # ---------------------------------------------------------------- Rez text
@@ -125,6 +127,8 @@ def sound_resources():
     for filename, sub, base in (("fusebots_snd.r", "22k", 1000), ("fusebots_snd_se.r", "11k", 1100)):
         blocks = []
         for i, name in enumerate(SOUNDS):
+            if sub == "11k" and name in SE_LEFT_OUT:
+                continue
             data, rate = wav_bytes(os.path.join(SFX, "classic", sub, name + ".wav"))
             blocks.append(rez_data("snd ", base + i, name, snd(data, rate)))
         if sub == "22k":

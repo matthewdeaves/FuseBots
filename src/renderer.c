@@ -68,7 +68,7 @@ static const short kSheetCols[SHEET_COUNT] = {
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
-    ART_POWER_FRAMES, 1, ART_FX_KINDS, 1, ART_COLOURS
+    ART_POWER_FRAMES, 1, ART_FX_ROWS, 1, ART_COLOURS
 };
 
 typedef struct {
@@ -86,6 +86,16 @@ typedef struct {
 } Sheet;
 
 static Sheet gSheet[SHEET_COUNT];
+
+/* The Mac SE's flame and effect sheets leave out the rows it never draws. */
+static short SheetRows(short which)
+{
+    if (gGame.isMacSE) {
+        if (which == SHEET_FLAME) return ART_SE_FLAME_ROWS;
+        if (which == SHEET_FX) return ART_SE_FX_ROWS;
+    }
+    return kSheetRows[which];
+}
 
 /* What the plan needs of a sheet, for each sprite over the field: Sheet is
  * 54 bytes, which a 68000 has to multiply by. All 0 while it is not loaded. */
@@ -558,7 +568,7 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
 {
     /* burst out, burn, die away */
     static const signed char kHalf[ART_FLAME_FRAMES] = {
-        4, 6, 6, 5, 6, 5, 4, 2
+        4, 6, 6, 5, 6, 5, 4
     };
     short half = U(kHalf[frame]);
 
@@ -711,20 +721,12 @@ static void ShapeIcon(short icon, short x, short y, short u, int maskPass)
         FillBox((short)(x + U(7)), (short)(y + U(2)),
                 (short)(x + U(9)), (short)(y + U(4)));
         break;
-    case ART_ICON_READY:    /* tick */
+    default:                /* ready: a tick */
         PenSize(U(2) > 0 ? U(2) : 1, U(2) > 0 ? U(2) : 1);
         MoveTo((short)(x + U(3)), (short)(y + U(8)));
         LineTo((short)(x + U(6)), (short)(y + U(11)));
         LineTo((short)(x + U(12)), (short)(y + U(4)));
         PenSize(1, 1);
-        break;
-    default:                /* network: two boxes and a wire */
-        FillBox((short)(x + U(3)), (short)(y + U(3)),
-                (short)(x + U(7)), (short)(y + U(7)));
-        FillBox((short)(x + U(9)), (short)(y + U(9)),
-                (short)(x + U(13)), (short)(y + U(13)));
-        MoveTo((short)(x + U(5)), (short)(y + U(5)));
-        LineTo((short)(x + U(11)), (short)(y + U(11)));
         break;
     }
 }
@@ -758,13 +760,21 @@ static void ShapeShield(short frame, short x, short y, short u, int maskPass)
     }
 }
 
+/* The effect a row of the sheet shows: see artdefs.h. */
+static short FxKind(short row)
+{
+    if (gGame.isMacSE) return row == 0 ? ART_FX_PICKUP : ART_FX_CHIPS;
+    if (row >= ART_FX_ROW_CHIPS) return ART_FX_CHIPS;
+    return row >= ART_FX_ROW_SMOKE ? ART_FX_SMOKE : row;
+}
+
 static void DrawShapes(short which, int maskPass)
 {
     Sheet *s = &gSheet[which];
     short u = gGame.tileSize;
     short c, r;
 
-    for (r = 0; r < kSheetRows[which]; r++) {
+    for (r = 0; r < SheetRows(which); r++) {
         for (c = 0; c < kSheetCols[which]; c++) {
             short x = (short)(c * s->pitch);
             short y = (short)(r * s->cellH);
@@ -775,9 +785,14 @@ static void DrawShapes(short which, int maskPass)
                 ShapePlayer((short)(c + (r % ART_POSE_ROWS) * ART_POSE_COLS),
                             (short)(r / ART_POSE_ROWS), x, y, u, maskPass);
                 break;
-            case SHEET_FX:      ShapeEffect(r, c, x, y, u, maskPass); break;
+            case SHEET_FX:
+                ShapeEffect(FxKind(r), c, x, y, u, maskPass);
+                break;
             case SHEET_BOMBS:   ShapeBomb(c, x, y, u, maskPass); break;
-            case SHEET_FLAME:   ShapeFlame(c, r, x, y, u, maskPass); break;
+            case SHEET_FLAME:
+                ShapeFlame(c, (short)(gGame.isMacSE ? r + ART_SE_FLAME_FIRST
+                                      : r), x, y, u, maskPass);
+                break;
             case SHEET_POWER:   ShapePower(c, r, x, y, u, maskPass); break;
             case SHEET_SHIELD:  ShapeShield(c, x, y, u, maskPass); break;
             default:            ShapeIcon(c, x, y, u, maskPass); break;
@@ -888,13 +903,13 @@ static int LoadPacked(BitMap *dst, PicHandle pic, short which)
     GrafPtr save;
 
     if (!AllocBits(&packed, (short)(kSheetCols[which] * cw),
-                   (short)(kSheetRows[which] * ch))) {
+                   (short)(SheetRows(which) * ch))) {
         return FALSE;
     }
     DrawIntoBits(&packed, pic, which, FALSE);
     GetPort(&save);
     OpenBitsPort(&gDrawPort, dst);
-    for (r = 0; r < kSheetRows[which]; r++) {
+    for (r = 0; r < SheetRows(which); r++) {
         for (c = 0; c < kSheetCols[which]; c++) {
             Rect from, to;
             SetRect(&from, (short)(c * cw), (short)(r * ch),
@@ -915,7 +930,7 @@ static int LoadPacked(BitMap *dst, PicHandle pic, short which)
 static void PackSheet(short which)
 {
     Sheet *s = &gSheet[which];
-    short cells = (short)(kSheetCols[which] * kSheetRows[which]);
+    short cells = (short)(kSheetCols[which] * SheetRows(which));
     long longs = (long)cells * s->cellH * 2;
     unsigned int *pairs;
     Blit1Src cell;
@@ -931,13 +946,13 @@ static void PackSheet(short which)
     gPacked[which].cells = s->packed;
     gPacked[which].half = longs;
     gPacked[which].cols = (unsigned char)kSheetCols[which];
-    gPacked[which].rows = (unsigned char)kSheetRows[which];
+    gPacked[which].rows = (unsigned char)SheetRows(which);
     gPacked[which].h = s->cellH;
     pairs = (unsigned int *)(s->packed + cells);
     cell.rowWords = s->rowWords;
     cell.w = s->cellW;
     cell.h = s->cellH;
-    for (r = 0; r < kSheetRows[which]; r++) {
+    for (r = 0; r < SheetRows(which); r++) {
         for (c = 0; c < kSheetCols[which]; c++) {
             long at = (long)r * s->cellH * s->rowWords
                       + c * (BLIT1_PITCH / 16);
@@ -954,7 +969,7 @@ static void LoadSheetMono(short which)
     Sheet *s = &gSheet[which];
     short packedW = (short)(kSheetCols[which] * s->cellW);
     short w = (short)(kSheetCols[which] * s->pitch);
-    short h = (short)(kSheetRows[which] * s->cellH);
+    short h = (short)(SheetRows(which) * s->cellH);
     short id = (short)(which == SHEET_BIG ? ID_SE_BIG
                        : kColourSheetId[which] + ID_SE_OFFSET);
     short maskId = (short)(ID_SE_MASK + which);
@@ -1007,7 +1022,7 @@ static void LoadSheetColour(short which)
 {
     Sheet *s = &gSheet[which];
     short w = (short)(kSheetCols[which] * s->cellW);
-    short h = (short)(kSheetRows[which] * s->cellH);
+    short h = (short)(SheetRows(which) * s->cellH);
     short maskRow = (short)(((w + 31) / 32) * 4);
     PicHandle pic;
     PortSave save;
@@ -1220,7 +1235,7 @@ static void DrawCell(short which, short col, short row, short x, short y,
     p.skip = (short)(low ? LOW_SKIP(p.s->cellH) : 0);
     p.h = (short)(p.s->cellH - p.skip);    /* y is the top of what is drawn */
     p.col = (col < 0 || col >= kSheetCols[which]) ? 0 : col;
-    p.row = (row < 0 || row >= kSheetRows[which]) ? 0 : row;
+    p.row = (row < 0 || row >= SheetRows(which)) ? 0 : row;
     if (into == INTO_WINDOW && gScreenInWork
         && !LogSprite(x, y, p.s->cellW, p.h)) return;
     if (gGame.isMacSE) {
@@ -1592,6 +1607,7 @@ void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
 {
     if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
+    if (gGame.isMacSE) frame = (short)(frame - ART_SE_FLAME_FIRST);
     DrawSprite(SHEET_FLAME, piece, frame, (short)(col * gGame.tileSize),
                (short)(row * gGame.tileSize));
 }
@@ -1623,6 +1639,15 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
 {
     if (kind < 0 || kind >= ART_FX_KINDS
         || frame < 0 || frame >= ART_FX_FRAMES) return;
+    /* smoke and chips are the map's own (artdefs.h) */
+    if (gGame.isMacSE) {
+        if (kind != ART_FX_PICKUP && kind != ART_FX_CHIPS) return;
+        kind = (short)(kind == ART_FX_CHIPS ? ART_SE_FX_ROW_CHIPS + gTheme : 0);
+    } else if (kind == ART_FX_CHIPS) {
+        kind = (short)(ART_FX_ROW_CHIPS + gTheme);
+    } else if (kind == ART_FX_SMOKE) {
+        kind = (short)(ART_FX_ROW_SMOKE + gTheme);
+    }
     DrawSprite(SHEET_FX, frame, kind, pixelX, pixelY);
 }
 

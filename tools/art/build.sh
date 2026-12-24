@@ -5,7 +5,8 @@
 #   tools/art/build.sh              everything, run from the repository root or anywhere
 #   tools/art/build.sh --no-render  reuse the Blender frames in tools/art/out
 #
-# Needs Blender 4.3, python3 with Pillow and numpy, and the DejaVu fonts. When
+# Needs Blender 4.3, python3 with Pillow and numpy, and the DejaVu fonts (the
+# SDL font's Lato is in tools/art/sources/lato). When
 # blender is not on the PATH the script re-runs itself in the game-art container
 # through $GAME_ART (the path of a script that runs Blender in a container).
 set -eu
@@ -33,5 +34,6 @@ python3 tools/art/reduce.py
 python3 tools/art/sound.py
 python3 tools/art/resources.py
 python3 tools/art/mock.py
+python3 tools/make-sdl-font.py tools/art/sources/lato
 python3 tests/test_art_resources.py
 python3 tests/test_png2pict.py

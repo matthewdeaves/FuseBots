@@ -24,7 +24,7 @@ The same tier serves any Mac with a 512 px wide screen or a screen set to black 
 
 Every beat in `animation.md`, plus things one bit does very well:
 
-- Flame alternates between two hard-edged shapes, white-hot in the middle with a ragged black edge.
+- Flame is two frames, the burst and the fire: solid black with a ragged edge and a white zigzag bolt down the middle, so no part of a deadly tile reads as floor.
 - A bomb inverts for its last flashes. A broken block bursts into solid chips.
 - Death: a short invert, then the character falls apart in 8 frames.
 - No iris. Screens change, and the field gives way to the score card, with a box wipe in four steps of plain black; a round starts with no transition.
@@ -36,3 +36,12 @@ Every beat in `animation.md`, plus things one bit does very well:
 
 At least 10 frames a second with four players and explosions, aiming for 15. Fits its memory partition on a 4 MB Mac with System 6 and MacTCP.
 An emulator can prove that it runs and looks right, not that it is fast enough.
+
+## A row drawn is a row paid for
+
+The SE's blitter draws each cell from its first marked row to its last, so art
+that reaches higher or lower is slower, although the sheet is no bigger. A
+bomber's last row is left out where it would hold only white halo, which the
+white floor hides (se_actors.py, floor_row); that pays for Zig's pom and the
+taller shapes. Emulated SE, ticks for 200 frames, quiet / busy: 553 / 880
+before these pictures, 554 / 882 with them.

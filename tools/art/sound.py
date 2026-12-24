@@ -1,7 +1,7 @@
 """
 sound.py -- turn the downloaded CC0 sources in tools/art/sources/ (credits in
-resources/sfx/CREDITS.md) into the game's sounds. Only the countdown note is
-synthesised here.
+resources/sfx/CREDITS.md) into the game's sounds. Only the countdown note and
+the kick are synthesised here.
 
 Writes resources/sfx/sdl/*.wav (16-bit mono 22050 Hz) and, for the classic
 resources, resources/sfx/classic/{22k,11k}/*.wav (8-bit unsigned mono).
@@ -17,7 +17,8 @@ from common import SFX
 SR = 88200            # working rate; decimated at the end
 SOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources")
 
-# name: source file, seconds kept, loudness (RMS, dB), peak limit
+# name: source file, seconds kept, loudness (RMS, dB), peak limit, and for
+# another take of a sound the speed it is played back at
 EFFECTS = {
     "place":       ("drop_003.ogg",                  0.08, -14, 0.75),
     "explode":     ("soundpack03_explosion04.wav",   0.70, -11, 0.95),
@@ -31,6 +32,10 @@ EFFECTS = {
     "hurry":       ("essential_sfx_alarm_loop2.wav", 0.65, -14, 0.65),
     "count":       (None,                            0.12, -13, 0.60),
     "shield":      ("bfh1_glass_breaking_01.ogg",    0.32, -13, 0.80),
+    "kick":        ("kick",                          0.13, -13, 0.75),
+    "place2":      ("drop_003.ogg",                  0.08, -14, 0.75, 0.89),
+    "place3":      ("drop_003.ogg",                  0.08, -14, 0.75, 1.12),
+    "explode2":    ("soundpack03_explosion04.wav",   0.70, -11, 0.95, 0.86),
 }
 TITLE = "junkala_title_screen.flac"     # its first half loops on the classic Macs
 GAME = "summer_park_8bit_attempt.ogg"
@@ -126,6 +131,25 @@ def fx_count():
     return x * env(n, 0.004, release=0.035)
 
 
+def fx_kick():
+    """A boot and the bomb sliding off: a short thud, then a rising note."""
+    n = len(t_of(0.04))
+    thud = sine(np.linspace(330.0, 170.0, n), n) * env(n, 0.001, 0.015)
+    n = len(t_of(0.09))
+    f = np.linspace(420.0, 960.0, n)
+    slide = (sine(f, n) * 0.75 + pulse(f, n, 0.5) * 0.25) * env(n, 0.006, 0.04) * 0.6
+    return np.concatenate([thud, slide])
+
+
+def speed(x, k):
+    """x played k times as fast: higher and shorter, or lower and longer."""
+    return x if k == 1.0 else np.interp(np.arange(0, len(x) - 1, k), np.arange(len(x)), x)
+
+
+# the sounds synthesised here; all others are recordings
+MADE = {None: fx_count, "kick": fx_kick}
+
+
 def decimate(x, rate, loop=False):
     factor = SR // rate
     if loop:                      # filter around the seam
@@ -151,8 +175,9 @@ def write_wav(path, x, rate, bits):
 def main():
     for d in ("sdl", "classic/22k", "classic/11k"):
         os.makedirs(os.path.join(SFX, d), exist_ok=True)
-    for name, (source, seconds, loud, peak) in EFFECTS.items():
-        x = cut(fx_count() if source is None else load(source), seconds)
+    for name, (source, seconds, loud, peak, *rate) in EFFECTS.items():
+        x = MADE[source]() if source in MADE else load(source)
+        x = cut(speed(x, rate[0] if rate else 1.0), seconds)
         write_wav(os.path.join(SFX, "sdl", name + ".wav"),
                   decimate(level(x, loud, peak), 22050), 22050, 16)
         # the classic Macs' speakers have no bass to give and want level
