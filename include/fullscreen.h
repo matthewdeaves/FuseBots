@@ -3,8 +3,8 @@
  *
  * Enter sets a bigger colour screen to 640 x 480 when the monitor can do it
  * without asking, and hides the menu bar. Leave puts both back. While another
- * application is in front the menu bar is back. Nothing here on Carbon: the
- * OS X game is the SDL one, which does its own.
+ * application is in front the menu bar is back. The SDL
+ * game does its own.
  */
 #ifndef FULLSCREEN_H
 #define FULLSCREEN_H

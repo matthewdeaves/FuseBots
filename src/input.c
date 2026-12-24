@@ -12,12 +12,8 @@
 #include "game.h"
 #include <clog.h>
 
-/* KeyMap is 16 bytes on every target. On Classic Mac it is 4 longs, but
- * under Carbon it is an array of big-endian UInt32 structs, so element-wise
- * arithmetic on KeyMap[i] does not compile. We store the state as four raw
- * 32-bit words instead and view GetKeys() output through a word pointer:
- * bitwise accumulate/compare is byte-order-agnostic, and single keys are
- * looked up in bytes, so the result is identical on 68k, PPC, and Intel.
+/* KeyMap is 16 bytes on every target. It is compared as four words, which a
+ * 68000 does four times as fast, and single keys are looked up in bytes.
  */
 typedef unsigned int KeyWord;     /* 32 bits on every target */
 static KeyWord gCurrentKeys[4];
@@ -48,8 +44,6 @@ void Input_Poll(void)
     long now;
 
     GetKeys(newKeys);
-    /* Word view, taken after GetKeys() has filled the KeyMap. See Input_Init
-     * for why we read the KeyMap as four raw 32-bit words. */
     nw = (KeyWord *)newKeys;
 
     /* OR new key-down edges into accumulator */

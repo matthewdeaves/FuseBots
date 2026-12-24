@@ -214,7 +214,7 @@ through `net_wire.c`, a byte at a time; never send a raw struct.
 
 **Mac SE performance**: measured figures and the method are in `notes/performance.md` (busy scene 6.6 fps, quiet 12.0 on the real machine, 2026-12-22). Keep Toolbox traps out of hot paths. Direction input must use accumulated edges: at these rates a quick tap can complete entirely between frames.
 
-**SDL2 build seam (`BT_POSIX`)**: no Toolbox at all. `game.h` is the Toolbox header (classic, or `<Carbon/Carbon.h>` with `BT_CARBON`) and only `main.c`, the classic backends and the timing builds may include it; everything shared uses `app.h`, `core.h` and `renderer.h`. The screens draw only through `Renderer_` calls. `sdl_backend.h` carries SDL types between the SDL backends: never include it from shared code. `tests/check_layers.py` enforces this.
+**SDL2 build seam (`BT_POSIX`)**: no Toolbox at all. `game.h` is the Toolbox header (Apple's headers) and only `main.c`, the classic backends and the timing builds may include it; everything shared uses `app.h`, `core.h` and `renderer.h`. The screens draw only through `Renderer_` calls. `sdl_backend.h` carries SDL types between the SDL backends: never include it from shared code. `tests/check_layers.py` enforces this.
 
 **FUSEBOTS_DEBUG**: CMake option (default ON). When OFF, adds `-DCLOG_STRIP` causing all `CLOG_*` macros to expand to `((void)0)`. clog library still linked (PeerTalk depends on it). `FUSEBOTS_NETLOG` (default OFF) also broadcasts the log to the network. Guard `clog_init`/`clog_set_file`/`clog_set_network_sink`/`clog_shutdown` with `#ifndef CLOG_STRIP`.
 

@@ -1,7 +1,7 @@
 /*
  * main_posix.c -- FuseBots entry point for the SDL2 / POSIX build.
  *
- * The classic/Carbon entry point (main.c) drives a WaitNextEvent loop over the
+ * The classic entry point (main.c) drives a WaitNextEvent loop over the
  * Mac Toolbox. This is its SDL2 counterpart (011-macosx-sdl2): SDL owns the
  * window and event queue, the renderer/input/time backends are the SDL ones,
  * and networking is PeerTalk's POSIX/BSD backend (net.c unchanged). The loop
@@ -28,7 +28,7 @@
 #include <SDL2/SDL.h>
 
 /* The single global game state (defined here for the SDL build; main.c defines
- * it for the classic/Carbon builds). */
+ * it for the classic builds). */
 GameState gGame;
 
 static int   gQuitting = FALSE;

@@ -9,11 +9,11 @@ import re
 import sys
 
 TOOLBOX = {
-    'Carbon/Carbon.h', 'Quickdraw.h', 'QDOffscreen.h', 'Windows.h', 'Events.h', 'Fonts.h', 'Menus.h', 'TextEdit.h',
+    'Quickdraw.h', 'QDOffscreen.h', 'Windows.h', 'Events.h', 'Fonts.h', 'Menus.h', 'TextEdit.h',
     'Dialogs.h', 'Memory.h', 'Resources.h', 'ToolUtils.h', 'OSUtils.h', 'Sound.h', 'Gestalt.h', 'Files.h',
 }
 SDL = {'SDL2/SDL.h', 'SDL.h', 'sdl_backend.h'}
-PLATFORM_IF = re.compile(r'^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*\b(BT_CARBON|BT_POSIX|BT_SDL|__APPLE__|PT_PLATFORM\w*|TARGET_API\w*)')
+PLATFORM_IF = re.compile(r'^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*\b(BT_POSIX|BT_SDL|__APPLE__|PT_PLATFORM\w*|TARGET_API\w*)')
 
 # layer: (source files, headers it must never reach, may it test for a platform)
 LAYERS = {
