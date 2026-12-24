@@ -2256,37 +2256,39 @@ void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
     RestorePort(&save);
 }
 
-void Renderer_DrawPanelBox(short x, short y, short w, short h)
+/* Chosen is framed twice, pressed filled, off dotted; a question is framed
+ * thick in the warning colour.  The port is the work buffer. */
+static void BoxFrame(short kind, short l, short t, short r, short b,
+                     short state)
 {
-    PortSave save;
-
-    if (!gReady) return;
-    EnterBuffer(&save, FALSE);
-    Ink(0x111144UL, 1);
-    FillBox(x, y, (short)(x + w), (short)(y + h));
-    Ink(0x6666CCUL, 0);
-    FrameBox(x, y, (short)(x + w), (short)(y + h));
-    NormalColours();
-    RestorePort(&save);
+    if (kind == UI_BOX_HAZARD) {
+        Ink(0xFF5533UL, 0);
+        PenSize(3, 3);
+    } else if (state == UI_BTN_CHOSEN) {
+        Ink(0xFFCC40UL, 0);
+    } else if (state == UI_BTN_OFF) {
+        Ink(0x444466UL, 0);
+        if (gGame.isMacSE) PenPat(&qd.gray);
+    } else {
+        Ink(0x6666CCUL, 0);
+    }
+    FrameBox(l, t, r, b);
+    PenNormal();
+    if (state == UI_BTN_CHOSEN || state == UI_BTN_PRESSED)
+        FrameBox((short)(l + 2), (short)(t + 2), (short)(r - 2),
+                 (short)(b - 2));
 }
 
-/* Chosen is framed twice, pressed filled, off framed faintly. */
-void Renderer_DrawButton(short x, short y, short w, short h, short state)
+void Renderer_DrawBox(short kind, short x, short y, short w, short h,
+                      short state)
 {
     PortSave save;
 
     if (!gReady) return;
     EnterBuffer(&save, FALSE);
-    if (state == UI_BTN_PRESSED) Ink(0x333377UL, 1);
-    else Ink(0x111144UL, 1);
+    Ink(state == UI_BTN_PRESSED ? 0x333377UL : 0x111144UL, 1);
     FillBox(x, y, (short)(x + w), (short)(y + h));
-    if (state == UI_BTN_CHOSEN) Ink(0xFFCC40UL, 0);
-    else if (state == UI_BTN_OFF) Ink(0x333355UL, 1);
-    else Ink(0x6666CCUL, 0);
-    FrameBox(x, y, (short)(x + w), (short)(y + h));
-    if (state == UI_BTN_CHOSEN || state == UI_BTN_PRESSED)
-        FrameBox((short)(x + 2), (short)(y + 2), (short)(x + w - 2),
-                 (short)(y + h - 2));
+    BoxFrame(kind, x, y, (short)(x + w), (short)(y + h), state);
     NormalColours();
     RestorePort(&save);
 }
@@ -2475,6 +2477,13 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
 
     if (parts & PANEL_ALL) {
         PanelCard(0, headerH, headerH, TRUE);
+        if (hud->ask) {             /* a question is framed as one */
+            Ink(0xFF5533UL, 0);
+            PenSize(2, 1);
+            FrameBox(x, 0, gGame.winWidth, headerH);
+            PenNormal();
+            NormalColours();
+        }
         TextInPort(mid, 1, hud->title, UI_SMALL, UI_CENTRE, UI_WHITE);
         TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), hud->note,
                    UI_SMALL, UI_CENTRE, UI_DIM);

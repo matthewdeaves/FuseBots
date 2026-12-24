@@ -1650,23 +1650,31 @@ void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
     SDL_RenderCopy(gSDL, gSpotTex, NULL, &r);
 }
 
-void Renderer_DrawPanelBox(short x, short y, short w, short h)
+static void PanelBox(short x, short y, short w, short h)
 {
-    if (gSDL == NULL) return;
     Fill(x, y, w, h, 92, 108, 150, 255);
     Fill(x + 3, y + 3, w - 6, h - 6, 16, 22, 40, 225);
 }
 
-void Renderer_DrawButton(short x, short y, short w, short h, short state)
+/* A frame of the given thickness, the middle left as it is. */
+static void Rim(short x, short y, short w, short h, int t, int r, int g, int b)
+{
+    Fill(x, y, w, t, r, g, b, 255);
+    Fill(x, y + h - t, w, t, r, g, b, 255);
+    Fill(x, y + t, t, h - 2 * t, r, g, b, 255);
+    Fill(x + w - t, y + t, t, h - 2 * t, r, g, b, 255);
+}
+
+void Renderer_DrawBox(short kind, short x, short y, short w, short h,
+                      short state)
 {
     if (gSDL == NULL) return;
-    if (state == UI_BTN_CHOSEN) {
-        Fill(x, y, w, h, 255, 204, 64, 255);
-        Fill(x + 5, y + 5, w - 10, h - 10, 34, 44, 72, 255);
-        return;
-    }
-    Renderer_DrawPanelBox(x, y, w, h);
-    if (state == UI_BTN_PRESSED)
+    PanelBox(x, y, w, h);
+    if (kind == UI_BOX_HAZARD)
+        Rim(x, y, w, h, 6, 255, 85, 51);
+    else if (state == UI_BTN_CHOSEN)
+        Rim(x, y, w, h, 5, 255, 204, 64);
+    else if (state == UI_BTN_PRESSED)
         Fill(x + 6, y + 6, w - 12, h - 12, 52, 66, 108, 255);
     else if (state == UI_BTN_OFF)
         Fill(x, y, w, h, 16, 22, 40, 150);
@@ -1802,8 +1810,9 @@ static void PaintPanel(void)
         return;
     }
 
+    if (gHud.ask) Rim((short)(x + 4), 0, (short)(w - 4), 150, 6, 255, 85, 51);
     Renderer_DrawText((short)(x + w / 2), 14, gHud.title, UI_SMALL,
-                      UI_CENTRE, UI_DIM);
+                      UI_CENTRE, gHud.ask ? UI_WHITE : UI_DIM);
     if (gHud.secondsLeft >= 0) {
         SDL_snprintf(buf, sizeof(buf), "%d:%02d",
                      gHud.secondsLeft / 60, gHud.secondsLeft % 60);
@@ -1827,7 +1836,7 @@ static void PaintPanel(void)
         char name[sizeof(s->name)];
 
         if (!s->active) continue;
-        Renderer_DrawPanelBox((short)(x + 12), (short)y, (short)(w - 20), 158);
+        PanelBox((short)(x + 12), (short)y, (short)(w - 20), 158);
         Portrait(cx + 6, y + 2, colour);
         SDL_strlcpy(name, s->name, sizeof(name));
         Renderer_DrawText((short)(cx + 80), (short)(y + 10), name,

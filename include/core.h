@@ -19,6 +19,7 @@
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
 #define MAP_COUNT       3
+#define MAP_ALL         MAP_COUNT   /* as a choice: all of them in turn */
 #define UNIT            256
 #define BOMBS_PER_SLOT  8
 #define MAX_PEERS       8
@@ -239,7 +240,7 @@ typedef struct {
     unsigned char autopilot;     /* local humans are played by the bot brain */
 
     /* match */
-    unsigned char phase, watching, matchRound, mBestOf, mMap, mBotLevel;
+    unsigned char phase, watching, matchRound, mBestOf, mMap, mMapSet, mBotLevel;
     unsigned short round;        /* unique per round, on every message */
     unsigned short highRound;    /* highest heard of; new rounds go above */
     unsigned long seed;

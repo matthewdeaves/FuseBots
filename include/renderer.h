@@ -114,6 +114,7 @@ typedef struct {
     short   textSeq;    /* changes whenever either line does */
     short   secondsLeft; /* -1 = sudden death */
     short   muted;       /* sound off: a sign beside the clock */
+    short   ask;         /* leaving is being asked: a question's frame */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);
@@ -202,14 +203,16 @@ void  Renderer_DrawText(short x, short y, const char *text, short size,
                         short align, short colour);    /* y = top of line */
 short Renderer_TextWidth(const char *text, short size);
 short Renderer_LineHeight(short size);
-void  Renderer_DrawPanelBox(short x, short y, short w, short h);
 
-/* Menu boxes.  These two are where rendered art goes: DrawPanelBox is the
- * frame (a sheet of 9 pieces: corners, edges, middle), DrawButton a sheet of
- * four states in this order.  Text is drawn over their middle afterwards.
- * Menus draw when they change, never each frame. */
+/* Menu pieces.  Each kind is where a sheet of rendered art goes (uiplaces.def);
+ * words are drawn over their middle afterwards.  A state: rest, chosen (the
+ * keys are on it), pressed (held down), off (not to be had).  Menus draw when
+ * they change, never each frame. */
+enum { UI_BOX_FRAME, UI_BOX_BUTTON, UI_BOX_PLATE, UI_BOX_DRAWER,
+       UI_BOX_HAZARD };         /* HAZARD: a question */
 enum { UI_BTN_REST, UI_BTN_CHOSEN, UI_BTN_PRESSED, UI_BTN_OFF };
-void  Renderer_DrawButton(short x, short y, short w, short h, short state);
+void  Renderer_DrawBox(short kind, short x, short y, short w, short h,
+                       short state);
 
 /* SDL: a point in the window, in game pixels. */
 void  Renderer_ToGame(int *x, int *y);

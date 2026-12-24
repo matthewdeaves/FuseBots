@@ -12,6 +12,7 @@ screens   both     screen_menu.c
 screens   both     screen_lobby.c
 screens   both     screen_game.c
 screens   both     layout.c
+screens   both     ui.c
 screens   both     anim.c
 rules     both     tilemap.c
 rules     both     session.c

@@ -7,10 +7,11 @@
  * (or from the next in line once the referee has gone quiet here too).
  *
  * Layouts (u16/u32 big-endian; every in-round message starts with round):
- *   LOBBY  ver, ready, colour, nlocal, class, phase|0x80 watching, map,
+ *   LOBBY  ver, ready, colour, nlocal, class, phase|0x80 watching, map (3: all in turn),
  *          bestOf, bots, level, yourIp32, round16                       16
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
- *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class} 50
+ *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class},
+ *          map chosen (3: all in turn)                                  51
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, then for each actor told of {slot, facing (+ 8: walking), x16, y16} 2+6n
  *          (a machine tells of its own; the referee of anyone's)
@@ -38,7 +39,7 @@
 
 #define LOBBY_LEN   16
 #define POS_ENTRY   6
-#define START_LEN   50
+#define START_LEN   51
 #define END_BASE    35              /* then the tally (tally.h) */
 #define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
@@ -459,7 +460,7 @@ void Session_Changed(void)
 /* What a START says besides the seats and the scores. */
 typedef struct {
     unsigned short round;
-    int matchRound, bestOf, mapId, level;
+    int matchRound, bestOf, mapSet, mapId, level;
     unsigned long seed;
 } RoundInfo;
 
@@ -487,6 +488,13 @@ static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
         p[6] = s[i].colour;
         p[7] = s[i].cls;
     }
+    m[50] = (unsigned char)r->mapSet;
+}
+
+/* The map of a match's round, from what was chosen for the match. */
+static int MapFor(int mapSet, int matchRound)
+{
+    return mapSet == MAP_ALL ? (matchRound - 1) % MAP_COUNT : mapSet;
 }
 
 /* The seats of the round in progress. */
@@ -640,6 +648,7 @@ static void ApplyStart(const unsigned char *m)
     if (gC->matchRound == 1) Tally_New();
     gC->mBestOf = m[4];
     gC->mMap = m[5];
+    gC->mMapSet = m[50];
     gC->seed = NetWire_GetU32(m + 8);
     gC->mBotLevel = m[12];
     memcpy(gC->scores, m + 14, MAX_PLAYERS);
@@ -765,7 +774,7 @@ static unsigned short NextRound(void)
 }
 
 /* Tell everyone about a new round, then take it over myself. */
-static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
+static void SendStart(const Seat *s, int matchRound, int bestOf, int mapSet,
                       int level)
 {
     unsigned char m[START_LEN];
@@ -774,7 +783,8 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapId,
     r.round = NextRound();
     r.matchRound = matchRound;
     r.bestOf = bestOf;
-    r.mapId = mapId;
+    r.mapSet = mapSet;
+    r.mapId = MapFor(mapSet, matchRound);
     r.level = level;
     r.seed = Random() ^ ((unsigned long)gC->now << 12);
     PutStart(m, s, &r);
@@ -890,7 +900,7 @@ static void StartNextRound(void)
         SendEnd(0);
         return;
     }
-    SendStart(s, gC->matchRound + 1, gC->mBestOf, gC->mMap, gC->mBotLevel);
+    SendStart(s, gC->matchRound + 1, gC->mBestOf, gC->mMapSet, gC->mBotLevel);
 }
 
 /* ---- Members and the referee ---- */
@@ -1001,7 +1011,7 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->nlocal = (unsigned char)(m[3] == 2 ? 2 : 1);
     p->cls = m[4];
     p->phase = m[5];
-    p->mapId = (unsigned char)(m[6] % MAP_COUNT);
+    p->mapId = (unsigned char)(m[6] % (MAP_ALL + 1));
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
     p->bots = (unsigned char)(m[8] > 3 ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
@@ -1017,7 +1027,7 @@ static int ValidStart(const unsigned char *m)
 {
     int i, humans = 0, seated = 0;
 
-    if (m[0] != BT_PROTOCOL_VERSION || m[5] >= MAP_COUNT ||
+    if (m[0] != BT_PROTOCOL_VERSION || m[5] >= MAP_COUNT || m[50] > MAP_ALL ||
         NetWire_GetU16(m + 6) != Map_Crc(m[5]) || m[12] > 2 ||
         m[13] >= MAX_PLAYERS ||
         (m[4] != 1 && m[4] != 3 && m[4] != 5))
@@ -1717,6 +1727,7 @@ static void AdmitLateJoiners(void)
         r.matchRound = gC->matchRound;
         r.bestOf = gC->mBestOf;
         r.mapId = gC->mMap;
+        r.mapSet = gC->mMapSet;
         r.level = gC->mBotLevel;
         r.seed = gC->seed;
         PutStart(m, s, &r);

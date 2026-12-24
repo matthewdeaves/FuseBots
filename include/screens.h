@@ -54,9 +54,6 @@ void Screens_SoundOff(void);
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
 
-/* A podium for a character to stand on: the top slab's top edge is `top`,
- * centred on cx. Its labels go below the slab, inside the base. */
-void Screens_Podium(short cx, short top, short width, short height);
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);
 void Loading_Update(void);

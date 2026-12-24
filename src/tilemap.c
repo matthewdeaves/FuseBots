@@ -138,6 +138,7 @@ unsigned short Map_Crc(int mapId)
 
 const char *Map_Name(int mapId)
 {
+    if (mapId == MAP_ALL) return "All in turn";
     return kMaps[(mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0].name;
 }
 
