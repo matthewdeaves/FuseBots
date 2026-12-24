@@ -1285,7 +1285,6 @@ static short TileColumn(const TileMap *map, short c, short r)
     return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
 }
 
-/* Redraws only the tiles whose picture changed. */
 /* Cover the flowers of the garden border tile drawn at x, y
  * (ART_HEDGE_PICK), colour only; the background's port must be current. */
 static void CoverFlowers(short x, short y, short pick)
@@ -1308,6 +1307,7 @@ static void CoverFlowers(short x, short y, short pick)
     }
 }
 
+/* Redraws only the tiles whose picture changed. */
 void Renderer_RebuildBackground(void)
 {
     const TileMap *map = TileMap_Get();
