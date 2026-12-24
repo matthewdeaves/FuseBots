@@ -2352,6 +2352,7 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
         TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
         strcpy(line, "best of ");
         NumberText(hud->bestOf, line + 8);
+        if (hud->muted) strcat(line, ", sound off");
         TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
                    UI_SMALL, UI_CENTRE, UI_DIM);
     } else {
@@ -2525,7 +2526,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 
 static int HeaderParts(const HudState *a, const HudState *b)
 {
-    if (a->round != b->round || a->bestOf != b->bestOf) return PANEL_ALL;
+    if (a->round != b->round || a->bestOf != b->bestOf ||
+        a->muted != b->muted) return PANEL_ALL;
     return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
 }
 

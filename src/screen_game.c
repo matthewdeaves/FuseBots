@@ -12,6 +12,7 @@
 #include "artdefs.h"
 #include "anim.h"
 #include "input.h"
+#include "sound.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -21,7 +22,7 @@ typedef struct {
 
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
-    short round, over, matchOver, referee, trophy, iris, confetti;
+    short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
     short pose[MAX_PLAYERS];
 } Card;
@@ -200,6 +201,7 @@ static void UpdateHud(void)
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
+    h.muted = (short)!Sound_IsEnabled();
     if (gC->phase <= PHASE_PLAY) {   /* full time before play */
         left = SUDDEN_DEATH_TICKS;
         if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
@@ -468,6 +470,7 @@ static void CardNow(Card *now)
     now->round = (short)gC->round;
     now->over = (short)over;
     now->matchOver = gC->matchOver;
+    now->muted = (short)!Sound_IsEnabled();
     now->referee = (short)Session_IsReferee();
     winner = CardWinner(over, &players);
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -746,6 +749,7 @@ static void DrawCard(void)
     CardTable(players, winner, &now);
     CardTitle(now.over, winner);
     CardFooter(now.over);
+    Screens_SoundOff();
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }

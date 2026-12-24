@@ -27,7 +27,7 @@ static const char *const kLabel[ROWS] = { "Robot", "At this computer",
 typedef struct {
     short row;
     unsigned char leader;
-    unsigned char mapId, bestOf, bots, level, ready, colour, nlocal;
+    unsigned char mapId, bestOf, bots, level, ready, colour, nlocal, muted;
     const char *status;
     char note[LINE_LEN];        /* who else is about but not seated */
     /* the characters on their podiums: who sits where and what they do */
@@ -274,6 +274,7 @@ static void Gather(View *v)
 
         for (v->bots = 0, i = 0; i < SEATS; i++) v->bots += v->seatBot[i];
     }
+    v->muted = (unsigned char)!Sound_IsEnabled();
     v->iris = Screens_Iris();
     v->status = Status(others);
 }
@@ -484,6 +485,7 @@ void Lobby_Draw(void)
     for (i = 0; i < SEATS; i++) DrawSeat(&v, i, podium, height);
     DrawOptions(&v, options, line);
     DrawFooter(&v, footer);
+    Screens_SoundOff();
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }

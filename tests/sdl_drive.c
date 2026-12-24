@@ -41,6 +41,7 @@ static void Frame(void)
     Net_Poll();
     Input_Poll();
     gGame.deltaTicks = 2;
+    Screens_SoundKeys();
     Screens_Update();
     Screens_Draw();
     Input_ConsumeFrame();
@@ -398,6 +399,9 @@ static void Keyboard(void)
     gC->phase = PHASE_WAIT;
     CHECK(Capture("clock-before"), "a picture before play");
     CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
+    Tap(XK_m);
+    CHECK(Capture("muted-play"), "the panel with sound off");
+    Tap(XK_m);
 
     /* sudden death: the tile the next wall takes is marked */
     gC->phase = PHASE_PLAY;
@@ -419,6 +423,10 @@ static void Keyboard(void)
     Frames(40);
     Screens_Redraw();
     CHECK(Capture("cutoff"), "the lobby after a lost match");
+    Tap(XK_m);
+    Screens_Redraw();
+    CHECK(Capture("muted-lobby"), "the lobby with sound off");
+    Tap(XK_m);
     Tap(XK_Down);
     CHECK(!gC->dropped, "a key clears it");
 }

@@ -1734,6 +1734,10 @@ static void PaintPanel(void)
                           UI_CENTRE, UI_WARN);
     }
 
+    if (gHud.muted)
+        Renderer_DrawText((short)(x + w / 2), 116, "Sound off", UI_SMALL,
+                          UI_CENTRE, UI_DIM);
+
     for (i = 0; i < MAX_PLAYERS; i++) {
         const HudSlot *s = &gHud.slot[i];
         int y = 144 + i * 170, cx = x + 16;

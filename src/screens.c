@@ -87,6 +87,20 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
+void Screens_SoundOff(void)
+{
+    static const char kText[] = "Sound off";
+    short w, x, h;
+
+    if (Sound_IsEnabled()) return;
+    w = (short)(Renderer_TextWidth(kText, UI_SMALL) + 8);
+    x = (short)(gGame.winWidth - w - 2);
+    h = (short)(Renderer_LineHeight(UI_SMALL) + 2);
+    Renderer_DrawPanelBox(x, 2, w, h);
+    Renderer_DrawText((short)(x + w / 2), 3, kText, UI_SMALL, UI_CENTRE,
+                      UI_DIM);
+}
+
 const char *Screens_RobotName(short colour)
 {
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };

@@ -111,6 +111,7 @@ typedef struct {
     short   round;      /* 1-based */
     short   bestOf;
     short   secondsLeft; /* -1 = no clock */
+    short   muted;      /* say in the panel that sound is off */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);

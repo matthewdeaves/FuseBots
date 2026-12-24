@@ -30,6 +30,9 @@ void Screens_SoundKeys(void);
  * sound back on. */
 void Screens_StepVolume(short step);
 
+/* "Sound off" in the top right corner while it is; nothing otherwise. */
+void Screens_SoundOff(void);
+
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
 
