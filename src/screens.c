@@ -43,9 +43,15 @@ void Screens_ClearHits(void)
 void Screens_AddHit(short id, short x, short y, short w, short h)
 {
     Hit *t;
+    short i;
 
-    if (gHits >= HITS_MAX) return;
-    t = &gHit[gHits++];
+    /* drawn again in part, a screen adds what it has: once is enough */
+    for (i = 0; i < gHits; i++)
+        if (gHit[i].id == id && gHit[i].r.left == x && gHit[i].r.top == y)
+            break;
+    if (i >= HITS_MAX) return;
+    t = &gHit[i];
+    if (i == gHits) gHits++;
     t->id = id;
     t->r.left = x;
     t->r.top = y;

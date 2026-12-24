@@ -497,19 +497,9 @@ static void DrawReady(const View *v)
              Ui_Ink(state));
 }
 
-static void DrawChoices(const View *v)
-{
-    int row;
 
-    for (row = 0; row < ROWS; row++)
-        if (row != ROW_MAP && row != ROW_READY) DrawDrawer(v, row);
-    DrawMap(v);
-    DrawReady(v);
-}
-
-/* A robot on its crate, its plate with the names and whether it is ready.
- * A free seat says so. */
-static void DrawSeat(const View *v, int i)
+/* A robot on its crate. */
+static void DrawFigure(const View *v, int i)
 {
     LayPlace step, foot;
     short dx, lift;
@@ -517,12 +507,22 @@ static void DrawSeat(const View *v, int i)
     Layout_Get(Ui_Size(), UI_LOBBY_STEP, &step);
     dx = (short)(i * step.x);
     Ui_Box(UI_LOBBY_CRATE, dx, 0, UIS_CRATE, 0);
-    if (v->seatPose[i] >= 0) {
-        Ui_Place(UI_LOBBY_ROBOT, dx, 0, &foot);
-        lift = (short)((long)v->seatLift[i] * gGame.tileSize * 3 / 2 / UNIT);
-        Renderer_DrawActorBig(v->seatColour[i], foot.x,
-                              (short)(foot.y - lift), v->seatPose[i], 2);
-    }
+    if (v->seatPose[i] < 0) return;
+    Ui_Place(UI_LOBBY_ROBOT, dx, 0, &foot);
+    lift = (short)((long)v->seatLift[i] * gGame.tileSize * 3 / 2 / UNIT);
+    Renderer_DrawActorBig(v->seatColour[i], foot.x, (short)(foot.y - lift),
+                          v->seatPose[i], 2);
+}
+
+/* Its plate with the names and whether it is ready.  A free seat says so. */
+static void DrawSeat(const View *v, int i)
+{
+    LayPlace step;
+    short dx;
+
+    Layout_Get(Ui_Size(), UI_LOBBY_STEP, &step);
+    dx = (short)(i * step.x);
+    DrawFigure(v, i);
     Ui_Box(UI_LOBBY_PLATE, dx, 0, UIS_PLATE, 0);
     if (v->seatPose[i] < 0) {
         Ui_Words(UI_LOBBY_FREE, dx, 0, "Free seat", UI_INK);
@@ -532,6 +532,13 @@ static void DrawSeat(const View *v, int i)
     Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
     Ui_Piece(UI_LOBBY_MARK, dx, 0, UIS_MARK, 0,
              (short)(v->seatReady[i] ? 7 : 8), UI_INK_BLACK);
+}
+
+static void DrawRow(const View *v, int row)
+{
+    if (row == ROW_MAP) DrawMap(v);
+    else if (row == ROW_READY) DrawReady(v);
+    else DrawDrawer(v, row);
 }
 
 /* What happens next, who else is about or why something is dim, the keys. */
@@ -571,56 +578,164 @@ static void DrawSign(void)
     Ui_Words(UI_LOBBY_SIGN_T, 0, 0, "LOBBY", UI_WHITE);
 }
 
-/* If only the characters have moved, their seats; else 0. */
-static short Moved(const View *v, UiRect *seats)
-{
-    View was;
-    LayPlace step, foot;
-    short i, n = 0, half;
+/* ---- only what changed is drawn again: a whole lobby takes the Mac SE
+ * seconds ---- */
 
-    memcpy(&was, v, sizeof(was));
-    memcpy(was.seatPose, gShown.seatPose, sizeof(was.seatPose));
-    memcpy(was.seatLift, gShown.seatLift, sizeof(was.seatLift));
-    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
-    if (memcmp(&was, &gShown, sizeof(was)) != 0) return 0;
-    Ui_Place(UI_LOBBY_STEP, 0, 0, &step);
-    half = (short)(step.x / 2);
-    for (i = 0; i < SEATS; i++) {
-        if (v->seatPose[i] == gShown.seatPose[i] &&
-            v->seatLift[i] == gShown.seatLift[i]) continue;
-        Ui_Place(UI_LOBBY_ROBOT, 0, 0, &foot);
-        seats[n].left = (short)(foot.x + step.x * i - half);
-        seats[n].right = (short)(foot.x + step.x * i + half);
-        seats[n].top = 0;                           /* the hop included */
-        seats[n].bottom = foot.y;
-        n++;
-    }
-    return n;
+/* Whether a row looks as it did. */
+static int SameRow(const View *a, const View *b, int row)
+{
+    char now[24], was[24];
+
+    if (RowState(a, row) != RowState(b, row) ||
+        Off(a, row) != Off(b, row)) return FALSE;
+    if (row == ROW_MAP) return a->mapId == b->mapId;
+    if (row == ROW_READY) return a->ready == b->ready;
+    Value(a, row, now);
+    Value(b, row, was);
+    return strcmp(now, was) == 0;
 }
 
-/* The robots on their crates, the choices under them. */
+/* The same podium, however the robot on it stands. */
+static int SameSeat(const View *a, const View *b, int i)
+{
+    return a->seatUsed[i] == b->seatUsed[i] &&
+           a->seatColour[i] == b->seatColour[i] &&
+           a->seatReady[i] == b->seatReady[i] &&
+           strcmp(a->seatName[i], b->seatName[i]) == 0 &&
+           strcmp(a->seatWho[i], b->seatWho[i]) == 0;
+}
+
+static int SamePose(const View *a, const View *b, int i)
+{
+    return a->seatPose[i] == b->seatPose[i] &&
+           a->seatLift[i] == b->seatLift[i];
+}
+
+static int SameFooter(const View *a, const View *b)
+{
+    return a->nlocal == b->nlocal && strcmp(a->status, b->status) == 0 &&
+           strcmp(a->note, b->note) == 0;
+}
+
+/* What of the screen differs from what is shown. */
+typedef struct {
+    unsigned short rows, seats, figures;    /* a bit for each */
+    int footer;
+    short count;                            /* of the rects */
+    UiRect rects[ROWS + SEATS + 1];
+} Changes;
+
+static void AddRect(Changes *c, short left, short top, short right,
+                    short bottom)
+{
+    UiRect *r = &c->rects[c->count++];
+
+    r->left = left;
+    r->top = top;
+    r->right = right;
+    r->bottom = bottom;
+}
+
+/* A column from the top (the hop included) to under the robot's feet, or to
+ * under its plate. */
+static void SeatRect(Changes *c, int i, int whole)
+{
+    LayPlace step, foot, plate;
+    short x, half;
+
+    Ui_Place(UI_LOBBY_STEP, 0, 0, &step);
+    Ui_Place(UI_LOBBY_ROBOT, 0, 0, &foot);
+    Ui_Place(UI_LOBBY_PLATE, 0, 0, &plate);
+    half = (short)(step.x / 2);
+    x = (short)(foot.x + step.x * i);
+    AddRect(c, (short)(x - half), 0, (short)(x + half),
+            whole ? (short)(plate.y + plate.h) : foot.y);
+}
+
+/* A drawer and the spark at its left. */
+static void RowRect(Changes *c, int row)
+{
+    LayPlace d;
+
+    Layout_Row(Ui_Size(), (short)row, &d);
+    AddRect(c, Ui_Scaled((short)(d.x - (Ui_Size() == LAY_SE ? 9 : 10))),
+            Ui_Scaled(d.y), Ui_Scaled((short)(d.x + d.w)),
+            Ui_Scaled((short)(d.y + d.h)));
+}
+
+static void Compare(const View *v, Changes *c)
+{
+    LayPlace note;
+    int i;
+
+    memset(c, 0, sizeof(*c));
+    for (i = 0; i < SEATS; i++) {
+        if (!SameSeat(v, &gShown, i)) c->seats |= (unsigned short)(1 << i);
+        else if (!SamePose(v, &gShown, i))
+            c->figures |= (unsigned short)(1 << i);
+        else continue;
+        SeatRect(c, i, (c->seats >> i) & 1);
+    }
+    for (i = 0; i < ROWS; i++) {
+        if (SameRow(v, &gShown, i)) continue;
+        c->rows |= (unsigned short)(1 << i);
+        RowRect(c, i);
+    }
+    c->footer = !SameFooter(v, &gShown);
+    if (c->footer) {
+        Ui_Place(UI_LOBBY_NOTE, 0, 0, &note);
+        AddRect(c, note.x, note.y, (short)(note.x + note.w),
+                (short)(note.y + note.h));
+    }
+}
+
+static void DrawChanges(const View *v, const Changes *c)
+{
+    int i;
+
+    Renderer_DrawPicture(ART_PIC_BACKDROP);
+    if (c->seats | c->figures) DrawSign();
+    for (i = 0; i < SEATS; i++) {
+        if (c->seats & (1 << i)) DrawSeat(v, i);
+        else if (c->figures & (1 << i)) DrawFigure(v, i);
+    }
+    for (i = 0; i < ROWS; i++)
+        if (c->rows & (1 << i)) DrawRow(v, i);
+    if (c->footer) DrawFooter(v);
+}
+
+static void DrawAll(const View *v)
+{
+    int i;
+
+    Renderer_BeginScreenDraw();
+    Renderer_DrawPicture(ART_PIC_BACKDROP);
+    Screens_ClearHits();
+    DrawSign();
+    for (i = 0; i < SEATS; i++) DrawSeat(v, i);
+    for (i = 0; i < ROWS; i++) DrawRow(v, i);
+    DrawFooter(v);
+}
+
 void Lobby_Draw(void)
 {
     View v;
-    short i, moved;
-    UiRect seats[SEATS];
+    Changes c;
+    int patch;
 
     Gather(&v);
     /* Gather() clears it first, so the padding compares equal too */
     /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
-    moved = gDirty ? 0 : Moved(&v, seats);
+    patch = !gDirty && v.iris == gShown.iris;
+    if (patch) {
+        Compare(&v, &c);
+        patch = Renderer_BeginScreenPatch(c.rects, c.count);
+    }
+    if (patch) DrawChanges(&v, &c);
+    else DrawAll(&v);
     memcpy(&gShown, &v, sizeof(v));
     gDirty = FALSE;
-
-    if (!Renderer_BeginScreenPatch(seats, moved))
-        Renderer_BeginScreenDraw();
-    Renderer_DrawPicture(ART_PIC_BACKDROP);
-    Screens_ClearHits();
-    DrawSign();
-    for (i = 0; i < SEATS; i++) DrawSeat(&v, i);
-    DrawChoices(&v);
-    DrawFooter(&v);
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
