@@ -631,7 +631,7 @@ static void CardFooter(int over)
     const char *next = "Next round in a moment";
 
     if (over) next = "Return: back to the lobby";
-    else if (gC->matchOver) next = "";
+    else if (gC->matchOver) next = "Return: go on";
     else if (Session_IsReferee()) next = "Return: next round";
     Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
                           (short)(w * 2 / 3), (short)(small * 5 / 2));

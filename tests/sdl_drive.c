@@ -394,6 +394,14 @@ static void Keyboard(void)
     gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
     Round_SetClosed(4);
     CHECK(Capture("closing"), "a picture of the next wall marked");
+
+    /* the last round's card can be gone past */
+    Session_EndRound(0);
+    gC->matchOver = 1;
+    gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
+    CHECK(Capture("lastcard"), "the last score card");
+    Tap(XK_Return);
+    CHECK(gC->phase == PHASE_MATCH, "Return goes on to the winner");
 }
 
 int main(int argc, char *argv[])

@@ -82,7 +82,8 @@ static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tWarned, worstSkew;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tWarned, tSkipped,
+            worstSkew;
 
 static int Rnd(int n)
 {
@@ -872,8 +873,12 @@ static void RunMatch(unsigned long seed)
             }
             /* press Enter now and then on the score screens */
             if ((gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH) &&
-                Rnd(200) == 0)
+                Rnd(200) == 0) {
+                int last = gC->phase == PHASE_SCORE && gC->matchOver;
+
                 Session_Continue();
+                if (last && gC->phase == PHASE_MATCH) tSkipped++;
+            }
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
                 started = 1;
@@ -1670,6 +1675,8 @@ int main(void)
     printf("  %ld late joiners watched a round first\n", tWatched);
     printf("  %ld walls of sudden death marked before they landed\n", tWarned);
     CHECK(tWarned > 0 || getenv("SIM_SEED"), "sudden death was marked");
+    printf("  %ld final score cards skipped\n", tSkipped);
+    CHECK(tSkipped > 0 || getenv("SIM_SEED"), "the last card can be skipped");
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
