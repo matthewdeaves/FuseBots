@@ -100,21 +100,37 @@ static void Arms(const CBomb *b, unsigned char *arm)
     Round_Arms(b->col, b->row, b->range, b->pierce, arm);
 }
 
-/* arm: from Arms(). */
-static void MarkBlast(unsigned char *d, const CBomb *b,
-                      const unsigned char *arm, int t)
-{
-    unsigned char *at, *origin = d + (short)(b->row * MAP_COLS) + b->col;
-    short dir, i, step, when = (short)t;
+/* Mark for the tiles a blast crosses: t is at least 1, so one compare of
+ * bytes finds both a later mark and a tile without one, whose 0 wraps. */
+#define SOONER(at, t) \
+    do { \
+        if ((unsigned char)(*(at) - 1) >= (t)) *(at) = (t); \
+    } while (0)
 
-    if (!*origin || when < *origin) *origin = (unsigned char)when;
-    for (dir = 0; dir < 4; dir++) {
-        step = kStep[dir];
-        at = origin;
-        for (i = arm[dir]; i > 0; i--) {
-            at += step;
-            if (!*at || when < *at) *at = (unsigned char)when;
-        }
+/* arm: from Arms(). */
+static void MarkBlast(unsigned char *d, int cell, const unsigned char *arm,
+                      int t)
+{
+    unsigned char *at, *origin = d + (short)cell;
+    unsigned char when = (unsigned char)t;
+    short i;
+
+    SOONER(origin, when);
+    for (i = arm[0], at = origin; i > 0; i--) {
+        at -= MAP_COLS;
+        SOONER(at, when);
+    }
+    for (i = arm[1], at = origin; i > 0; i--) {
+        at += MAP_COLS;
+        SOONER(at, when);
+    }
+    for (i = arm[2], at = origin; i > 0; i--) {
+        at--;
+        SOONER(at, when);
+    }
+    for (i = arm[3], at = origin; i > 0; i--) {
+        at++;
+        SOONER(at, when);
     }
 }
 
@@ -131,43 +147,59 @@ static void KeepArms(void)
     gC->armTiles = gC->tileSeq;
 }
 
-/* Flames already there, and every bomb at its own fuse. */
-static void MarkFlamesAndBombs(unsigned char *d)
+/* Flames already there. */
+static void MarkFlames(unsigned char *d)
 {
+    const unsigned char *flame = &gC->flameT[0][0];
     unsigned short rows = gC->lit;
-    unsigned char *at = d;
-    int i, k, r;
+    short i;
 
-    for (r = 0; rows; r++, rows >>= 1, at += MAP_COLS) {
-        if (!(rows & 1)) continue;
-        for (i = 0; i < MAP_COLS; i++) {
-            if (gC->flameT[r][i]) at[i] = 1;
+    for (; rows; rows >>= 1) {
+        if (!(rows & 1)) {
+            flame += MAP_COLS;
+            d += MAP_COLS;
+            continue;
         }
+        for (i = MAP_COLS; i > 0; i--, d++)
+            if (*flame++) *d = 1;
     }
-    for (k = 0; k < gC->nLive; k++) {
-        const CBomb *b = &gC->bombs[i = gC->live[k]];
+}
 
-        MarkBlast(d, b, gC->arm[i],
-                  (b->fuse > 0 ? b->fuse : 0) / 4 + 1);
+/* A live bomb as Danger() needs it. */
+typedef struct {
+    const unsigned char *arm;
+    short cell, t;
+} Fused;
+
+/* Every bomb at its own fuse. */
+static void MarkBombs(unsigned char *d, Fused *f)
+{
+    const unsigned char *live = gC->live;
+    short k;
+
+    for (k = gC->nLive; k > 0; k--, f++) {
+        short i = *live++;
+        const CBomb *b = &gC->bombs[i];
+
+        f->arm = gC->arm[i];
+        f->cell = (short)(b->row * MAP_COLS + b->col);
+        f->t = (short)(b->fuse > 0 ? ((unsigned short)b->fuse >> 2) + 1 : 1);
+        MarkBlast(d, f->cell, f->arm, f->t);
     }
 }
 
 /* Chains: a bomb in a sooner blast goes off with it. */
-static void MarkChains(unsigned char *d)
+static void MarkChains(unsigned char *d, const Fused *all)
 {
-    int i, k, pass, changed, t, cell;
+    const Fused *f;
+    short k, pass, changed = 1;
 
-    for (pass = 0, changed = 1; changed && pass < 3; pass++) {
+    for (pass = 3; changed && pass > 0; pass--) {
         changed = 0;
-        for (k = 0; k < gC->nLive; k++) {
-            const CBomb *b = &gC->bombs[i = gC->live[k]];
-
-            cell = b->row * MAP_COLS + b->col;
-            t = (b->fuse > 0 ? b->fuse : 0) / 4 + 1;
-            if (d[cell] < t) {
-                MarkBlast(d, b, gC->arm[i], d[cell]);
-                changed = 1;
-            }
+        for (k = gC->nLive, f = all; k > 0; k--, f++) {
+            if (d[f->cell] >= f->t) continue;
+            MarkBlast(d, f->cell, f->arm, d[f->cell]);
+            changed = 1;
         }
     }
 }
@@ -189,12 +221,14 @@ static void MarkClosing(unsigned char *d)
 static const unsigned char *Danger(void)
 {
     unsigned char *all = gC->danger;
+    Fused fused[MAX_BOMBS];
 
     if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
         memset(all, 0, MAP_CELLS);
         KeepArms();
-        MarkFlamesAndBombs(all);
-        if (Level() > 0) MarkChains(all);      /* easy bots forget */
+        MarkFlames(all);
+        MarkBombs(all, fused);
+        if (Level() > 0) MarkChains(all, fused);      /* easy bots forget */
         if (gC->closed) MarkClosing(all);
         gC->dangerOk = 1;
         gC->dangerSeq = gC->bombSeq;
@@ -249,7 +283,7 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt)
     BuildDanger(d);
     /* dropped in the path of another blast, it goes off with that one */
     Arms(&mine, arm);
-    MarkBlast(d, &mine, arm, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
+    MarkBlast(d, bombAt, arm, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
     memset(dist, NO_CELL, MAP_CELLS);
     dist[from] = 0;
     queue[0] = (unsigned char)from;
