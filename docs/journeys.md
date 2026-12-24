@@ -29,6 +29,20 @@ Wants: everyone in one match, with nothing to set up.
 Never: a round that cannot end; two machines with different winners; a rematch without a friend who is still reading the winner's card.
 Open: mark over the own robot (SE has none); name the robot really given; "first to 2" wording; the rematch waits for everyone; the sudden-death alarm on every machine, not the referee's alone.
 
+## J1s "There's a server"
+Wants: to play whenever somebody is there, with no one Mac in charge.
+
+| Player does | Player sees and understands |
+|---|---|
+| Opens the game alone, presses ready | The lobby says the server runs the match; robots fill the seats and the match starts |
+| A friend opens the game during it | He watches and is seated at the next round |
+| More come than the server takes | "The server is full"; he gets the place by himself when somebody leaves |
+| The server is switched off during a round | A Mac takes over, the round goes on and everyone gets the same result |
+| The server comes back | It waits for the match to end before it runs the next |
+
+Never: the server takes a seat; a match started beside the server's; a match running with nobody there.
+Open: the two lobby lines are drawn on another branch.
+
 ## J2 "Show me how, I'm alone"
 Wants: to be playing in seconds and to learn by doing.
 
