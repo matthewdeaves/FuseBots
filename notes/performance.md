@@ -287,3 +287,22 @@ Tried and dropped:
 - Other compiler flags (no ivopts, no PRE or GCSE, register renaming, region
   allocation): none gained. Link-time optimisation stops the compiler with an
   internal error.
+
+## GameKit and PeerTalk 2.0, 24 December 2026 (emulated)
+
+Ticks for the 200 frames, quiet / busy:
+
+| Step | After it |
+|---|---|
+| Where it began | 512 / 784 |
+| PeerTalk 2.0's callbacks | 512 / 785 |
+| `GkBits1_Copy` for `Copy_Rect` | 512 / 783 |
+| `GkBits1_Cell` for `Blit1_Cell` | 512 / 785 |
+| `GkFull` for `fullscreen.c` | 512 / 785 |
+| `GkTime_Micros` in the timing build | 489 / 763 |
+| `GkFile` for the choices | 489 / 762 |
+
+**The game is no faster for it.** `GkTime_Micros` reads the tick counter where
+`Prof_Clock` called `TickCount()`, a trap, twice a phase: the measuring costs
+less. Compare later figures with 489 / 762, never with those above. The bench
+played alone, so PeerTalk had no messages to deliver. A tick either way is noise.

@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 
 mapfile -t SRC < <(tools/sources.sh sdl)
 read -ra SDL < <(pkg-config --cflags sdl2) || { echo "SDL2 dev package needed" >&2; exit 1; }
-FLAGS=(-DBT_POSIX -DPT_PLATFORM_POSIX -I include -I "$PEERTALK_DIR/include" -isystem "$CLOG_DIR/include" -isystem "$GAMEKIT_DIR/src/core" -isystem "$GAMEKIT_DIR/src/platform" "${SDL[@]}")
+FLAGS=(-DBT_POSIX -DPT_PLATFORM_POSIX -I include -I "$PEERTALK_DIR/include" -isystem "$CLOG_DIR/include" -I "$GAMEKIT_DIR/src/core" -I "$GAMEKIT_DIR/src/platform" "${SDL[@]}")
 [ "$(uname)" != Darwin ] || FLAGS+=(-isysroot "$(xcrun --show-sdk-path)")
 
 run_cppcheck() {
