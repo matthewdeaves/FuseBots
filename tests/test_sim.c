@@ -1867,6 +1867,57 @@ static void TestOtherVersion(void)
     nq = 0;
 }
 
+/* A machine walks out, comes back for the next match, and only then the word
+ * that it left arrives: that was about the round before. */
+static void TestLateLeave(void)
+{
+    static Packet held[MAXM];
+    int i, k, n = 0;
+    unsigned short before;
+
+    StartRound(3, 0);
+    before = cores[0].round;
+    nq = 0;
+    Use(2);
+    Session_LeaveMatch();
+    for (k = 0; k < nq; k++) {
+        if (queue[k].type != MSG_LEAVE) continue;
+        CHECK_EQ(NetWire_GetU16(queue[k].data), before, "LEAVE says which");
+        held[n++] = queue[k];
+        queue[k--] = queue[--nq];
+    }
+    CHECK_EQ(n, 2, "the others are told");
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_LeaveMatch();
+    }
+    Frames(t_now + 60, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK_EQ(gC->phase, PHASE_LOBBY, "all in the lobby");
+        gC->ready = 1;
+        Session_Changed();
+    }
+    do Frames(t_now + 1, 0);
+    while (cores[0].phase != PHASE_PLAY && t_now < 6000);
+    CHECK(cores[0].round != before && SlotOf(2) >= 0, "back in a new match");
+    for (k = 0; k < n; k++) {
+        held[k].at = t_now;
+        *Push() = held[k];
+    }
+    Frames(t_now + 20, 0);
+    for (i = 0; i < 2; i++)
+        CHECK(cores[i].a[SlotOf(2)].alive && !cores[i].a[SlotOf(2)].left,
+              "a late LEAVE takes nobody out of a later round");
+    /* the word about this round still counts */
+    Use(2);
+    Session_LeaveMatch();
+    Frames(t_now + 20, 0);
+    for (i = 0; i < 2; i++)
+        CHECK(cores[i].a[SlotOf(2)].left, "a LEAVE of this round does");
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1941,6 +1992,7 @@ int main(void)
     TestSlowMachine();
     TestCutOff();
     TestOtherVersion();
+    TestLateLeave();
     TestSuddenDeath();
     TestNewestKey();
     TestNoHumanLeft();

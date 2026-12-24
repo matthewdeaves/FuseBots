@@ -1363,7 +1363,8 @@ static void OnMember(unsigned long ip, unsigned char type,
     idx = OrderIndex(ip);
     if (idx < 0) return;
     if (type == MSG_LEAVE) {
-        MemberGone(idx);
+        /* one of an earlier round is old news: they are back since */
+        if ((short)(NetWire_GetU16(m) - gC->round) >= 0) MemberGone(idx);
         return;
     }
     if (NetWire_GetU16(m) != gC->round || (gone & (1 << idx))) return;
