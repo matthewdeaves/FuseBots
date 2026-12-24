@@ -253,12 +253,7 @@ static int Passable(const unsigned char *d, int cell, int ticks, int speed)
     return ticks + speed + MARGIN < (d[cell] - 1) * 4;
 }
 
-static int Walkable(int col, int row)
-{
-    return !Round_Solid(col, row) && !gC->bombGrid[row][col];
-}
-
-/* Walkable, for a neighbour of a tile inside the border. */
+/* No wall, crate or bomb there?  For a neighbour of a tile inside the border. */
 static int Open(int cell)
 {
     unsigned char t = (&gC->map.tiles[0][0])[sTile[cell]];
@@ -716,16 +711,14 @@ static int Opportunity(int slot, int cell)
     return enemy && Rand(2) && CanEscape(a, cell);
 }
 
+/* Within less than half a tile of `cell`, so in it already: the last of the way
+ * is no step that a wall or a bomb could stop. */
 static void Arrive(int slot, int cell, unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
     Actor *a = &gC->a[slot];
     int col = sCol[cell], row = sRow[cell];
 
-    if (Cell(a) != cell && !Walkable(col, row)) {
-        b->len = b->pos = 0;
-        return;
-    }
     /* the bomb planned here needs a look too: wait a frame for the next one */
     if (b->pos + 1 >= b->len && b->wantBomb && gC->botLooked) return;
     a->x = (short)(col * UNIT);
@@ -797,12 +790,9 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
     }
     ex = sCol[cell] * UNIT - a->x;
     ey = sRow[cell] * UNIT - a->y;
-    if ((unsigned short)dt < 128)     /* a hardware divide will do */
-        tol = (unsigned short)((unsigned short)(UNIT * dt) /
-                               (unsigned short)Round_SpeedTicks(a->speed)) /
-              2 + 16;
-    else
-        tol = UNIT * dt / Round_SpeedTicks(a->speed) / 2 + 16;
+    /* a hardware divide will do: dt is a slice of a frame, 4 ticks at most */
+    tol = (unsigned short)((unsigned short)(UNIT * dt) /
+                           (unsigned short)Round_SpeedTicks(a->speed)) / 2 + 16;
     if (ex >= -tol && ex <= tol && ey >= -tol && ey <= tol) {
         Arrive(slot, cell, bomb);
         return;
