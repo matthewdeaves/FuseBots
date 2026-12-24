@@ -47,6 +47,8 @@ static void Enter(ScreenState newScreen)
 
 void Screens_TransitionTo(ScreenState newScreen)
 {
+    /* the Mac SE's wipe; a round starts without one */
+    if (newScreen != SCREEN_GAME) Renderer_Wipe();
     Enter(newScreen);
     Anim_OpenScreen();
 }

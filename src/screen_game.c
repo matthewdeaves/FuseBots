@@ -760,6 +760,7 @@ void Game_Draw(void)
     if (gC->phase == PHASE_MATCH ||
         (gC->phase == PHASE_SCORE &&
          gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)) {
+        if (!gFull) Renderer_Wipe();   /* from the field to the card */
         DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {

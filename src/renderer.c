@@ -1979,6 +1979,44 @@ void Renderer_DrawIris(short cx, short cy, short step)
     if (!gScreenInWork) Plan_Cover(gPlan);
 }
 
+#define WIPE_STEPS 4
+#define WIPE_TICKS 3
+
+void Renderer_Wipe(void)
+{
+#ifndef BT_CARBON               /* never a Mac SE */
+    GrafPtr was;
+    Rect r;
+    unsigned long done;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short i, x, y, px = 0, py = 0;
+
+    if (!gReady || !gGame.isMacSE) return;
+    GetPort(&was);
+    SetPort((WindowPtr)gGame.window);
+    for (i = 1; i <= WIPE_STEPS; i++, px = x, py = y) {
+        x = (short)(w / 2);
+        y = (short)(h / 2);
+        if (i < WIPE_STEPS) {
+            x = (short)(x * i / WIPE_STEPS);
+            y = (short)(y * i / WIPE_STEPS);
+        }
+        /* only the new ring: above, below, left and right of the hole */
+        SetRect(&r, px, py, (short)(w - px), y);
+        PaintRect(&r);
+        SetRect(&r, px, (short)(h - y), (short)(w - px), (short)(h - py));
+        PaintRect(&r);
+        SetRect(&r, px, y, x, (short)(h - y));
+        PaintRect(&r);
+        SetRect(&r, (short)(w - x), y, (short)(w - px), (short)(h - y));
+        PaintRect(&r);
+        Delay(WIPE_TICKS, &done);
+    }
+    SetPort(was);
+    gBandsValid = FALSE;        /* the window is not the last screen now */
+#endif
+}
+
 /* ==== Text ==== */
 
 static void UiFont(short size)

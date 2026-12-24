@@ -871,6 +871,11 @@ void Renderer_DrawIris(short cx, short cy, short step)
     gIris = step < 0 ? 0 : step;
 }
 
+void Renderer_Wipe(void)
+{
+    /* the Mac SE's: here the iris does it */
+}
+
 static unsigned long Root(unsigned long v)
 {
     unsigned long r = 0, bit = 1UL << 30;

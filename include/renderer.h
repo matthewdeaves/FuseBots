@@ -167,6 +167,12 @@ void Renderer_DrawSpotlight(short cx, short cy, short w, short h);
 #define RENDERER_IRIS_STEPS 16
 
 void Renderer_DrawIris(short cx, short cy, short step);
+
+/* The Mac SE's screen change, as it has no iris: black closes in on the old
+ * screen in a few boxes, painted straight on the window, and whatever is
+ * drawn next replaces it.  Takes about a quarter of a second, so only outside
+ * play and never before a round.  Does nothing on the other machines. */
+void Renderer_Wipe(void);
 void Renderer_SetShake(short dx, short dy);
 
 /* Whole-window screens (menu, lobby, scores): use between
