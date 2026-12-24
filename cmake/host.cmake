@@ -27,7 +27,8 @@ if(SDL2_FOUND)
         bt_sources(files LAYER ${layer} BUILDS both sdl)
         add_library(${layer} OBJECT ${files})
         target_include_directories(${layer} PRIVATE ${BT_LAYER_${layer}})
-        target_compile_options(${layer} PRIVATE -std=gnu89 -Wall -Wextra)
+        target_compile_options(${layer} PRIVATE -std=gnu89 -Wall -Wextra
+            -Werror=incompatible-pointer-types)
         target_compile_definitions(${layer} PRIVATE BT_POSIX PT_PLATFORM_POSIX
             $<$<BOOL:${FUSEBOTS_PROFILE}>:BT_PROFILE>)
     endforeach()

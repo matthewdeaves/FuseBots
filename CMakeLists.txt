@@ -89,7 +89,7 @@ if(BT_PLATFORM STREQUAL "HOST")
 endif()
 
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -Werror=implicit-function-declaration -O2")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -O2")
 
 set(BT_BUILDS both classic)
 if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
