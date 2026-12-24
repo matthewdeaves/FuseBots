@@ -19,7 +19,6 @@
 #include "input.h"
 #include "net.h"
 #include "sound.h"
-#include "artdefs.h"
 #include "sdl_backend.h"
 #include "bt_profile.h"
 #include <gk_time.h>
@@ -216,7 +215,7 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 
 long App_Ticks(void)
 {
-    return (long)TickCount();
+    return TickCount();
 }
 
 const char *App_Autoplay(void)

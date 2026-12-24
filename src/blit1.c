@@ -57,11 +57,11 @@ void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
     out->rows = (short)(last < 0 ? 0 : last - out->first + 1);
 }
 
+/* n rows, 0 < n <= BLIT1_PACK_H; step is the bytes from one to the next. */
+#if defined(__GNUC__) && defined(__mc68000__)
 #define QUOTE(n)    QUOTED(n)
 #define QUOTED(n)   #n
 
-/* n rows, 0 < n <= BLIT1_PACK_H; step is the bytes from one to the next. */
-#if defined(__GNUC__) && defined(__mc68000__)
 static void PairsStraight(const unsigned int *pair, unsigned short *d,
                           long step, short n)
 {
