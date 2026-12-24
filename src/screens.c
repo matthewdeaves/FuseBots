@@ -26,13 +26,13 @@ typedef struct {
 static Hit gHit[HITS_MAX];
 static short gHits;
 static short gClickX, gClickY;
-static int gClicked;
+int gScreensClicked;
 
 void Screens_Click(short x, short y)
 {
     gClickX = x;
     gClickY = y;
-    gClicked = TRUE;
+    gScreensClicked = TRUE;
 }
 
 void Screens_ClearHits(void)
@@ -55,8 +55,8 @@ void Screens_AddHit(short id, short x, short y, short w, short h)
 
 int Screens_ClickAt(short *x, short *y)
 {
-    if (!gClicked) return 0;
-    gClicked = FALSE;
+    if (!gScreensClicked) return 0;
+    gScreensClicked = FALSE;
     *x = gClickX;
     *y = gClickY;
     return 1;
@@ -84,7 +84,8 @@ short Screens_Clicked(short *part)
 
 int Screens_WantsPointer(void)
 {
-    return gGame.currentScreen != SCREEN_GAME || Game_CardUp();
+    return gGame.currentScreen != SCREEN_GAME ||
+           (gC->phase > PHASE_PLAY && Game_CardUp());
 }
 
 /* What is kept: a mark and a version, then one byte a choice. */
@@ -169,7 +170,7 @@ static void Enter(ScreenState newScreen)
 
     /* Flush stale key presses so the new screen starts clean. */
     Input_ConsumeFrame();
-    gClicked = FALSE;
+    gScreensClicked = FALSE;
     Screens_ClearHits();
     /* a menu is left: what was chosen there is worth keeping */
     if (newScreen != SCREEN_GAME) Screens_KeepChoices();
@@ -461,7 +462,7 @@ void Screens_Update(void)
     case SCREEN_GAME:    Game_Update();    break;
     }
 
-    gClicked = FALSE;           /* a click nothing took is gone */
+    gScreensClicked = FALSE;           /* a click nothing took is gone */
     Autoplay();
     PROF_SCENE();
     Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);

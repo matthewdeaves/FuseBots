@@ -28,6 +28,7 @@ void Screens_ClearHits(void);
 void Screens_AddHit(short id, short x, short y, short w, short h);
 short Screens_Clicked(short *part);
 /* The raw click, for the field; 0 if there was none. */
+extern int gScreensClicked;   /* asked each frame, so no call */
 int  Screens_ClickAt(short *x, short *y);
 /* Is there anything to click: the arrow is hidden while a round is played. */
 int  Screens_WantsPointer(void);

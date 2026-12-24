@@ -366,7 +366,7 @@ void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
 int  Round_Closing(short *col, short *row); /* sudden death's next wall */
-void Round_Destroy(int col, int row);
+int Round_Destroy(int col, int row);      /* 1: a crate broke */
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);
 void Round_Knock(int slot, int by);     /* killed, by whose flame */

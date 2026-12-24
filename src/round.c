@@ -607,15 +607,16 @@ static void SetFlame(int col, int row, int piece, int by)
 
 static int PowerupAt(int col, int row);
 
-void Round_Destroy(int col, int row)
+int Round_Destroy(int col, int row)
 {
-    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return;
+    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return 0;
     gC->map.tiles[row][col] = TILE_FLOOR;
     gC->tileSeq++;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
     gC->lit |= (unsigned short)(1 << row);
     gC->bombSeq++;
     PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
+    return 1;
 }
 
 int Round_LiveBombs(void)
@@ -672,8 +673,7 @@ static void FlameArm(int col, int row, int d, int len, int range, int by)
         if (!InMap(c, r)) break;
         SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? FLAME_UPDOWN : FLAME_ACROSS,
                  by);
-        if (gC->map.tiles[r][c] == TILE_BLOCK) gC->crates[by]++;
-        Round_Destroy(c, r);
+        if (Round_Destroy(c, r)) gC->crates[by]++;
     }
 }
 
@@ -936,6 +936,20 @@ static void Claim(int slot)
     Session_Send(gC->order[gC->refIdx], MSG_CLAIM, m, 5);
 }
 
+/* The last two or more in, a bit a slot: taken as each wall falls, which is
+ * all it is read for, not each frame. */
+static void NoteWhoIsIn(void)
+{
+    unsigned char in = 0;
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && gC->a[i].alive)
+            in |= (unsigned char)(1 << i);
+    }
+    if (in & (in - 1)) gC->lastIn = in;
+}
+
 /* ---- Sudden death ---- */
 
 void Round_SetClosed(int n)
@@ -945,6 +959,7 @@ void Round_SetClosed(int n)
     if (n > Map_CloseCount()) n = Map_CloseCount();
     /* the alarm, for everyone who plays the round: a late joiner did not */
     if (!gC->closed && n > 0 && !gC->watching) EVENT(EV_HURRY);
+    if (gC->closed < n) NoteWhoIsIn();
     while (gC->closed < n) {
         Map_CloseCell(gC->closed, &col, &row);
         gC->closed++;
@@ -1155,19 +1170,6 @@ int Round_Why(int winner)
     }
     if (gC->knocks[winner] > knocked) return WHY_KNOCKS;
     return Merit(winner) > top ? WHY_CRATES : WHY_LOT;
-}
-
-/* The last two or more in, a bit a slot. */
-static void NoteWhoIsIn(void)
-{
-    unsigned char in = 0;
-    int i;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && gC->a[i].alive)
-            in |= (unsigned char)(1 << i);
-    }
-    if (in & (in - 1)) gC->lastIn = in;
 }
 
 static void RefereeResult(void)
@@ -1435,6 +1437,5 @@ void Round_Tick(short dt)
         RefereeBlasts();
     }
     CheckDeaths(mine);
-    NoteWhoIsIn();
     if (referee) RefereeResult();
 }

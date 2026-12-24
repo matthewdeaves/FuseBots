@@ -124,7 +124,7 @@ void Game_Update(void)
         Leave();
         return;
     }
-    if (Clicks()) return;
+    if (gScreensClicked && Clicks()) return;
     if (Input_WasKeyPressed(KEY_RETURN)) Session_Continue();
     for (i = 0; i < 2; i++) {
         gC->inDx[i] = 0;
@@ -260,7 +260,7 @@ static void HeaderText(HudState *h)
 {
     static long was = -1, next;
     static int wasPhase = -1, wasAsked;
-    int asked = Asked();
+    int asked = gAskedUntil && Asked();
     int state = NOTE_PLAY, who;
     long key;
 
@@ -957,7 +957,7 @@ static void DrawCard(void)
 void Game_Draw(void)
 {
     /* the field stays up for the winner's pose, then the card */
-    if (Game_CardUp()) {
+    if (gC->phase > PHASE_PLAY && Game_CardUp()) {
         if (!gFull) Renderer_Wipe();   /* from the field to the card */
         DrawCard();
         gFull = TRUE;
