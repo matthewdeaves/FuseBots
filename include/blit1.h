@@ -96,6 +96,11 @@ typedef struct { short sx, sy, w, h; } Blit1Cut;
 void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
                 const Blit1Cut *cut, int how);
 
+/* The block->w x block->h pixels at (x, y), which must lie on the surface,
+ * repeated across and down over wide x high.  block's sx and sy are unused. */
+void Blit1_Repeat(const Blit1Surf *dst, short x, short y,
+                  const Blit1Cut *block, short wide, short high);
+
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its
  * frame), each a multiple of 4, and both start on even addresses; words and

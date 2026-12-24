@@ -217,6 +217,12 @@ enum {
 #define UI_INK_WHITE 1
 int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                       short ink);
+/* TRUE when a frame of this sheet may be made by repeating what was drawn:
+ * opaque pieces, and the whole screen being drawn. */
+int Renderer_UiRepeats(short sheet);
+/* The w x h pixels drawn at (x, y) repeated over wide x high. */
+void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
+                       short high);
 /* How far into its w x h cell at (sx, sy) the drawing reaches: 0 if clear. */
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 

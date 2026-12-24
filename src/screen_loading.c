@@ -3,6 +3,7 @@
  */
 #include "screens.h"
 #include "renderer.h"
+#include "artdefs.h"
 #include <clog.h>
 
 static long gLoadingStartTick;
@@ -40,4 +41,6 @@ void Loading_Draw(void)
                               Renderer_LineHeight(UI_NORMAL) * 2),
                       "Loading...", UI_NORMAL, UI_CENTRE, UI_WHITE);
     Renderer_EndScreenDraw();
+    /* the big bombers now, while the splash is up and being waited out */
+    (void)Renderer_ActorScale(ART_BIG_SCALE_CLASSIC);
 }

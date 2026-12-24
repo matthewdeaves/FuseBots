@@ -844,50 +844,101 @@ typedef struct {
     unsigned short first, last; /* the part's pixels of the end words */
 } PartRow;
 
-/* The picture's 16 pixels that fall on each word in turn.  Nothing outside
- * its row is read. */
-static void PartLine(const PartRow *r, const unsigned short *s,
-                     unsigned short *out)
+/* The picture's 16 pixels that fall on each word in turn: its own words
+ * when nothing shifts, else made in `out`.  Nothing outside its row is
+ * read. */
+static const unsigned short *PartLine(const PartRow *r,
+                                      const unsigned short *s,
+                                      unsigned short *out)
 {
-    short i, at = r->at;
-    unsigned short now = at >= 0 ? s[at] : 0, next;
+    short i, inside, n = r->words, back = (short)(16 - r->shift);
+    const unsigned short *p;
+    unsigned short now, next;
 
-    for (i = 0; i < r->words; i++) {
-        at++;
-        next = at < r->rowWords ? s[at] : 0;
-        out[i] = r->shift == 0 ? now
-                 : (unsigned short)((now << r->shift) |
-                                    (next >> (16 - r->shift)));
+    if (r->shift == 0) return s + r->at;
+    now = r->at >= 0 ? s[r->at] : 0;
+    p = s + r->at + 1;
+    inside = (short)(r->rowWords - r->at - 1);  /* with a word after */
+    if (inside > n) inside = n;
+    for (i = 0; i < inside; i++) {
+        next = *p++;
+        out[i] = (unsigned short)((now << r->shift) | (next >> back));
         now = next;
     }
-    out[0] &= r->first;
-    out[r->words - 1] &= r->last;
+    for (; i < n; i++, now = 0) out[i] = (unsigned short)(now << r->shift);
+    return out;
 }
 
 #define PART_WORDS 65           /* 1024 pixels and a shifted end */
 
-static void PartPut(unsigned short *d, const unsigned short *v,
-                    const unsigned short *m, const PartRow *r, int how)
+/* one of a row's end words: only the pixels of `keep` */
+static void PartEnd(unsigned short *d, unsigned short v, unsigned short m,
+                    unsigned short keep, int how)
 {
-    short i, n = r->words;
-
+    v &= keep;
     switch (how) {
-    case BLIT1_COPY:
-        d[0] = (unsigned short)((d[0] & ~r->first) | v[0]);
-        for (i = 1; i < n - 1; i++) d[i] = v[i];
-        if (n > 1)
-            d[n - 1] = (unsigned short)((d[n - 1] & ~r->last) | v[n - 1]);
-        break;
+    case BLIT1_MASKED: *d = (unsigned short)((*d & ~(m & keep)) | v); break;
+    case BLIT1_OR:     *d |= v; break;
+    default:           *d &= (unsigned short)~v; break;
+    }
+}
+
+/* the whole words between the ends */
+static void PartMiddle(unsigned short *d, const unsigned short *v,
+                       const unsigned short *m, short n, int how)
+{
+    switch (how) {
     case BLIT1_MASKED:
-        for (i = 0; i < n; i++)
-            d[i] = (unsigned short)((d[i] & ~m[i]) | v[i]);
+        for (; n > 0; n--, d++)
+            *d = (unsigned short)((*d & ~*m++) | *v++);
         break;
     case BLIT1_OR:
-        for (i = 0; i < n; i++) d[i] |= v[i];
+        for (; n > 0; n--) *d++ |= *v++;
         break;
     default:
-        for (i = 0; i < n; i++) d[i] &= (unsigned short)~v[i];
+        for (; n > 0; n--) *d++ &= (unsigned short)~*v++;
         break;
+    }
+}
+
+/* BLIT1_COPY, which is nearly all of a menu: one row's loop with no call in
+ * it, for a 68000 spent more on the calls than on the few words. */
+static void PartCopy(unsigned short *d, const unsigned short *s,
+                     const PartRow *r, short h, short dstRow)
+{
+    unsigned short first = r->first, last = r->last;
+    short n = (short)(r->words - 1), at = r->at, i;
+    short back = (short)(16 - r->shift);
+    int more = n <= r->rowWords - at - 1;   /* a word after the last one */
+    const unsigned short *p;
+    unsigned short *q;
+    unsigned long two;
+
+    for (; h > 0; h--, s += r->rowWords, d += dstRow) {
+        q = d;
+        if (r->shift == 0) {
+            p = s + at;
+            *q = (unsigned short)((*q & ~first) | (*p++ & first));
+            if (n == 0) continue;
+            for (i = (short)(n - 1); i > 0; i--) *++q = *p++;
+            q++;
+            *q = (unsigned short)((*q & ~last) | (*p & last));
+            continue;
+        }
+        two = at >= 0 ? s[at] : 0;
+        p = s + at + 1;
+        two <<= 16;
+        if (n > 0 || more) two |= *p++;
+        *q = (unsigned short)((*q & ~first) | ((two >> back) & first));
+        if (n == 0) continue;
+        for (i = (short)(n - 1); i > 0; i--) {
+            two = (two << 16) | *p++;
+            *++q = (unsigned short)(two >> back);
+        }
+        two <<= 16;
+        if (more) two |= *p;
+        q++;
+        *q = (unsigned short)((*q & ~last) | ((two >> back) & last));
     }
 }
 
@@ -897,6 +948,7 @@ void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
     short sx = cut->sx, sy = cut->sy, w = cut->w, h = cut->h;
     unsigned short v[PART_WORDS], m[PART_WORDS];
     const unsigned short *bits, *mask;
+    const unsigned short *pv, *pm = m;
     unsigned short *d;
     PartRow r;
     short word, from;
@@ -919,16 +971,55 @@ void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
     if (r.words == 1) r.first = r.last = (unsigned short)(r.first & r.last);
 
     d = dst->base + (long)y * dst->rowWords + word;
+    m[0] = m[r.words - 1] = 0;  /* the ends' mask when there is none */
     bits = src->bits + (long)sy * src->rowWords;
+    if (how == BLIT1_COPY) {
+        PartCopy(d, bits, &r, h, dst->rowWords);
+        return;
+    }
     mask = how == BLIT1_MASKED ? src->mask + (long)sy * src->rowWords : NULL;
     for (; h > 0; h--) {
-        PartLine(&r, bits, v);
+        from = (short)(r.words - 1);
+        pv = PartLine(&r, bits, v);
         if (mask != NULL) {
-            PartLine(&r, mask, m);
+            pm = PartLine(&r, mask, m);
             mask += src->rowWords;
         }
-        PartPut(d, v, m, &r, how);
+        PartEnd(d, pv[0], pm[0], r.first, how);
+        if (from > 0) {
+            PartMiddle(d + 1, pv + 1, pm + 1, (short)(from - 1), how);
+            PartEnd(d + from, pv[from], pm[from], r.last, how);
+        }
         bits += src->rowWords;
         d += dst->rowWords;
+    }
+}
+
+/* A block of the surface copied on across and then down, doubling, until it
+ * fills wide x high: one row of a part is read before it is written. */
+void Blit1_Repeat(const Blit1Surf *dst, short x, short y,
+                  const Blit1Cut *block, short wide, short high)
+{
+    Blit1Image in;
+    Blit1Cut cut;
+    short done, n;
+
+    if (block->w <= 0 || block->h <= 0) return;
+    in.bits = dst->base;
+    in.mask = 0;
+    in.rowWords = dst->rowWords;
+    cut.sx = x;
+    cut.sy = y;
+    cut.h = block->h < high ? block->h : high;
+    for (done = block->w; done < wide; done = (short)(done + n)) {
+        n = (short)(wide - done < done ? wide - done : done);
+        cut.w = n;
+        Blit1_Part(dst, (short)(x + done), y, &in, &cut, BLIT1_COPY);
+    }
+    cut.w = wide;
+    for (done = block->h; done < high; done = (short)(done + n)) {
+        n = (short)(high - done < done ? high - done : done);
+        cut.h = n;
+        Blit1_Part(dst, x, (short)(y + done), &in, &cut, BLIT1_COPY);
     }
 }

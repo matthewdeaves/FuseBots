@@ -1709,6 +1709,19 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
     return 1;
 }
 
+/* SDL draws the pieces fast enough. */
+int Renderer_UiRepeats(short sheet)
+{
+    (void)sheet;
+    return 0;
+}
+
+void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
+                       short high)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)wide; (void)high;
+}
+
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
 {
     Piece *p;
@@ -1979,8 +1992,9 @@ static void PanelSlot(const HudSlot *s, short top, short height)
     LayPlace icon, count, step;
     short i;
 
-    if (!s->active) return;
+    /* a free seat is its card with nothing on it */
     PanelFrame(2, (short)(top * 2), (short)(height * 2));
+    if (!s->active) return;
     PanelSlotTop(s, top);
     Layout_Get(LAY_COLOUR, UI_HUD_POWER_STEP, &step);
     for (i = 0; i <= ART_POWER_SPEED; i++) {

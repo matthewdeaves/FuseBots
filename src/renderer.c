@@ -1425,6 +1425,8 @@ static void FreeScreenPieces(void);
 
 static void FreeBig(void)
 {
+    /* the Mac SE's is 34 K: kept, for loading it takes two seconds */
+    if (gGame.isMacSE) return;
     FreeSheet(SHEET_BIG);
     gBigTried = FALSE;
 }
@@ -2208,6 +2210,15 @@ static void FreeScreenPieces(void)
         if (kPiece[i].screens) FreePiece(i);
 }
 
+/* the Mac SE's work buffer, whole */
+static void MonoSurf(Blit1Surf *out)
+{
+    out->base = (unsigned short *)gWorkBits.baseAddr;
+    out->rowWords = (short)(gWorkBits.rowBytes / 2);
+    out->width = gGame.winWidth;
+    out->height = gGame.winHeight;
+}
+
 /* Straight into the work buffer: a menu is hundreds of small pieces, and
  * CopyBits took seconds over them.  While patching, only inside the rects. */
 static void PieceMono(const Piece *p, short how, const Rect *from,
@@ -2219,10 +2230,7 @@ static void PieceMono(const Piece *p, short how, const Rect *from,
     Rect r;
     short i, op;
 
-    out.base = (unsigned short *)gWorkBits.baseAddr;
-    out.rowWords = (short)(gWorkBits.rowBytes / 2);
-    out.width = gGame.winWidth;
-    out.height = gGame.winHeight;
+    MonoSurf(&out);
     in.bits = (const unsigned short *)p->bits.baseAddr;
     in.mask = (const unsigned short *)p->mask.baseAddr;
     in.rowWords = (short)(p->bits.rowBytes / 2);
@@ -2288,6 +2296,25 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
         RestorePort(&save);
     }
     return TRUE;
+}
+
+int Renderer_UiRepeats(short sheet)
+{
+    return gReady && gGame.isMacSE && gScreenInWork && !gPatchCount
+           && kPiece[sheet].how == HOW_P;
+}
+
+void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
+                       short high)
+{
+    Blit1Surf out;
+    Blit1Cut block;
+
+    MonoSurf(&out);
+    block.sx = block.sy = 0;
+    block.w = w;
+    block.h = h;
+    Blit1_Repeat(&out, x, y, &block, wide, high);
 }
 
 static int PieceDot(const Piece *p, short x, short y)
@@ -2876,15 +2903,8 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
     LayPlace icon;
     short i;
 
-    if (parts & PANEL_ALL) {
-        if (slot->active) {
-            PanelFrame(2, top, height);
-        } else {
-            SetRect(&rc, gGame.playWidth, top, gGame.winWidth,
-                    (short)(top + height));
-            PanelClear(&rc);
-        }
-    }
+    /* a free seat is its card with nothing on it */
+    if (parts & PANEL_ALL) PanelFrame(2, top, height);
     if (!slot->active) return;
 
     if (parts & PANEL_TOP) {

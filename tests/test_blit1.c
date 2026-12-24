@@ -562,10 +562,53 @@ static void TestSpread(void)
     }
 }
 
+/* a block repeated is each of its pixels again, every block's width and
+ * height on, and nothing outside is touched */
+static void TestRepeat(void)
+{
+    static unsigned short got[ROWS * W_WORDS], was[ROWS * W_WORDS];
+    Blit1Surf s;
+    Blit1Cut block;
+    int n, i, j;
+
+    srand(11);
+    s.base = got;
+    s.rowWords = W_WORDS;
+    s.width = W_WORDS * 16;
+    s.height = ROWS;
+    for (n = 0; n < 3000; n++) {
+        int w = 1 + rand() % 24, h = 1 + rand() % 8;
+        int x = rand() % 20, y = rand() % 8;
+        int wide = w + rand() % (W_WORDS * 16 - x - w);
+        int high = h + rand() % (ROWS - y - h);
+
+        for (i = 0; i < ROWS * W_WORDS; i++)
+            got[i] = was[i] = (unsigned short)rand();
+        block.sx = block.sy = 0;
+        block.w = (short)w;
+        block.h = (short)h;
+        Blit1_Repeat(&s, (short)x, (short)y, &block, (short)wide,
+                     (short)high);
+        for (j = 0; j < ROWS; j++) {
+            for (i = 0; i < W_WORDS * 16; i++) {
+                int in = i >= x && i < x + wide && j >= y && j < y + high;
+                int fx = in ? x + (i - x) % w : i;
+                int fy = in ? y + (j - y) % h : j;
+
+                if (Pixel(got, W_WORDS, i, j) != Pixel(was, W_WORDS, fx, fy))
+                    break;
+            }
+            CHECK(i == W_WORDS * 16);
+            if (i != W_WORDS * 16) return;
+        }
+    }
+}
+
 int main(void)
 {
     TestBlit();
     TestPart();
+    TestRepeat();
     TestPacked();
     TestCopyTiles();
     TestCopyRect();
