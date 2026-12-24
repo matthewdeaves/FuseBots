@@ -58,7 +58,7 @@ jobs:
 
       - name: Draft the release
         run: |
-          (cd release && sha256sum * > SHA256SUMS-classic.txt)
+          (cd release && sha256sum -- * > SHA256SUMS-classic.txt)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "FuseBots ${GITHUB_REF_NAME#v}" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md" release/*

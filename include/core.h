@@ -52,7 +52,6 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
-#define RUSH_TICKS          10      /* between walls with no player left */
 /* with a person out: the most left before sudden death, the same with two
  * out, and between walls */
 #define OUT_FIRST_TICKS     2100
@@ -340,7 +339,6 @@ int  Session_SlotIsMine(int slot);
 int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
 int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
 int  Session_SeatFree(void);      /* a watcher can sit down next round */
-int  Session_SlotSlow(int slot);
 void Session_SendPositions(void);
 int  Session_Leader(void);       /* lobby settings are mine */
 /* MAX_PLAYERS seats as the leader's START will fill them. */
@@ -374,7 +372,6 @@ void Round_Grant(int slot, int col, int row, int shields);
 void Round_ShieldBroke(int slot, int broken, int tell);
 /* for the screens */
 int  Round_HasShield(int slot);
-int  Round_SafeTicks(int slot);        /* blink while above 0 */
 /* Round_HasShield for a caller that has the actor and is asked each frame. */
 #define ACTOR_SHIELDED(a) ((a)->alive && (a)->shields > (a)->broken)
 int  Round_HasPierce(int slot);
@@ -398,7 +395,6 @@ int Round_RivalSlot(int winner);
 int  Round_Place(int slot);     /* which corner the slot starts from */
 void Round_SlotGone(int slot);
 int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */
-int  Round_AliveCount(int *lastAlive);
 short Round_SpeedTicks(int speed);
 int  Round_Solid(int col, int row);     /* wall or block */
 /* How many bombs there are; their ids are in gC->live. */

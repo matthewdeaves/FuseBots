@@ -178,19 +178,26 @@ match and round. Screens read `gC` and write only the local choices and inputs.
 ### Tests
 
 ```bash
-make -C tests check   # CMake: ctest (units, layers, test_sim, about 2 minutes), then the health target
+make -C tests check   # CMake: ctest (units, layers, test_sim), then the health target; JOBS=2 at a time
 make -C tests soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
+cmake --build build-tests --target mutants   # hours: do the tests notice a broken rule? notes/mutation.md
 ```
+
+Small and quick, one rule each: `test_rules.c` (limits of a round), `test_edge.c` (outside input),
+`test_tilemap.c` (fair maps), `test_powerups.c`, `test_cases` (the situations in `test_sim.c`).
+`test_digest` keeps numbers for whole matches and robots: if you change a rule or a robot on purpose, write
+down the new ones it prints, and say so in the commit; if not on purpose, it has found a fault.
 
 `tests/test_sim.c` runs up to four complete machines over a fake network (latency, UDP loss, reordering,
 crashes, walk-outs, cut links, late joins, mixed speed classes and frame rates) with bots playing, and
 checks that they agree every round. `SIM_SEED`/`SIM_SEEDS` choose seeds; `SIM_TRACE=1` prints rounds,
-`=2` every state change. `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
+`=2` every state change. ctest runs it in seven parts (`matches FIRST N`, `fuzz SEED N`, `known`). `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
 client play a match unattended and log `RESULT` lines.
 
 The `health` target runs lizard (15 branches, 80 lines, 7 parameters; exceptions in
-`tools/lizard-whitelist.txt`), cppcheck for dead code, jscpd for clones, and shellcheck. clang-tidy
-(`.clang-tidy`) and scan-build need SDL2's headers: `tools/static-analysis.sh`.
+`tools/lizard-whitelist.txt`), cppcheck, jscpd for clones, shellcheck, and clang-tidy (`.clang-tidy`) on
+the files that need no SDL. The others and scan-build need its headers: `tools/static-analysis.sh`. A
+finding is mended, or excused with its reason where it stands.
 
 ### Tooling
 

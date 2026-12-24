@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2317 # the stages are called by name
 #
 # static-analysis.sh -- the analysers that need more than one command, over the
 # SDL build's sources. What one command does is the health target

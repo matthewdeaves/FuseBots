@@ -286,31 +286,37 @@ static void StageShield(const char *screen, int frame)
     if (frame == 20) Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
 }
 
-/* Pickups a blast destroys: opened up, then burnt with flame on them. */
+/* Whether a crate was here with something in it, now open. */
+static int OpenCrate(int col, int row)
+{
+    if (gC->map.tiles[row][col] != TILE_BLOCK) return 0;
+    gC->map.tiles[row][col] = TILE_FLOOR;
+    gC->tileSeq++;
+    if (Round_Powerup(col, row) == PW_NONE) return 0;
+    Renderer_RequestRebuildBackground();
+    return 1;
+}
+
+static int BurnPickup(int col, int row)
+{
+    if (gC->map.tiles[row][col] == TILE_WALL ||
+        Round_Powerup(col, row) == PW_NONE) return 0;
+    gC->flameT[row][col] = FLAME_TICKS;
+    gC->lit |= (unsigned short)(1 << row);
+    Round_Burn(col, row);
+    return 1;
+}
+
+/* Four pickups a blast destroys: opened up, then burnt with flame on them. */
 static void StageBurn(const char *screen, int frame)
 {
     int col, row, n = 0;
 
     if (strcmp(screen, "burn") != 0 || gC->phase != PHASE_PLAY) return;
     if (frame != 2 && frame != 10) return;
-    for (row = 5; row < MAP_ROWS - 1 && n < 4; row++) {
-        for (col = 3; col < MAP_COLS - 1 && n < 4; col += 2) {
-            if (gC->map.tiles[row][col] == TILE_WALL) continue;
-            if (frame == 2) {
-                if (gC->map.tiles[row][col] != TILE_BLOCK) continue;
-                gC->map.tiles[row][col] = TILE_FLOOR;
-                gC->tileSeq++;
-                if (Round_Powerup(col, row) == PW_NONE) continue;
-                Renderer_RequestRebuildBackground();
-            } else {
-                if (Round_Powerup(col, row) == PW_NONE) continue;
-                gC->flameT[row][col] = FLAME_TICKS;
-                gC->lit |= (unsigned short)(1 << row);
-                Round_Burn(col, row);
-            }
-            n++;
-        }
-    }
+    for (row = 5; row < MAP_ROWS - 1; row++)
+        for (col = 3; col < MAP_COLS - 1 && n < 4; col += 2)
+            n += frame == 2 ? OpenCrate(col, row) : BurnPickup(col, row);
 }
 
 /* The set pieces, drawn straight: no session behind them. */

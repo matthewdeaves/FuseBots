@@ -240,6 +240,7 @@ static void Ink(unsigned long rgb, int seBlack)
     }
 }
 
+/* jscpd:ignore-start  one Toolbox call each */
 static void FillBox(short l, short t, short r, short b)
 {
     Rect rc;
@@ -260,6 +261,7 @@ static void FillDot(short l, short t, short r, short b)
     SetRect(&rc, l, t, r, b);
     PaintOval(&rc);
 }
+/* jscpd:ignore-end */
 
 static void PatternBox(short l, short t, short r, short b, const Pattern *pat)
 {
@@ -647,13 +649,14 @@ static void ShapePower(short type, short frame, short x, short y, short u,
 static void FxOffset(short kind, short i, short spread, short u, short *dx,
                      short *dy)
 {
-    *dx = (short)((i & 1) ? spread : -spread);
-    *dy = (short)((i & 2) ? spread : -spread);
-    if (kind == ART_FX_DUST) *dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
     if (kind == ART_FX_PICKUP) {    /* a cross, not a square */
         *dx = (short)(i == 0 ? -spread : i == 1 ? spread : 0);
         *dy = (short)(i == 2 ? -spread : i == 3 ? spread : 0);
+        return;
     }
+    *dx = (short)((i & 1) ? spread : -spread);
+    *dy = (short)((i & 2) ? spread : -spread);
+    if (kind == ART_FX_DUST) *dy = (short)(U(5) - ((i & 2) ? U(1) : 0));
 }
 
 /* Show only: small, and never shaped like flame. */
@@ -771,7 +774,7 @@ static short FxKind(short row)
 
 static void DrawShapes(short which, int maskPass)
 {
-    Sheet *s = &gSheet[which];
+    const Sheet *s = &gSheet[which];
     short u = gGame.tileSize;
     short c, r;
 
@@ -898,7 +901,7 @@ static void DrawIntoBits(BitMap *bm, PicHandle pic, short which, int maskPass)
  * CopyBits does the sub-word shifting, once, at load time. */
 static int LoadPacked(BitMap *dst, PicHandle pic, short which)
 {
-    Sheet *s = &gSheet[which];
+    const Sheet *s = &gSheet[which];
     BitMap packed;
     short c, r, cw = s->cellW, ch = s->cellH;
     GrafPtr save;
@@ -1435,7 +1438,7 @@ static void FreeBig(void)
  */
 static int LoadBig(void)
 {
-    Sheet *s = &gSheet[SHEET_BIG];
+    const Sheet *s = &gSheet[SHEET_BIG];
     short w = (short)(kSheetCols[SHEET_BIG] * s->cellW);
     short h = (short)(kSheetRows[SHEET_BIG] * s->cellH);
     long bytes, total, contig;
@@ -2265,7 +2268,7 @@ static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
 int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                     short ink)
 {
-    Piece *p;
+    const Piece *p;
     PortSave save;
     Rect from, to;
 
@@ -2309,7 +2312,7 @@ static int PieceDot(const Piece *p, short x, short y)
 
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
 {
-    Piece *p;
+    const Piece *p;
     short x, y;
 
     if (!gReady || (p = UiSheet(sheet)) == NULL) return 0;
@@ -2371,10 +2374,12 @@ static short Baseline(short size)
 static void UiPascal(const char *text, Str255 out)
 {
     short n = 0;
+    /* cppcheck-suppress-begin arrayIndexOutOfBoundsCond; texts end with a 0 */
     while (n < 255 && text[n] != 0) {
         out[n + 1] = (unsigned char)text[n];
         n++;
     }
+    /* cppcheck-suppress-end arrayIndexOutOfBoundsCond */
     out[0] = (unsigned char)n;
 }
 
@@ -2920,8 +2925,11 @@ static int SameSlot(const HudSlot *a, const HudSlot *b)
     do {
         if (*p++ != *q++ || *p++ != *q++) return 0;
     } while (--n);
+    /* what is left after whole turns; the compiler knows which it is */
+    /* cppcheck-suppress-begin knownConditionTrueFalse */
     if ((sizeof(*a) & 4) && *p++ != *q++) return 0;
     return !(sizeof(*a) & 2) || *(const SlotWord *)p == *(const SlotWord *)q;
+    /* cppcheck-suppress-end knownConditionTrueFalse */
 }
 
 /* What differs above the counts: PANEL_TOP, PANEL_SHIELD or 0. */

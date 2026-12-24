@@ -45,6 +45,7 @@ if [ "$DRAFT" = false ]; then
 fi
 
 for sums in "$DIR"/SHA256SUMS-classic.txt "$DIR"/FuseBots-Mac-OS-X.dmg.sha256; do
+  # shellcheck disable=SC2016 # for the inner shell
   check "checksums in $(basename "$sums")" sh -c 'cd "$1" && shasum -a 256 -c "$2"' sh "$DIR" "$sums"
 done
 
@@ -59,6 +60,7 @@ check "app notarised" xcrun stapler validate "$APP"
 check "app accepted by Gatekeeper" spctl --assess --type execute "$APP"
 check "signature covers every part" codesign --verify --strict --all-architectures "$APP"
 for arch in ppc i386 x86_64 arm64; do
+  # shellcheck disable=SC2016 # for the inner shell
   check "app has $arch" sh -c '"$1" slices "$2" | grep -q "^$3 "' sh "$WORK/macfile" "$APP/Contents/MacOS/FuseBots" "$arch"
 done
 for text in README LICENSE; do check "disk image has $text.txt" test -s "$MNT/$text.txt"; done
