@@ -931,10 +931,12 @@ int Round_RefGrant(int slot, int col, int row)
 static void Claim(int slot)
 {
     Actor *a = &gC->a[slot];
-    int col = (a->x + UNIT / 2) / UNIT;
-    int row = (a->y + UNIT / 2) / UNIT;
+    /* never negative, and 16 bits will do */
+    short col = (short)((unsigned short)(a->x + UNIT / 2) / UNIT);
+    short row = (short)((unsigned short)(a->y + UNIT / 2) / UNIT);
     short cell = (short)(row * MAP_COLS + col);
 
+    if (gC->drop[cell] == PW_NONE + 1) return;      /* bare: nearly always */
     if (Round_Powerup(col, row) == PW_NONE) return;
     if (Session_IsReferee()) {
         Round_RefGrant(slot, col, row);
