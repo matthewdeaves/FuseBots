@@ -72,6 +72,8 @@ void Renderer_DrawBombOver(short pixelX, short pixelY, short frame);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
+/* The mark where sudden death's next wall comes down. */
+void Renderer_DrawFalling(short col, short row);
 /* ART_FX_*; pixel position of the cell's top left. */
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 /* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
@@ -94,7 +96,6 @@ typedef struct {
     short alive;
     short left;         /* its machine has gone: not a death */
     short colour;
-    short isBot;
     short score;        /* rounds won */
     short bombs;
     short range;
@@ -114,6 +115,7 @@ typedef struct {
     short   textSeq;    /* changes whenever either line does */
     short   secondsLeft; /* -1 = sudden death */
     short   muted;       /* sound off: a sign beside the clock */
+    short   ask;         /* leaving is being asked: a question's frame */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);
@@ -162,12 +164,10 @@ short Renderer_BigColumn(short pose);
 /* The player sheet's pose that stands in for one only the big art has. */
 short Renderer_SmallPose(short pose);
 
-/* A piece of confetti, a filled w x h slip with its top left at (x, y), in
- * window pixels; colour UI_P0 + 0..3 (black or white on a 1-bit screen). */
+/* A piece of confetti or a small mark, a filled w x h slip with its top left
+ * at (x, y), in window pixels; colour UI_P0 + 0..3 or a UI_* text colour (on
+ * a 1-bit screen UI_INK is black, the rest white). */
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour);
-/* A soft pool of light in the w x h box centred on (cx, cy), drawn over the
- * backdrop and behind the winner. A renderer without one draws nothing. */
-void Renderer_DrawSpotlight(short cx, short cy, short w, short h);
 
 #define RENDERER_IRIS_STEPS 16
 
@@ -186,6 +186,7 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_SMALL        0
 #define UI_NORMAL       1
 #define UI_BIG          2
+#define UI_STRONG       3   /* Chicago 12 on the SE; SDL: UI_SMALL */
 #define UI_LEFT         0
 #define UI_CENTRE       1
 #define UI_RIGHT        2
@@ -194,6 +195,30 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_ACCENT       2   /* highlight: selection, titles */
 #define UI_WARN         3
 #define UI_P0           4   /* UI_P0 + colour: a player's colour */
+#define UI_INK          8   /* black words, on a light piece */
+#define UI_PLAIN        16  /* added: no outline or shadow, on a piece */
+
+/* ---- the menus' and the panel's pieces: uiplaces.def's sheets ----
+ * A part of a sheet copied to the window, both in that window's pixels (SDL:
+ * its sheets and its window are both the colour ones doubled).  On the Mac SE
+ * only the black dots of a "D" sheet are drawn, in `ink`; elsewhere `ink`
+ * does nothing.  FALSE: there is no such sheet (no art, or no memory). */
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr)  UIS_##n,
+enum {
+#include "uiplaces.def"
+    UIS_SHEETS
+};
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+#define UI_INK_BLACK 0
+#define UI_INK_WHITE 1
+int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
+                      short ink);
+/* How far into its w x h cell at (sx, sy) the drawing reaches: 0 if clear. */
+short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 
 void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
 void  Renderer_DrawIcon(short x, short y, short icon); /* top left */
@@ -201,14 +226,16 @@ void  Renderer_DrawText(short x, short y, const char *text, short size,
                         short align, short colour);    /* y = top of line */
 short Renderer_TextWidth(const char *text, short size);
 short Renderer_LineHeight(short size);
-void  Renderer_DrawPanelBox(short x, short y, short w, short h);
 
-/* Menu boxes.  These two are where rendered art goes: DrawPanelBox is the
- * frame (a sheet of 9 pieces: corners, edges, middle), DrawButton a sheet of
- * four states in this order.  Text is drawn over their middle afterwards.
- * Menus draw when they change, never each frame. */
+/* Menu pieces.  Each kind is where a sheet of rendered art goes (uiplaces.def);
+ * words are drawn over their middle afterwards.  A state: rest, chosen (the
+ * keys are on it), pressed (held down), off (not to be had).  Menus draw when
+ * they change, never each frame. */
+enum { UI_BOX_FRAME, UI_BOX_BUTTON, UI_BOX_PLATE, UI_BOX_DRAWER,
+       UI_BOX_HAZARD };         /* HAZARD: a question */
 enum { UI_BTN_REST, UI_BTN_CHOSEN, UI_BTN_PRESSED, UI_BTN_OFF };
-void  Renderer_DrawButton(short x, short y, short w, short h, short state);
+void  Renderer_DrawBox(short kind, short x, short y, short w, short h,
+                       short state);
 
 /* SDL: a point in the window, in game pixels. */
 void  Renderer_ToGame(int *x, int *y);

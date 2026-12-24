@@ -14,11 +14,12 @@
 
 #include "coredefs.h"
 
-#define BT_PROTOCOL_VERSION 7
+#define BT_PROTOCOL_VERSION 8
 
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
 #define MAP_COUNT       3
+#define MAP_ALL         MAP_COUNT   /* as a choice: all of them in turn */
 #define UNIT            256
 #define BOMBS_PER_SLOT  8
 #define MAX_PEERS       8
@@ -105,7 +106,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_KICK,         /* a bomb was sent sliding */
        EV_COUNT };      /* how many there are */
 
-/* Protocol 7 message types. LOBBY and POS are fast (UDP), the rest
+/* Protocol 8 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
 #define MSG_LOBBY   0x10
 #define MSG_START   0x11
@@ -216,6 +217,15 @@ typedef struct {
     unsigned char queue[MAP_CELLS];
 } Planner;
 
+/* What a round and the match have counted, as the referee's END tells it
+ * (tally.h).  why is WHY_*, than the best rival's figure for it. */
+typedef struct {
+    unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS];
+    unsigned char matchKnocks[MAX_PLAYERS];
+    unsigned short matchCrates[MAX_PLAYERS];
+    unsigned char why, than, rival;     /* rival: the slot of `than` */
+} Tally;
+
 typedef struct {
     /* identity */
     unsigned char netPending;    /* discovery not up yet */
@@ -230,7 +240,7 @@ typedef struct {
     unsigned char autopilot;     /* local humans are played by the bot brain */
 
     /* match */
-    unsigned char phase, watching, matchRound, mBestOf, mMap, mBotLevel;
+    unsigned char phase, watching, matchRound, mBestOf, mMap, mMapSet, mBotLevel;
     unsigned short round;        /* unique per round, on every message */
     unsigned short highRound;    /* highest heard of; new rounds go above */
     unsigned long seed;
@@ -276,6 +286,7 @@ typedef struct {
     unsigned char lastIn;       /* a bit a slot: the last two or more in */
     unsigned char counted;      /* a bit a slot: its knockout is counted */
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS]; /* this round */
+    Tally         tally;        /* of the last round finished */
 
     /* local input for this tick */
     signed char   inDx[2], inDy[2];
@@ -381,6 +392,9 @@ void Round_Knock(int slot, int by);     /* killed, by whose flame */
 /* How a round that a wall tied was decided. */
 enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };
 int  Round_Why(int winner);
+/* The best of the others walled in with the winner: knocks << 8 | crates. */
+unsigned short Round_Rival(int winner);
+int Round_RivalSlot(int winner);
 int  Round_Place(int slot);     /* which corner the slot starts from */
 void Round_SlotGone(int slot);
 int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */

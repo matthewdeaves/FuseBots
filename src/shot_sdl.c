@@ -55,7 +55,6 @@ static void StageHud(void)
         h.slot[i].active = TRUE;
         h.slot[i].alive = i != 3;
         h.slot[i].colour = i;
-        h.slot[i].isBot = i >= 2;
         h.slot[i].score = (short)(i == 1);
         h.slot[i].bombs = (short)(1 + i);
         h.slot[i].range = (short)(2 + i);
@@ -89,6 +88,7 @@ static void DrawStage(void)
     }
     Renderer_DrawCrumble(10, 3, 1);
     Renderer_DrawCrumble(12, 3, 4);
+    Renderer_DrawFalling(7, 3);
 
     /* a blast of range 2 */
     Renderer_DrawFlame(7, 5, ART_FLAME_CENTRE, 1);
@@ -138,7 +138,8 @@ static void DrawUi(void)
 
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_TITLE);
-    Renderer_DrawPanelBox((short)(mid - 400), 200, 800, 520);
+    Renderer_DrawBox(UI_BOX_FRAME, (short)(mid - 400), 200, 800, 520,
+                     UI_BTN_REST);
     Renderer_DrawText(mid, 230, "FuseBots 0123", UI_BIG, UI_CENTRE,
                       UI_ACCENT);
     Renderer_DrawText(mid, 330, "The quick brown fox jumps over the lazy dog",

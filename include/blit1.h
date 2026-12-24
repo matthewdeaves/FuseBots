@@ -76,6 +76,26 @@ typedef struct {
 short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
                      const FramePlan *plan, short from);
 
+/* How a part goes on: CopyBits' srcCopy, its srcBic with a mask and then
+ * srcOr, its srcOr, its srcBic. */
+enum { BLIT1_COPY, BLIT1_MASKED, BLIT1_OR, BLIT1_BIC };
+
+/* A 1-bit picture: rows rowWords apart. mask is used by BLIT1_MASKED only. */
+typedef struct {
+    const unsigned short *bits, *mask;
+    short rowWords;
+} Blit1Image;
+
+/* A w x h part of a picture, its top left at sx, sy. */
+typedef struct { short sx, sy, w, h; } Blit1Cut;
+
+/* The cut of the picture goes to x, y, at any pixel on
+ * both sides, clipped to the surface.  The part itself lies in the picture.
+ * For the menus' many small pieces, where CopyBits spends its time getting
+ * ready. */
+void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
+                const Blit1Cut *cut, int how);
+
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its
  * frame), each a multiple of 4, and both start on even addresses; words and
@@ -125,24 +145,6 @@ typedef struct {
 /* Clip it to 0,0..boundW,boundH, moving the source origin to match. FALSE
  * when nothing is left. */
 int Clip_Cell(CellClip *c, short boundW, short boundH);
-
-/* Side panel: a header, then four equal player slots. */
-void Hud_Layout(short tile, short rows, short *headerH, short *slotH);
-
-/* The top of a slot on the classic panels, across: the portrait, the three
- * marks under the name, the bot's badge, then the trophy and its count. All
- * from the panel's left edge. */
-typedef struct {
-    short markX, markStep, markUnit;    /* a mark is 7 units square */
-    short botX;                         /* the badge, a tile wide */
-    short countX;                       /* the count ends here */
-} HudTop;
-
-/* The trophy, a tile wide, stands a pixel before a count `countW` wide. */
-#define HUD_TROPHY_X(top, tile, countW) \
-    ((short)((top)->countX - (countW) - (tile) - 1))
-
-void Hud_SlotTop(short tile, short panelW, HudTop *top);
 
 /* Change detector for a block of bytes (length rounded down to longs). */
 unsigned long Band_Sum(const void *p, long bytes);

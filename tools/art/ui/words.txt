@@ -1,0 +1,84 @@
+# Every word the menus and the panel show, by its place in uiplaces.def:
+#     PLACE WORDS          measured by ui.sh words on the SE, colour Macs and SDL
+# Numbers are the largest the game can reach. People's names are cut to fit.
+CARD_SIGN_T      RUSTY WINS THE ROUND
+CARD_SIGN_T      RUSTY WINS THE MATCH!
+CARD_SIGN_T      THE MATCH IS DRAWN
+CARD_SIGN_T      THE ROUND IS DRAWN
+CARD_REASON_T    Walled in: Rusty knocked out more than Bolt, 12 to 11
+CARD_REASON_T    Walled in: Rusty broke more crates than Bolt, 88 to 87
+CARD_REASON_T    Walled in, all even: Rusty wins by lot
+CARD_REASON_T    Last one standing
+CARD_REASON_T    The others left
+CARD_REASON_T    Nobody is left standing
+CARD_REASON_T    Round 10, first to 3
+LOBBY_NAME       Rusty
+LOBBY_WHO        You, player 2
+LOBBY_WHO        Bot, normal
+LOBBY_FREE       Free seat
+DRAWER_LABEL     Robot
+DRAWER_LABEL     Players here
+DRAWER_LABEL     Volume
+DRAWER_LABEL     Bots
+DRAWER_LABEL     Bot skill
+DRAWER_LABEL     First to
+MAP_LABEL        Map
+DRAWER_VALUE_T   Rusty
+DRAWER_VALUE_T   Normal
+DRAWER_VALUE_T   100%
+DRAWER_VALUE_T   Off
+MAP_VALUE_T      All in turn
+MAP_VALUE_T      Courtyard
+LOBBY_READY_T    Ready!
+LOBBY_READY_T    Ready?
+LOBBY_STATUS     Someone runs another version
+LOBBY_STATUS     Match running: ready to join
+LOBBY_STATUS     You join at the next round
+LOBBY_STATUS     Alone: ready plays one bot
+LOBBY_STATUS     Network busy, retrying
+LOBBY_NOTE_T     Run FuseBots on another computer to join in
+LOBBY_NOTE_T     Dim choices: the leading computer makes them
+LOBBY_NOTE_T     Rusty is taken: you play Zig
+LOBBY_NOTE_T     You lost contact with the match
+LOBBY_NOTE_T     WWWWWWWWWWW has another version
+LOBBY_NOTE_T     A player on the network has another version
+TITLE_PLAY_T     Play
+TITLE_VOLUME_T   Volume 100%
+TITLE_VOLUME_T   Sound off (M)
+TITLE_QUIT_T     Quit
+CARD_NAME        Rusty (you 2)
+CARD_WHO         Bot, normal
+CARD_WHO         Left the match
+CARD_OUT         12
+CARD_OUT         88
+CARD_GO_T        Next round
+CARD_GO_T        Play again
+CARD_WAIT        Next round in a moment
+CARD_WAIT        You play next round
+CARD_WAIT        No free seat yet
+CARD_LEAVE_T     Leave
+CARD_LEAVE_T     Title
+CARD_ASK_T       Leave the match?
+CARD_ASK_T2      The others play on
+ASK_STAY_T       Stay
+HUD_TITLE        Round 10, first to 3
+HUD_TITLE        Leave the match?
+HUD_TITLE        Watching, Esc: leave
+HUD_NOTE         Esc: leave
+HUD_NOTE         Out.  Esc: leave
+HUD_NOTE         Esc again: leave
+HUD_NOTE         Waiting for Rusty
+HUD_NOTE         You play next round
+HUD_NOTE         No free seat yet
+HUD_CLOCK        1:30
+HUD_SUDDEN       SUDDEN DEATH
+HUD_NAME         Rusty (you 2)
+HUD_NAME         Rusty (bot)
+HUD_GONE         Left
+HUD_GONE         Out
+HUD_WINS         5
+HUD_COUNT        8
+CARD_BOX         88
+ASK_LEAVE_T      Leave
+MATCH_SIGN_T     RUSTY WINS THE MATCH!
+HUD_NOTE         Waiting for Bolt

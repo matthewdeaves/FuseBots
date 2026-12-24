@@ -729,7 +729,7 @@ static void RunMatch(unsigned long seed)
     slow = Rnd(3) == 0;
     bots = Rnd(4);
     bestOf = Rnd(4) == 0 ? 5 : Rnd(3) == 0 ? 1 : 3;
-    map = Rnd(MAP_COUNT);
+    map = Rnd(MAP_ALL + 1);
     level = Rnd(3);
     leaveAt = NEVER;
     leaver = -1;
@@ -965,7 +965,11 @@ static void Invariants(void)
 
     CHECK(gC->phase <= PHASE_MATCH, "phase");
     CHECK(Session_Countdown() >= 0 && Session_Countdown() <= 3, "countdown");
-    CHECK(gC->mMap < MAP_COUNT, "map id");
+    CHECK(gC->mMap < MAP_COUNT && gC->mMapSet <= MAP_ALL, "map id");
+    CHECK(gC->matchRound == 0 ||
+          gC->mMap == (gC->mMapSet == MAP_ALL
+                           ? (gC->matchRound - 1) % MAP_COUNT
+                           : gC->mMapSet), "the maps' turn");
     CHECK(gC->nOrder <= MAX_PLAYERS && gC->refIdx < MAX_PLAYERS, "referee");
     CHECK(gC->closed >= 0 && gC->closed <= Map_CloseCount(), "closed");
     CHECK(gC->winner < MAX_PLAYERS || gC->winner == WINNER_DRAW, "winner");
@@ -2049,6 +2053,10 @@ static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
     *why = Round_Why(winner);
     Use(1);
     CHECK_EQ(Round_Why(winner), *why, "and for the same reason");
+    CHECK(memcmp(&cores[0].tally, &cores[1].tally, sizeof(Tally)) == 0,
+          "both show the same tally");
+    CHECK_EQ(cores[0].tally.why, *why, "the card says it");
+    CHECK_EQ(cores[0].tally.matchCrates[0], crates0, "and counts the match");
     nq = 0;
     return winner;
 }
