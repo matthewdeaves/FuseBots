@@ -185,7 +185,7 @@ static void Kick(Actor *a, int dx, int dy)
     next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
     col = dx ? next : line;
     row = dx ? line : next;
-    if (!InMap(col, row) || !gC->bombGrid[row][col]) return;
+    if (!gC->bombGrid[row][col]) return;    /* the border keeps it inside */
     a->kickAt = gC->now;
     if (Session_IsReferee()) {
         Round_RefKick(slot, col, row, a->facing);
@@ -322,7 +322,6 @@ static int AliveCount(int *lastAlive)
  * how many, whatever else told it of a death first. */
 void Round_Knock(int slot, int by)
 {
-    if (slot < 0 || slot >= MAX_PLAYERS) return;
     if (!(gC->counted & (1 << slot))) {
         gC->counted |= (unsigned char)(1 << slot);
         if (by != slot && by >= 0 && by < MAX_PLAYERS) gC->knocks[by]++;
@@ -401,13 +400,13 @@ static void CheckDeath(int slot)
     /* sudden death: crushed when a wall lands on the actor's tile */
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
-    if (gC->closed && InMap(col, row) && gC->map.tiles[row][col] == TILE_WALL)
+    if (gC->closed && gC->map.tiles[row][col] == TILE_WALL)
         Die(slot, slot);
 }
 
 /* ---- Bombs ---- */
 
-static void RemoveBomb(int id)
+void Round_RemoveBomb(int id)
 {
     CBomb *b = &gC->bombs[id];
 
@@ -418,22 +417,17 @@ static void RemoveBomb(int id)
     gC->bombSeq++;
 }
 
-void Round_RemoveBomb(int id)
-{
-    if (id >= 0 && id < MAX_BOMBS) RemoveBomb(id);
-}
-
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;
     int ahead;
 
-    if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
+    if (!InMap(col, row)) return;
     if (range < 1) range = 1;
     if (range > RANGE_MAX) range = RANGE_MAX;
     b = &gC->bombs[id];
     ahead = b->ahead;
-    RemoveBomb(id);
+    Round_RemoveBomb(id);
     b->on = 1;
     b->col = (unsigned char)col;
     b->row = (unsigned char)row;
@@ -680,7 +674,7 @@ void Round_Blast(int id, int col, int row, int range,
     if (!InMap(col, row)) return;
     if (id >= 0 && id < MAX_BOMBS && gC->bombs[id].on &&
         gC->bombs[id].col == col && gC->bombs[id].row == row)
-        RemoveBomb(id);
+        Round_RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
     SetFlame(col, row, FLAME_CENTRE, by);
     for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range, by);
@@ -963,7 +957,7 @@ void Round_SetClosed(int n)
         for (i = 0; i < MAX_BOMBS; i++) {
             if (gC->bombs[i].on && gC->bombs[i].col == col &&
                 gC->bombs[i].row == row)
-                RemoveBomb(i);
+                Round_RemoveBomb(i);
         }
         gC->bombSeq++;
     }
@@ -1392,7 +1386,7 @@ static void BurnFuses(short dt, int playing)
         else if (playing) {
             b->late = (short)(b->late + dt);
             /* its BLAST is never coming: drop it */
-            if (b->late > GHOST_BOMB_TICKS) RemoveBomb(i);
+            if (b->late > GHOST_BOMB_TICKS) Round_RemoveBomb(i);
         }
     }
 }

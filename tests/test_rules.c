@@ -279,6 +279,79 @@ static void TestShield(void)
     CHECK_EQ(a->deathT, DEATH_TICKS - 1, "falling");
 }
 
+/* Whose flame it was: one beside me that does not reach me had no part. */
+static void TestWhose(void)
+{
+    int near;
+
+    for (near = 0; near <= 1; near++) {
+        Open(1);
+        gC->flameT[7][7] = gC->flameT[7][8] = FLAME_TICKS;
+        gC->flameBy[7][7] = SLOT_ME;
+        gC->flameBy[7][8] = SLOT_HIM;
+        gC->lit = 1 << 7;
+        Put(SLOT_ME, 7 * UNIT + HIT_INSET + near, 7 * UNIT);
+        Tick(1);
+        CHECK_EQ(Last(MSG_KILLED)->data[3], near ? SLOT_HIM : SLOT_ME, "whose");
+        CHECK_EQ(gC->knocks[SLOT_HIM], near, "a knockout for him, or none");
+    }
+}
+
+/* However often a death is told of, it is one knockout. */
+static void TestKnockedOnce(void)
+{
+    unsigned char m[4];
+    int slot;
+
+    NetWire_PutU16(m, ROUND);
+    m[3] = SLOT_ME;
+    for (slot = SLOT_HER; slot <= SLOT_HIM; slot++) {
+        Open(1);
+        m[2] = (unsigned char)slot;
+        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 4);
+        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 4);
+        CHECK_EQ(gC->knocks[SLOT_ME], 1, "once");
+    }
+    Hear(HER, MSG_KILLED, (m[2] = SLOT_HER, m), 4);
+    CHECK_EQ(gC->knocks[SLOT_ME], 2, "and one for each");
+    m[3] = 4;                               /* nobody's flame */
+    Open(1);
+    Hear(HER, MSG_KILLED, m, 4);
+    CHECK(!gC->a[SLOT_HER].alive, "out all the same");
+}
+
+/* One whose machine leaves is not seen to fall. */
+static void TestLeaves(void)
+{
+    unsigned char m[2];
+
+    Open(1);
+    gC->a[SLOT_HER].shields = 1;
+    Round_Kill(SLOT_HER);
+    NetWire_PutU16(m, ROUND);
+    Hear(HER, MSG_LEAVE, m, 2);
+    CHECK(gC->a[SLOT_HER].left && !gC->a[SLOT_HER].alive, "gone");
+    CHECK_EQ(gC->a[SLOT_HER].deathT, 0, "at once");
+    CHECK_EQ(gC->a[SLOT_HER].broken, 1, "with its shield");
+}
+
+/* A bomb whose blast nobody tells of goes after five seconds, and the next
+ * with its number has the whole time again. */
+static void TestGhostBomb(void)
+{
+    int again, i;
+
+    Open(0);
+    for (again = 0; again < 2; again++) {
+        gC->refHeard = gC->now;             /* or I would give up on her */
+        Round_AddBomb(8, 7, 7, 1, 0);
+        for (i = 0; i < FUSE_TICKS + GHOST_BOMB_TICKS; i++) Tick(1);
+        CHECK_EQ(gC->bombs[8].on, 1, "its blast may still come");
+        Tick(1);
+        CHECK_EQ(gC->bombs[8].on, 0, "it will not");
+    }
+}
+
 /* ---- Kicking ---- */
 
 /* A kicked bomb goes on until something is in its way: a wall, a crate,
@@ -624,6 +697,10 @@ int main(void)
     TestShapes();
     TestTouch();
     TestShield();
+    TestWhose();
+    TestKnockedOnce();
+    TestLeaves();
+    TestGhostBomb();
     TestKicked();
     TestMayKick();
     TestPickups();

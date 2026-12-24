@@ -374,11 +374,48 @@ static void TestCrowd(int tile)
     }
 }
 
+/* A sprite that only touches the field from outside, or has no size, is on
+ * none of its tiles; one a pixel further in is. */
+static void TestEdges(void)
+{
+    static const struct { short x, y, w, h, tiles; } kAt[] = {
+        { -TILE, 24, TILE, TILE, 0 }, { 24, -TILE, TILE, TILE, 0 },
+        { W, 24, TILE, TILE, 0 }, { 24, H, TILE, TILE, 0 },
+        { 24, 24, 0, TILE, 0 }, { 24, 24, TILE, 0, 0 },
+        { 1 - TILE, 24, TILE, TILE, 1 }, { 24, 1 - TILE, TILE, TILE, 1 },
+        { W - 1, 24, TILE, TILE, 1 }, { 24, H - 1, TILE, TILE, 1 },
+        { 24, 24, TILE, TILE, 1 }, { 25, 25, TILE, TILE, 4 }
+    };
+    int i, r, c, tiles;
+
+    for (i = 0; i < (int)(sizeof(kAt) / sizeof(kAt[0])); i++) {
+        Plan_Reset(&plan);
+        Plan_Begin(&plan);
+        Plan_Resolve(&plan);
+        Plan_End(&plan);
+        Plan_Begin(&plan);
+        memset(plan.next, 0, sizeof(*plan.next));
+        plan.next->x = kAt[i].x;
+        plan.next->y = kAt[i].y;
+        plan.next->w = (unsigned char)kAt[i].w;
+        plan.next->h = (unsigned char)kAt[i].h;
+        Plan_Added(&plan);
+        Plan_Resolve(&plan);
+        for (r = tiles = 0; r < ROWS; r++)
+            for (c = 0; c < COLS; c++) tiles += plan.dirty[r] >> c & 1;
+        CHECK_EQ(tiles, kAt[i].tiles, "tiles under it");
+        Plan_End(&plan);
+    }
+}
+
 static void TestCover(void)
 {
     int r, c;
 
+    plan.hudValid = 1;
+    plan.fullPresent = 0;
     Plan_Reset(&plan);
+    MUST(!plan.hudValid && plan.fullPresent);
     plan.hudValid = 1;                  /* the panel was drawn and shown */
     plan.fullPresent = 0;
     Plan_Begin(&plan);
@@ -408,8 +445,10 @@ int main(void)
     TestBanner();
     TestBubble();
     TestCover();
+    TestEdges();
     TestCrowd(16);
     TestCrowd(TILE);
     TestCrowd(32);
+    TestCrowd(80);                      /* a field wider than the table */
     return TEST_RESULT();
 }
