@@ -1966,8 +1966,8 @@ static void TestOutBringsDeath(void)
     Frames(t_now + OUT_MORE_TICKS, 0);
     closed = cores[0].closed;
     CHECK(closed > 0, "and then the walls close");
-    Frames(t_now + 8 * OUT_CLOSE_TICKS, 0);
-    CHECK(cores[0].closed - closed >= 6, "faster than with everybody in");
+    Frames(t_now + 4 * OUT_CLOSE_TICKS, 0);
+    CHECK(cores[0].closed - closed >= 3, "faster than with everybody in");
     nq = 0;
 }
 

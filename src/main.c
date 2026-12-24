@@ -668,7 +668,7 @@ const char *App_Autoplay(void)
 #endif
 }
 
-#define CHOICES_NAME "\pFuseBots Prefs"
+#define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
 
 /* Beside the application, where the log goes. */
 static OSErr OpenChoices(short *ref)
