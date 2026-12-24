@@ -53,7 +53,8 @@
 #define ART_BOMB_FRAMES     8
 
 /* flame: columns are pieces, rows are frames, cells T x T, masked.
- * 0..1 burst out, 2..5 burn (loop), 6..7 die into smoke. The flame fills the
+ * 0..1 burst out, 2..5 burn (loop), 6 dying; 7 is smoke
+ * and is not shown, since a flame kills to its last tick. The flame fills the
  * deadly tile for as long as it kills. */
 /* The pieces, in the order of the rules' flame shapes (core.h): a shape is
  * drawn as the piece of the same number. */

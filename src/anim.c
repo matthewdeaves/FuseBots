@@ -24,7 +24,7 @@
 #define BOMB_FLASH      10      /* three flashes a second at most */
 #define BOMB_SLOW_END   90
 #define FLAME_BURST     3       /* ticks per burst frame */
-#define FLAME_DIE       4       /* ticks per smoke frame */
+#define FLAME_DIE       4       /* ticks of the dying flame */
 #define FX_STEP         4
 #define FX_LIFE         (ART_FX_FRAMES * FX_STEP)
 #define LIFT_TICKS      24
@@ -178,13 +178,14 @@ int Anim_Effect(int i, AnimFx *out)
     return 1;
 }
 
-/* The frame of a flame with so many ticks left. */
+/* The frame of a flame with so many ticks left.  A tile kills until the last
+ * of them, so it shows fire to the end; smoke is the harmless effect that
+ * follows (ART_FX_SMOKE). */
 static int FlameFrame(int left)
 {
     int age;
 
-    if (left <= (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE)
-        return ART_FLAME_FRAMES - 1 - (left - 1) / FLAME_DIE;
+    if (left <= FLAME_DIE) return ART_FLAME_DIE;
     age = Clamp(FLAME_TICKS - left, FLAME_TICKS);
     if (age < ART_FLAME_BURN * FLAME_BURST) return age / FLAME_BURST;
     return ART_FLAME_BURN +
@@ -193,13 +194,11 @@ static int FlameFrame(int left)
 }
 
 /* The Mac SE draws every new frame of every flame on the 68000, so there a
- * flame has three: the burst, the fire and the smoke. */
+ * flame has two: the burst and the fire. */
 static int FlameFrameSE(int left)
 {
-    if (left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST)
-        return ART_FLAME_BURN - 1;
-    return left > (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE
-               ? ART_FLAME_BURN : ART_FLAME_DIE;
+    return left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST
+               ? ART_FLAME_BURN - 1 : ART_FLAME_BURN;
 }
 
 /* The same, worked out once: a big blast asks for dozens every frame. */
