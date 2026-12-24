@@ -1723,6 +1723,13 @@ typedef struct {
 } Present;
 
 #ifndef BT_CARBON
+/* EqualRect without the trap. */
+static int SameRect(const Rect *a, const Rect *b)
+{
+    return a->top == b->top && a->left == b->left && a->bottom == b->bottom
+        && a->right == b->right;
+}
+
 /*
  * A Mac without Color QuickDraw has a screen of plain 1-bit memory, so rows
  * can go there without CopyBits. Only while all of the window shows (nothing
@@ -1746,10 +1753,7 @@ static unsigned char *ScreenDirect(WindowPtr window)
         || qd.screenBits.rowBytes != SE_ROW
         || gWorkBits.rowBytes != SE_ROW) return NULL;
     if ((**vis).rgnSize != 10
-        || (**vis).rgnBBox.top != window->portRect.top
-        || (**vis).rgnBBox.left != window->portRect.left
-        || (**vis).rgnBBox.bottom != window->portRect.bottom
-        || (**vis).rgnBBox.right != window->portRect.right) return NULL;
+        || !SameRect(&(**vis).rgnBBox, &window->portRect)) return NULL;
     /* LocalToGlobal and SetRect without the traps: this is every frame */
     at.h = (short)-window->portBits.bounds.left;
     at.v = (short)-window->portBits.bounds.top;
@@ -2656,21 +2660,27 @@ static int SameSlot(const HudSlot *a, const HudSlot *b)
     return !(sizeof(*a) & 2) || *(const SlotWord *)p == *(const SlotWord *)q;
 }
 
-/* The parts of a slot that differ: 0 for none. */
-static int SlotParts(const HudSlot *a, const HudSlot *b)
+/* What differs above the counts: PANEL_TOP, PANEL_SHIELD or 0. */
+static int TopParts(const HudSlot *a, const HudSlot *b)
 {
-    int parts = 0;
-    short i;
-
-    if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
-    if (a->active != b->active) return PANEL_ALL;
     if (a->alive != b->alive || a->colour != b->colour
         || a->score != b->score
         || ((a->marks ^ b->marks) & ~HUD_MARK_SHIELD)
         || strncmp(a->name, b->name, sizeof(a->name)) != 0)
-        parts = PANEL_TOP;
-    else if (a->marks != b->marks || (a->pop > 0) != (b->pop > 0))
-        parts = a->alive && gGame.isMacSE ? PANEL_SHIELD : PANEL_TOP;
+        return PANEL_TOP;
+    if (a->marks == b->marks && (a->pop > 0) == (b->pop > 0)) return 0;
+    return a->alive && gGame.isMacSE ? PANEL_SHIELD : PANEL_TOP;
+}
+
+/* The parts of a slot that differ: 0 for none. */
+static int SlotParts(const HudSlot *a, const HudSlot *b)
+{
+    int parts;
+    short i;
+
+    if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
+    if (a->active != b->active) return PANEL_ALL;
+    parts = TopParts(a, b);
     for (i = 0; i <= ART_POWER_SPEED; i++) {
         if (CountOf(a, i) != CountOf(b, i)
             || a->lift[kLiftOf[i]] != b->lift[kLiftOf[i]])
