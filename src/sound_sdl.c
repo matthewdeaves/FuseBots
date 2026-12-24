@@ -215,8 +215,9 @@ void Sound_Shutdown(void)
 
 void Sound_Idle(void) { /* the audio thread does the work */ }
 
-/* Over the complexity limit: a free voice, else the same sound, else the
- * oldest of the least important. */
+/* Over the complexity limit, all of it choosing a voice: nothing if the same
+ * sound is only just starting; else a free voice, else the least important
+ * and furthest along, unless it matters more than the new sound. */
 void Sound_Post(short id)
 {
     Voice *pick = NULL;
