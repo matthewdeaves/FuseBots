@@ -98,6 +98,7 @@ static int SpanDirty(const FramePlan *p, const PlanSpan *s)
     TileBits cols = s->cols;
     short r;
 
+    if (s->rows == 1) return (*row & cols) != 0;    /* nearly all of them */
     for (r = s->rows; r > 0; r--) {
         if (*row++ & cols) return 1;
     }
