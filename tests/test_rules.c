@@ -99,6 +99,54 @@ static void TestStops(void)
     }
 }
 
+/* An SE's frame of a third of a second is walked in slices: what is crossed
+ * on the way counts, and a bomb lies where the player last saw himself. */
+static void TestLongFrame(void)
+{
+    Actor *a = &gC->a[SLOT_ME];
+    int shield;
+
+    for (shield = 0; shield <= 1; shield++) {
+        Open(1);
+        a->shields = (unsigned char)shield;
+        memset(gC->drop, PW_FLAME + 1, sizeof(gC->drop));
+        gC->flameT[7][8] = FLAME_TICKS;
+        gC->flameBy[7][8] = SLOT_HIM;
+        gC->lit = 1 << 7;
+        Put(SLOT_ME, 6 * UNIT, 7 * UNIT);
+        Round_Burn(6, 7);
+        Go(DIR_RIGHT, 20, 20);
+        CHECK_EQ(a->alive, shield, "burnt on the way, not only at its end");
+        CHECK_EQ(a->broken, shield, "or the shield was");
+        if (shield) CHECK_EQ(a->x, 6 * UNIT + 20 * UNIT / 12, "as far as ever");
+        CHECK_EQ(MASK_GET(gC->taken, 7 * MAP_COLS + 7), 1, "picked up in passing");
+        if (shield) CHECK_EQ(a->safeT, SHIELD_SAFE_TICKS - 4, "safe since 16");
+    }
+    Open(1);                                /* one that burnt out on the way */
+    gC->flameT[7][8] = 4;
+    gC->lit = 1 << 7;
+    Put(SLOT_ME, 6 * UNIT, 7 * UNIT);
+    Go(DIR_RIGHT, 20, 20);
+    CHECK(a->alive, "a flame is gone when its time is up");
+    CHECK_EQ(gC->flameT[7][8], 0, "out");
+    Open(1);                                /* and one that has just come */
+    gC->flameT[7][7] = FLAME_TICKS;
+    gC->lit = 1 << 7;
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    Go(DIR_RIGHT, 20, 20);
+    CHECK(!a->alive, "burns where it stood");
+    CHECK(a->x < 8 * UNIT, "and gets no further");
+
+    Open(1);
+    a->bombsMax = 3;
+    Put(SLOT_ME, 4 * UNIT, 7 * UNIT);
+    gC->inBomb[0] = 1;
+    Go(DIR_RIGHT, 20, 20);
+    gC->inBomb[0] = 0;
+    CHECK_EQ(Round_LiveBombs(), 1, "one press, one bomb");
+    CHECK(gC->bombs[0].on && gC->bombs[0].col == 4, "where it began");
+}
+
 /* ---- Bombs ---- */
 
 static void Drop(void)
@@ -832,6 +880,7 @@ int main(void)
 {
     TestSpeed();
     TestStops();
+    TestLongFrame();
     TestPlacing();
     TestFuse();
     TestShapes();

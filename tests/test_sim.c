@@ -2265,7 +2265,7 @@ static void TestDigest(void)
     };
     static const unsigned long kRobots[6] = {
         0xB1E97FA4UL, 0x6CE6686AUL, 0xF4BF3760UL,       /* easy to hard */
-        0xD47842EBUL, 0xCD126C0BUL, 0x926B6E5EUL        /* on an SE */
+        0xD47842EBUL, 0xBA9A7589UL, 0x2DC6C094UL        /* on an SE */
     };
     int i;
 
@@ -2279,7 +2279,7 @@ static void TestDigest(void)
     }
     for (i = 0; i < 6; i++) {
         digest = 2166136261UL;
-        Robots(i % 3, i < 3 ? 2 : 0, i < 3 ? 2 : 7);
+        Robots(i % 3, i < 3 ? 2 : 0, i < 3 ? 2 : 5 * i - 8);
         if (digest != kRobots[i])
             printf("  robots %d: 0x%08lX\n", i, digest);
         CHECK(digest == kRobots[i], "robots decide as they always did");
