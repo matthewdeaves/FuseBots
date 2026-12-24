@@ -1847,6 +1847,28 @@ static void PresentField(const Present *p, short l, short t, short r, short b)
              &from, &to, srcCopy, NULL);
 }
 
+/* The dirty tiles, which it forgets on the way or leaves to Plan_End. */
+static void PresentTiles(const Present *p)
+{
+    DirtyBlock block;
+    short ts = gGame.tileSize;
+
+#ifndef BT_CARBON
+    if (p->screen != NULL) {
+        Copy_Tiles(p->screen, gWorkBits.rowBytes,
+                   (const unsigned char *)gWorkBits.baseAddr,
+                   gWorkBits.rowBytes, gPlan->dirty, gRows);
+        return;
+    }
+#endif
+    block.row = 0;
+    while (Dirty_TakeBlock(gPlan->dirty, gRows, &block)) {
+        PresentField(p, (short)(block.col * ts), (short)(block.row * ts),
+                     (short)((block.col + block.width) * ts),
+                     (short)((block.row + block.height) * ts));
+    }
+}
+
 /* The strips the moved field leaves uncovered. */
 static void BlackEdges(void)
 {
@@ -1948,7 +1970,6 @@ void Renderer_EndFrame(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
     Present p;
-    DirtyBlock block;
     short i, headerH, slotH;
     short ts = gGame.tileSize;
 
@@ -1959,12 +1980,7 @@ void Renderer_EndFrame(void)
         Renderer_BlitToWindow();
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
-        block.row = 0;
-        while (Dirty_TakeBlock(gPlan->dirty, gRows, &block)) {
-            PresentField(&p, (short)(block.col * ts), (short)(block.row * ts),
-                         (short)((block.col + block.width) * ts),
-                         (short)((block.row + block.height) * ts));
-        }
+        PresentTiles(&p);
         Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
         PresentHeader(&p, gPanelDirty[0], headerH);
         for (i = 0; i < MAX_PLAYERS; i++)
