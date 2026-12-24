@@ -26,5 +26,6 @@ OUT="$OUT" bash tools/build-sdl.sh
 mkdir -p "$OUT/drive"
 RUN=()
 [ -n "${DISPLAY:-}" ] || RUN=(xvfb-run -s "-screen 0 1600x1000x24")
-SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}" ${RUN[@]+"${RUN[@]}"} \
+# The game opens full screen; the window checks start from a window.
+BT_WINDOW=off SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}" ${RUN[@]+"${RUN[@]}"} \
     "$OUT/sdl_drive" "$OUT/drive"
