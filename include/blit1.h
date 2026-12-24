@@ -49,6 +49,7 @@ typedef struct {
 } Blit1Packed;
 
 #define BLIT1_PACK_W    24      /* the widest cell that can be packed */
+#define BLIT1_PACK_H    36      /* and the highest */
 
 /* Lays out a masked cell at pairs and pairs + half, cell->h * 2 longs each. */
 void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
@@ -59,8 +60,9 @@ void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
 typedef struct {
     const Blit1Packed *cells;
     long half;
-    short cols, rows, h;
-    short spare;                /* 16 bytes: an index is a shift */
+    unsigned char cols, rows;
+    short h;
+    short spare[2];             /* 16 bytes: an index is a shift */
 } Blit1Sheet;
 
 /* In PlanSprite's which: the sheet, and a sprite that is not drawn solid. */

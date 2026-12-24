@@ -922,14 +922,14 @@ static void PackSheet(short which)
     s->packed = NULL;
     gPacked[which].cols = 0;
     if (which == SHEET_BIG || which == SHEET_ICONS
-        || s->cellW > BLIT1_PACK_W) return;
+        || s->cellW > BLIT1_PACK_W || s->cellH > BLIT1_PACK_H) return;
     s->packed = (Blit1Packed *)NewPtr((long)cells * sizeof(Blit1Packed)
                                       + longs * 2 * sizeof(unsigned int));
     if (s->packed == NULL) return;
     gPacked[which].cells = s->packed;
     gPacked[which].half = longs;
-    gPacked[which].cols = kSheetCols[which];
-    gPacked[which].rows = kSheetRows[which];
+    gPacked[which].cols = (unsigned char)kSheetCols[which];
+    gPacked[which].rows = (unsigned char)kSheetRows[which];
     gPacked[which].h = s->cellH;
     pairs = (unsigned int *)(s->packed + cells);
     cell.rowWords = s->rowWords;

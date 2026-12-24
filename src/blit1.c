@@ -280,33 +280,31 @@ void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
     out->rows = (short)(last < 0 ? 0 : last - out->first + 1);
 }
 
-/* n rows, n > 0; step is the bytes from one to the next. */
+#define QUOTE(n)    QUOTED(n)
+#define QUOTED(n)   #n
+
+/* n rows, 0 < n <= BLIT1_PACK_H; step is the bytes from one to the next. */
 #if defined(__GNUC__) && defined(__mc68000__)
 static void PairsStraight(const unsigned int *pair, unsigned short *d,
                           long step, short n)
 {
     unsigned int m;
-    short odds = (short)(n & 3);
+    long skip = (short)((BLIT1_PACK_H - n) * 10);  /* bytes: a row is five words */
 
-/* four rows to a turn, as in CopyThree */
-#define ROW \
-        "move.l (%[pair])+,%[m]\n\t" \
-        "and.l (%[d]),%[m]\n\t" \
-        "or.l (%[pair])+,%[m]\n\t" \
-        "move.l %[m],(%[d])\n\t" \
+    /* 60 cycles a row and none for a loop */
+    __asm__ volatile(
+        "jmp 1f(%%pc,%[skip].l)\n"
+        "1:\n\t"
+        ".rept " QUOTE(BLIT1_PACK_H) "\n\t"
+        "move.l (%[pair])+,%[m]\n\t"
+        "and.l (%[d]),%[m]\n\t"
+        "or.l (%[pair])+,%[m]\n\t"
+        "move.l %[m],(%[d])\n\t"
         "adda.l %[step],%[d]\n\t"
-#define LOOP(count, body) \
-    __asm__ volatile( \
-        "1: " body "subq.w #1,%[n]\n\t" "bne.s 1b" \
-        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (count), [m] "=&d" (m) \
-        : [step] "r" (step) \
-        : "cc", "memory")
-
-    n = (short)(n >> 2);
-    if (odds) LOOP(odds, ROW);
-    if (n) LOOP(n, ROW ROW ROW ROW);
-#undef ROW
-#undef LOOP
+        ".endr"
+        : [pair] "+a" (pair), [d] "+a" (d), [m] "=&d" (m)
+        : [step] "r" (step), [skip] "d" (skip)
+        : "cc", "memory");
 }
 
 static void PairsRight(const unsigned int *pair, unsigned short *d, long step,
@@ -405,66 +403,71 @@ static void PairsLeft(const unsigned int *pair, unsigned short *d, long step,
 }
 #endif
 
-/* One loop over all of a frame's sprites, with the parts that follow in it:
- * with a call for each, half the time of one was getting there. All sums fit
- * 16 bits. */
-static int Packs(const Blit1Surf *dst, const Blit1Sheet *sheet,
-                 const PlanSprite *q)
-{
-    short x = q->x;
-
-    if ((q->which & BLIT1_FAINT) || q->col >= sheet->cols
-        || q->row >= sheet->rows) return 0;
-    return x >= 0 && (short)(x + q->w) <= dst->width
-        && (x >> 4) <= (short)(dst->rowWords - ((x & 15) > 8 ? 3 : 2));
-}
-
 static void Pairs(const unsigned int *pair, long half, unsigned short *d,
                   long step, short rows, short shift)
 {
-    if (rows <= 0) return;
     if (shift == 8) pair += half;
     if (!(shift & 7)) PairsStraight(pair, d, step, rows);
     else if (shift < 8) PairsRight(pair, d, step, rows, shift);
     else PairsLeft(pair, d, step, rows, (short)(16 - shift));
 }
 
+/* Rows of the cell left out at its top: the plan has the lower part of it, or
+ * it starts above the surface. y is where the rows of the cell start. */
+static short RowsCut(const Blit1Sheet *sheet, const PlanSprite *q,
+                     short first, short *y)
+{
+    short cut = (short)(sheet->h - q->h - first);
+
+    *y = (short)(q->y - cut);
+    if (cut < 0) cut = 0;
+    if ((short)(*y + cut) < 0) cut = (short)-*y;
+    *y = (short)(*y + cut);
+    return cut;
+}
+
+/* One loop over all of a frame's sprites, with the parts that follow in it:
+ * with a call for each, half the time of one was getting there. All sums fit
+ * 16 bits. */
 short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
                      const FramePlan *plan, short from)
 {
     const PlanSprite *q = Plan_Sprites(plan) + from;
     const unsigned char *draw = plan->draw + from;
     short count = plan->count, rowWords = dst->rowWords;
+    unsigned short last = (unsigned short)((rowWords - 2) * 16);
     long step = (long)rowWords * 2;
 
     for (; from < count; from++, q++) {
         const Blit1Sheet *sheet;
         const Blit1Packed *cell;
         const unsigned int *pair;
-        short y, rows, cut;
+        short x, y, rows, room;
 
         if (!*draw++) continue;
+        x = q->x;
         sheet = &sheets[q->which & (BLIT1_SHEETS - 1)];
-        if (!Packs(dst, sheet, q)) return from;
+        /* no packed cell, or not wholly on the surface; from `last` on its
+         * two longs may not be, and below 0 is more */
+        if ((q->which & BLIT1_FAINT) || q->col >= sheet->cols
+            || q->row >= sheet->rows || (unsigned short)x >= last
+            || (short)(x + q->w) > dst->width) return from;
         cell = sheet->cells + q->col;
         if (q->row) cell += (short)(q->row * sheet->cols);
         pair = cell->pair;
         rows = cell->rows;
-        /* rows left out at the top: the plan has the lower part of the cell,
-         * or it starts above the surface */
-        cut = (short)(sheet->h - q->h - cell->first);
-        y = (short)(q->y - cut);
-        if (cut < 0) cut = 0;
-        if ((short)(y + cut) < 0) cut = (short)-y;
-        if (cut) {
+        y = (short)(q->y + cell->first);
+        if (y < 0 || q->h != sheet->h) {
+            short cut = RowsCut(sheet, q, cell->first, &y);
+
             pair += cut * 2;
-            y = (short)(y + cut);
             rows = (short)(rows - cut);
         }
-        cut = (short)(dst->height - y);
-        if (rows > cut) rows = cut;
-        Pairs(pair, sheet->half, dst->base + (long)y * rowWords + (q->x >> 4),
-              step, rows, (short)(q->x & 15));
+        room = (short)(dst->height - y);
+        if (rows > room) rows = room;
+        if (rows <= 0) continue;
+        Pairs(pair, sheet->half, dst->base + (long)y * rowWords + (x >> 4),
+              step, rows, (short)(x & 15));
     }
     return count;
 }
