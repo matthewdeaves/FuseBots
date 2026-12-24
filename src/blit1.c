@@ -618,16 +618,12 @@ void Copy_Rect(unsigned char *dst, short dstRowBytes,
 #if defined(__GNUC__) && defined(__mc68000__)
 #define SKIP    "adda.l %[srcSkip],%[s]\n\t" "adda.l %[dstSkip],%[d]\n\t"
 #define MOVE(size)  "move." size " (%[s])+,(%[d])+\n\t"
-#define EIGHT(row)  row row row row row row row row
 #define TILE(row) \
-    do { \
-        short n = SE_TILE / 8; \
-        __asm__ volatile( \
-            "1: " EIGHT(row SKIP) "subq.w #1,%[n]\n\t" "bne.s 1b" \
-            : [s] "+a" (s), [d] "+a" (d), [n] "+d" (n) \
-            : [srcSkip] "r" (srcSkip), [dstSkip] "r" (dstSkip) \
-            : "cc", "memory"); \
-    } while (0)
+    __asm__ volatile( \
+        ".rept " QUOTE(SE_TILE) "\n\t" row SKIP ".endr" \
+        : [s] "+a" (s), [d] "+a" (d) \
+        : [srcSkip] "r" (srcSkip), [dstSkip] "r" (dstSkip) \
+        : "cc", "memory")
 
 static void TileOne(unsigned char *d, long dstSkip, const unsigned char *s,
                     long srcSkip, short odd)
@@ -657,7 +653,6 @@ static void TileLong(unsigned char *d, const unsigned char *s)
 }
 #undef SKIP
 #undef MOVE
-#undef EIGHT
 #undef TILE
 #else
 static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
