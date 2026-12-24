@@ -177,7 +177,7 @@ static void TestStartWaits(void)
 {
     static const struct { int phase, version, waits; } kOther[] = {
         { PHASE_LOBBY, 0, 0 }, { PHASE_MATCH, 0, 1 }, { PHASE_MATCH, 1, 0 },
-        { PHASE_PLAY, 0, 1 }, { PHASE_SCORE, 0, 1 }, { PHASE_PLAY, 1, 0 },
+        { PHASE_WAIT, 0, 1 }, { PHASE_PLAY, 0, 1 }, { PHASE_SCORE, 0, 1 }, { PHASE_PLAY, 1, 0 },
         { PHASE_OFF, 0, 0 }
     };
     int i, k;
@@ -386,6 +386,67 @@ static void TestTakeOver(void)
     CHECK(!Session_SlotLeft(SLOT_HIM), "she would say so");
 }
 
+/* The connection to somebody breaks. The referee's counts at once, another
+ * member's only if I am the referee: all have to agree on who is in. */
+static void TestLinkDown(void)
+{
+    unsigned char m[START_BYTES];
+    int i;
+
+    Wait();
+    Session_PeerDown(HER);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "nothing to leave");
+    Begin(0);
+    Session_PeerDown(HIM);
+    CHECK(!Session_SlotLeft(SLOT_HIM), "she will say so if he is gone");
+    Session_PeerDown(HER);
+    CHECK(Session_IsReferee() && Session_SlotLeft(SLOT_HER), "she is");
+    Session_PeerDown(HIM);
+    CHECK(Session_SlotLeft(SLOT_HIM), "and now I say so");
+    /* a member never heard of gets as long as a silent one */
+    Wait();
+    PutStartOf(m, ROUND, 1);
+    PutSeat(m, SLOT_HIM, STRANGER, KIND_HUMAN, 1);
+    Hear(HER, MSG_START, m, START_BYTES);
+    for (i = 0; i < LIVENESS_TICKS - 1; i++) Tick(1);
+    CHECK(!Session_SlotLeft(SLOT_HIM), "may still come");
+    Tick(1);
+    CHECK(Session_SlotLeft(SLOT_HIM), "never did");
+}
+
+/* One of the match who two seconds on is in its lobby never got the START:
+ * once more, but not when it has said it has it, and not once it is played. */
+static void TestStartAgain(void)
+{
+    static const struct { int ready, playing, again; } kCase[] = {
+        { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 }
+    };
+    unsigned char m[START_BYTES];
+    int i, k;
+
+    for (i = 0; i < 3; i++) {
+        Wait();
+        PutStartOf(m, ROUND, 1);
+        Hear(HER, MSG_START, m, START_BYTES);
+        if (kCase[i].ready) Hear(HIM, MSG_READY, m + 1, 2);
+        if (kCase[i].playing) gC->phase = PHASE_PLAY;
+        HearLobby(HIM, 1, PHASE_LOBBY, 1);
+        nSent = 0;
+        for (k = 0; k < 2 * LOBBY_SEND_TICKS - 1; k++) Tick(1);
+        CHECK_EQ(Count(MSG_START, HIM), 0, "it may be on its way");
+        for (k = 0; k < 50; k++) Tick(1);
+        CHECK_EQ(Count(MSG_START, HIM), kCase[i].again, "again");
+    }
+    /* one who comes while the points are shown hears them */
+    Begin(1);
+    Session_EndRound(SLOT_HIM);
+    Session_PeerUp(STRANGER, "new", now);
+    HearLobby(STRANGER, 1, PHASE_LOBBY, 1);
+    nSent = 0;
+    Tick(1);
+    CHECK_EQ(Count(MSG_END, STRANGER), 1, "the result");
+}
+
 /* The second in line has gone before the first: the third takes over. */
 static void TestThirdInLine(void)
 {
@@ -478,6 +539,15 @@ static void TestStalled(void)
     CHECK_EQ(gC->dropped, 1, "which says why");
     CHECK(Last(MSG_LEAVE) && NetWire_GetU16(Last(MSG_LEAVE)->data) == ROUND,
           "and the others are told");
+    /* the points are shown and the next START never comes */
+    Begin(0);
+    gC->haveResult = 1;
+    gC->phase = PHASE_SCORE;
+    gC->phaseStart = now;
+    for (i = 0; i < SCORE_TICKS + STALL_TICKS - 1; i++) Tick(1);
+    CHECK(gC->phase == PHASE_SCORE && gC->round == ROUND, "hers to send, not mine");
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "back to the lobby");
 }
 
 /* ---- After a round ---- */
@@ -732,13 +802,23 @@ static void TestLeaving(void)
     gC->ready = 1;
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_WAIT, "but if I want to again");
+    nSent = 0;
     Session_Quit();
     CHECK_EQ(gC->phase, PHASE_OFF, "to the menu");
+    CHECK_EQ(Count(MSG_LEAVE, 0), 1, "out of the match first");
     PutStartOf(m, ROUND + 9, 0);
     nSent = 0;
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_OFF, "stays there");
     CHECK_EQ(Count(MSG_LEAVE, 0), 1, "and says so");
+    Wait();
+    gC->ready = 1;
+    nSent = 0;
+    Session_LeaveMatch();
+    CHECK(gC->ready == 1 && nSent == 0, "no match to leave");
+    Session_Quit();
+    CHECK(gC->ready == 0 && Last(MSG_LOBBY) &&
+          Last(MSG_LOBBY)->data[5] == PHASE_OFF, "all see me go");
 }
 
 int main(void)
@@ -752,6 +832,8 @@ int main(void)
     TestOrder();
     TestLateJoiner();
     TestTakeOver();
+    TestLinkDown();
+    TestStartAgain();
     TestThirdInLine();
     TestAbsent();
     TestSuspect();

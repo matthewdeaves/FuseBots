@@ -326,6 +326,22 @@ static void TestStart(void)
     }
 }
 
+/* Whichever seat is mine, I am in without having said I am ready. */
+static void TestAnySeat(void)
+{
+    unsigned char m[START_BYTES];
+    int seat;
+
+    for (seat = 0; seat < MAX_PLAYERS; seat++) {
+        Wait();
+        PutStartOf(m, ROUND, 0);
+        PutSeat(m, SLOT_ME, STRANGER, KIND_HUMAN, 1);
+        PutSeat(m, seat, ME, KIND_HUMAN, 1);
+        Hear(HER, MSG_START, m, START_BYTES);
+        CHECK(gC->phase == PHASE_WAIT && Session_SlotIsMine(seat), "mine");
+    }
+}
+
 /* Not ready and with no seat I stay out; ready, I watch. */
 static void TestStartWithoutMe(void)
 {
@@ -600,6 +616,7 @@ int main(void)
     TestBombOnce();
     TestResult();
     TestStart();
+    TestAnySeat();
     TestStartWithoutMe();
     TestNextStart();
     TestTwoStarts();
