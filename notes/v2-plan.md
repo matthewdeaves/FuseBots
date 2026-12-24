@@ -14,7 +14,8 @@ rounds with scores, bots, and more than one player per machine.
 2. Host tests pass, including simulated multi-machine matches with loss and disconnects.
 3. A 68k guest, a PPC guest and an SDL client finish a best-of-3 together in VMs.
 4. The same on real hardware: Mac SE, 6200, 6400, a G4 on 10.4, a G5 on 10.3/10.4/10.5.
-5. The Mac SE holds 10 fps or better in a four-player round, measured.
+5. Target: the Mac SE holds 10 fps or better in a four-player round, measured.
+   Not met yet: 6.6 busy and 12.0 quiet on the real machine, 2026-12-22.
 6. Downloadable packages for each target.
 
 ## Decisions

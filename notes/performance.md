@@ -114,3 +114,86 @@ What paid off:
 
 What did not: nothing is left above 10% in a sample of the SE's time. The two
 largest are the row copy and the sprite blit, both already in assembler.
+
+## Mac SE round, 24 December 2026 (emulated)
+
+All figures here are from the benchmark on an EMULATED Mac SE under System
+6.0.7. It counts 68000 cycles and repeats exactly, but it does not model the
+wait states of screen memory, and gives about 1.45 times the frame rate of the
+real machine. No real SE has run this code yet: the last real figures are those
+above, 12.0 quiet and 6.6 busy. The target stays 10 busy on the real one, about
+14.8 here, and is not reached here either.
+
+Ticks for the 200 frames, quiet / busy. Each line is one commit:
+
+| Step | After it |
+|---|---|
+| Where this round began | 707 / 1223 |
+| Packed sprite cells: four rows to a turn of the loop | 706 / 1219 |
+| Frame plan: a third less work per sprite | 692 / 1178 |
+| Restoring floor: one pass over the grid, no call per block | 669 / 1131 |
+| Showing tiles: the same | 640 / 1078 |
+| Sprites: one loop over the frame's list, no call chain per sprite | 629 / 1043 |
+| Robots: the danger map in fewer steps, same decisions | 629 / 1033 |
+| Sound: a copy instead of the ROM's resampling loop | 553 / 890 |
+| With the design and engineering fixes merged | 553 / 880 |
+
+Both ends were measured again with the Sound Manager version fix in: 707 / 1211
+with those fixes but without this round's work, 553 / 880 with it. All builds
+measured, before and after that fix, took the Sound Driver path (the log says
+"Sound: using the Sound Driver").
+
+The title's sparks were measured apart: a step took 185 ms where one was due
+every 133 ms. Redrawing only their squares made it 57 ms, and on the SE they now
+step half as often.
+
+The pictures are the same: a hash of 16 bands of the screen after every one of
+the 400 frames matched between the code before and after, with the items' bob
+started at zero in both. It runs from launch, so without that two runs of the
+SAME code can differ by the items' phase. Do not take that for a drawing fault.
+
+In ms a frame, first and last:
+
+| | Quiet | Busy |
+|---|---|---|
+| Frames a second | 16.9 to 21.6 | 9.8 to 13.6 |
+| Rules | 20.6 to 17.7 | 26.7 to 24.1 |
+| of it: robots | 9.7 to 8.0 | 12.8 to 10.8 |
+| Drawing, all | 36.1 to 25.9 | 72.3 to 46.6 |
+| of it: restoring floor | 7.2 to 4.0 | 15.9 to 9.8 |
+| of it: sprites | 4.8 to 3.9 | 16.2 to 10.8 |
+| of it: side panel | 2.6 to 2.7 | 5.9 to 5.2 |
+| of it: to screen | 7.8 to 3.9 | 12.6 to 5.6 |
+
+Phases are added up from the 1/60 s clock, so they wander by 1 to 3 ms between
+builds. Ticks for the whole scene do not, except that which sounds play depends
+on the clock: about 5 ticks. A build with sound off is the better judge of a
+small change.
+
+What we learned:
+
+- **Sound was the largest single cost**, and in no phase of its own: the Sound
+  Driver's interrupt, about 25,000 cycles a tick, was spread over all of them.
+  With sound off the game took 520 / 827 ticks where it took 629 / 1033 with
+  it. It also explains much of the drawing and rules time that no phase named.
+  `Fill()` in `sound_mac.c` now does that work, only with the driver found in
+  the SE's ROM. The longer samples cost 62 K of heap. On the emulator the
+  sound buffer held the driver's own samples in every tick compared. It has to
+  be heard on a real SE before a release; its commit reverts alone.
+- The rest was calls: getting to a 24-row copy cost as much as the copy.
+- The benchmark's own timers take about 6% of a busy frame, 8% of a quiet one.
+  They are in all figures here, and not in a release build.
+
+Tables: 180 bytes for the packed cells' index.
+
+Tried and dropped:
+
+- Working out sprite overlaps only for sprites on more than one tile: no gain
+  in three versions (523 / 830 against 520 / 827, sound off).
+- `-O3` for the drawing files: 1.7% of a busy frame for 22 K of code. Left as
+  it is; file by file it may be worth it.
+- The driver's other two synthesisers: four-tone is no cheaper than free-form,
+  and square wave would change how the game sounds.
+
+Largest costs left, busy: rules outside the robots (13 ms, a long tail with
+nothing above 2.5% of the frame), robots, sprites, restoring floor.
