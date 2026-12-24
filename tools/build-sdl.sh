@@ -2,8 +2,8 @@
 #
 # build-sdl.sh -- Build FuseBots as a native SDL2 app (011-macosx-sdl2).
 #
-# Targets modern desktops (Linux dev box today; Apple Silicon macOS is the
-# shipping target). Graphics/input/main-loop use SDL2 (renderer_sdl.c,
+# Targets modern desktops (Linux; tools/build-macos.sh makes the
+# Apple Silicon app). Graphics/input/main-loop use SDL2 (renderer_sdl.c,
 # input_sdl.c, main_posix.c) with a tiny QuickDraw text shim (mac_shim.c) so
 # the shared screens are unchanged. Networking is PeerTalk's POSIX/BSD backend
 # (net.c unchanged). The shared game core is byte-order-correct on little-endian

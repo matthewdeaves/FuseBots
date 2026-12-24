@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # build-osx-ppc.sh -- FuseBots.app and its disk image for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
-# cross-built on Linux with the home-server powerpc-apple-darwin container
-# (it holds Apple's SDK: keep that image local).
+# cross-built on Linux in a container with a powerpc-apple-darwin toolchain
+# (it holds Apple's SDK, so no such image is public: PPC_DARWIN_IMG names yours).
 #
 # env:
 #   SDL_SRC       your own copy of the SDL source (read only, never built in).

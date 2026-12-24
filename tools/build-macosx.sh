@@ -5,11 +5,10 @@
 # Produces a fat (universal) Mach-O with a PPC slice and an i386 slice so one
 # binary runs on OS X 10.4-10.7, PowerPC or Intel. Graphics use Carbon +
 # Color QuickDraw (renderer.c, unchanged); networking uses PeerTalk's POSIX/
-# BSD backend (Darwin is BSD). Adapted from ~/peertalk/tools/build-macosx-fat.sh.
+# BSD backend (Darwin is BSD). Adapted from PeerTalk's tools/build-macosx-fat.sh.
 #
-# RUN THIS ON THE OS X BUILD HOST (mini-intel: 10.7, gcc-4.0, 10.4u SDK).
-# From the Linux dev box: rsync the repo + ~/peertalk + ~/clog over, then
-# run this over ssh.
+# Run it on a Mac with Mac OS X 10.7 or older, gcc-4.0 and the 10.4u SDK, with
+# the peertalk and clog folders next to this one.
 #
 # env:
 #   PEERTALK_DIR  peertalk checkout (default: ../peertalk)
