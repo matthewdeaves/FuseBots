@@ -17,6 +17,7 @@
 #include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
+#include "input_order.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -1806,6 +1807,19 @@ static void Regressions(void)
     slowOnly = i;
 }
 
+static void TestNewestKey(void)
+{
+    KeyOrder o = { 0, 0 };
+
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "one key");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "the newer");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "still");
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "back to the one held");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_DOWN), HELD_DOWN, "newer again");
+    CHECK_EQ(NewestDir(&o, HELD_LEFT | HELD_DOWN), HELD_LEFT, "rolled over");
+    CHECK_EQ(NewestDir(&o, 0), 0, "none");
+}
+
 int main(void)
 {
     const char *e;
@@ -1827,6 +1841,7 @@ int main(void)
     TestSlowMachine();
     TestCutOff();
     TestSuddenDeath();
+    TestNewestKey();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

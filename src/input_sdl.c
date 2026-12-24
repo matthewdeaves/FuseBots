@@ -17,6 +17,7 @@
  * also read as arrows, A as Return/Space, Start as Return, Back as Escape.
  */
 #include "input.h"
+#include "input_order.h"
 #include "game.h"
 #include "sdl_backend.h"
 #include <clog.h>
@@ -327,13 +328,21 @@ static int KeyTapped(unsigned char keyCode)
 }
 
 static void ReadKeys(InputIntent *out, unsigned char up, unsigned char down,
-                     unsigned char left, unsigned char right)
+                     unsigned char left, unsigned char right,
+                     KeyOrder *order)
 {
+    int held = 0, dir;
+
+    if (KeyActive(up)) held |= HELD_UP;
+    if (KeyActive(down)) held |= HELD_DOWN;
+    if (KeyActive(left)) held |= HELD_LEFT;
+    if (KeyActive(right)) held |= HELD_RIGHT;
+    dir = NewestDir(order, held);
     if (out->dx != 0 || out->dy != 0) return;
-    if (KeyActive(up)) out->dy = -1;
-    else if (KeyActive(down)) out->dy = 1;
-    else if (KeyActive(left)) out->dx = -1;
-    else if (KeyActive(right)) out->dx = 1;
+    if (dir == HELD_UP) out->dy = -1;
+    else if (dir == HELD_DOWN) out->dy = 1;
+    else if (dir == HELD_LEFT) out->dx = -1;
+    else if (dir == HELD_RIGHT) out->dx = 1;
 }
 
 /*
@@ -348,6 +357,8 @@ static short PadOwner(short padNumber, short padCount)
     return padNumber < 2 ? padNumber : -1;
 }
 
+static KeyOrder gArrows, gLetters;
+
 void Input_GetIntent(short localIdx, InputIntent *out)
 {
     short i, n = 0, count = 0;
@@ -357,11 +368,12 @@ void Input_GetIntent(short localIdx, InputIntent *out)
     out->bomb = 0;
     if (localIdx == 0) {
         ReadKeys(out, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
-                 KEY_RIGHT_ARROW);
-        if (gLocalPlayers < 2) ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D);
+                 KEY_RIGHT_ARROW, &gArrows);
+        if (gLocalPlayers < 2)
+            ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D, &gLetters);
         out->bomb = KeyTapped(KEY_SPACE);
     } else if (localIdx == 1) {
-        ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D);
+        ReadKeys(out, KEY_W, KEY_S, KEY_A, KEY_D, &gLetters);
         out->bomb = KeyTapped(KEY_TAB);
     } else {
         return;
