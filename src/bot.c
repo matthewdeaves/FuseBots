@@ -135,16 +135,17 @@ static void MarkBlast(unsigned char *d, int cell, const unsigned char *arm,
 }
 
 /* Where the blasts reach changes only with the bombs and the tiles, their
- * timing every frame: the first is kept. */
-static void KeepArms(void)
+ * timing every frame: the first is kept. Returns how many bombs are live. */
+static short KeepArms(void)
 {
-    int k, n = Round_LiveBombs();
+    short k, n = Round_LiveBombs();
 
-    if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return;
+    if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return n;
     for (k = 0; k < n; k++)
         Arms(&gC->bombs[gC->live[k]], gC->arm[gC->live[k]]);
     gC->armBombs = gC->bombSeq;
     gC->armTiles = gC->tileSeq;
+    return n;
 }
 
 /* Flames already there. */
@@ -222,11 +223,11 @@ static const unsigned char *Danger(void)
 {
     unsigned char *all = gC->danger;
     Fused fused[MAX_BOMBS];
-    short n = gC->nLive;
+    short n;
 
     if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
         memset(all, 0, MAP_CELLS);
-        KeepArms();
+        n = KeepArms();
         MarkFlames(all);
         MarkBombs(all, fused, n);
         if (Level() > 0) MarkChains(all, fused, n);   /* easy bots forget */
