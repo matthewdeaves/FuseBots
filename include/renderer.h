@@ -168,9 +168,6 @@ short Renderer_SmallPose(short pose);
  * at (x, y), in window pixels; colour UI_P0 + 0..3 or a UI_* text colour (on
  * a 1-bit screen UI_INK is black, the rest white). */
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour);
-/* A soft pool of light in the w x h box centred on (cx, cy), drawn over the
- * backdrop and behind the winner. A renderer without one draws nothing. */
-void Renderer_DrawSpotlight(short cx, short cy, short w, short h);
 
 #define RENDERER_IRIS_STEPS 16
 

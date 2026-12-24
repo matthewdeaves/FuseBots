@@ -33,18 +33,16 @@ static void Sheet(short sheet, LaySheet *s)
     s->corner = Ui_Scaled(s->corner);
 }
 
-/* A w x h piece of a sheet at (sx, sy), in black.  0: the sheet is not
- * there. */
-static int Part(short sheet, short sx, short sy, short w, short h, short x,
-                short y, short ink)
+/* A w x h piece of a sheet at (sx, sy), for the next Renderer_UiPart. */
+static const UiRect *Cut(short sx, short sy, short w, short h)
 {
-    UiRect part;
+    static UiRect part;
 
     part.left = sx;
     part.top = sy;
     part.right = (short)(sx + w);
     part.bottom = (short)(sy + h);
-    return Renderer_UiPart(sheet, &part, x, y, ink);
+    return &part;
 }
 
 void Ui_Cell(short sheet, short col, short row, short x, short y, short ink)
@@ -52,8 +50,8 @@ void Ui_Cell(short sheet, short col, short row, short x, short y, short ink)
     LaySheet s;
 
     Sheet(sheet, &s);
-    Part(sheet, (short)(col * s.cw), (short)(row * s.ch), s.cw, s.ch, x, y,
-         ink);
+    Renderer_UiPart(sheet, Cut((short)(col * s.cw), (short)(row * s.ch),
+                               s.cw, s.ch), x, y, ink);
 }
 
 void Ui_Piece(short id, short dx, short dy, short sheet, short col,
@@ -73,13 +71,14 @@ static void Strip(short sheet, const LaySheet *s, short sy, short h, short x,
     short c = s->corner, mid = (short)(s->cw - 2 * c);
     short at, n;
 
-    Part(sheet, 0, sy, c, h, x, y, UI_INK_BLACK);
+    Renderer_UiPart(sheet, Cut(0, sy, c, h), x, y, UI_INK_BLACK);
     for (at = c; at < w - c; at = (short)(at + n)) {
         n = (short)(w - c - at < mid ? w - c - at : mid);
-        Part(sheet, c, sy, n, h, (short)(x + at), y, UI_INK_BLACK);
+        Renderer_UiPart(sheet, Cut(c, sy, n, h), (short)(x + at), y,
+                        UI_INK_BLACK);
     }
-    Part(sheet, (short)(s->cw - c), sy, c, h, (short)(x + w - c), y,
-         UI_INK_BLACK);
+    Renderer_UiPart(sheet, Cut((short)(s->cw - c), sy, c, h),
+                    (short)(x + w - c), y, UI_INK_BLACK);
 }
 
 void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
@@ -91,7 +90,7 @@ void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
     c = s.corner;
     mid = (short)(s.ch - 2 * c);
     top = (short)(row * s.ch);
-    if (!Part(sheet, 0, top, c, c, x, y, UI_INK_BLACK)) {
+    if (!Renderer_UiPart(sheet, Cut(0, top, c, c), x, y, UI_INK_BLACK)) {
         Renderer_DrawBox(UI_BOX_FRAME, x, y, w, h, row);
         return;
     }

@@ -89,7 +89,6 @@ static SDL_Texture *gFontTex;
 static SDL_Rect     gGlyph[SDL_FONT_SIZES][SDL_FONT_GLYPHS];
 
 static SDL_Texture *gShadowTex, *gGlowTex;
-static SDL_Texture *gSpotTex;
 
 
 static short       gTheme;
@@ -618,7 +617,6 @@ void Renderer_Init(void *window)
     PointerForWindow();
     LoadArt();
     gShadowTex = MakeBlob(0, 0, 0, 170);
-    gSpotTex = MakeBlob(255, 214, 130, 120);
     if (gAccel) {
         gGlowTex = MakeBlob(255, 140, 32, 110);
         if (gGlowTex) SDL_SetTextureBlendMode(gGlowTex, SDL_BLENDMODE_ADD);
@@ -659,13 +657,11 @@ void Renderer_Shutdown(void)
     if (gFontTex) SDL_DestroyTexture(gFontTex);
     if (gFontSrc) SDL_FreeSurface(gFontSrc);
     if (gShadowTex) SDL_DestroyTexture(gShadowTex);
-    if (gSpotTex) SDL_DestroyTexture(gSpotTex);
     if (gGlowTex) SDL_DestroyTexture(gGlowTex);
     if (gBgTexture) SDL_DestroyTexture(gBgTexture);
     if (gBgSurface) SDL_FreeSurface(gBgSurface);
     if (gSDL) SDL_DestroyRenderer(gSDL);
     if (gWindow) SDL_DestroyWindow(gWindow);
-    gSpotTex = NULL;
     gFontTex = gShadowTex = gGlowTex = gBgTexture = NULL;
     gFontSrc = gBgSurface = NULL;
     gSDL = NULL;
@@ -1739,15 +1735,6 @@ void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
     if (gSDL == NULL || colour < 0 || colour > UI_INK) return;
     c = &kUiColour[colour];
     Fill(x, y, w, h, c->r, c->g, c->b, 255);
-}
-
-void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
-{
-    SDL_Rect r;
-
-    if (gSDL == NULL || gSpotTex == NULL) return;
-    r = MapRect(cx - w / 2, cy - h / 2, w, h);
-    SDL_RenderCopy(gSDL, gSpotTex, NULL, &r);
 }
 
 static void PanelBox(short x, short y, short w, short h)

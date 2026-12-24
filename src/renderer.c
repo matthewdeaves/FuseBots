@@ -1586,15 +1586,6 @@ short Renderer_ActorScale(short times)
                    ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
-/* No spotlight on the classic tiers. */
-void Renderer_DrawSpotlight(short cx, short cy, short w, short h)
-{
-    (void)cx;
-    (void)cy;
-    (void)w;
-    (void)h;
-}
-
 void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
 {
     if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
