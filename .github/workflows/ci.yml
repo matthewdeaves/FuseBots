@@ -78,13 +78,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cppcheck clang clang-tidy clang-tools libsdl2-dev pkg-config
 
-      - name: Checkout peertalk + clog
+      - name: Checkout peertalk, clog and gamekit
         run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Run cppcheck, clang-tidy and scan-build
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
         run: bash tools/static-analysis.sh cppcheck tidy scan
 
   host-tests:
@@ -121,19 +122,21 @@ jobs:
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libx11-dev pkg-config xvfb
 
-      - name: Checkout peertalk + clog
+      - name: Checkout peertalk, clog and gamekit
         run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Build the SDL2 target and drive its window, pads and keyboard
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
         run: bash tools/test-sdl.sh
 
       - name: Package it for Linux and start the packaged game
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
         run: |
           bash tools/package-linux.sh
           bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
@@ -173,13 +176,14 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - name: Checkout peertalk + clog
+      - name: Checkout peertalk, clog and gamekit
         run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Build the app
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
           ARCHS: ${{ matrix.arch }}
           MIN: ${{ matrix.min }}
         run: bash tools/build-macos.sh

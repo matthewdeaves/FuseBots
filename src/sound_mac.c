@@ -270,7 +270,8 @@ static void HookFill(void)
         DRV_TASK_ADDR = (Ptr)Fill;
 }
 
-/* The task may outlive the last request by a tick, but not the application. */
+/* The task may outlive the last request by a tick, but not the application:
+ * main.c sees to that however it ends. */
 static void UnhookFill(void)
 {
     if (DRV_TASK_ADDR == (Ptr)Fill) DRV_TASK_ADDR = gDriverFill;

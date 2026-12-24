@@ -6,6 +6,7 @@
 # builds: classic, sdl, or both; timing and match only with FUSEBOTS_PROFILE
 
 main      classic  main.c
+main      both     choices.c
 screens   both     screens.c
 screens   both     screen_loading.c
 screens   both     screen_menu.c
@@ -19,12 +20,12 @@ rules     both     tilemap.c
 rules     both     session.c
 rules     both     round.c
 rules     both     tally.c
+rules     both     spark.c
 rules     both     bot.c
 rules     both     raycast.c
 backends  classic  renderer.c
 backends  classic  blit1.c
 backends  classic  blit8.c
-backends  classic  fullscreen.c
 backends  classic  frameplan.c
 backends  both     poses.c
 rules     both     movement.c

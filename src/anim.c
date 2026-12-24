@@ -6,7 +6,6 @@
  * from the event bits (which say what happened, not where).
  */
 #include "anim.h"
-#include "renderer.h"
 #include "artdefs.h"
 #include "nearmiss.h"
 #include <string.h>

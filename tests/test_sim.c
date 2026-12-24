@@ -248,6 +248,15 @@ static void Join(int i)
     readyAt[i] = t_now + 150 + Rnd(100);
 }
 
+/* Do I play this slot? */
+static int Mine(int slot)
+{
+    unsigned char mine[MAX_PLAYERS];
+
+    Session_Mine(mine);
+    return mine[slot];
+}
+
 /* While the count runs nobody of mine moves or drops a bomb, the numbers go
  * 3, 2, 1, and play starts after exactly the time they take. */
 static void Counting(int i)
@@ -267,7 +276,7 @@ static void Counting(int i)
             countFrom[i] = t_now;
         }
         for (k = 0; k < MAX_PLAYERS; k++) {
-            if (gC->a[k].kind == KIND_NONE || !Session_SlotIsMine(k)) continue;
+            if (gC->a[k].kind == KIND_NONE || !Mine(k)) continue;
             short at = (short)Round_Place(k);
 
             CHECK(gC->a[k].x == TileMap_GetSpawnCol(at) * UNIT &&
@@ -351,7 +360,7 @@ static void Record(int i)
     memset(s->destroyed, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) &&
+            if (Map_HasBlock(c, r) &&
                 gC->map.tiles[r][c] != TILE_BLOCK)
                 MASK_SET(s->destroyed, r * MAP_COLS + c);
         }
@@ -389,7 +398,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char closed, from, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -403,6 +412,7 @@ static void Look(const Core *c, View *v)
 
     memset(v, 0, sizeof(*v));
     v->closed = (unsigned char)c->closed;
+    v->from = c->closeFrom;
     for (k = 0; k < MAP_ROWS; k++)
         memcpy(v->tiles[k], c->map.tiles[k], MAP_COLS);
     memcpy(v->taken, c->taken, MASK_BYTES);
@@ -436,7 +446,7 @@ static void CatchUp(View *behind, const View *ahead)
 
     if (ahead->closed - behind->closed > 2) return;
     while (behind->closed < ahead->closed) {
-        Map_CloseCell(behind->closed++, &col, &row);
+        Map_CloseCell(ahead->from, behind->closed++, &col, &row);
         behind->tiles[row][col] = TILE_WALL;
         for (k = 0; k < MAX_BOMBS; k++) {
             if (behind->bombs[k][1] == col && behind->bombs[k][2] == row)
@@ -688,17 +698,19 @@ static void CheckSeats(void)
 
 /* Every wall of sudden death lands on the tile this machine had marked: the
  * next in the spiral after the walls it knew of.  Only a pillar, already a
- * wall, goes unmarked. */
+ * wall, goes unmarked; and the first where a machine that was the referee for a
+ * moment had drawn a corner of its own. */
 static void Warned(int i)
 {
-    static int closed[MAXM], mark[MAXM];
+    static int closed[MAXM], mark[MAXM], from[MAXM];
     static unsigned short round[MAXM];
     short col, row;
     int c, r;
 
     if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
-        gC->closed == closed[i] + 1) {
-        Map_CloseCell(closed[i], &c, &r);
+        gC->closed == closed[i] + 1 &&
+        (closed[i] || gC->closeFrom == from[i])) {
+        Map_CloseCell(gC->closeFrom, closed[i], &c, &r);
         if (mark[i] >= 0) {
             CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
             tWarned++;
@@ -710,6 +722,7 @@ static void Warned(int i)
     }
     round[i] = gC->phase == PHASE_PLAY ? gC->round : 0;
     closed[i] = gC->closed;
+    from[i] = gC->closeFrom;
     mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
 }
 
@@ -754,12 +767,18 @@ static void AddMachine(void)
     Add(gC->round);
     Add(gC->events);
     Add(gC->winner);
-    Add(gC->closed);
+    Add(gC->closed | gC->closeFrom << 8);
+    AddBytes(gC->by, MAX_PLAYERS);
+    AddBytes(gC->chain, MAX_PLAYERS);
     AddBytes(gC->scores, MAX_PLAYERS);
     AddBytes(gC->knocks, MAX_PLAYERS);
     AddBytes(gC->crates, MAX_PLAYERS);
     AddBytes(gC->taken, MASK_BYTES);
     for (i = 0; i < MAX_PLAYERS; i++) AddActor(&gC->a[i]);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Add(gC->spark[i].at);
+        Add(gC->shove[i].cell | gC->shove[i].mark << 8);
+    }
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
         if (!b->on) continue;
@@ -1185,7 +1204,7 @@ static void TestDiscoveryRetry(void)
 
 static void Lobby(unsigned long from, unsigned long you)
 {
-    unsigned char m[16];
+    unsigned char m[17];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -1835,7 +1854,7 @@ static void SlowVictim(int ownCol, int seenCol, int dies)
     for (i = 0; i < nm; i++) Place(i, s, i == 2 ? ownCol : seenCol, 1);
     for (i = 0; i < nm; i++) {
         Use(i);
-        Round_Blast(0, 1, 1, 1, kNone);
+        Round_Blast(0, 1, 1, 0, kNone);
     }
     Frames(t_now + 60, 0);
     for (i = 0; i < nm; i++)
@@ -2065,7 +2084,7 @@ static void PutOut(int kind)
 static void TestOutBringsDeath(void)
 {
     long low, high;
-    int closed;
+    int closed, i;
 
     StartRound(2, 2);
     period[1] = 2;
@@ -2088,6 +2107,12 @@ static void TestOutBringsDeath(void)
     Elapsed(&low, &high);
     CHECK(low >= SUDDEN_DEATH_TICKS - OUT_MORE_TICKS - 30 &&
           high < SUDDEN_DEATH_TICKS, "two out: nearer");
+    for (i = 0; i < nm * MAX_PLAYERS; i++) {    /* where nothing comes yet */
+        Actor *a = &cores[i / MAX_PLAYERS].a[i % MAX_PLAYERS];
+
+        a->x = a->tx = a->y = a->ty = 7 * UNIT;
+        a->safeT = 30000;
+    }
     Frames(t_now + OUT_MORE_TICKS, 0);
     closed = cores[0].closed;
     CHECK(closed > 0, "and then the walls close");
@@ -2115,6 +2140,7 @@ static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
     Frames(t_now + 30, 0);
     for (i = 0; i < nm; i++)
         cores[i].playStart = t_now - SUDDEN_DEATH_TICKS;
+    for (i = 0; i < nm; i++) cores[i].closeFrom = 0;
     Frames(t_now + ROUND_SETTLE_TICKS + 60, 0);
     CHECK(!cores[0].a[0].alive && !cores[0].a[1].alive, "both walled in");
     winner = cores[0].winner;
@@ -2265,15 +2291,15 @@ static void Robots(int level, int speedClass, int dt)
 static void TestDigest(void)
 {
     static const struct { unsigned long seed, digest; } kKnown[] = {
-        { 24, 0x9841F0E7UL },       /* nobody leaves */
-        { 12, 0x8ED4DA3DUL },       /* the referee crashes */
-        { 33, 0xD79E1FB3UL },       /* one joins late; sudden death */
-        { 46, 0x69697511UL },       /* one walks out, a link is cut */
-        { 3, 0x8D5A42E9UL }         /* one crashes and comes back */
+        { 24, 0x4850214AUL },       /* nobody leaves */
+        { 12, 0x99617669UL },       /* the referee crashes */
+        { 33, 0x1AEF884DUL },       /* one joins late; sudden death */
+        { 46, 0x9D5034A0UL },       /* one walks out, a link is cut */
+        { 3, 0xD9592520UL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
-        0xB1E97FA4UL, 0x6CE6686AUL, 0xF4BF3760UL,       /* easy to hard */
-        0xD47842EBUL, 0xBA9A7589UL, 0x2DC6C094UL        /* on an SE */
+        0x6F5CDF16UL, 0x563FF44AUL, 0xBB2B220EUL,       /* easy to hard */
+        0x35B4FAC1UL, 0x0A373896UL, 0xCD506D0FUL        /* on an SE */
     };
     int i;
 

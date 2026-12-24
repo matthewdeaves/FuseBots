@@ -30,6 +30,7 @@ Environment variables:
 - `RETRO68_TOOLCHAIN` — `~/Retro68-build/toolchain` (required)
 - `PEERTALK_DIR` — local peertalk checkout (optional; fetched from GitHub if omitted)
 - `CLOG_DIR` — local clog checkout (optional; fetched from GitHub if omitted)
+- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with 45199a9, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
 
 ```bash
 # 68k MacTCP (build-68k/) — Mac SE, System 6
@@ -47,17 +48,17 @@ cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/ret
   -DPT_PLATFORM=MACTCP && make
 
 # Using local checkouts (optional, overrides FetchContent):
-#   -DPEERTALK_DIR=~/peertalk -DCLOG_DIR=~/clog
+#   -DPEERTALK_DIR=~/peertalk -DCLOG_DIR=~/clog -DGAMEKIT_DIR=~/gamekit
 
 # SDL2 / POSIX (build-sdl/) -- modern desktop + Apple Silicon (011-macosx-sdl2)
 # Native gcc/clang, no cross toolchain. Needs libsdl2-dev + pkg-config and
-# peertalk/clog checkouts (defaults ../peertalk, ../clog). Runs on Linux (a
+# peertalk/clog/gamekit checkouts (defaults beside this one). Runs on Linux (a
 # faithful little-endian proxy for the M5) and modern macOS.
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/build-sdl.sh   # -> build-sdl/FuseBots
+PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog GAMEKIT_DIR=~/gamekit bash tools/build-sdl.sh   # -> build-sdl/FuseBots
 
 # Static analysis (cppcheck, clang-tidy, scan-build, make check under ASan/UBSan;
 # optional Retro68 -fanalyzer when RETRO68_TOOLCHAIN is set). Stages: cppcheck tidy scan tests retro68
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/static-analysis.sh
+PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog GAMEKIT_DIR=~/gamekit bash tools/static-analysis.sh
 ```
 
 After changes, always build and verify all three classic targets compile clean before committing.
@@ -125,7 +126,14 @@ file's layer; the host build gives a layer only the headers it may include. Rule
 - Every in-round message carries the round number; other rounds are dropped.
 - A member silent for 5 s leaves the round. A machine that hears nothing from the referee for
   `STALL_TICKS` gives the round up and returns to the lobby. A late joiner watches, then plays.
-- **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`, with a sudden-death spiral.
+- **Maps**: three, compiled in (`tilemap.c`), checked by CRC in `GAME_START`. Which crates stand is drawn
+  from the round's seed, by a rule of each map's own, mirrored so that corners are equal.
+- **Sudden death**: the referee draws a corner and a way round, never where most stand; the first tile is
+  marked for a second. The walls rest while 7 x 5 tiles are left.
+- **Sparks** (`spark.c`): a person who is out runs along the rim and may push a crate onto the lane beside
+  it. Only the referee lets one land, never on a robot; it hurts nobody.
+- **Teams** (`gC->mTeams`): slots 0 and 1 against 2 and 3; `Round_Team()`.
+- **Who did it**: `gC->by[]` is whose flame, `gC->chain[]` whose bomb began the chain (`CAUGHT_WALL`: the walls).
 - **Power-ups** (`notes/powerups.md`): only the referee grants. A shield is two counters, `shields` taken
   (set by `GRANT`) and `broken` (set by the actor's own machine, sent in `HIT`); both only go up and `SYNC`
   merges them by maximum, so crossing or lost messages converge. Pierce travels with the bomb.
@@ -167,7 +175,7 @@ the window.
 
 PeerTalk wrapper: discovery, auto-mesh (`PT_EnableAutoMesh`; the app never dials), and the bytes in
 and out of `Session_Message` / `Net_Out`. `LOBBY` and `POS` go `PT_FAST`, everything else `PT_RELIABLE`.
-`BT_PROTOCOL_VERSION 7` (`core.h`); layouts are in the header comment of `session.c`. All multi-byte
+`BT_PROTOCOL_VERSION` is in `core.h`; layouts are in the header comment of `session.c`. All multi-byte
 fields are big-endian through `net_wire.c`. An older version is shown in the lobby as "other version".
 
 ### Global State

@@ -25,9 +25,9 @@
 #include "layout.h"
 #include "blit1.h"
 #include "blit8.h"
-#include "fullscreen.h"
 #include "frameplan.h"
 #include "bt_profile.h"
+#include <gk_bits1.h>
 #include <clog.h>
 #include <string.h>
 
@@ -1320,23 +1320,26 @@ static void LoadSheetColour(short which)
 #define FAINT_BYTES    4            /* a row of up to 32 pixels */
 
 /* Swap a 1-bit cell for a copy of it with a checkered mask. */
-static void FaintCell1(Blit1Src *cell)
+static void FaintCell1(GkCell1 *cell)
 {
     static unsigned short bits[FAINT_ROWS * 2], mask[FAINT_ROWS * 2];
+    const unsigned short *from = (const unsigned short *)cell->bits;
+    const unsigned short *through = (const unsigned short *)cell->mask;
     short words = (short)((cell->w + 15) / 16);
     short r, i;
 
     for (r = 0; r < cell->h; r++) {
         unsigned short odd = (unsigned short)((r & 1) ? 0x5555 : 0xAAAA);
+        long row = (long)r * (cell->step / 2);
+
         for (i = 0; i < words; i++) {
-            long at = (long)r * cell->rowWords + i;
-            bits[r * 2 + i] = cell->bits[at];
-            mask[r * 2 + i] = (unsigned short)(cell->mask[at] & odd);
+            bits[r * 2 + i] = from[row + i];
+            mask[r * 2 + i] = (unsigned short)(through[row + i] & odd);
         }
     }
-    cell->bits = bits;
-    cell->mask = mask;
-    cell->rowWords = 2;
+    cell->bits = (const unsigned char *)bits;
+    cell->mask = (const unsigned char *)mask;
+    cell->step = 4;
 }
 
 static int Meets(const Rect *a, const Rect *b)
@@ -1381,28 +1384,28 @@ static void DrawCell1(const CellPick *p, short x, short y)
 {
     const Sheet *s = p->s;
     int background = (p->into == INTO_BACKGROUND);
-    Blit1Surf surf;
-    Blit1Src cell;
+    GkPic to;
+    GkCell1 cell;
     BitMap *bm = background ? &gBgBits : &gWorkBits;
     long offset = (long)p->row * s->cellH * s->rowWords
                   + p->col * (BLIT1_PITCH / 16)
                   + (long)p->skip * s->rowWords;
 
-    surf.base = (unsigned short *)bm->baseAddr;
-    surf.rowWords = (short)(bm->rowBytes / 2);
-    surf.width = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
-    surf.height = (p->into == INTO_WINDOW) ? gGame.winHeight
-                                           : gGame.playHeight;
-    cell.bits = s->bits + offset;
-    cell.mask = background ? NULL : s->mask + offset;
-    cell.rowWords = s->rowWords;
+    to.bits = (unsigned char *)bm->baseAddr;
+    to.rowBytes = bm->rowBytes;
+    to.w = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
+    to.h = (p->into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
+    to.deep = 0;
+    cell.bits = (const unsigned char *)(s->bits + offset);
+    cell.mask = background ? NULL : (const unsigned char *)(s->mask + offset);
+    cell.step = (short)(s->rowWords * 2);
     cell.w = s->cellW;
     cell.h = p->h;
     if (p->faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
         && cell.h <= FAINT_ROWS) {
         FaintCell1(&cell);
     }
-    Blit1_Cell(&surf, x, y, &cell);
+    GkBits1_Cell(&to, x, y, &cell);
 }
 
 /* Colour: straight from the sheet's world to the buffer. Every world has 8
@@ -1639,9 +1642,9 @@ static void RestoreTiles(void)
         row = gPlan->dirty[r];
         while (row) {
             Dirty_NextRun(&row, &start, &len);
-            Copy_Rect(dst + (long)r * ts * toRow, toRow,
-                      src + (long)r * ts * fromRow, fromRow,
-                      (short)(start * ts), (short)((start + len) * ts), ts);
+            GkBits1_Copy(dst + (long)r * ts * toRow, toRow,
+                         src + (long)r * ts * fromRow, fromRow,
+                         (short)(start * ts), (short)((start + len) * ts), ts);
         }
     }
 }
@@ -2042,10 +2045,10 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
         if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
         if (rc.bottom > gGame.winHeight) rc.bottom = gGame.winHeight;
         from = (long)rc.top * gWorkBits.rowBytes;
-        Copy_Rect(p->screen + from, gWorkBits.rowBytes,
-                  (const unsigned char *)gWorkBits.baseAddr + from,
-                  gWorkBits.rowBytes, (short)(rc.left >> 3),
-                  (short)((rc.right + 7) >> 3), (short)(rc.bottom - rc.top));
+        GkBits1_Copy(p->screen + from, gWorkBits.rowBytes,
+                     (const unsigned char *)gWorkBits.baseAddr + from,
+                     gWorkBits.rowBytes, (short)(rc.left >> 3),
+                     (short)((rc.right + 7) >> 3), (short)(rc.bottom - rc.top));
         return;
     }
     if (gGame.isMacSE) {
@@ -3557,8 +3560,7 @@ static void Fatal(const char *what)
     CLOG_ERR("Renderer: %s", what);
     (void)what;
     SysBeep(30);
-    Fullscreen_Leave();
-    ExitToShell();
+    ExitToShell();      /* main.c lets go of the screen and the rest */
 }
 
 /* A sheet that could not be allocated would draw nothing at all, so bombers

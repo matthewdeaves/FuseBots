@@ -23,18 +23,14 @@ typedef struct {
 
 #define BLIT1_PITCH 32      /* pixels from one sheet cell to the next */
 
-/* One cell of a sheet: w x h pixels (w <= 32), rows rowWords apart. A NULL
- * mask copies the cell opaque. */
+/* One cell of a sheet with its mask: w x h pixels (w <= 32), rows rowWords
+ * apart. */
 typedef struct {
     const unsigned short *bits;
     const unsigned short *mask;
     short rowWords;
     short w, h;
 } Blit1Src;
-
-/* dst = (dst & ~mask) | (src & mask) at any pixel x, y, clipped on all four
- * sides. */
-void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src);
 
 /*
  * A masked cell made ready for the field, where a 68000 draws most of its
@@ -100,14 +96,6 @@ void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
  * repeated across and down over wide x high.  block's sx and sy are unused. */
 void Blit1_Repeat(const Blit1Surf *dst, short x, short y,
                   const Blit1Cut *block, short wide, short high);
-
-/* Copy bytes [first, end) of each of so many rows from the same places in src.
- * The two sides have their own row bytes (the SE's field is narrower than its
- * frame), each a multiple of 4, and both start on even addresses; words and
- * longs are only touched at even ones, so a 68000 never sees an odd access. */
-void Copy_Rect(unsigned char *dst, short dstRowBytes,
-               const unsigned char *src, short srcRowBytes,
-               short first, short end, short rows);
 
 #define SE_TILE 24          /* pixels a side: three bytes a row */
 

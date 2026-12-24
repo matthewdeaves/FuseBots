@@ -17,7 +17,7 @@ static void Open(int refereeMe)
     Begin(refereeMe);
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(0, c, r)) gC->map.tiles[r][c] = TILE_FLOOR;
+            if (Map_HasBlock(c, r)) gC->map.tiles[r][c] = TILE_FLOOR;
         }
     }
     gC->tileSeq++;
@@ -239,7 +239,7 @@ static void TestFuse(void)
     CHECK_EQ(gC->crates[SLOT_HER], 1, "her crate");
     s = Last(MSG_BLAST);
     CHECK(s && s->data[2] == 9 && s->data[3] == 9 && s->data[4] == 7 &&
-          s->data[5] == 1 && s->data[6] == 1 && s->data[7] == 1 &&
+          s->data[5] == SLOT_HER && s->data[6] == 1 && s->data[7] == 1 &&
           s->data[8] == 1 && s->data[9] == 1 && s->data[10] == 0 &&
           s->len == BLAST_HEAD, "everyone is told");
     for (i = 1; i < CRUMBLE_TICKS; i++) Tick(1);
@@ -267,7 +267,7 @@ static void TestShapes(void)
     int c, r, n;
 
     Open(1);
-    Round_Blast(0, 7, 7, 2, kArms);
+    Round_Blast(0, 7, 7, SLOT_ME, kArms);
     CHECK_EQ(Piece(7, 7), FLAME_CENTRE, "centre");
     CHECK_EQ(Piece(7, 6), FLAME_UPDOWN, "up");
     CHECK_EQ(Piece(7, 5), FLAME_END_UP, "its end");
@@ -279,21 +279,23 @@ static void TestShapes(void)
     CHECK_EQ(Piece(9, 7), FLAME_END_RIGHT, "its end");
     CHECK_EQ(Piece(10, 7), -1, "and no further");
     CHECK_EQ(Piece(7, 4), -1, "and no further");
-    Round_Blast(8, 9, 7, 3, kLong);         /* over the first, further on */
+    Round_Blast(8, 9, 7, SLOT_HIM, kLong);         /* over the first, further on */
     CHECK_EQ(Piece(9, 7), FLAME_CENTRE, "another's centre");
     CHECK_EQ(Piece(8, 7), FLAME_ACROSS, "in line");
     CHECK_EQ(Piece(7, 7), FLAME_CENTRE, "the first one's centre");
     CHECK_EQ(Piece(6, 7), FLAME_ACROSS, "a longer arm beats an end");
     CHECK_EQ(gC->flameBy[7][6], SLOT_HER, "hers now");
     CHECK_EQ(gC->flameBy[7][5], SLOT_ME, "still mine");
-    Round_Blast(8, 7, 9, 3, kLong);         /* across the lower end */
+    CHECK_EQ(gC->flameFrom[7][6], SLOT_HIM, "he set hers off");
+    CHECK_EQ(gC->flameFrom[7][5], SLOT_ME, "nobody set mine off");
+    Round_Blast(8, 7, 9, SLOT_HER, kLong);         /* across the lower end */
     CHECK_EQ(Piece(7, 9), FLAME_CENTRE, "crossing");
     /* a number too high goes no further than a blast can */
     Open(1);
     {
         static const unsigned char kHuge[4] = { 255, 255, 255, 255 };
 
-        Round_Blast(0, 1, 7, 255, kHuge);
+        Round_Blast(0, 1, 7, SLOT_ME, kHuge);
     }
     for (r = n = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
@@ -305,12 +307,12 @@ static void TestShapes(void)
     CHECK_EQ(n, 1 + 1 + RANGE_MAX + 7 + 5, "and none outside the map");
     /* the same up and down */
     Open(1);
-    Round_Blast(0, 7, 5, 2, kArms);
-    Round_Blast(8, 7, 7, 5, kTall);
+    Round_Blast(0, 7, 5, SLOT_ME, kArms);
+    Round_Blast(8, 7, 7, SLOT_HER, kTall);
     CHECK_EQ(Piece(7, 6), FLAME_UPDOWN, "in line");
     CHECK_EQ(Piece(7, 3), FLAME_UPDOWN, "a longer arm beats an end");
     CHECK_EQ(Piece(7, 5), FLAME_CENTRE, "the first one's centre");
-    Round_Blast(0, 7, 5, 2, kArms);
+    Round_Blast(0, 7, 5, SLOT_ME, kArms);
     CHECK_EQ(Piece(7, 3), FLAME_UPDOWN, "still an arm");
 }
 
@@ -374,34 +376,44 @@ static void TestWhose(void)
         gC->flameT[7][7] = gC->flameT[7][8] = FLAME_TICKS;
         gC->flameBy[7][7] = SLOT_ME;
         gC->flameBy[7][8] = SLOT_HIM;
+        gC->flameFrom[7][7] = SLOT_BOT;
+        gC->flameFrom[7][8] = SLOT_HER;
         gC->lit = 1 << 7;
         Put(SLOT_ME, 7 * UNIT + HIT_INSET + near, 7 * UNIT);
         Tick(1);
         CHECK_EQ(Last(MSG_KILLED)->data[3], near ? SLOT_HIM : SLOT_ME, "whose");
+        CHECK_EQ(Last(MSG_KILLED)->data[4], near ? SLOT_HER : SLOT_BOT,
+                 "whose bomb began it");
         CHECK_EQ(gC->knocks[SLOT_HIM], near, "a knockout for him, or none");
+        CHECK_EQ(gC->by[SLOT_ME], near ? SLOT_HIM : SLOT_ME, "kept");
+        CHECK_EQ(gC->chain[SLOT_ME], near ? SLOT_HER : SLOT_BOT, "kept");
+        CHECK_EQ(gC->by[SLOT_HER], CAUGHT_NONE, "she is in");
     }
 }
 
 /* However often a death is told of, it is one knockout. */
 static void TestKnockedOnce(void)
 {
-    unsigned char m[4];
+    unsigned char m[5];
     int slot;
 
     NetWire_PutU16(m, ROUND);
-    m[3] = SLOT_ME;
+    m[3] = m[4] = SLOT_ME;
     for (slot = SLOT_HER; slot <= SLOT_HIM; slot++) {
         Open(1);
         m[2] = (unsigned char)slot;
-        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 4);
-        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 4);
+        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 5);
+        Hear(slot == SLOT_HER ? HER : HIM, MSG_KILLED, m, 5);
         CHECK_EQ(gC->knocks[SLOT_ME], 1, "once");
     }
-    Hear(HER, MSG_KILLED, (m[2] = SLOT_HER, m), 4);
+    Hear(HER, MSG_KILLED, (m[2] = SLOT_HER, m), 5);
     CHECK_EQ(gC->knocks[SLOT_ME], 2, "and one for each");
     m[3] = 4;                               /* nobody's flame */
+    m[4] = CAUGHT_WALL;
     Open(1);
-    Hear(HER, MSG_KILLED, m, 4);
+    Hear(HER, MSG_KILLED, m, 5);
+    CHECK_EQ(gC->by[SLOT_HER], CAUGHT_NONE, "no such slot");
+    CHECK_EQ(gC->chain[SLOT_HER], CAUGHT_WALL, "a wall");
     CHECK(!gC->a[SLOT_HER].alive, "out all the same");
 }
 
@@ -645,9 +657,9 @@ static void TestShieldCrates(void)
             Round_PlaceShields();
             at[0] = gC->shieldAt[0];
             at[1] = gC->shieldAt[1];
-            CHECK(Map_HasBlock(0, at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");
+            CHECK(Map_HasBlock(at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");
             if (!i) CHECK_EQ(at[1], -1, "one for a duel");
-            else CHECK(at[1] != at[0] && Map_HasBlock(0, at[1] % MAP_COLS,
+            else CHECK(at[1] != at[0] && Map_HasBlock(at[1] % MAP_COLS,
                        at[1] / MAP_COLS), "and another");
         }
     }
@@ -693,27 +705,104 @@ static void TestWalls(void)
 
     Open(1);
     Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
-    gC->playStart = now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS - 1);
+    gC->playStart = now - (SUDDEN_DEATH_TICKS - CLOSE_WARN - 1);
     CHECK_EQ(Round_Closing(&c, &r), 0, "not marked yet");
+    CHECK_EQ(gC->closeFrom, CLOSE_UNSET, "nor drawn");
     Tick(1);
-    CHECK(Round_Closing(&c, &r) && c == 1 && r == 1, "half a second before");
-    CHECK_EQ(NextWall(100), CLOSE_TICKS, "after two minutes");
+    CHECK(Round_Closing(&c, &r), "marked a second before");
+    CHECK(gC->closeFrom < CLOSE_WAYS, "drawn");
+    CHECK(Last(MSG_SYNC) != 0, "told of");
+    gC->closeFrom = 0;
+    for (i = 0; i < CLOSE_AHEAD; i++) {
+        CHECK(Round_ClosingAt(i, &c, &r) && c == 1 + i && r == 1, "the first few");
+        CHECK_EQ(Round_ClosingIn(i), CLOSE_WARN + i * CLOSE_TICKS, "and when");
+    }
+    CHECK_EQ(NextWall(100), CLOSE_WARN, "after two minutes");
     CHECK_EQ(gC->closed, 1, "one");
     CHECK_EQ(gC->map.tiles[1][1], TILE_WALL, "in the corner");
-    CHECK(Last(MSG_SYNC) != 0, "told of");
     for (i = 0; i < 4; i++) CHECK_EQ(NextWall(100), CLOSE_TICKS, "every half second");
-    /* faster with one out, faster yet with nobody left to play */
+    /* faster with one out */
     gC->a[SLOT_HIM].alive = 0;
     CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "one waits");
+    CHECK_EQ(Round_ClosingIn(CLOSE_AHEAD - 1), CLOSE_AHEAD * OUT_CLOSE_TICKS,
+             "the last one marked has more than half a second");
     Round_AddBomb(8, 7, 1, 1, 0);
     CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "a tile");
     CHECK(!gC->bombs[8].on, "a bomb under it is gone");
 }
 
+/* The middle field stands a while; with bots alone in it, it does not. */
+static void TestMiddle(void)
+{
+    short c, r;
+    int bots;
+
+    for (bots = 0; bots <= 1; bots++) {
+        Open(1);
+        Put(SLOT_ME, 7 * UNIT, 5 * UNIT);
+        Put(SLOT_HER, 7 * UNIT, 5 * UNIT);
+        gC->playStart = now - SUDDEN_DEATH_TICKS;
+        Round_SetClosed(Map_CloseField() - 1);
+        CHECK(Round_ClosingAt(0, &c, &r) && c == 3 && r == 4, "the last before");
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "no more for now");
+        CHECK_EQ(NextWall(100), CLOSE_TICKS, "the last of the ring");
+        if (bots) gC->a[SLOT_ME].kind = gC->a[SLOT_HER].kind =
+                  gC->a[SLOT_HIM].kind = KIND_BOT;
+        /* the first of the middle is a pillar */
+        Tick(1);
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), bots, "marked at once, or later");
+        if (bots) {
+            CHECK_EQ(NextWall(100), CLOSE_WARN, "a second later");
+            continue;
+        }
+        CHECK_EQ(NextWall(CLOSE_REST - CLOSE_WARN - 2), -1, "a rest");
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "not marked yet");
+        Tick(1);
+        CHECK(Round_ClosingAt(1, &c, &r) && c == 5 && r == 4, "marked");
+        CHECK_EQ(Round_ClosingAt(0, &c, &r), 0, "the pillar is not");
+        CHECK_EQ(NextWall(100), CLOSE_WARN, "and on");
+        CHECK_EQ(NextWall(100), CLOSE_TICKS, "as before");
+    }
+}
+
+/* The walls never start where most still stand, and every corner and way
+ * gets its turn. */
+static void TestCorner(void)
+{
+    static const short kAt[4][2] = { { 1, 1 }, { 13, 1 }, { 1, 11 }, { 13, 11 } };
+    int most, i, seen;
+
+    for (most = 0; most <= 4; most++) {
+        for (i = 1, seen = 0; i <= 200; i++) {
+            Open(1);
+            gC->a[SLOT_BOT].alive = 1;
+            /* two in one corner and one in the next, or one in each */
+            Put(SLOT_ME, kAt[most & 3][0] * UNIT, kAt[most & 3][1] * UNIT);
+            if (most < 4) {
+                Put(SLOT_HER, gC->a[SLOT_ME].x, gC->a[SLOT_ME].y);
+                Put(SLOT_HIM, kAt[(most + 1) & 3][0] * UNIT,
+                    kAt[(most + 1) & 3][1] * UNIT);
+                Put(SLOT_BOT, gC->a[SLOT_HIM].x, 7 * UNIT);
+                gC->a[SLOT_BOT].alive = 0;
+            } else {
+                Put(SLOT_HER, 13 * UNIT, UNIT);
+                Put(SLOT_HIM, UNIT, 11 * UNIT);
+                Put(SLOT_BOT, 13 * UNIT, 11 * UNIT);
+            }
+            gC->seed = (unsigned long)i * 7919;
+            gC->playStart = now - SUDDEN_DEATH_TICKS;
+            Tick(1);
+            CHECK(gC->closeFrom < CLOSE_WAYS, "drawn");
+            seen |= 1 << gC->closeFrom;
+        }
+        CHECK_EQ(seen, most == 4 ? 0xFF : 0xFF & ~(0x11 << most), "the corners");
+    }
+}
+
 static void TestClockCaps(void)
 {
     static const long kLeft[4] = { SUDDEN_DEATH_TICKS, OUT_FIRST_TICKS,
-                                   OUT_MORE_TICKS, CLOSE_TICKS };
+                                   OUT_MORE_TICKS, CLOSE_WARN };
     int out, i;
 
     for (out = 0; out < 4; out++) {
@@ -803,6 +892,33 @@ static void TestWalledWhom(void)
     CHECK(won[0] > 3 && won[1] > 3, "either may win");
 }
 
+/* Two against two: a partner's knockout is none, the round is over when one
+ * side is left, and both of it get the point. */
+static void TestTeams(void)
+{
+    int i;
+
+    Open(1);
+    for (i = 0; i < 4; i++) CHECK_EQ(Round_Team(i), i, "each for itself");
+    gC->mTeams = 1;
+    for (i = 0; i < 4; i++) CHECK_EQ(Round_Team(i), i > 1, "two and two");
+    gC->a[SLOT_BOT].alive = 1;
+    Round_Knock(SLOT_ME, SLOT_HER, SLOT_HER);
+    CHECK_EQ(gC->knocks[SLOT_HER], 0, "not for a partner");
+    CHECK_EQ(gC->by[SLOT_ME], SLOT_HER, "but it is told");
+    Round_Knock(SLOT_HIM, SLOT_HER, SLOT_HER);
+    CHECK_EQ(gC->knocks[SLOT_HER], 1, "for one of the others");
+    for (i = 0; i < 2 * ROUND_SETTLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "one of each side: it goes on");
+    gC->a[SLOT_HIM].alive = 1;
+    Round_Kill(SLOT_HER);
+    for (i = 0; i <= ROUND_SETTLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "one side left");
+    CHECK(Round_Team(gC->winner) == 1, "won");
+    CHECK(gC->scores[SLOT_HIM] == 1 && gC->scores[SLOT_BOT] == 1 &&
+          gC->scores[SLOT_ME] == 0 && gC->scores[SLOT_HER] == 0, "a point for both");
+}
+
 /* What put a winner ahead of whoever was walled in with it. */
 static void TestWhy(void)
 {
@@ -832,6 +948,14 @@ static void TestWhy(void)
         Tally_Put(m);
         CHECK(m[20] == (kCase[i].why | (kCase[i].rival << 4)) &&
               m[21] == kCase[i].than, "than whom, and by what figure");
+        CHECK(m[22] == CAUGHT_NONE && m[29] == CAUGHT_NONE, "nobody was told of");
+        m[22] = CAUGHT_WALL;
+        m[23] = m[29] = 3;
+        m[26] = 4;
+        Tally_Get(m);
+        CHECK(gC->tally.by[0] == CAUGHT_WALL && gC->tally.by[1] == 3 &&
+              gC->tally.chain[3] == 3 && gC->tally.chain[0] == CAUGHT_NONE,
+              "who by and through whom");
         CHECK_EQ(Round_Why(WINNER_DRAW), WHY_NONE, "nobody won");
         CHECK_EQ(Round_Why(4), WHY_NONE, "nobody won");
         Put(1, 7 * UNIT, 7 * UNIT);
@@ -919,9 +1043,12 @@ int main(void)
     TestShieldCrates();
     TestPlacesOfThree();
     TestWalls();
+    TestMiddle();
+    TestCorner();
     TestClockCaps();
     TestWinner();
     TestWalledWhom();
+    TestTeams();
     TestWhy();
     TestShown();
     TestWalksOn();

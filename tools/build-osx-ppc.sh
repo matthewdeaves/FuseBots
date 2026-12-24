@@ -10,6 +10,7 @@
 #                 which needs git and, the first time, the network.
 #   PROFILE=1     timing build (notes/performance.md)
 #   PEERTALK_DIR  default ../peertalk        CLOG_DIR  default ../clog
+#   GAMEKIT_DIR   default ../gamekit
 #   OUT           default build-osx-ppc      (SDL is built once into OUT/sdl2)
 #   PPC_DARWIN_IMG  default home-server/ppc-darwin-cross:1
 #   JOBS / CPUS   default 2
@@ -51,6 +52,7 @@ if [ "${1:-}" != --inside ]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   PEERTALK_DIR="$(cd "${PEERTALK_DIR:-$ROOT/../peertalk}" && pwd)"
   CLOG_DIR="$(cd "${CLOG_DIR:-$ROOT/../clog}" && pwd)"
+  GAMEKIT_DIR="$(cd "${GAMEKIT_DIR:-$ROOT/../gamekit}" && pwd)"
   OUT="${OUT:-$ROOT/build-osx-ppc}"
   mkdir -p "$OUT"
   OUT="$(cd "$OUT" && pwd)"
@@ -67,7 +69,7 @@ if [ "${1:-}" != --inside ]; then
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e PROFILE="${PROFILE:-0}" -e SDL_ID="$SDL_ID" \
     -v "$ROOT:/bt:ro" -v "$SDL_SRC:/sdlsrc:ro" -v "$PEERTALK_DIR:/peertalk:ro" \
-    -v "$CLOG_DIR:/clog:ro" -v "$OUT:/out" \
+    -v "$CLOG_DIR:/clog:ro" -v "$GAMEKIT_DIR:/gamekit:ro" -v "$OUT:/out" \
     "${PPC_DARWIN_IMG:-home-server/ppc-darwin-cross:1}" \
     bash /bt/tools/build-osx-ppc.sh --inside
   bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-$(cat "$ROOT/VERSION")-osx-ppc.dmg"
@@ -87,13 +89,13 @@ if [ ! -f /out/sdl2/lib/libSDL2.a ] ||
 fi
 
 FLAGS="-mmacosx-version-min=10.3 -mcpu=750 -isysroot $PPC_SDK_103 -O2 -std=gnu89"
-INCS="-I/bt/include -I/peertalk/include -I/peertalk/src/core -isystem /clog/include -isystem /out/sdl2/include -D_THREAD_SAFE"
+INCS="-I/bt/include -I/peertalk/include -I/peertalk/src/core -isystem /clog/include -I/gamekit/src/core -I/gamekit/src/platform -isystem /out/sdl2/include -isystem /out/sdl2/include/SDL2 -D_THREAD_SAFE"
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
 rm -rf /out/obj
 mkdir -p /out/obj
 
-SOURCES="$(/bt/tools/sources.sh sdl) $(PEERTALK_DIR=/peertalk CLOG_DIR=/clog /bt/tools/sources.sh libs)"
+SOURCES="$(/bt/tools/sources.sh sdl) $(PEERTALK_DIR=/peertalk CLOG_DIR=/clog GAMEKIT_DIR=/gamekit /bt/tools/sources.sh libs)"
 OBJS=""
 for src in $SOURCES; do
   case "$src" in /*) path="$src" ;; *) path="/bt/$src" ;; esac

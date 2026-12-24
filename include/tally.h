@@ -8,8 +8,8 @@
 #define TALLY_H
 
 /* bytes in END: knocks, crates, match knocks, match crates (16 bits), why
- * with the rival's slot in its high half, and the rival's figure */
-#define TALLY_LEN (MAX_PLAYERS * 5 + 2)
+ * with the rival's slot in its high half, the rival's figure, by, chain */
+#define TALLY_LEN (MAX_PLAYERS * 7 + 2)
 
 void Tally_New(void);               /* a match begins */
 void Tally_Close(int winner);       /* the referee: the round is over */

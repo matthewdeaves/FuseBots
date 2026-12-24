@@ -19,10 +19,11 @@
 #include "input.h"
 #include "net.h"
 #include "sound.h"
-#include "artdefs.h"
 #include "sdl_backend.h"
 #include "bt_profile.h"
+#include <gk_time.h>
 #include <clog.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL2/SDL.h>
@@ -209,19 +210,12 @@ static void OpenLog(void)
 #endif
 
 #ifdef BT_PROFILE
-unsigned long Prof_Clock(void)
-{
-    Uint64 rate = SDL_GetPerformanceFrequency();
-    Uint64 now = SDL_GetPerformanceCounter();
-
-    /* whole seconds apart: counter * 1000000 does not fit after five hours */
-    return (unsigned long)(now / rate * 1000000 + now % rate * 1000000 / rate);
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif
 
 long App_Ticks(void)
 {
-    return (long)TickCount();
+    return TickCount();
 }
 
 const char *App_Autoplay(void)
@@ -229,36 +223,34 @@ const char *App_Autoplay(void)
     return getenv("BT_AUTOPLAY");
 }
 
-/* Under the player's own preferences, as SDL finds them. */
-static SDL_RWops *ChoicesFile(const char *mode)
+static int OldChoicesPath(char *path, size_t room)
 {
-    char path[1024];
     char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");
 
-    if (dir == NULL) return NULL;
-    SDL_snprintf(path, sizeof(path), "%schoices", dir);
+    if (dir == NULL) return 0;
+    SDL_snprintf(path, room, "%schoices", dir);
     SDL_free(dir);
-    return SDL_RWFromFile(path, mode);
+    return 1;
 }
 
-int App_ReadChoices(unsigned char *bytes, int len)
+int App_ReadOldChoices(unsigned char *bytes, int len)
 {
-    SDL_RWops *f = ChoicesFile("rb");
+    char path[1024];
+    SDL_RWops *f = NULL;
     int got;
 
+    if (OldChoicesPath(path, sizeof(path))) f = SDL_RWFromFile(path, "rb");
     if (f == NULL) return 0;
     got = (int)SDL_RWread(f, bytes, 1, (size_t)len);
     SDL_RWclose(f);
     return got;
 }
 
-void App_WriteChoices(const unsigned char *bytes, int len)
+void App_DropOldChoices(void)
 {
-    SDL_RWops *f = ChoicesFile("wb");
+    char path[1024];
 
-    if (f == NULL) return;
-    SDL_RWwrite(f, bytes, 1, (size_t)len);
-    SDL_RWclose(f);
+    if (OldChoicesPath(path, sizeof(path))) (void)remove(path);
 }
 
 int main(int argc, char *argv[])

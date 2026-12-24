@@ -2,8 +2,9 @@
 
 [clog](https://github.com/matthewdeaves/clog) and
 [PeerTalk](https://github.com/matthewdeaves/peertalk) do the logging and the
-networking. The scripts below look for them next to this folder; set `CLOG_DIR`
-and `PEERTALK_DIR` if yours are elsewhere.
+networking, [GameKit](https://github.com/matthewdeaves/gamekit) is what our games
+share. The scripts below look for them next to this folder; set `CLOG_DIR`,
+`PEERTALK_DIR` and `GAMEKIT_DIR` if yours are elsewhere.
 
 | For | Run | On |
 |---|---|---|

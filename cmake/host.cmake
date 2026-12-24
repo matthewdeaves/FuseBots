@@ -13,11 +13,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
 endif()
 
 option(BT_NEED_SDL "Fail without SDL2 in place of building the tests only" OFF)
-find_package(PkgConfig)
-if(PKG_CONFIG_FOUND)
-    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
-endif()
-
 if(SDL2_FOUND)
     message(STATUS "SDL2 ${SDL2_VERSION}")
     # One target a layer, with only the headers it may use (sources.cmake).
@@ -36,26 +31,28 @@ if(SDL2_FOUND)
         target_link_libraries(${layer} PRIVATE clog)
     endforeach()
     target_link_libraries(network PRIVATE peertalk)
-    target_link_libraries(backends PRIVATE PkgConfig::SDL2)
-    target_link_libraries(main PRIVATE PkgConfig::SDL2)
+    target_link_libraries(backends PRIVATE gk_core PkgConfig::SDL2)
+    target_link_libraries(main PRIVATE gk_platform PkgConfig::SDL2)
 
     set(objects)
     foreach(layer rules screens backends network)
         list(APPEND objects $<TARGET_OBJECTS:${layer}>)
     endforeach()
     add_executable(FuseBots $<TARGET_OBJECTS:main> ${objects})
-    target_link_libraries(FuseBots PRIVATE peertalk clog PkgConfig::SDL2 m)
+    target_link_libraries(FuseBots PRIVATE gk_platform peertalk clog
+                          PkgConfig::SDL2 m)
 
     # The game driven on an X server: tools/test-sdl.sh. Not in ctest, which
     # would have nothing to show it on.
     find_library(X11_LIB X11)
     if(X11_LIB)
-        add_executable(sdl_drive EXCLUDE_FROM_ALL tests/sdl_drive.c ${objects})
+        add_executable(sdl_drive EXCLUDE_FROM_ALL tests/sdl_drive.c
+                       src/choices.c ${objects})
         target_include_directories(sdl_drive PRIVATE include)
         target_compile_options(sdl_drive PRIVATE -std=gnu89 -Wall -Wextra)
         target_compile_definitions(sdl_drive PRIVATE BT_POSIX PT_PLATFORM_POSIX)
-        target_link_libraries(sdl_drive PRIVATE peertalk clog PkgConfig::SDL2
-                              ${X11_LIB} m)
+        target_link_libraries(sdl_drive PRIVATE gk_platform peertalk clog
+                              PkgConfig::SDL2 ${X11_LIB} m)
     endif()
 
     # The Mac OS X PowerPC build links SDL 2.0.3: any newer call must fail.
@@ -71,6 +68,8 @@ if(SDL2_FOUND)
             -Werror=implicit-function-declaration)
         target_compile_definitions(sdl203_api PRIVATE BT_POSIX
                                    PT_PLATFORM_POSIX)
+        target_include_directories(sdl203_api PRIVATE
+            ${gamekit_SOURCE_DIR}/src/core ${gamekit_SOURCE_DIR}/src/platform)
         target_link_libraries(sdl203_api PRIVATE clog peertalk)
         message(STATUS "Checking the calls against SDL 2.0.3")
     else()
@@ -102,7 +101,8 @@ function(bt_test_options NAME)
 endfunction()
 
 # The rules are compiled once for all the tests that need the whole of them
-set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
+set(RULES session.c round.c tally.c spark.c bot.c tilemap.c raycast.c movement.c
+    net_wire.c)
 list(TRANSFORM RULES PREPEND src/ OUTPUT_VARIABLE files)
 add_library(tested_rules OBJECT ${files})
 bt_test_options(tested_rules)
@@ -133,6 +133,8 @@ bt_test(test_tilemap RULES)
 bt_test(test_rules RULES)
 bt_test(test_edge RULES)
 bt_test(test_session RULES)
+bt_test(test_spark RULES)
+bt_test(test_bot RULES)
 bt_test(test_blit1 blit1.c frameplan.c sndres.c)
 set_target_properties(test_blit1 PROPERTIES TEST_LAUNCHER "")   # five seconds
 bt_test(test_blit8 blit8.c)
@@ -162,6 +164,9 @@ foreach(part ${parts})
     set_tests_properties(${name} PROPERTIES COST 10)
 endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
+bt_test(test_choices choices.c)
+target_include_directories(test_choices PRIVATE
+                           ${gamekit_SOURCE_DIR}/src/platform)
 bt_test(test_input input.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 
@@ -180,11 +185,15 @@ add_test(NAME layers_no_platform
             sh ${shared} ${files}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
-# Run by hand (tests/Makefile): how rounds between bots go, and how late each
-# machine shows the others' players.
+# Run by hand (tests/Makefile): how rounds between bots go, between alike and
+# unlike, and how late each machine shows the others' players.
 bt_program(balance RULES)
 bt_program(lag RULES)
-set_target_properties(balance lag PROPERTIES EXCLUDE_FROM_ALL ON)
+# skill.c includes bot.c itself, to give each robot a level of its own
+set(others ${RULES})
+list(REMOVE_ITEM others bot.c)
+bt_program(skill ${others})
+set_target_properties(balance lag skill PROPERTIES EXCLUDE_FROM_ALL ON)
 
 # The Mac file formats our packages need, and a test of it
 add_executable(macfile tools/macfile.c)

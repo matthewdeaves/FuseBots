@@ -9,7 +9,6 @@
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
-#include "fullscreen.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
@@ -17,12 +16,12 @@
 #include "artdefs.h"
 #include "bt_profile.h"
 #include "core.h"
+#include <gk_full.h>
+#include <gk_time.h>
 #include <clog.h>
 #include <Gestalt.h>
-#ifdef BT_PROFILE
+#include <MixedMode.h>
 #include <Patches.h>
-#include <Timer.h>
-#endif
 
 /* The single global game state */
 GameState gGame;
@@ -35,9 +34,8 @@ static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
  *
- * All quit paths MUST go through this instead of calling ExitToShell()
- * directly, so the shutdown sequence in main() runs (Net_Shutdown,
- * Renderer_Shutdown port redirection, DisposeWindow, clog_shutdown).
+ * The way to quit: ExitToShell() lets go of the Mac too (Leave), but keeps
+ * neither the choices nor the last lines of the log.
  * Source: Macintosh Game Programming Techniques (1996) Ch. 4 — global
  * quit flag pattern: while (!bQuitting) ... then CleanupDesertTrek().
  */
@@ -51,21 +49,7 @@ static short    gFPSFrameCount = 0;
 static long     gFPSLastTick = 0;
 
 #ifdef BT_PROFILE
-/* The timing build's clock (bt_profile.h): microseconds where the trap
- * exists, else ticks scaled to the same unit. */
-unsigned long Prof_Clock(void)
-{
-    UnsignedWide now;
-    static int checked = 0;
-
-    if (checked == 0) {
-        checked = NGetTrapAddress(0xA193, OSTrap)
-                  != NGetTrapAddress(0xA89F, ToolTrap) ? 1 : -1;
-    }
-    if (checked < 0) return (unsigned long)TickCount() * 16626UL;
-    Microseconds(&now);
-    return now.lo;
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif /* BT_PROFILE */
 
 /*
@@ -152,7 +136,7 @@ static void DetectMachine(void)
 /*
  * The game is a plain box with no title bar. Where the screen is bigger than
  * that, a black window behind it hides the desktop: all of it in colour, where
- * the menu bar is hidden (fullscreen.c), and what is below the menu bar on the
+ * the menu bar is hidden (GkFull), and what is below the menu bar on the
  * 1-bit tier, a few rows on a Mac SE.
  */
 static void CreateBackdrop(const Rect *screen)
@@ -225,7 +209,6 @@ static void CreateGameWindow(void)
 
     if (gGame.window == NULL) {
         CLOG_ERR("Failed to create game window");
-        Fullscreen_Leave();
         SysBeep(30);
         ExitToShell();
     }
@@ -275,7 +258,7 @@ static void SetSuspended(int suspended)
 {
     if (suspended == gSuspended) return;
     gSuspended = suspended;
-    Fullscreen_ShowMenuBar(suspended);
+    GkFull_MenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
     Sound_Suspend(suspended);
 }
@@ -437,7 +420,7 @@ static void PumpEvents(long sleep)
  */
 static void MainLoop(void)
 {
-    int shown = -1;     /* the screen Fullscreen_Keep last saw to */
+    int shown = -1;     /* the screen GkFull_Keep last saw to */
     long currentTick;
     long elapsed;
 
@@ -479,7 +462,7 @@ static void MainLoop(void)
             Screens_Update();
             if ((int)gGame.currentScreen != shown) {
                 shown = gGame.currentScreen;
-                Fullscreen_Keep();
+                GkFull_Keep();
             }
             PROF_END(PROF_UPDATE);
             PROF_BEGIN(PROF_DRAW);
@@ -554,35 +537,82 @@ const char *App_Autoplay(void)
 #define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
 
 /* Beside the application, where the log goes. */
-static OSErr OpenChoices(short *ref)
-{
-    OSErr err = Create(CHOICES_NAME, 0, 'FBot', 'pref');
-
-    if (err != noErr && err != dupFNErr) return err;
-    return FSOpen(CHOICES_NAME, 0, ref);
-}
-
-int App_ReadChoices(unsigned char *bytes, int len)
+int App_ReadOldChoices(unsigned char *bytes, int len)
 {
     short ref;
     long n = len;
     OSErr err;
 
-    if (OpenChoices(&ref) != noErr) return 0;
+    if (FSOpen(CHOICES_NAME, 0, &ref) != noErr) return 0;
     err = FSRead(ref, &n, bytes);
     FSClose(ref);
     return err == noErr || err == eofErr ? (int)n : 0;
 }
 
-void App_WriteChoices(const unsigned char *bytes, int len)
+void App_DropOldChoices(void)
 {
-    short ref;
-    long n = len;
+    (void)FSDelete(CHOICES_NAME, 0);
+}
 
-    if (OpenChoices(&ref) != noErr) return;
-    FSWrite(ref, &n, bytes);
-    FSClose(ref);
-    FlushVol(NULL, 0);
+/* ---- Leaving ---- */
+
+/* What must not outlive the program, each safe to call twice. */
+static void LetGo(void)
+{
+    /* The network first: no MacTCP or Open Transport completion may come for
+     * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
+     * the connections, so two machines quitting together cannot wait on each
+     * other. */
+    Net_Shutdown();
+    /* On a Mac SE the sound driver's interrupt reads our samples, with our
+     * code (sound_mac.c): the Finder loaded over them bombs. */
+    Sound_Shutdown();
+    /* turns QuickDraw to the window before the GWorlds go: Sex, Lies & Video
+     * Games (1996) p.104 */
+    Renderer_Shutdown();
+    if (gGame.window != NULL) DisposeWindow(gGame.window);
+    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
+    gGame.window = gBackdrop = NULL;
+    GkFull_Leave();
+}
+
+#define EXIT_TO_SHELL 0xA9F4
+
+static UniversalProcPtr gRealExit;
+
+/*
+ * ExitToShell is patched because everything ends there: Quit, a library that
+ * gives up, "Force Quit" and the button of a debugger. The patch lies in our
+ * memory too, so it goes first. Under the Finder alone a Mac starts anew after
+ * a bomb; under MultiFinder it goes on, and there too the game can be started
+ * again after one in the middle of a sound (tried on an emulated SE).
+ */
+static pascal void Leave(void)
+{
+    (void)SetCurrentA5();
+    NSetTrapAddress(gRealExit, EXIT_TO_SHELL, ToolTrap);
+    LetGo();
+    ExitToShell();
+}
+
+static void CatchExit(void)
+{
+    UniversalProcPtr ours = (UniversalProcPtr)NewRoutineDescriptor(
+        (ProcPtr)Leave, kPascalStackBased, GetCurrentArchitecture());
+
+    if (ours == NULL) return;
+    gRealExit = NGetTrapAddress(EXIT_TO_SHELL, ToolTrap);
+    NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
+}
+
+/* 640 x 480 if the monitor can, and no menu bar. Before the first window. */
+static void TakeScreen(void)
+{
+    switch (GkFull_Enter()) {
+    case GK_FULL_SWITCHED: CLOG_INFO("Screen: switched to 640 x 480"); break;
+    case GK_FULL_NONE: CLOG_INFO("Screen: no 640 x 480 to switch to"); break;
+    case GK_FULL_FAILED: CLOG_WARN("Screen: the switch to 640 x 480 failed");
+    }
 }
 
 /* ---- Entry Point ---- */
@@ -590,6 +620,7 @@ int main(void)
 {
     InitToolbox();
     DetectMachine();
+    CatchExit();
 
 #ifndef CLOG_STRIP
     clog_set_file("FuseBots Log");
@@ -619,7 +650,7 @@ int main(void)
     gGame.winHeight = gGame.playHeight;
 
     SetupMenus();
-    Fullscreen_Enter(!gGame.isMacSE);
+    if (!gGame.isMacSE) TakeScreen();   /* the SE's picture fits below the bar */
     CreateGameWindow();
     InitGameState();
 
@@ -653,32 +684,8 @@ int main(void)
     MainLoop();
 
     CLOG_INFO("Shutting down");
-
-    /* Shut down networking first: clears the clog UDP sink and tears
-     * down MacTCP/OT streams before we free GWorlds and the window.
-     * Prevents async MacTCP completions from referencing freed buffers
-     * after ExitToShell reclaims the app heap.
-     *
-     * No goodbye is sent to the peers first: PT_Shutdown drops the
-     * connections abortively, so two machines quitting together cannot
-     * wait on each other. */
     Screens_KeepChoices();
-    Net_Shutdown();
-
-    Sound_Shutdown();
-
-    /* Renderer_Shutdown redirects QuickDraw to the window before
-     * disposing GWorlds — required per Sex, Lies & Video Games (1996)
-     * p.104 to avoid leaving stale Font Manager references in the
-     * System heap (Bus Error in Finder's StdText after exit). */
-    Renderer_Shutdown();
-
-    if (gGame.window) {
-        DisposeWindow(gGame.window);
-        gGame.window = NULL;
-    }
-    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
-    Fullscreen_Leave();
+    LetGo();
 
 #ifndef CLOG_STRIP
     clog_shutdown();

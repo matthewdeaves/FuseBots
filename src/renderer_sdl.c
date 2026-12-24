@@ -17,7 +17,7 @@
 #include "layout.h"
 #include "sdl_backend.h"
 #include "sdl_font.h"
-#include "font8x8.h"
+#include <gk_font.h>
 #include "bt_profile.h"
 #include <clog.h>
 #include <string.h>
@@ -1669,7 +1669,7 @@ static void TextRun(int x, int y, const char *text, short size,
             int k = FallbackScale(size), row, col;
             for (row = 0; row < 8; row++) {
                 for (col = 0; col < 8; col++) {
-                    if (kFont8x8[ch][row] & (1 << col)) {
+                    if (kGkFont[ch - GK_FONT_FIRST][row] & (0x80 >> col)) {
                         Fill(x + col * k, y + 4 + row * k, k, k,
                              c->r, c->g, c->b, 255);
                     }

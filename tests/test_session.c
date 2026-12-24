@@ -8,7 +8,7 @@
 /* A LOBBY as `from` would send it */
 static void HearLobby(unsigned long from, int ready, int phase, int cls)
 {
-    unsigned char m[16];
+    unsigned char m[17];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -18,15 +18,7 @@ static void HearLobby(unsigned long from, int ready, int phase, int cls)
     m[4] = (unsigned char)cls;
     m[5] = (unsigned char)phase;
     m[7] = 3;
-    Hear(from, MSG_LOBBY, m, 16);
-}
-
-static int Count(int type, unsigned long to)
-{
-    int i, n = 0;
-
-    for (i = 0; i < nSent; i++) n += sent[i].type == type && sent[i].to == to;
-    return n;
+    Hear(from, MSG_LOBBY, m, 17);
 }
 
 /* ---- In the lobby ---- */
@@ -44,12 +36,13 @@ static void TestLobbySent(void)
     gC->bestOf = 5;
     gC->bots = 1;
     gC->botLevel = 2;
+    gC->teams = 1;
     gC->highRound = 0x1234;
     nSent = 0;
     Session_Changed();
     CHECK(Count(MSG_LOBBY, HER) == 1 && Count(MSG_LOBBY, HIM) == 1, "to each");
     s = Last(MSG_LOBBY);
-    CHECK(s->len == 16 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
+    CHECK(s->len == 17 && s->data[16] == 1 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
           s->data[2] == 3 && s->data[3] == 2 && s->data[4] == 1 &&
           s->data[5] == PHASE_LOBBY && s->data[6] == 2 && s->data[7] == 5 &&
           s->data[8] == 1 && s->data[9] == 2, "my choices");
@@ -88,6 +81,28 @@ static void TestPeers(void)
     Session_Tick(++now, 1);
     CHECK(!gC->peers[0].ready && !gC->peers[0].lobbyAt &&
           gC->peers[0].phase == PHASE_OFF, "forgotten");
+}
+
+/* Two against two needs four: bots take the seats that are free. */
+static void TestTeamSeats(void)
+{
+    const Sent *s;
+    int teams, i, seated;
+
+    for (teams = 0; teams <= 1; teams++) {
+        Wait();
+        gC->teams = (unsigned char)teams;
+        gC->ready = 1;
+        nSent = 0;
+        HearLobby(HER, 1, PHASE_LOBBY, 0);
+        HearLobby(HIM, 1, PHASE_LOBBY, 0);
+        for (i = 0; i < 200 && !Last(MSG_START); i++) Session_Tick(++now, 1);
+        s = Last(MSG_START);
+        CHECK(s && s->data[51] == teams, "said");
+        CHECK_EQ(gC->mTeams, teams, "taken");
+        for (i = seated = 0; i < 4; i++) seated += gC->a[i].kind != KIND_NONE;
+        CHECK_EQ(seated, teams ? 4 : 3, "seats");
+    }
 }
 
 /* I lead, having the lowest address: my START seats all who are ready, in
@@ -341,9 +356,9 @@ static void TestLateJoiner(void)
     CHECK(NetWire_GetU16(m) == ROUND, "round");
     CHECK(MASK_GET(m + 2, MAP_COLS + 4) && !MASK_GET(m + 2, MAP_COLS + 5), "crates broken");
     CHECK(MASK_GET(m + 2 + MASK_BYTES, 33), "pickups taken");
-    m += 2 + 2 * MASK_BYTES;
+    m += 2 + 2 * MASK_BYTES + 6;
     CHECK_EQ(m[0], 1 << SLOT_HIM, "who is out");
-    CHECK_EQ(NetWire_GetU16(m + 1), 1, "walls");
+    CHECK(m[1] == 1 && m[2] == 0, "walls, and where they began");
     CHECK_EQ(NetWire_GetU16(m + 3), now - gC->playStart, "the clock");
     m += 5 + 6;
     CHECK(m[0] == 5 && m[1] == 4 && m[2] == 2 && m[3] == 2 && m[4] == 2 && m[5] == 1,
@@ -369,7 +384,7 @@ static void TestTakeOver(void)
 
     for (left = 0; left <= 1; left++) {
         Begin(0);
-        CHECK(!Session_SlotIsMine(SLOT_BOT), "the bot is hers");
+        CHECK(!Mine(SLOT_BOT), "the bot is hers");
         CHECK_EQ(Session_SeatFree(), 0, "all seats taken");
         if (left) {
             NetWire_PutU16(m, ROUND - 1);
@@ -386,7 +401,7 @@ static void TestTakeOver(void)
             Session_Tick(++now, 1);
         }
         CHECK(Session_IsReferee(), "I am next");
-        CHECK(Session_SlotIsMine(SLOT_BOT) && !Session_SlotIsMine(SLOT_HER),
+        CHECK(Mine(SLOT_BOT) && !Mine(SLOT_HER),
               "the bot is mine now");
         CHECK(Session_SlotLeft(SLOT_HER) && !gC->a[SLOT_HER].alive, "she has left");
         CHECK(!Session_SlotLeft(SLOT_HIM) && !Session_SlotLeft(SLOT_BOT), "nobody else");
@@ -677,7 +692,7 @@ static void TestNextRound(void)
         for (c = 0; c < MAP_COLS; c++)
             CHECK(!gC->bombGrid[r][c] && !gC->flameT[r][c] && !gC->crumbleT[r][c] &&
                   !MASK_GET(gC->taken, r * MAP_COLS + c) &&
-                  Map_HasBlock(0, c, r) == (gC->map.tiles[r][c] == TILE_BLOCK),
+                  Map_HasBlock(c, r) == (gC->map.tiles[r][c] == TILE_BLOCK),
                   "the map is new");
     for (i = 0; i < 4; i++) {
         const Actor *a = &gC->a[i];
@@ -841,7 +856,7 @@ static void TestNoReferee(void)
 {
     Begin(1);
     Session_LeaveMatch();
-    CHECK(!Session_IsReferee() && !Session_SlotIsMine(SLOT_BOT), "nothing is mine");
+    CHECK(!Session_IsReferee() && !Mine(SLOT_BOT), "nothing is mine");
 }
 
 /* A START names me: I leave for the menu, and then say that I am gone. */
@@ -853,7 +868,7 @@ static void TestLeaving(void)
     nSent = 0;
     Session_LeaveMatch();
     CHECK(Count(MSG_LEAVE, 0) == 1 && gC->phase == PHASE_LOBBY && !gC->ready, "out");
-    CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine in the lobby");
+    CHECK(!Mine(SLOT_ME), "no seat is mine in the lobby");
     PutStartOf(m, ROUND + 1, 0);
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_LOBBY, "she had not heard it yet");
@@ -883,6 +898,7 @@ static void TestLeaving(void)
 
 int main(void)
 {
+    TestTeamSeats();
     TestLobbySent();
     TestPeers();
     TestStartSent();

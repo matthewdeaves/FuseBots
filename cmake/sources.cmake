@@ -30,7 +30,7 @@ endif()
 # ---- What a layer must not reach, directly or through a header ----
 set(BT_TOOLBOX Quickdraw.h QDOffscreen.h Windows.h Events.h Fonts.h Menus.h
     TextEdit.h Dialogs.h Memory.h Resources.h ToolUtils.h OSUtils.h Sound.h
-    Gestalt.h Files.h game.h fullscreen.h)
+    Gestalt.h Files.h game.h)
 set(BT_SDL SDL2/SDL.h SDL.h sdl_backend.h)
 set(BT_NOT_FOR_rules ${BT_TOOLBOX} ${BT_SDL} peertalk.h clog.h net.h app.h
     renderer.h input.h sound.h screens.h artdefs.h anim.h
@@ -39,6 +39,14 @@ set(BT_NOT_FOR_network ${BT_SDL} renderer.h input.h sound.h screens.h)
 set(BT_NOT_FOR_screens ${BT_TOOLBOX} ${BT_SDL} peertalk.h)
 set(BT_NOT_FOR_backends peertalk.h net.h)
 set(BT_NOT_FOR_main peertalk.h)
+
+# GameKit: the backends and main may use all of it, the others none.
+file(GLOB BT_GAMEKIT RELATIVE ${gamekit_SOURCE_DIR}/src
+     ${gamekit_SOURCE_DIR}/src/*/*.h ${gamekit_SOURCE_DIR}/src/*/*/*.h)
+list(TRANSFORM BT_GAMEKIT REPLACE ".*/" "")
+foreach(layer rules network screens)
+    list(APPEND BT_NOT_FOR_${layer} ${BT_GAMEKIT})
+endforeach()
 
 # One folder of headers a layer, first in its include path, in place of
 # include/: links to what it may use, and an #error for each of the rest, so

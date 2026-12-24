@@ -26,10 +26,25 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* ---- A SYNC as the layout in session.c has it ---- */
 
 #define TAKEN_AT  (2 + MASK_BYTES)
-#define DEAD_AT   (2 + 2 * MASK_BYTES)
+#define LANES_AT  (2 + 2 * MASK_BYTES)
+#define DEAD_AT   (LANES_AT + 6)
 #define POWERS_AT (DEAD_AT + 5)
 #define COUNT_AT  (POWERS_AT + 4 * 6)
 #define BOMBS_AT  (COUNT_AT + 1)
+
+/* The i-th tile of the outer lanes, in reading order: 13 above, two in each of
+ * nine rows, 13 below. */
+static int LaneRow(int i)
+{
+    return i < 13 ? 1 : i < 31 ? 2 + (i - 13) / 2 : MAP_ROWS - 2;
+}
+
+static int LaneCol(int i)
+{
+    if (i < 13) return 1 + i;
+    if (i >= 31) return i - 30;
+    return (i - 13) % 2 ? MAP_COLS - 2 : 1;
+}
 
 /* What the referee knows, as it stands at the start of a round */
 static void PutSync(unsigned char *m)
@@ -38,6 +53,9 @@ static void PutSync(unsigned char *m)
 
     memset(m, 0, MSG_MAXLEN);
     NetWire_PutU16(m, ROUND);
+    for (i = 0; i < 44; i++) {              /* the crates it began with */
+        if (Map_HasBlock(LaneCol(i), LaneRow(i))) MASK_SET(m + LANES_AT, i);
+    }
     NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
     for (i = 0; i < MAX_PLAYERS; i++)
         m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;
@@ -69,7 +87,7 @@ static const Said kSaid[] = {
       { { 2, 32 }, { 2, 16 }, { 3, SLOT_ME }, { 4, 15 }, { 5, 13 }, { 4, 0 },
         { 4, 5 } } },
     { "BLAST", 0, PHASE_MATCH, HER, MSG_BLAST, 11, { 9, 2, 1, 1 },
-      { { 2, 32 }, { 3, 15 }, { 4, 13 }, { 10, 1 } } },
+      { { 2, 32 }, { 3, 15 }, { 4, 13 }, { 5, 4 }, { 10, 1 } } },
     { "KICK", 1, PHASE_PLAY, HER, MSG_KICK, 6, { SLOT_HER, 7, 7, DIR_LEFT },
       { { 2, SLOT_ME }, { 2, SLOT_HIM }, { 2, SLOT_BOT + 1 }, { 3, 15 },
         { 4, 13 }, { 5, 0 }, { 5, 5 }, { 3, 6 } } },
@@ -78,7 +96,7 @@ static const Said kSaid[] = {
         { 4, 13 }, { 3, 1 } } },
     { "GRANT", 0, PHASE_MATCH, HER, MSG_GRANT, 6, { SLOT_HIM, 2, 1, 1 },
       { { 2, 4 }, { 3, 15 }, { 4, 13 } } },
-    { "KILLED", 0, PHASE_MATCH, HIM, MSG_KILLED, 4, { SLOT_HIM, SLOT_HER },
+    { "KILLED", 0, PHASE_MATCH, HIM, MSG_KILLED, 5, { SLOT_HIM, SLOT_HER },
       { { 2, SLOT_ME }, { 2, SLOT_BOT }, { 2, 4 } } },
     { "HIT", 0, PHASE_SCORE, HIM, MSG_HIT, 4, { SLOT_HIM, 1 },
       { { 2, SLOT_ME }, { 2, 4 } } },
@@ -105,7 +123,7 @@ static void Make(const Said *s, unsigned char *m)
     if (s->type != MSG_CLAIM) return;
     for (r = 1; r < MAP_ROWS; r++) {
         for (c = 1; c < MAP_COLS; c++) {
-            if (!Map_HasBlock(0, c, r)) continue;
+            if (!Map_HasBlock(c, r)) continue;
             Round_Destroy(c, r);
             if (Round_Powerup(c, r) == PW_NONE) continue;
             m[3] = (unsigned char)c;
@@ -369,7 +387,7 @@ static void TestAnySeat(void)
         PutSeat(m, SLOT_ME, STRANGER, KIND_HUMAN, 1);
         PutSeat(m, seat, ME, KIND_HUMAN, 1);
         Hear(HER, MSG_START, m, START_BYTES);
-        CHECK(gC->phase == PHASE_WAIT && Session_SlotIsMine(seat), "mine");
+        CHECK(gC->phase == PHASE_WAIT && Mine(seat), "mine");
     }
 }
 
@@ -386,7 +404,7 @@ static void TestStartWithoutMe(void)
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_PLAY, "I see it played");
     CHECK_EQ(gC->watching, 1, "and only watch");
-    CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine");
+    CHECK(!Mine(SLOT_ME), "no seat is mine");
     CHECK_EQ(now - gC->playStart, SUDDEN_DEATH_TICKS, "the clock is unknown");
     PutSync(m);
     m[POWERS_AT + 6 + 4] = m[POWERS_AT + 6 + 5] = 1;
@@ -456,7 +474,7 @@ static void TestLobby(void)
         { 7, 1, 1 }, { 7, 3, 3 }, { 7, 5, 5 }, { 7, 0, 3 }, { 7, 4, 3 },
         { 8, 3, 3 }, { 8, 4, 3 }, { 9, 2, 2 }, { 9, 3, 2 }      /* bots */
     };
-    unsigned char m[16];
+    unsigned char m[17];
     int i;
 
     for (i = 0; i < (int)(sizeof(kField) / sizeof(kField[0])); i++) {
@@ -469,7 +487,7 @@ static void TestLobby(void)
         m[kField[i].at] = kField[i].sent;
         Hear(HER, MSG_LOBBY, m, 15);
         CHECK_EQ(p->lobbyAt, 0, "one byte short");
-        Hear(HER, MSG_LOBBY, m, 16);
+        Hear(HER, MSG_LOBBY, m, 17);
         CHECK_EQ(p->lobbyAt, now, "heard");
         switch (kField[i].at) {
         case 1:  kept = p->ready;    break;
@@ -487,17 +505,17 @@ static void TestLobby(void)
     Wait();
     m[0] = BT_PROTOCOL_VERSION + 1;
     m[1] = 1;
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK(Session_OtherVersion(), "another version is told of");
     CHECK_EQ(gC->peers[0].ready, 0, "and nothing else taken from it");
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU16(m + 14, 40000U);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK_EQ(gC->highRound, 0, "a number half way round is an old one");
     NetWire_PutU16(m + 14, 700);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     NetWire_PutU16(m + 14, 699);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK_EQ(gC->highRound, 700, "the highest round heard of");
     Hear(HIM, 1, 0, 0);
     CHECK(gC->peers[1].lobbyAt == now && gC->peers[1].version == 0,
@@ -507,7 +525,7 @@ static void TestLobby(void)
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU32(m + 10, STRANGER);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK(gC->myIp == ME, "mine");
 }
 
@@ -602,7 +620,8 @@ static void TestSync(void)
 
     /* walls of sudden death, one more than there are, and who is out */
     PutSync(m);
-    NetWire_PutU16(m + DEAD_AT + 1, 3);
+    m[DEAD_AT + 1] = 3;
+    m[DEAD_AT + 2] = 0;
     m[DEAD_AT] = 1 << SLOT_HIM;
     gC->events = 0;
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
@@ -611,9 +630,11 @@ static void TestSync(void)
           "where they belong");
     CHECK(gC->events & 1 << EV_HURRY, "the alarm");
     CHECK(!gC->a[SLOT_HIM].alive && gC->a[SLOT_HER].alive, "out");
-    NetWire_PutU16(m + DEAD_AT + 1, 0xFFFF);
+    m[DEAD_AT + 1] = 0xFF;
+    m[DEAD_AT + 2] = 1;
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
     CHECK_EQ(gC->closed, Map_CloseCount(), "never more than there are");
+    CHECK_EQ(gC->closeFrom, 0, "the first word on where they began stands");
     for (i = 0; i < MAP_COLS; i++) CHECK(Round_Solid(i, 6), "all closed");
 }
 

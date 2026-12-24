@@ -6,6 +6,7 @@
 # env:
 #   PEERTALK_DIR  peertalk checkout (default: ../peertalk)
 #   CLOG_DIR      clog checkout     (default: ../clog)
+#   GAMEKIT_DIR   gamekit checkout  (default: ../gamekit)
 #   CC            compiler          (default: cc)
 #   OUT           output dir        (default: build-sdl)
 #   TARGET        CMake target      (default: FuseBots)
@@ -19,6 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$ROOT/build-sdl}"
 export CLOG_DIR="${CLOG_DIR:-$ROOT/../clog}" PEERTALK_DIR="${PEERTALK_DIR:-$ROOT/../peertalk}"
+export GAMEKIT_DIR="${GAMEKIT_DIR:-$ROOT/../gamekit}"
 
 cmake -S "$ROOT" -B "$OUT" \
   -DFUSEBOTS_PROFILE="$([ "${PROFILE:-0}" = 1 ] && echo ON || echo OFF)" \

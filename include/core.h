@@ -14,7 +14,7 @@
 
 #include "coredefs.h"
 
-#define BT_PROTOCOL_VERSION 8
+#define BT_PROTOCOL_VERSION 9
 
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
@@ -52,6 +52,11 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
+#define CLOSE_WARN          60   /* the first walls are marked, then fall */
+#define CLOSE_REST          1800 /* the middle field stands this long */
+#define CLOSE_AHEAD         4    /* walls to mark: half a second and more
+                                  * whatever the time between them */
+#define CLOSE_UNSET         0xFF
 /* with a person out: the most left before sudden death, the same with two
  * out, and between walls */
 #define OUT_FIRST_TICKS     2100
@@ -95,6 +100,9 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
        PW_KICK };
 
 #define WINNER_DRAW 0xFF
+/* Tally.by and Tally.chain, where it is no slot */
+#define CAUGHT_WALL 0xFE    /* crushed by sudden death */
+#define CAUGHT_NONE 0xFF    /* still in, or gone with its machine */
 
 /* What happened, for the screens to turn into sound and animation. */
 enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
@@ -103,9 +111,11 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_SHIELD_HIT,   /* a shield broke */
        EV_BURN,         /* a blast destroyed pickups: see burnCell */
        EV_KICK,         /* a bomb was sent sliding */
+       EV_SHOVE,        /* a spark pushes a crate: gC->shove, marked */
+       EV_LAND,         /* ... and it stands */
        EV_COUNT };      /* how many there are */
 
-/* Protocol 8 message types. LOBBY and POS are fast (UDP), the rest
+/* Protocol 9 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
 #define MSG_LOBBY   0x10
 #define MSG_START   0x11
@@ -123,7 +133,8 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_FIRST   MSG_LOBBY
 #define MSG_KICK    0x1D   /* to the referee: my actor kicks this bomb */
 #define MSG_SLIDE   0x1E   /* from the referee: where a bomb slid to */
-#define MSG_LAST    MSG_SLIDE
+#define MSG_SHOVE   0x1F   /* a crate from the rim: spark.h */
+#define MSG_LAST    MSG_SHOVE
 #define MSG_MAXLEN  256
 /* BLAST: 11 bytes, then a byte for each tile whose pickup it destroys */
 #define BLAST_HEAD  11
@@ -145,6 +156,7 @@ typedef struct {
     unsigned char toldPhase;     /* the phase my last LOBBY to it said */
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
+    unsigned char teams;
     unsigned short joinSent;     /* round number a late join was sent for */
     unsigned short readyRound;   /* last MSG_READY */
     char          name[NAME_LEN];
@@ -191,6 +203,19 @@ typedef struct {
     short         ahead;         /* slid before its BOMB came: cell + 1 */
 } CBomb;
 
+/* Of one who is out: spark.h. */
+typedef struct {
+    short         at, to;        /* along the rim, UNIT a tile; to: another
+                                  * machine's, where that says it is */
+    short         cool;          /* ticks until it may push a crate */
+} Spark;
+
+/* A crate of a slot's spark: marked on this tile (row * MAP_COLS + col) while
+ * mark is above 0, and once it stands a crate like any other. */
+typedef struct {
+    short         cell, mark;
+} Shove;
+
 #define BOT_PATH 24
 
 typedef struct {
@@ -221,6 +246,9 @@ typedef struct {
 typedef struct {
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS];
     unsigned char matchKnocks[MAX_PLAYERS];
+    /* who put each one out: whose bomb, and whose set that bomb off (the same
+     * where nobody's did); its own slot where it was its own.  CAUGHT_* */
+    unsigned char by[MAX_PLAYERS], chain[MAX_PLAYERS];
     unsigned short matchCrates[MAX_PLAYERS];
     unsigned char why, than, rival;     /* rival: the slot of `than` */
 } Tally;
@@ -236,10 +264,12 @@ typedef struct {
 
     /* my lobby choices */
     unsigned char ready, colour, nlocal, mapId, bestOf, bots, botLevel;
+    unsigned char teams;         /* 1: two against two */
     unsigned char autopilot;     /* local humans are played by the bot brain */
 
     /* match */
     unsigned char phase, watching, matchRound, mBestOf, mMap, mMapSet, mBotLevel;
+    unsigned char mTeams;
     unsigned short round;        /* unique per round, on every message */
     unsigned short highRound;    /* highest heard of; new rounds go above */
     unsigned long seed;
@@ -254,11 +284,15 @@ typedef struct {
     /* round */
     Actor         a[MAX_PLAYERS];
     CBomb         bombs[MAX_BOMBS];
+    Spark         spark[MAX_PLAYERS];
+    Shove         shove[MAX_PLAYERS];
     TileMap       map;
+    TileBits      laid[MAP_ROWS];  /* a crate stands here, or did */
     unsigned short tileSeq;      /* bumps whenever a tile of map changes */
     unsigned char bombGrid[MAP_ROWS][MAP_COLS];
     unsigned char flameT[MAP_ROWS][MAP_COLS];
     unsigned char flameBy[MAP_ROWS][MAP_COLS];  /* whose bomb lit it */
+    unsigned char flameFrom[MAP_ROWS][MAP_COLS]; /* whose began the chain */
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
@@ -268,6 +302,8 @@ typedef struct {
      * burnt since the screens last drained the events. */
     unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];
     short         closed;        /* sudden death tiles closed */
+    unsigned char closeFrom;     /* where they began (Map_CloseCell), as the
+                                  * referee drew it, or CLOSE_UNSET */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
     /* The bombs there are, lowest first (Round_LiveBombs): few of the 32 */
     unsigned char live[MAX_BOMBS], nLive, liveOk;
@@ -285,6 +321,7 @@ typedef struct {
     unsigned char lastIn;       /* a bit a slot: the last two or more in */
     unsigned char counted;      /* a bit a slot: its knockout is counted */
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS]; /* this round */
+    unsigned char by[MAX_PLAYERS], chain[MAX_PLAYERS];  /* as in Tally */
     Tally         tally;        /* of the last round finished */
 
     /* local input for this tick */
@@ -335,11 +372,11 @@ void Session_Continue(void);     /* Enter on the score / match screens */
 void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
-int  Session_SlotIsMine(int slot);
+void Session_Mine(unsigned char *mine);     /* for each slot: do I play it? */
 int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
 int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
 int  Session_SeatFree(void);      /* a watcher can sit down next round */
-void Session_SendPositions(void);
+void Session_SendPositions(const unsigned char *mine);
 int  Session_Leader(void);       /* lobby settings are mine */
 /* MAX_PLAYERS seats as the leader's START will fill them. */
 void Session_LobbySeats(Seat *seats);
@@ -363,7 +400,8 @@ void Round_PlaceShields(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_RemoveBomb(int id);   /* gone without a blast */
-void Round_Blast(int id, int col, int row, int range,
+/* from: the slot whose bomb began the chain.  len: how far each arm goes. */
+void Round_Blast(int id, int col, int row, int from,
                  const unsigned char *len);
 /* Tiles a blast covers going `dir` (0 up, 1 down, 2 left, 3 right). */
 int  Round_Reach(int col, int row, int d, int range, int pierce);
@@ -380,15 +418,27 @@ void Round_SlideBomb(int id, int col, int row);
 void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
-int  Round_Closing(short *col, short *row); /* sudden death's next wall */
+/* Sudden death's n-th wall from now, 0 the next: 1 if it is to be marked. A
+ * pillar on its way is not, though one after it may be. */
+int  Round_ClosingAt(int n, short *col, short *row);
+#define Round_Closing(col, row) Round_ClosingAt(0, col, row)
+int  Round_ClosingIn(int n);            /* and in how many ticks it falls */
 int Round_Destroy(int col, int row);      /* 1: a crate broke */
+void Round_Lay(int col, int row);        /* a crate, there again or new */
+void Round_Unlay(int col, int row);      /* there never was one */
+/* Is a robot, other than this slot's, on any part of the tile? */
+int  Round_Occupied(int col, int row, int but);
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);
-void Round_Knock(int slot, int by);     /* killed, by whose flame */
+int  Round_Caught(int by);              /* as Tally.by holds it */
+/* Killed, by whose flame, from a chain that whose bomb began. */
+void Round_Knock(int slot, int by, int chain);
 
 /* How a round that a wall tied was decided. */
 enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };
 int  Round_Why(int winner);
+/* The slots that win and lose together: the slot itself, or its team. */
+int  Round_Team(int slot);
 /* The best of the others walled in with the winner: knocks << 8 | crates. */
 unsigned short Round_Rival(int winner);
 int Round_RivalSlot(int winner);

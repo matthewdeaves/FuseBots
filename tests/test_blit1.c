@@ -28,7 +28,7 @@ static void SetPixel(unsigned short *base, int rowWords, int x, int y, int v)
     else base[y * rowWords + x / 16] &= (unsigned short)~bit;
 }
 
-/* One pixel at a time: the meaning Blit1_Cell has to match. */
+/* One pixel at a time: what a cell has to look like. */
 static void Reference(unsigned short *dst, int width, int height,
                       int x, int y, const unsigned short *src,
                       const unsigned short *mask, int w, int h)
@@ -137,54 +137,6 @@ static void TestPacked(void)
     CHECK(Blit1_DrawList(&s, sheets, &plan, 2) == 2);
 }
 
-static void TestBlit(void)
-{
-    static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
-    static const short widths[4] = { 16, 24, 32, 7 };
-    Blit1Surf s;
-        Blit1Src cell;
-    int n, i;
-
-    srand(1);
-    for (n = 0; n < 40000; n++) {
-        int width = 1 + rand() % (W_WORDS * 16);
-        int height = 1 + rand() % ROWS;
-        int x = rand() % 150 - 40;
-        int y = rand() % 80 - 36;
-        int w = widths[rand() % 4];
-        int h = (rand() & 1) ? 24 : 36;
-        int masked = rand() % 4 != 0;
-
-        for (i = 0; i < 36 * SRC_ROW; i++) {
-            src[i] = (unsigned short)rand();
-            mask[i] = (unsigned short)(rand() % 5 == 0 ? 0 : rand());
-        }
-        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++) {
-            got[i] = want[i] = (unsigned short)rand();
-        }
-        s.base = got + GUARD * W_WORDS;
-        s.rowWords = W_WORDS;
-        s.width = (short)width;
-        s.height = (short)height;
-        cell.bits = src;
-        cell.mask = masked ? mask : NULL;
-        cell.rowWords = SRC_ROW;
-        cell.w = (short)w;
-        cell.h = (short)h;
-        Blit1_Cell(&s, (short)x, (short)y, &cell);
-        Reference(want + GUARD * W_WORDS, width, height, x, y, src,
-                  masked ? mask : NULL, w, h);
-        CHECK(memcmp(got, want, sizeof(got)) == 0);
-        if (memcmp(got, want, sizeof(got)) != 0) {
-            printf("  x=%d y=%d w=%d h=%d width=%d height=%d masked=%d\n",
-                   x, y, w, h, width, height, masked);
-            return;
-        }
-    }
-}
-
 #define PART_SRC 6              /* words a row of the part's picture */
 #define PART_ROWS 20
 
@@ -252,47 +204,6 @@ static void TestPart(void)
             printf("  x=%d y=%d sx=%d sy=%d w=%d h=%d how=%d\n",
                    x, y, sx, sy, w, h, how);
             return;
-        }
-    }
-}
-
-/* Every start and end in a row, several rows, against a byte at a time. */
-/* rows of the two sides differ: the SE's field is 32 bytes wide, its frame 40 */
-static void CheckCopyRect(int dstRow, int srcRow, int first, int end)
-{
-    static unsigned int a[64], b[64], c[64];
-    unsigned char *got = (unsigned char *)a;
-    const unsigned char *from = (const unsigned char *)b;
-    const unsigned char *was = (const unsigned char *)c;
-    int rows = 1 + (first + end + 1) % 3;
-    int i, x, y;
-
-    for (i = 0; i < 64; i++) {
-        a[i] = c[i] = (unsigned int)i * 0x01010101U;
-        b[i] = (unsigned int)i * 0x9E3779B9U + 7U;
-    }
-    Copy_Rect(got, (short)dstRow, from, (short)srcRow, (short)first,
-              (short)end, (short)rows);
-    for (i = 0; i < 4 * dstRow; i++) {
-        x = i % dstRow;
-        y = i / dstRow;
-        CHECK(got[i] == (y < rows && x >= first && x < end
-                         ? from[y * srcRow + x] : was[i]));
-    }
-}
-
-static void TestCopyRect(void)
-{
-    int dstRow, srcRow, first, end;
-
-    for (dstRow = 4; dstRow <= 48; dstRow += 4) {
-        for (srcRow = 4; srcRow <= 48; srcRow += 4) {
-            int both = dstRow < srcRow ? dstRow : srcRow;
-            for (first = 0; first <= both; first++) {
-                for (end = first - 1; end <= both; end++) {
-                    CheckCopyRect(dstRow, srcRow, first, end);
-                }
-            }
         }
     }
 }
@@ -606,12 +517,10 @@ static void TestRepeat(void)
 
 int main(void)
 {
-    TestBlit();
     TestPart();
     TestRepeat();
     TestPacked();
     TestCopyTiles();
-    TestCopyRect();
     TestShowTiles();
     TestIris();
     TestRuns();

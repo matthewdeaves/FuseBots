@@ -17,7 +17,7 @@ jobs:
       - name: The tag must be the version in the file VERSION
         run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
 
-      - name: Fetch the pinned clog and PeerTalk
+      - name: Fetch the pinned clog, PeerTalk and GameKit
         run: sh tools/fetch-deps.sh /tmp
 
       - name: Build the four classic versions
@@ -25,6 +25,7 @@ jobs:
           RETRO68_TOOLCHAIN: /Retro68-build/toolchain
           PEERTALK_DIR: /tmp/peertalk
           CLOG_DIR: /tmp/clog
+          GAMEKIT_DIR: /tmp/gamekit
           CMAKE_ARGS: -DFUSEBOTS_DEBUG=OFF
         run: bash tools/build-classic.sh
 

@@ -11,6 +11,7 @@
 #include "tilemap.h"
 #include "raycast.h"
 #include "movement.h"
+#include "spark.h"
 #include "net_wire.h"
 #include "bt_profile.h"
 #include <string.h>
@@ -289,6 +290,7 @@ void Round_Kill(int slot)
     a->alive = 0;
     a->moving = 0;
     a->deathT = DEATH_TICKS;
+    Spark_Begin(slot);
     EVENT(EV_DEATH);
 }
 
@@ -304,55 +306,73 @@ void Round_SlotGone(int slot)
     a->broken = a->shields;
 }
 
-static int AliveCount(int *lastAlive)
+int Round_Team(int slot)
 {
-    int i, n = 0;
+    return slot >> gC->mTeams;
+}
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && gC->a[i].alive) {
-            n++;
-            if (lastAlive) *lastAlive = i;
-        }
+/* How many are left that are not on one side, and one of the last. */
+static int SidesIn(int *one)
+{
+    const Actor *a = gC->a;
+    int i, n = 0, last = -1;
+
+    for (i = 0; i < MAX_PLAYERS; i++, a++) {
+        if (a->kind == KIND_NONE || !a->alive) continue;
+        *one = i;
+        if (gC->mTeams && last == i >> 1) continue;
+        last = i >> 1;
+        n++;
     }
     return n;
 }
 
+/* A slot, a wall or nobody, whatever a message says. */
+int Round_Caught(int by)
+{
+    return by < MAX_PLAYERS || by == CAUGHT_WALL ? by : CAUGHT_NONE;
+}
+
 /* Every machine counts from the same reports, so all agree who knocked out
  * how many, whatever else told it of a death first. */
-void Round_Knock(int slot, int by)
+void Round_Knock(int slot, int by, int chain)
 {
     if (!(gC->counted & (1 << slot))) {
         gC->counted |= (unsigned char)(1 << slot);
-        if (by != slot && by >= 0 && by < MAX_PLAYERS) gC->knocks[by]++;
+        gC->by[slot] = (unsigned char)Round_Caught(by);
+        gC->chain[slot] = (unsigned char)Round_Caught(chain);
+        if (by < MAX_PLAYERS && Round_Team(by) != Round_Team(slot)) gC->knocks[by]++;
     }
     Round_Kill(slot);
 }
 
-static void Die(int slot, int killer)
+static void Die(int slot, int by, int chain)
 {
-    unsigned char m[4];
+    unsigned char m[5];
 
-    Round_Knock(slot, killer);
+    Round_Knock(slot, by, chain);
     NetWire_PutU16(m, gC->round);
     m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)killer;
-    Session_Send(0, MSG_KILLED, m, 4);
+    m[3] = (unsigned char)by;
+    m[4] = (unsigned char)chain;
+    Session_Send(0, MSG_KILLED, m, 5);
 }
 
-/* Whose flame has my actor: another's if any reaches it, else its own. */
+/* The flame that has my actor, as its cell: another's if any reaches it, else
+ * its own. */
 static int Lighter(int slot)
 {
     const Actor *a = &gC->a[slot];
-    int col = a->x / UNIT, row = a->y / UNIT, c, r;
+    int col = a->x / UNIT, row = a->y / UNIT, c, r, at = 0;
 
     for (r = row; r <= row + 1 && r < MAP_ROWS; r++) {
         for (c = col; c <= col + 1 && c < MAP_COLS; c++) {
-            if (gC->flameT[r][c] && gC->flameBy[r][c] != slot &&
-                Overlaps(a, c, r, HIT_INSET))
-                return gC->flameBy[r][c];
+            if (!gC->flameT[r][c] || !Overlaps(a, c, r, HIT_INSET)) continue;
+            at = r * MAP_COLS + c;
+            if (gC->flameBy[r][c] != slot) return at;
         }
     }
-    return slot;
+    return at;
 }
 
 /* Flame has reached one of my actors: the shield takes it, or it dies. */
@@ -360,10 +380,12 @@ static void Burn(int slot)
 {
     const Actor *a = &gC->a[slot];
     unsigned char m[4];
+    int at;
 
     if (a->safeT > 0) return;
     if (a->shields <= a->broken) {
-        Die(slot, Lighter(slot));
+        at = Lighter(slot);
+        Die(slot, (&gC->flameBy[0][0])[at], (&gC->flameFrom[0][0])[at]);
         return;
     }
     Round_ShieldBroke(slot, a->shields, 1);
@@ -400,7 +422,7 @@ static void CheckDeath(int slot)
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
     if (gC->closed && gC->map.tiles[row][col] == TILE_WALL)
-        Die(slot, slot);
+        Die(slot, CAUGHT_WALL, CAUGHT_WALL);
 }
 
 /* ---- Bombs ---- */
@@ -471,8 +493,7 @@ void Round_SlideBomb(int id, int col, int row)
     EVENT(EV_KICK);
 }
 
-/* Is there an actor, other than the kicker, in the way? */
-static int Occupied(int col, int row, int but)
+int Round_Occupied(int col, int row, int but)
 {
     int i;
 
@@ -517,7 +538,7 @@ void Round_RefKick(int slot, int col, int row, int dir)
     dc = kDC[dir - DIR_UP];
     dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
-        if (Blocked(c + dc, r + dr) || Occupied(c + dc, r + dr, slot)) break;
+        if (Blocked(c + dc, r + dr) || Round_Occupied(c + dc, r + dr, slot)) break;
         c += dc;
         r += dr;
     }
@@ -574,7 +595,7 @@ static int CapOf(int arm, int end)
     return 0;
 }
 
-static void SetFlame(int col, int row, int piece, int by)
+static void SetFlame(int col, int row, int piece, int by, int from)
 {
     int old = gC->flameT[row][col] ? gC->flamePiece[row][col] : -1;
 
@@ -585,6 +606,7 @@ static void SetFlame(int col, int row, int piece, int by)
     }
     gC->flameT[row][col] = FLAME_TICKS;
     gC->flameBy[row][col] = (unsigned char)by;
+    gC->flameFrom[row][col] = (unsigned char)from;
     gC->lit |= (unsigned short)(1 << row);
     gC->flamePiece[row][col] = (unsigned char)piece;
 }
@@ -601,6 +623,29 @@ int Round_Destroy(int col, int row)
     gC->bombSeq++;
     PowerupAt(col, row);    /* so that drop[] knows every uncovered tile */
     return 1;
+}
+
+void Round_Lay(int col, int row)
+{
+    if (gC->map.tiles[row][col] != TILE_FLOOR) return;
+    if (!Map_HasBlock(col, row)) {
+        /* new: what it hides is drawn now */
+        gC->laid[row] |= (TileBits)(1 << col);
+        gC->drop[row * MAP_COLS + col] = 0;
+    }
+    gC->map.tiles[row][col] = TILE_BLOCK;
+    gC->tileSeq++;
+    gC->crumbleT[row][col] = 0;
+    gC->bombSeq++;
+}
+
+void Round_Unlay(int col, int row)
+{
+    gC->laid[row] &= (TileBits)~(1 << col);
+    if (gC->map.tiles[row][col] != TILE_BLOCK) return;
+    gC->map.tiles[row][col] = TILE_FLOOR;
+    gC->tileSeq++;
+    gC->bombSeq++;
 }
 
 int Round_LiveBombs(void)
@@ -645,23 +690,23 @@ int Round_Reach(int col, int row, int d, int range, int pierce)
 
 /* One of the four arms of a blast, `len` tiles long: flame on each tile, and
  * any block there is broken (that is all a receiver needs to know). */
-static void FlameArm(int col, int row, int d, int len, int range, int by)
+static void FlameArm(int col, int row, int d, int len, int by, int from)
 {
     static const unsigned char kEnd[4] = { FLAME_END_UP, FLAME_END_DOWN,
                                            FLAME_END_LEFT, FLAME_END_RIGHT };
     int i, c, r;
 
-    for (i = 1; i <= len && i <= range; i++) {
+    for (i = 1; i <= len && i <= RANGE_MAX; i++) {
         c = col + kDC[d] * i;
         r = row + kDR[d] * i;
         if (!InMap(c, r)) break;
         SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? FLAME_UPDOWN : FLAME_ACROSS,
-                 by);
+                 by, from);
         if (Round_Destroy(c, r)) gC->crates[by]++;
     }
 }
 
-void Round_Blast(int id, int col, int row, int range,
+void Round_Blast(int id, int col, int row, int from,
                  const unsigned char *len)
 {
     int d, by = id / BOMBS_PER_SLOT;
@@ -669,14 +714,13 @@ void Round_Blast(int id, int col, int row, int range,
     if (gC->bombs[id].on && gC->bombs[id].col == col &&
         gC->bombs[id].row == row)
         Round_RemoveBomb(id);
-    if (range > RANGE_MAX) range = RANGE_MAX;
-    SetFlame(col, row, FLAME_CENTRE, by);
-    for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range, by);
+    SetFlame(col, row, FLAME_CENTRE, by, from);
+    for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], by, from);
     EVENT(EV_EXPLODE);
 }
 
 /* Add to the queue every bomb lying on this tile. */
-static void QueueAt(int col, int row, unsigned char *queue,
+static void QueueAt(int col, int row, int from, unsigned char *queue,
                     unsigned char *queued, int *tail)
 {
     int i;
@@ -686,7 +730,7 @@ static void QueueAt(int col, int row, unsigned char *queue,
         if (gC->bombs[i].on && !queued[i] && gC->bombs[i].col == col &&
             gC->bombs[i].row == row) {
             queue[(*tail)++] = (unsigned char)i;
-            queued[i] = 1;
+            queued[i] = (unsigned char)from;
         }
     }
 }
@@ -702,7 +746,8 @@ static void PlanBurn(unsigned char *m, int col, int row)
     m[BLAST_HEAD + m[10]++] = (unsigned char)(row * MAP_COLS + col);
 }
 
-/* The BLAST for bomb `id`, adding the bombs it reaches to the queue. */
+/* The BLAST for bomb `id`, adding the bombs it reaches to the queue: what
+ * queued[] holds is the slot, from 1, whose bomb began it. */
 static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
                       unsigned char *queued, int *tail)
 {
@@ -713,10 +758,10 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
     m[2] = (unsigned char)id;
     m[3] = b->col;
     m[4] = b->row;
-    m[5] = b->range;
+    m[5] = (unsigned char)(queued[id] - 1);
     m[10] = 0;
     PlanBurn(m, b->col, b->row);
-    QueueAt(b->col, b->row, queue, queued, tail);
+    QueueAt(b->col, b->row, queued[id], queue, queued, tail);
     for (d = 0; d < 4; d++) {
         len = Round_Reach(b->col, b->row, d, b->range, b->pierce);
         m[6 + d] = (unsigned char)len;
@@ -724,7 +769,7 @@ static void PlanBlast(int id, unsigned char *m, unsigned char *queue,
             int c = b->col + kDC[d] * i, r = b->row + kDR[d] * i;
 
             PlanBurn(m, c, r);
-            QueueAt(c, r, queue, queued, tail);
+            QueueAt(c, r, queued[id], queue, queued, tail);
         }
     }
 }
@@ -744,7 +789,8 @@ static void RefereeBlasts(void)
     }
     if (!tail) return;
     memset(queued, 0, sizeof(queued));
-    for (i = 0; i < tail; i++) queued[queue[i]] = 1;
+    for (i = 0; i < tail; i++)
+        queued[queue[i]] = (unsigned char)(queue[i] / BOMBS_PER_SLOT + 1);
     for (head = 0; head < tail; head++)
         PlanBlast(queue[head], msg[head], queue, queued, &tail);
     for (head = 0; head < tail; head++) {
@@ -776,7 +822,7 @@ void Round_PlaceShields(void)
     }
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r))
+            if (Map_HasBlock(c, r))
                 crate[crates++] = (unsigned char)(r * MAP_COLS + c);
         }
     }
@@ -798,7 +844,7 @@ static int RollPowerup(int col, int row)
     unsigned long h;
     int r, i;
 
-    if (!Map_HasBlock(gC->mMap, col, row)) return PW_NONE;
+    if (!Map_HasBlock(col, row)) return PW_NONE;
     r = row * MAP_COLS + col;
     if (r == gC->shieldAt[0] || r == gC->shieldAt[1]) return PW_SHIELD;
     h = (gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) *
@@ -935,11 +981,14 @@ void Round_SetClosed(int n)
     int col, row, i;
 
     if (n > Map_CloseCount()) n = Map_CloseCount();
+    if (gC->closed >= n) return;
+    if (gC->closeFrom == CLOSE_UNSET) gC->closeFrom = 0;
     /* the alarm, for everyone who plays the round: a late joiner did not */
-    if (!gC->closed && n > 0 && !gC->watching) EVENT(EV_HURRY);
-    if (gC->closed < n) NoteWhoIsIn();
+    if (!gC->closed && !gC->watching) EVENT(EV_HURRY);
+    NoteWhoIsIn();
+    gC->closeAt = gC->now;
     while (gC->closed < n) {
-        Map_CloseCell(gC->closed, &col, &row);
+        Map_CloseCell(gC->closeFrom, gC->closed, &col, &row);
         gC->closed++;
         gC->map.tiles[row][col] = TILE_WALL;
         gC->tileSeq++;
@@ -952,24 +1001,104 @@ void Round_SetClosed(int n)
     }
 }
 
-/* The tile the next wall of sudden death takes, for the screen to mark.  A
- * wall lands every CLOSE_TICKS, half a second, so the next one is marked from
- * the moment the last one lands; the first, from half a second before the
- * clock runs out.  It goes by the walls this machine knows of, not by time, so
- * a machine that lags marks a tile already gone, never one beyond the next.
- * A watcher does not know the time until a wall lands.  0 if none. */
-int Round_Closing(short *col, short *row)
+static int NobodyPlaying(void)
 {
-    int c, r;
+    int i;
 
-    if (gC->phase != PHASE_PLAY || gC->closed >= Map_CloseCount()) return 0;
-    if (!gC->closed && (gC->watching || gC->now - gC->playStart <
-                        SUDDEN_DEATH_TICKS - CLOSE_TICKS)) return 0;
-    Map_CloseCell(gC->closed, &c, &r);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
+    }
+    return 1;
+}
+
+/* The most that may still be left before sudden death.  Each person out of
+ * the round brings it nearer, so that nobody sits long: a bot or one who has
+ * left is not waiting.  With no person left to play it comes at once. */
+static long ClockCap(void)
+{
+    int i, out = 0;
+
+    if (NobodyPlaying()) return CLOSE_WARN;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
+    }
+    if (!out) return SUDDEN_DEATH_TICKS;
+    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
+}
+
+/* Between two walls.  They come sooner while a person who is out waits or
+ * none is left to play. */
+static int CloseStep(void)
+{
+    return ClockCap() == SUDDEN_DEATH_TICKS ? CLOSE_TICKS : OUT_CLOSE_TICKS;
+}
+
+/* From the last wall to the next: the middle field is left standing for a
+ * while, for those in it to settle the round. */
+static int ClosePause(void)
+{
+    if (!gC->closed) return CLOSE_WARN;
+    return gC->closed == Map_CloseField() ? CLOSE_REST : CloseStep();
+}
+
+/* With only bots in it the rest is cut to what marks the next wall. */
+static void CutRest(void)
+{
+    long cut;
+
+    if (gC->closed != Map_CloseField() || !NobodyPlaying()) return;
+    cut = gC->now - (CLOSE_REST - CLOSE_WARN);
+    if (gC->closeAt - cut > 0) gC->closeAt = cut;
+}
+
+int Round_ClosingIn(int n)
+{
+    int left = ClosePause() - (int)(gC->now - gC->closeAt);
+
+    return (left > 0 ? left : 0) + n * CloseStep();
+}
+
+/* Round_ClosingAt goes by the walls this machine knows of, so a machine that
+ * lags marks a tile already gone, never one beyond the next few. */
+int Round_ClosingAt(int n, short *col, short *row)
+{
+    int c, r, i = gC->closed + n, field = Map_CloseField();
+
+    if (gC->closeFrom == CLOSE_UNSET || gC->phase != PHASE_PLAY ||
+        i >= Map_CloseCount())
+        return 0;
+    if (gC->closed <= field && i >= field &&
+        (gC->closed < field || Round_ClosingIn(0) > CLOSE_WARN))
+        return 0;
+    Map_CloseCell(gC->closeFrom, i, &c, &r);
     if (gC->map.tiles[r][c] == TILE_WALL) return 0;    /* a pillar */
     *col = (short)c;
     *row = (short)r;
     return 1;
+}
+
+/* Which corner the walls start from and which way round, drawn from the seed:
+ * never one that as many stand near as near any other, unless all are alike. */
+static int DrawCorner(void)
+{
+    unsigned long h = (((gC->seed ^ (gC->round * 2654435761UL)) *
+                        2246822519UL) & 0xFFFFFFFFUL) >> 16;
+    int in[4] = { 0, 0, 0, 0 }, fit[4], i, most = 0, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        int corner = (a->x >= MAP_COLS / 2 * UNIT) +
+                     2 * (a->y >= MAP_ROWS / 2 * UNIT);
+
+        if (a->kind != KIND_NONE && a->alive && ++in[corner] > most)
+            most = in[corner];
+    }
+    for (i = 0; i < 4; i++) {
+        if (in[i] < most) fit[n++] = i;
+    }
+    if (!n) return (int)(h % CLOSE_WAYS);
+    return fit[(h >> 1) % (unsigned long)n] + (h & 1 ? 4 : 0);
 }
 
 /* ---- Round ---- */
@@ -996,7 +1125,7 @@ void Round_Setup(void)
 {
     int i;
 
-    TileMap_Load(gC->mMap);
+    TileMap_Load(gC->mMap, gC->seed);
     memset(gC->bombs, 0, sizeof(gC->bombs));
     memset(gC->bombGrid, 0, sizeof(gC->bombGrid));
     memset(gC->flameT, 0, sizeof(gC->flameT));
@@ -1004,11 +1133,16 @@ void Round_Setup(void)
     gC->lit = 0;
     gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
+    memset(gC->spark, 0, sizeof(gC->spark));
+    memset(gC->shove, 0, sizeof(gC->shove));
     gC->closed = 0;
+    gC->closeFrom = CLOSE_UNSET;
     gC->lastIn = 0;
     gC->counted = 0;
     memset(gC->knocks, 0, sizeof(gC->knocks));
     memset(gC->crates, 0, sizeof(gC->crates));
+    memset(gC->by, CAUGHT_NONE, sizeof(gC->by));
+    memset(gC->chain, CAUGHT_NONE, sizeof(gC->chain));
     gC->bombSeq = 0;
     gC->liveOk = 0;
     Round_PlaceShields();
@@ -1042,44 +1176,21 @@ void Round_Setup(void)
     Bot_Reset();
 }
 
-static int NobodyPlaying(void)
-{
-    int i;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
-    }
-    return 1;
-}
-
-/* The most that may still be left before sudden death.  Each person out of
- * the round brings it nearer, so that nobody sits long: a bot or one who has
- * left is not waiting.  With no person left to play it comes at once. */
-static long ClockCap(void)
-{
-    int i, out = 0;
-
-    if (NobodyPlaying()) return CLOSE_TICKS;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        const Actor *a = &gC->a[i];
-        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
-    }
-    if (!out) return SUDDEN_DEATH_TICKS;
-    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
-}
-
-/* The next wall.  It comes sooner while a person who is out waits or none is
- * left to play, and not at all once the round is decided. */
+/* The next wall, and not at all once the round is decided. */
 static void RefereeClose(void)
 {
-    long since = gC->now - gC->closeAt;
-
-    if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS || gC->settleAt != 0 ||
-        gC->closed >= Map_CloseCount() || since < OUT_CLOSE_TICKS ||
-        (since < CLOSE_TICKS && ClockCap() == SUDDEN_DEATH_TICKS))
+    if (gC->settleAt != 0 ||
+        gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_WARN)
         return;
-    gC->closeAt = gC->now;
-    Round_SetClosed(gC->closed + 1);
+    if (gC->closeFrom == CLOSE_UNSET) {
+        gC->closeFrom = (unsigned char)DrawCorner();
+        gC->closeAt = gC->now;
+    } else {
+        if (gC->closed >= Map_CloseCount() ||
+            gC->now - gC->closeAt < ClosePause())
+            return;
+        Round_SetClosed(gC->closed + 1);
+    }
     Session_SendSync(0);
 }
 
@@ -1168,7 +1279,7 @@ int Round_Why(int winner)
 static void RefereeResult(void)
 {
     int last = WINNER_DRAW;
-    int n = AliveCount(&last);
+    int n = SidesIn(&last);
     long from;
 
     if (n > 1) {
@@ -1179,8 +1290,7 @@ static void RefereeResult(void)
         /* looked at twice a second: an SE has no time for every frame */
         if (gC->now - gC->rushLook < 0) return;
         gC->rushLook = gC->now + 30;
-        /* never back: a clock already further on is left alone.  Its first
-         * wall is still marked before it lands, everywhere */
+        /* never back: a clock already further on is left alone */
         from = gC->now - (SUDDEN_DEATH_TICKS - ClockCap());
         if (from - gC->playStart < 0) {
             gC->playStart = from;
@@ -1356,6 +1466,14 @@ static void Show(Actor *a, short dt, int playing)
         a->y = y;
 }
 
+static void SparkTick(int slot, short dt, int mine)
+{
+    int k = gC->a[slot].localIdx & 1;
+
+    if (!mine) Spark_Follow(slot, dt);
+    else Spark_Tick(slot, dt, gC->inDx[k], gC->inDy[k], gC->inBomb[k]);
+}
+
 static void ActorTick(int slot, short dt, int playing, int mine)
 {
     Actor *a = &gC->a[slot];
@@ -1367,7 +1485,10 @@ static void ActorTick(int slot, short dt, int playing, int mine)
     /* a sliced walk counts the shield's safe time down as it goes */
     if (!sliced && a->safeT > 0)
         a->safeT = (short)(a->safeT > dt ? a->safeT - dt : 0);
-    if (!a->alive) return;
+    if (!a->alive) {
+        if (Spark_On(slot)) SparkTick(slot, dt, mine);
+        return;
+    }
     if (!mine) {
         Show(a, dt, playing);
         return;
@@ -1414,10 +1535,9 @@ void Round_Tick(short dt)
 
     if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
-    for (i = 0; i < MAX_PLAYERS; i++)
-        mine[i] = (unsigned char)Session_SlotIsMine(i);
+    Session_Mine(mine);
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing, mine[i]);
-    Session_SendPositions();
+    Session_SendPositions(mine);
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();
@@ -1425,9 +1545,11 @@ void Round_Tick(short dt)
     if (playing || gC->phase == PHASE_SCORE) BurnFuses(dt, playing);
     if (!playing) return;
 
+    CutRest();
     if (referee) {
         RefereeClose();
         RefereeBlasts();
+        Spark_RefTick(dt);
     }
     CheckDeaths(mine);
     if (referee) RefereeResult();
