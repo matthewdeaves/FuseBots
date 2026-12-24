@@ -4,8 +4,7 @@
 #
 # Targets modern desktops (Linux; tools/build-macos.sh makes the
 # Apple Silicon app). Graphics/input/main-loop use SDL2 (renderer_sdl.c,
-# input_sdl.c, main_posix.c) with a tiny QuickDraw text shim (mac_shim.c) so
-# the shared screens are unchanged. Networking is PeerTalk's POSIX/BSD backend
+# input_sdl.c, main_posix.c). Networking is PeerTalk's POSIX/BSD backend
 # (net.c unchanged). The shared game core is byte-order-correct on little-endian
 # via net_wire.c, so this build interoperates with the big-endian classic Macs.
 #
@@ -41,7 +40,7 @@ SDL_LIBS="$(pkg-config --libs sdl2)"
 # clog's #pragma GCC diagnostic + variadic macros need -isystem and no -pedantic.
 COMMON="-O2 -std=gnu89"
 WARN="-Wall -Wextra"
-# BT_POSIX: SDL2/POSIX build (no Toolbox; mac_shim.h supplies the value types).
+# BT_POSIX: SDL2/POSIX build (no Toolbox).
 # PT_PLATFORM_POSIX: PeerTalk BSD-sockets backend.
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
@@ -49,7 +48,7 @@ INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core \
       -isystem $CLOG_DIR/include $SDL_CFLAGS"
 
 # Game sources: shared core + SDL backends (renderer_sdl/input_sdl/main_posix/
-# mac_shim/platform_posix). The classic backends (renderer.c/input.c/main.c)
+# platform_posix). The classic backends (renderer.c/input.c/main.c)
 # are excluded.
 GAME_SOURCES="
   src/screens.c src/screen_loading.c src/screen_menu.c src/screen_lobby.c
@@ -57,7 +56,7 @@ GAME_SOURCES="
   src/raycast.c src/movement.c
   src/net.c src/net_wire.c
   src/renderer_sdl.c src/input_sdl.c src/main_posix.c
-  src/mac_shim.c src/platform_posix.c src/sound_sdl.c
+  src/platform_posix.c src/poses.c src/sound_sdl.c
   src/assets_sdl.c src/shot_sdl.c src/profile.c
 "
 SDK_SOURCES="
@@ -98,7 +97,7 @@ if [ -f "$SDL203_INCLUDE/SDL.h" ]; then
   mkdir -p "$OUT/sdl203"
   ln -sfn "$(cd "$SDL203_INCLUDE" && pwd)" "$OUT/sdl203/SDL2"
   echo "[sdl] API check against SDL 2.0.3 headers"
-  for src in src/*_sdl.c src/main_posix.c src/mac_shim.c src/platform_posix.c; do
+  for src in src/*_sdl.c src/main_posix.c src/platform_posix.c; do
     # shellcheck disable=SC2086
     "$CC" -std=gnu89 -fsyntax-only -Werror=implicit-function-declaration \
       -I"$OUT/sdl203" -I"$REPO_ROOT/include" -I"$PEERTALK_DIR/include" \

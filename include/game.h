@@ -1,8 +1,7 @@
 /*
- * game.h -- Master header for FuseBots
+ * game.h -- The Toolbox, for the classic and Carbon backends and main.c.
  *
- * Constants, types, resource IDs, timing, key codes.
- * Source: Black Art of Macintosh Game Programming (1996).
+ * The SDL build has no Toolbox: its files use app.h.
  */
 
 #ifndef GAME_H
@@ -18,14 +17,6 @@
  * Resources, etc. are all present via Carbon. */
 #ifdef BT_CARBON
 #include <Carbon/Carbon.h>
-#elif defined(BT_POSIX)
-/* Modern/POSIX SDL2 build. There is no Mac Toolbox here.
- * mac_shim.h supplies the handful of Toolbox value types (Rect/Point/RGBColor/
- * Str255) and the tiny QuickDraw text/rect subset the shared screens still
- * call between Renderer_BeginScreenDraw/EndScreenDraw. The renderer, input,
- * and main loop are provided by the SDL backends (renderer_sdl.c, input_sdl.c,
- * main_posix.c). */
-#include "mac_shim.h"
 #else
 #include <Quickdraw.h>
 #include <Windows.h>
@@ -53,12 +44,6 @@
 #define BT_SetWindowPort(w)       SetPortWindowPort(w)
 #define BT_WindowCopyBitsBits(w)  GetPortBitMapForCopyBits(GetWindowPort(w))
 #define BT_WindowCGrafPort(w)     GetWindowPort(w)
-#elif defined(BT_POSIX)
-/* No QuickDraw port on SDL2 — the SDL renderer owns the window/surfaces and
- * ignores the WindowPtr handed through the backend-agnostic renderer.h API. */
-#define BT_SetWindowPort(w)       ((void)(w))
-#define BT_WindowCopyBitsBits(w)  ((void)(w), (void *)0)
-#define BT_WindowCGrafPort(w)     ((void)(w), (void *)0)
 #else
 #define BT_SetWindowPort(w)       SetPort(w)
 #define BT_WindowCopyBitsBits(w)  (&(w)->portBits)
@@ -76,36 +61,5 @@
 /* ---- Resource IDs ---- */
 #define rMenuApple      128
 #define rMenuFile       129
-
-/* Color Macs (32x32, 8-bit) -- IDs 128-199 */
-#define rPictTiles          128
-#define rPictPlayerP0       129
-#define rPictBomb           130  /* Legacy single-frame; use rPictBombFrame0..2 for animation */
-#define rPictExplosion      131
-#define rPictTitle          132
-#define rPictPlayerP1       133
-#define rPictPlayerP2       134
-#define rPictPlayerP3       135
-
-/* Bomb fuse animation frames (3 frames, pulse loop 0→1→2→1). */
-#define BOMB_ANIM_FRAMES         3
-#define BOMB_ANIM_FRAME_TICKS    18  /* ~0.3s per frame at 60 ticks/sec */
-#define rPictBombFrame0          140  /* colour Macs, 32x32, indexed */
-#define rPictBombFrame1          141
-#define rPictBombFrame2          142
-#define rPictBombSEFrame0        145  /* Mac SE, 16x16, 1-bit (white = transparent) */
-#define rPictBombSEFrame1        146
-#define rPictBombSEFrame2        147
-
-/* Splash / loading-screen backgrounds (full-window PICTs). */
-#define rPictSplashColor         150  /* 480x416, 256 colours */
-#define rPictSplashSE            250  /* 240x208, 1-bit */
-
-/* Mac SE (16x16, 1-bit) -- IDs 200-255 */
-#define rPictTilesSE        200
-#define rPictPlayerSE       201
-#define rPictBombSE         202
-#define rPictExplosionSE    203
-#define rPictTitleSE        204
 
 #endif /* GAME_H */

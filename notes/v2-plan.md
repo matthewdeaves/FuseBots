@@ -103,7 +103,7 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 | Net library | peertalk, clog |
 | Core | game.h, coredefs.h, net*, session, bomb, player, power-ups, bots, maps, wincond, screen_*, tests/ |
 | Classic | renderer.c, main.c, input.c, sound_mac.c, *.r except generated ones, CMakeLists.txt |
-| SDL | renderer_sdl.c, main_posix.c, input_sdl.c, sound_sdl.c, mac_shim.*, build-sdl.sh, OS X packages |
+| SDL | renderer_sdl.c, main_posix.c, input_sdl.c, sound_sdl.c, build-sdl.sh, OS X packages |
 | Art and sound | tools/art/, resources/gfx, resources/sfx, generated .r files, png2pict.py |
 
 ## Order

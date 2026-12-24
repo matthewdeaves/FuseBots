@@ -1,14 +1,12 @@
 /*
- * font8x8.h -- Embedded 8x8 bitmap font for the SDL2 text shim.
+ * font8x8.h -- Embedded 8x8 bitmap font for the SDL build.
  *
  * This is the well-known public-domain "font8x8_basic" table (Daniel Hepper,
  * https://github.com/dhepper/font8x8, released to the public domain), covering
  * ASCII 0x00-0x7F. Each glyph is 8 bytes, one per row (top to bottom); within
  * a row bit 0 (0x01) is the LEFTMOST pixel. Control codes 0x00-0x1F are blank.
  *
- * Used only by mac_shim.c (POSIX/SDL2 build) to render the menu/lobby/loading
- * text that the shared screens draw via DrawString. The classic and Carbon
- * builds use the real Font Manager and never see this file.
+ * renderer_sdl.c falls back on it when font/ui.bmp is missing.
  */
 #ifndef FONT8X8_H
 #define FONT8X8_H

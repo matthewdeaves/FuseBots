@@ -79,11 +79,6 @@ void TileMap_Load(int mapId)
                                                          TILE_FLOOR);
         }
     }
-    for (c = 0; c < MAX_PLAYERS; c++) {
-        m->spawnCols[c] = kSpawnCol[c];
-        m->spawnRows[c] = kSpawnRow[c];
-    }
-    m->spawnCount = MAX_PLAYERS;
     gC->tileSeq++;
 }
 

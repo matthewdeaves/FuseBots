@@ -1,20 +1,16 @@
 /*
  * sdl_backend.h -- SDL-typed glue internal to the POSIX/SDL2 backend.
  *
- * Shared by renderer_sdl.c, mac_shim.c, sound_sdl.c, assets_sdl.c,
- * main_posix.c and shot_sdl.c. Never included by shared-core code.
+ * Shared by renderer_sdl.c, input_sdl.c, sound_sdl.c, assets_sdl.c,
+ * main_posix.c, platform_posix.c and shot_sdl.c. Never included by shared-core code.
  */
 #ifndef SDL_BACKEND_H
 #define SDL_BACKEND_H
 
 #include <SDL2/SDL.h>
 
-/* Point the QuickDraw text/rect shim at the surface subsequent MoveTo/
- * DrawString/PaintRect/... calls should render into. Passing NULL disables
- * drawing (measurement calls like StringWidth still work). */
-void MacShim_SetTarget(SDL_Surface *surface);
-/* TRUE if the shim has drawn anything since the last call. */
-int MacShim_TakeDirty(void);
+/* The Mac's clock, 60 a second (platform_posix.c). */
+long TickCount(void);
 
 /* Save the next presented frame to a BMP (headless validation). Returns 0. */
 int  Renderer_SaveScreenshot(const char *path);

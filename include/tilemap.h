@@ -26,6 +26,4 @@ int  Map_Theme(int mapId);
 void Map_CloseCell(int i, int *col, int *row);   /* sudden death spiral */
 int  Map_CloseCount(void);
 
-#define TILEMAP_TILE(map, col, row) ((map)->tiles[(row)][(col)])
-
 #endif /* TILEMAP_H */

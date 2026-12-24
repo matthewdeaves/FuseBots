@@ -4,7 +4,7 @@
  * Two tiers, chosen at startup (gGame.isMacSE):
  *   colour -- 32 px tiles, 8-bit GWorlds with one fixed colour table at any
  *             screen depth, sprites through the masked copy in blit8.c.
- *   1-bit  -- 16 px tiles, plain bitmaps and the word blitter in blit1.c.
+ *   1-bit  -- 24 px tiles, plain bitmaps and the word blitter in blit1.c.
  *             Original QuickDraw only, so it runs on the Mac SE.
  *
  * Buffers: background (the field's tiles) and work (the whole window: field
@@ -398,7 +398,6 @@ static void ShapeBody(short colour, short l, short t, short r, short b,
     FrameRect(&rc);
 }
 
-/* Actor cell: u wide, u * 3 / 2 tall, feet at the bottom. */
 /* How the fallback figure stands in a walking, idle or winning pose. */
 typedef struct {
     short dir, liftL, liftR, bob;
@@ -509,6 +508,7 @@ static void ShapeStanding(short pose, short colour, short x, short y, short u,
     if (!maskPass && st.dir != DIR_UP) ShapeEyes(&st, colour, x, headTop, u);
 }
 
+/* Actor cell: u wide, u * 3 / 2 tall, feet at the bottom. */
 static void ShapePlayer(short pose, short colour, short x, short y, short u,
                         int maskPass)
 {
@@ -650,7 +650,6 @@ static void ShapePower(short type, short frame, short x, short y, short u,
     }
 }
 
-/* Show only: small, and never shaped like flame. */
 /* Where particle i of four sits, from the cell's centre. */
 static void FxOffset(short kind, short i, short spread, short u, short *dx,
                      short *dy)
@@ -664,6 +663,7 @@ static void FxOffset(short kind, short i, short spread, short u, short *dx,
     }
 }
 
+/* Show only: small, and never shaped like flame. */
 static void ShapeEffect(short kind, short frame, short x, short y, short u,
                         int maskPass)
 {
@@ -820,8 +820,6 @@ static void SetLoaded(short which, int ok)
     c->lowH = (unsigned char)(ok ? s->cellH - top : 0);
 }
 
-/* A sheet picture must be exactly the size of its grid: art made for another
- * layout is worse than the shapes. */
 static void FreeSheet(short which)
 {
     Sheet *s = &gSheet[which];
@@ -846,6 +844,8 @@ static void FreeSheet(short which)
     SetLoaded(which, FALSE);
 }
 
+/* A sheet picture must be exactly the size of its grid: art made for another
+ * layout is worse than the shapes. */
 static PicHandle SheetPicture(short id, short w, short h)
 {
     PicHandle pic = GetPicture(id);
@@ -2592,7 +2592,6 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
     }
 }
 
-/* The parts of a slot that differ: 0 for none. */
 /* The library's memcmp goes byte by byte on a 68000. */
 typedef unsigned short __attribute__((may_alias)) SlotWord;
 
@@ -2607,6 +2606,7 @@ static int SameSlot(const HudSlot *a, const HudSlot *b)
     return 1;
 }
 
+/* The parts of a slot that differ: 0 for none. */
 static int SlotParts(const HudSlot *a, const HudSlot *b)
 {
     int parts = 0;

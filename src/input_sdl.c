@@ -17,7 +17,7 @@
  * also read as arrows, A as Return/Space, Start as Return, Back as Escape.
  */
 #include "input.h"
-#include "game.h"
+#include "app.h"
 #include "sdl_backend.h"
 #include <clog.h>
 #include <stdlib.h>

@@ -61,8 +61,8 @@ test_blit8: test_blit8.c ../src/blit8.c
 test_blit1: test_blit1.c ../src/blit1.c ../src/frameplan.c ../src/sndres.c
 	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/frameplan.c ../src/sndres.c
 
-test_anim: test_anim.c ../src/anim.c
-	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c
+test_anim: test_anim.c ../src/anim.c ../src/poses.c
+	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c ../src/poses.c
 
 # A suite that cannot run here is named in the last line, which then never says
 # that all passed. With CI or REQUIRE_ALL set, a skipped suite is a failure.

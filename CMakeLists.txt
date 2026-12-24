@@ -103,6 +103,7 @@ set(GAME_SOURCES
     src/blit8.c
     src/fullscreen.c
     src/frameplan.c
+    src/poses.c
     src/movement.c
     src/input.c
     src/net.c

@@ -40,8 +40,8 @@ void Renderer_MarkDirty(short col, short row);
  * Screen drawing helpers -- for non-gameplay screens (menu, lobby, loading).
  * BeginScreenDraw clears the work buffer and sets the drawing port to it.
  * EndScreenDraw restores the port and blits the work buffer to the window.
- * Between the two calls, use standard QuickDraw (MoveTo, DrawString, etc.)
- * and everything goes into the offscreen buffer -- no flicker.
+ * Between the two calls use only the Renderer_ calls below: they draw into the
+ * offscreen buffer -- no flicker.
  */
 void Renderer_BeginScreenDraw(void);
 void Renderer_EndScreenDraw(void);
@@ -155,7 +155,7 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
 short Renderer_ActorScale(short times);
 /* For a renderer with the big art (artdefs.h ART_BIG_*): the column that
  * shows a player pose in Renderer_DrawActorBig, or -1 where only the player
- * sheet has it. Shared code (anim.c), so every renderer animates alike. */
+ * sheet has it. Shared code (poses.c), so every renderer animates alike. */
 short Renderer_BigColumn(short pose);
 /* The player sheet's pose that stands in for one only the big art has. */
 short Renderer_SmallPose(short pose);

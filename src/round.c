@@ -1054,7 +1054,6 @@ static void FadeTimers(short dt)
     gC->lit = still;
 }
 
-/* An actor of this machine during play: ask its brain, then act. */
 #define BOT_STEP_TICKS 2
 #define BOT_STEPS_MAX  3   /* however long the frame was */
 
@@ -1089,6 +1088,7 @@ static void BotControl(int slot, short dt)
     }
 }
 
+/* An actor of this machine during play: ask its brain, then act. */
 static void Control(int slot, short dt)
 {
     Actor *a = &gC->a[slot];

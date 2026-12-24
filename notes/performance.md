@@ -25,8 +25,10 @@ Built so far (`src/profile.c`): one scene, four players with long blasts and
 shields at the hardest bot level, the first 600 frames of play at a fixed
 step. It logs net, input with sound, update, bots, drawing and copy to screen
 (median, 95th percentile, worst) and a check figure that two runs of the same
-game must share, then quits. Not built: the frame plan as its own figure, the
-other scenes, start-up and between-round times, memory and network counts.
+game must share, then quits. The classic benchmark below also shows free memory
+and stack use, and an unattended match (`src/matchstat.c`) counts messages and
+bytes. Not built: the frame plan as its own figure, sudden death and bots alone
+as scenes, start-up and between-round times.
 
 - Classic: `cmake -DFUSEBOTS_PROFILE=ON` builds `src/bench.c` in place of
   `profile.c`. It needs no network or keyboard: 200 frames of a round's start,

@@ -64,8 +64,7 @@ After changes, always build and verify all three classic targets compile clean b
 
 The **SDL2 build** (`BT_POSIX`) reuses the entire shared game core + `net.c`; only the
 renderer/input/main-loop/time backends are swapped (`renderer_sdl.c`, `input_sdl.c`,
-`main_posix.c`, `platform_posix.c`) plus a small QuickDraw text/rect shim (`mac_shim.c`,
-`include/mac_shim.h`, `src/font8x8.h`) so `screen_*.c` stay identical. It is byte-order
+`main_posix.c`, `platform_posix.c`); `screen_*.c` are the same files. It is byte-order
 correct against big-endian classic Macs via `net_wire.c`. Headless smoke: `SDL_VIDEODRIVER=dummy
 BT_SCREENSHOT=out.bmp ./build-sdl/FuseBots` saves the menu frame.
 
@@ -215,7 +214,7 @@ through `net_wire.c`, a byte at a time; never send a raw struct.
 
 **Mac SE performance**: measured figures and the method are in `notes/performance.md` (busy scene 6.6 fps, quiet 12.0 on the real machine, 2026-12-22). Keep Toolbox traps out of hot paths. Direction input must use accumulated edges: at these rates a quick tap can complete entirely between frames.
 
-**SDL2 build seam (`BT_POSIX`)**: game.h has three branches — classic (individual Toolbox headers), `BT_CARBON` (`<Carbon/Carbon.h>`), and `BT_POSIX` (`include/mac_shim.h`, no Toolbox at all). The shared core touches only a tiny Toolbox slice off the renderer: `TickCount` + a QuickDraw text/rect subset the screens call between `Renderer_BeginScreenDraw`/`EndScreenDraw`. `mac_shim.h` supplies the value types (Rect/Point/RGBColor/Str255/WindowPtr) and declares that subset; `mac_shim.c` draws it into the SDL work surface via an embedded 8x8 font. New multi-byte-emitting shared code must add nothing Toolbox-y outside this seam, or the SDL build breaks. `sdl_backend.h` carries SDL types between `mac_shim.c` and `renderer_sdl.c` only — never include it from shared code.
+**SDL2 build seam (`BT_POSIX`)**: no Toolbox at all. `game.h` is the Toolbox header (classic, or `<Carbon/Carbon.h>` with `BT_CARBON`) and only `main.c`, the classic backends and the timing builds may include it; everything shared uses `app.h`, `core.h` and `renderer.h`. The screens draw only through `Renderer_` calls. `sdl_backend.h` carries SDL types between the SDL backends: never include it from shared code. `tests/check_layers.py` enforces this.
 
 **FUSEBOTS_DEBUG**: CMake option (default ON). When OFF, adds `-DCLOG_STRIP` causing all `CLOG_*` macros to expand to `((void)0)`. clog library still linked (PeerTalk depends on it). `FUSEBOTS_NETLOG` (default OFF) also broadcasts the log to the network. Guard `clog_init`/`clog_set_file`/`clog_set_network_sink`/`clog_shutdown` with `#ifndef CLOG_STRIP`.
 

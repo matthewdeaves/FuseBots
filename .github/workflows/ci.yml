@@ -89,7 +89,7 @@ jobs:
   build-sdl:
     # SDL2 / POSIX build (modern desktop + Apple Silicon track, 011-macosx-sdl2).
     # Proves the portable core + SDL backends (renderer_sdl/input_sdl/main_posix/
-    # mac_shim/platform_posix) compile and link on a little-endian host against
+    # platform_posix) compile and link on a little-endian host against
     # PeerTalk's POSIX backend, draws its window and starts the Linux package.
     # docs/building.md says what is proven where.
     runs-on: ubuntu-24.04
