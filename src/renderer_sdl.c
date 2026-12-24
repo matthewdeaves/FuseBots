@@ -295,52 +295,57 @@ static int SumShift(int sw, int sh)
     return (Uint32)sw * (Uint32)sh > 0x100000u ? 8 : 4;
 }
 
-/* Area resample of one rectangle, weighting colour by alpha. */
+/* One output pixel: the mean of what it covers, colour weighted by alpha.
+ * `in` is the first source pixel, `pitch` its row in pixels.  Coordinates in
+ * 1/dw (1/dh) source pixels; the weights sum to sw * sh. */
+static Uint32 Average(const Uint32 *in, int pitch, const SDL_Rect *part,
+                      int dw, int dh, int shift)
+{
+    int x0 = part->x, x1 = x0 + part->w, y0 = part->y, y1 = y0 + part->h;
+    Uint32 a = 0, r = 0, g = 0, b = 0, total = 0, d;
+    int i, j;
+
+    for (j = y0 / dh; j * dh < y1; j++) {
+        int wy = SDL_min(y1, (j + 1) * dh) - SDL_max(y0, j * dh);
+        for (i = x0 / dw; i * dw < x1; i++) {
+            Uint32 wgt = (Uint32)((SDL_min(x1, (i + 1) * dw) -
+                                   SDL_max(x0, i * dw)) * wy);
+            Uint32 p = in[j * pitch + i];
+            Uint32 wa = wgt * (p >> 24);
+            total += wgt;
+            a += wa;
+            r += (wa >> shift) * ((p >> 16) & 255);
+            g += (wa >> shift) * ((p >> 8) & 255);
+            b += (wa >> shift) * (p & 255);
+        }
+    }
+    if (a == 0 || total == 0) return 0;
+    d = a >> shift;
+    if (d == 0) d = 1;
+    return ((a / total) << 24) | (SDL_min(r / d, 255u) << 16) |
+           (SDL_min(g / d, 255u) << 8) | SDL_min(b / d, 255u);
+}
+
+/* Area resample of one rectangle. */
 static void Resample(const SDL_Surface *src, int sx, int sy, int sw, int sh,
                      SDL_Surface *dst, int dx, int dy, int dw, int dh)
 {
-    int x, y, i, j, shift = SumShift(sw, sh);
+    const Uint32 *in = (const Uint32 *)((const Uint8 *)src->pixels +
+                                        sy * src->pitch) + sx;
+    int x, y, shift = SumShift(sw, sh), pitch = src->pitch / 4;
 
     for (y = 0; y < dh; y++) {
         Uint32 *out = (Uint32 *)((Uint8 *)dst->pixels +
                                  (dy + y) * dst->pitch) + dx;
-        int y0 = y * sh, y1 = (y + 1) * sh;
         for (x = 0; x < dw; x++) {
-            int x0 = x * sw, x1 = (x + 1) * sw;
-            Uint32 a = 0, r = 0, g = 0, b = 0, total = 0;
-            if (sw == dw && sh == dh) {
-                out[x] = *((const Uint32 *)((const Uint8 *)src->pixels +
-                                            (sy + y) * src->pitch) + sx + x);
-                continue;
-            }
-            /* Coordinates in 1/dw (1/dh) source pixels; the weights of one
-             * output pixel sum to sw * sh. */
-            for (j = y0 / dh; j * dh < y1; j++) {
-                const Uint32 *in = (const Uint32 *)
-                    ((const Uint8 *)src->pixels + (sy + j) * src->pitch) + sx;
-                int wy = SDL_min(y1, (j + 1) * dh) - SDL_max(y0, j * dh);
-                for (i = x0 / dw; i * dw < x1; i++) {
-                    Uint32 wgt = (Uint32)((SDL_min(x1, (i + 1) * dw) -
-                                           SDL_max(x0, i * dw)) * wy);
-                    Uint32 p = in[i];
-                    Uint32 wa = wgt * (p >> 24);
-                    total += wgt;
-                    a += wa;
-                    r += (wa >> shift) * ((p >> 16) & 255);
-                    g += (wa >> shift) * ((p >> 8) & 255);
-                    b += (wa >> shift) * (p & 255);
-                }
-            }
-            if (a == 0 || total == 0) {
-                out[x] = 0;
-            } else {
-                Uint32 d = a >> shift;
-                if (d == 0) d = 1;
-                out[x] = ((a / total) << 24) |
-                         (SDL_min(r / d, 255u) << 16) |
-                         (SDL_min(g / d, 255u) << 8) |
-                         SDL_min(b / d, 255u);
-            }
+            SDL_Rect part;
+
+            part.x = x * sw;
+            part.y = y * sh;
+            part.w = sw;
+            part.h = sh;
+            out[x] = sw == dw && sh == dh ? in[y * pitch + x]
+                     : Average(in, pitch, &part, dw, dh, shift);
         }
     }
 }
