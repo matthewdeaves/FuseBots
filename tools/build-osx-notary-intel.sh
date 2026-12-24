@@ -71,7 +71,7 @@ build() { # ARCH
   build_sdl "$arch" "$flags" "$sdl"
   # shellcheck disable=SC2046,SC2086
   clang $flags -O2 -std=gnu89 -Wall -Wextra $DEFS -Iinclude -I"$PEERTALK_DIR/include" \
-    -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$sdl/include" \
+    -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$sdl/include" -isystem "$sdl/include/SDL2" \
     $SOURCES \
     $("$sdl/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots-$arch"
   strip -S "$OUT/FuseBots-$arch"

@@ -62,7 +62,7 @@ SOURCES="$(tools/sources.sh sdl) $(PEERTALK_DIR="$PEERTALK_DIR" CLOG_DIR="$CLOG_
 # shellcheck disable=SC2046,SC2086
 xcrun --sdk macosx clang $ARCHFLAGS -mmacosx-version-min="$MIN" -O2 -std=gnu89 -Wall -Wextra \
   $DEFS -Iinclude -I"$PEERTALK_DIR/include" \
-  -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$SDL/include" \
+  -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$SDL/include" -isystem "$SDL/include/SDL2" \
   $SOURCES \
   $("$SDL/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots"
 strip -S "$OUT/FuseBots"
