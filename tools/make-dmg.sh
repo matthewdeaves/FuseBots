@@ -11,7 +11,7 @@
 # env: DMG_IMG (that container's image, default debian:trixie-slim)
 #      DMG_NET (its network, default bridge; host where bridges have no NAT)
 set -euo pipefail
-[ $# -eq 2 ] && [ -d "$1" ] || { sed -n '2,11p' "$0" >&2; exit 2; }
+if [ $# -ne 2 ] || ! [ -d "$1" ]; then sed -n '2,11p' "$0" >&2; exit 2; fi
 APP="$(cd "$1" && pwd)"
 OUTDIR="$(cd "$(dirname "$2")" && pwd)"
 DMG="$OUTDIR/$(basename "$2")"

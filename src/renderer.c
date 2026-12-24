@@ -239,6 +239,7 @@ static void Ink(unsigned long rgb, int seBlack)
     }
 }
 
+/* jscpd:ignore-start  one Toolbox call each */
 static void FillBox(short l, short t, short r, short b)
 {
     Rect rc;
@@ -259,6 +260,7 @@ static void FillDot(short l, short t, short r, short b)
     SetRect(&rc, l, t, r, b);
     PaintOval(&rc);
 }
+/* jscpd:ignore-end */
 
 static void PatternBox(short l, short t, short r, short b, const Pattern *pat)
 {
@@ -770,7 +772,7 @@ static short FxKind(short row)
 
 static void DrawShapes(short which, int maskPass)
 {
-    Sheet *s = &gSheet[which];
+    const Sheet *s = &gSheet[which];
     short u = gGame.tileSize;
     short c, r;
 
@@ -897,7 +899,7 @@ static void DrawIntoBits(BitMap *bm, PicHandle pic, short which, int maskPass)
  * CopyBits does the sub-word shifting, once, at load time. */
 static int LoadPacked(BitMap *dst, PicHandle pic, short which)
 {
-    Sheet *s = &gSheet[which];
+    const Sheet *s = &gSheet[which];
     BitMap packed;
     short c, r, cw = s->cellW, ch = s->cellH;
     GrafPtr save;
@@ -1433,7 +1435,7 @@ static void FreeBig(void)
  */
 static int LoadBig(void)
 {
-    Sheet *s = &gSheet[SHEET_BIG];
+    const Sheet *s = &gSheet[SHEET_BIG];
     short w = (short)(kSheetCols[SHEET_BIG] * s->cellW);
     short h = (short)(kSheetRows[SHEET_BIG] * s->cellH);
     long bytes, total, contig;
@@ -2137,10 +2139,12 @@ static short Baseline(short size)
 static void UiPascal(const char *text, Str255 out)
 {
     short n = 0;
+    /* cppcheck-suppress-begin arrayIndexOutOfBoundsCond; texts end with a 0 */
     while (n < 255 && text[n] != 0) {
         out[n + 1] = (unsigned char)text[n];
         n++;
     }
+    /* cppcheck-suppress-end arrayIndexOutOfBoundsCond */
     out[0] = (unsigned char)n;
 }
 
@@ -2667,8 +2671,11 @@ static int SameSlot(const HudSlot *a, const HudSlot *b)
     do {
         if (*p++ != *q++ || *p++ != *q++) return 0;
     } while (--n);
+    /* what is left after whole turns; the compiler knows which it is */
+    /* cppcheck-suppress-begin knownConditionTrueFalse */
     if ((sizeof(*a) & 4) && *p++ != *q++) return 0;
     return !(sizeof(*a) & 2) || *(const SlotWord *)p == *(const SlotWord *)q;
+    /* cppcheck-suppress-end knownConditionTrueFalse */
 }
 
 /* What differs above the counts: PANEL_TOP, PANEL_SHIELD or 0. */

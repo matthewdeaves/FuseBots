@@ -836,7 +836,7 @@ static int BackgroundSurface(int w, int h)
 
 static void ComposeBackground(void)
 {
-    TileMap *map = TileMap_Get();
+    const TileMap *map = TileMap_Get();
     short cols = TileMap_GetCols(), rows = TileMap_GetRows();
     short r, c;
 
@@ -896,23 +896,6 @@ void Renderer_Wipe(void)
     /* the Mac SE's: here the iris does it */
 }
 
-static unsigned long Root(unsigned long v)
-{
-    unsigned long r = 0, bit = 1UL << 30;
-
-    while (bit > v) bit >>= 2;
-    while (bit != 0) {
-        if (v >= r + bit) {
-            v -= r + bit;
-            r = (r >> 1) + bit;
-        } else {
-            r >>= 1;
-        }
-        bit >>= 2;
-    }
-    return r;
-}
-
 /* Black outside the circle, as plain fills: nothing to upload. */
 static void PaintIris(void)
 {
@@ -925,7 +908,7 @@ static void PaintIris(void)
     cy = gOY + Scale(gIrisY);
     fx = cx > gOutW / 2 ? cx : gOutW - cx;
     fy = cy > gOutH / 2 ? cy : gOutH - cy;
-    radius = (long)Root((unsigned long)(fx * fx + fy * fy)) + 1;
+    radius = (long)SDL_sqrt((double)(fx * fx + fy * fy)) + 1;
     radius = radius * gIris / RENDERER_IRIS_STEPS;
     band = gS / 16 > 0 ? gS / 16 : 1;
     SDL_SetRenderDrawBlendMode(gSDL, SDL_BLENDMODE_NONE);
@@ -933,7 +916,7 @@ static void PaintIris(void)
     for (y = 0; y < gOutH; y += band) {
         long dy = y + band / 2 - cy;
         long half = dy * dy >= radius * radius ? -1 :
-                    (long)Root((unsigned long)(radius * radius - dy * dy));
+                    (long)SDL_sqrt((double)(radius * radius - dy * dy));
         SDL_Rect a;
 
         a.x = 0;

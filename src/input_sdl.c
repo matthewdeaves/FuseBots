@@ -36,6 +36,7 @@ typedef struct {
 
 /* Mac scan code -> SDL scancode. */
 typedef struct { unsigned char mac; int sdl; } KeyMapEntry;
+/* jscpd:ignore-start  a table is no clone of itself */
 static const KeyMapEntry kKeyMap[] = {
     { KEY_UP_ARROW,    SDL_SCANCODE_UP },
     { KEY_W,           SDL_SCANCODE_W },
@@ -56,6 +57,7 @@ static const KeyMapEntry kKeyMap[] = {
     { KEY_MINUS,       SDL_SCANCODE_MINUS },
     { KEY_EQUAL,       SDL_SCANCODE_EQUALS }
 };
+/* jscpd:ignore-end */
 #define KEYMAP_COUNT ((int)(sizeof(kKeyMap) / sizeof(kKeyMap[0])))
 
 /* 128 bits, byte K/8 bit K%8 -- same layout as the classic KeyMap. */

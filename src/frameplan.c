@@ -79,6 +79,7 @@ static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
 }
 
 /* TRUE when that makes a tile dirty that was not. */
+/* cppcheck-suppress constParameterPointer; row writes into it */
 static int MarkSpan(FramePlan *p, const PlanSpan *s)
 {
     TileBits *row = p->dirty + s->r0;

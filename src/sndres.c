@@ -99,6 +99,7 @@ void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
 
 /* Runs at interrupt level, 23 groups every tick a sound plays: movep puts
  * four bytes into every other one in 24 cycles. */
+/* cppcheck-suppress constParameterPointer; the assembler writes there */
 void SndRes_Spread(unsigned char *words, const unsigned char *in, short groups)
 {
 #if defined(__GNUC__) && defined(__mc68000__)

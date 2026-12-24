@@ -58,6 +58,7 @@ for target in "$@"; do
     build="$OUT/${PREFIX:-}$target"
     rm -rf "$build"
     mkdir -p "$build"
+    # shellcheck disable=SC2016 # for the inner shell
     cmd='tc=${RETRO68_TOOLCHAIN:-/Retro68-build/toolchain}
 src=$1 build=$2 file=$3 jobs=$4
 shift 4
@@ -66,6 +67,7 @@ cmake "$src" -DCMAKE_TOOLCHAIN_FILE="$tc/$file" "$@" >cmake.log 2>&1 &&
 make -j"$jobs" >make.log 2>&1'
     file="$arch/cmake/$tc.toolchain.cmake"
     set +e
+    # shellcheck disable=SC2086 # CMAKE_ARGS is several words
     if [ -n "${RETRO68_TOOLCHAIN:-}" ]; then
         sh -c "$cmd" sh "$SRC" "$build" "$file" "$JOBS" \
             -DPEERTALK_DIR="$PT" -DCLOG_DIR="$CL" \

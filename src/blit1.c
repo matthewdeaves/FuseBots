@@ -69,8 +69,9 @@ typedef struct {
     unsigned int wide;                  /* the w leftmost bits of the cell */
 } Rows;
 
-/* cppcheck does not see what the assembler writes through its pointers.
- * cppcheck-suppress-begin [constParameterPointer, constVariablePointer] */
+/* cppcheck does not see what the assembler writes through its pointers. */
+/* cppcheck-suppress-begin constParameterPointer */
+/* cppcheck-suppress-begin constVariablePointer */
 
 #if defined(__GNUC__) && defined(__mc68000__)
 /* RowsLong for a masked cell, as the loop a 68000 can run best: GCC keeps the
@@ -849,4 +850,5 @@ unsigned long Band_Sum(const void *p, long bytes)
     }
     return sum;
 }
-/* cppcheck-suppress-end [constParameterPointer, constVariablePointer] */
+/* cppcheck-suppress-end constVariablePointer */
+/* cppcheck-suppress-end constParameterPointer */

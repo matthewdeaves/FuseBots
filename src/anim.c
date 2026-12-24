@@ -380,6 +380,7 @@ static int TrackFlames(const Core *c)
     return blast;
 }
 
+/* jscpd:ignore-start  the walk is TrackFlames', what it looks for is not */
 /* Chips fly from a block as it starts to crumble, which is as its tile turns
  * to floor: nothing to look for until a tile changes. */
 static void TrackBlocks(const Core *c)
@@ -400,6 +401,7 @@ static void TrackBlocks(const Core *c)
         }
     }
 }
+/* jscpd:ignore-end */
 
 static void TrackPickups(const Core *c)
 {
