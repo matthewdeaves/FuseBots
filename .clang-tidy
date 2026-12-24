@@ -1,0 +1,13 @@
+# For tools/static-analysis.sh. C89 has no snprintf or strlcpy, sprintf's
+# result is of no use here, and the products widened are tile and pixel offsets
+# far below 32 bits.
+Checks: >
+  -*,bugprone-*,clang-analyzer-*,cert-*,concurrency-*,performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,-bugprone-signed-bitwise,
+  -bugprone-narrowing-conversions,-bugprone-branch-clone,
+  -concurrency-mt-unsafe,-bugprone-too-small-loop-variable,-cert-err33-c,
+  -clang-analyzer-security.insecureAPI.strcpy,
+  -bugprone-implicit-widening-of-multiplication-result
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/(include|layers)/[^/]*'
