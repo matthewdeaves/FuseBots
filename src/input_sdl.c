@@ -54,6 +54,9 @@ static const KeyMapEntry kKeyMap[] = {
     { KEY_F,           SDL_SCANCODE_F },
     { KEY_TAB,         SDL_SCANCODE_TAB },
     { KEY_M,           SDL_SCANCODE_M },
+    { KEY_T,           SDL_SCANCODE_T },
+    { KEY_E,           SDL_SCANCODE_E },
+    { KEY_PERIOD,      SDL_SCANCODE_PERIOD },
     { KEY_MINUS,       SDL_SCANCODE_MINUS },
     { KEY_EQUAL,       SDL_SCANCODE_EQUALS }
 };

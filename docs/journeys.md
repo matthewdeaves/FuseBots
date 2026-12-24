@@ -22,6 +22,8 @@ Wants: everyone in one match, with nothing to set up.
 | Plays | What is deadly, what each power-up does, time left, who is out |
 | Is out | By whose bomb, or the wall, and who began the chain; his spark on the rim |
 | Runs along the rim, bomb key | A mark on the tile beside it, then a crate; none where a robot stands |
+| Taunt key (T or . ; two at one keyboard . and E) | His robot dances, or his spark jumps, with a sound, on every machine; at most one in two seconds; it changes nothing |
+| Picks 2 v 2 in the Bots row | Who is with whom, by name; the card names both winners and both get the win |
 | The walls close | From which corner; the next tile is marked at least half a second before it goes, the first for a second |
 | Round ends | Who won and why in words, beside each robot its player's name, the robots knocked out and crates broken with the deciding count lit, the wins so far and needed |
 | Match ends, again | The match's counts; Return plays again, Esc goes to the title; the same people stay, none left behind |
