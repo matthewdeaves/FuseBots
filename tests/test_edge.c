@@ -84,7 +84,7 @@ static const Said kSaid[] = {
       { { 2, SLOT_ME }, { 2, 4 } } },
     { "SLIDE", 0, PHASE_PLAY, HER, MSG_SLIDE, 5, { 1, 2, 1 },
       { { 2, 32 }, { 3, 15 }, { 4, 13 } } },
-    { "END", 0, PHASE_MATCH, HER, MSG_END, 35, { 0, SLOT_HIM, 0, 0, 1 },
+    { "END", 0, PHASE_MATCH, HER, MSG_END, END_BYTES, { 0, SLOT_HIM, 0, 0, 1 },
       { { 2, 4 } } }
 };
 
@@ -240,7 +240,7 @@ static void TestBombOnce(void)
  * referee may still call the match off. */
 static void TestResult(void)
 {
-    unsigned char m[35];
+    unsigned char m[END_BYTES];
 
     Begin(0);
     memset(m, 0, sizeof(m));
@@ -250,7 +250,7 @@ static void TestResult(void)
     m[4 + SLOT_HIM] = 1;
     MASK_SET(m + 9, MAP_COLS + 5);
     m[34] = 1 << SLOT_HER;
-    Hear(HIM, MSG_END, m, 35);
+    Hear(HIM, MSG_END, m, END_BYTES);
     CHECK_EQ(gC->phase, PHASE_SCORE, "the round is over");
     CHECK_EQ(gC->winner, SLOT_HIM, "he has won");
     CHECK_EQ(gC->scores[SLOT_HIM], 1, "his point");
@@ -258,18 +258,48 @@ static void TestResult(void)
     CHECK(!gC->a[SLOT_HER].alive, "she is out");
     CHECK_EQ(gC->map.tiles[1][5], TILE_FLOOR, "the crate broke");
     m[3] = SLOT_ME;
-    CHECK(!Changes(HIM, MSG_END, m, 35), "one result a referee");
+    CHECK(!Changes(HIM, MSG_END, m, END_BYTES), "one result a referee");
     m[2] = 2;
     m[8] = 1;
-    CHECK(!Changes(HIM, MSG_END, m, 35), "a later referee's is too late");
+    CHECK(!Changes(HIM, MSG_END, m, END_BYTES), "a later referee's is too late");
     m[2] = 1;
-    Hear(HIM, MSG_END, m, 35);
+    Hear(HIM, MSG_END, m, END_BYTES);
     CHECK_EQ(gC->matchOver, 1, "called off");
     CHECK_EQ(gC->winner, SLOT_HIM, "he has still won");
     m[2] = 0;
     m[3] = 4;
-    Hear(HER, MSG_END, m, 35);
+    Hear(HER, MSG_END, m, END_BYTES);
     CHECK_EQ(gC->winner, WINNER_DRAW, "the first referee's: nobody has");
+}
+
+/* What the cards show: any byte may come, none may point outside a table. */
+static void TestTallied(void)
+{
+    static const struct { int sent, why, rival; } kWhy[] = {
+        { 0, WHY_NONE, 0 }, { 0x30 | WHY_LOT, WHY_LOT, 3 },
+        { 0x40 | (WHY_LOT + 1), WHY_NONE, 0 }, { 0xFF, WHY_NONE, 3 }
+    };
+    unsigned char m[END_BYTES];
+    const Tally *t = &gC->tally;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        Begin(0);
+        memset(m, 0, sizeof(m));
+        NetWire_PutU16(m, ROUND);
+        m[TALLY_AT + 1] = 2;                    /* knocks, crates */
+        m[TALLY_AT + 4 + 2] = 30;
+        m[TALLY_AT + 8 + 3] = 4;                /* and of the match */
+        NetWire_PutU16(m + TALLY_AT + 12 + 2, 300);
+        m[TALLY_AT + 20] = (unsigned char)kWhy[i].sent;
+        m[TALLY_AT + 21] = 9;
+        CHECK(!Changes(HER, MSG_END, m, END_BYTES - 1), "one byte short");
+        Hear(HER, MSG_END, m, END_BYTES);
+        CHECK(t->knocks[1] == 2 && t->crates[2] == 30 && t->matchKnocks[3] == 4 &&
+              t->matchCrates[1] == 300 && t->than == 9, "the counts");
+        CHECK_EQ(t->why, kWhy[i].why, "why");
+        CHECK_EQ(t->rival, kWhy[i].rival, "than whom");
+    }
 }
 
 /* ---- START ---- */
@@ -277,11 +307,12 @@ static void TestResult(void)
 static void TestStart(void)
 {
     static const Spoil kBad[] = {
-        { 0, 6 }, { 0, 8 },                 /* protocol */
+        { 0, BT_PROTOCOL_VERSION - 1 }, { 0, BT_PROTOCOL_VERSION + 1 },                /* protocol */
         { 4, 0 }, { 4, 2 }, { 4, 4 }, { 4, 7 },     /* best of */
         { 5, 1 }, { 5, MAP_COUNT }, { 5, 255 },     /* map, and not its sum */
         { 6, 0 }, { 7, 0 },                 /* the sum */
         { 12, 3 }, { 13, 4 },               /* bots' level, referee */
+        { 50, MAP_ALL + 1 }, { 50, 255 },   /* the map chosen */
         { SEATS_AT + 5, 3 }, { SEATS_AT + 5, 255 }, /* what sits there */
         { SEATS_AT + 29, 3 }
     };
@@ -421,7 +452,7 @@ static void TestLobby(void)
         { 2, 3, 3 }, { 2, 4, 0 }, { 2, 255, 3 },        /* colour */
         { 3, 0, 1 }, { 3, 1, 1 }, { 3, 2, 2 }, { 3, 3, 1 },     /* players */
         { 4, 3, 3 }, { 5, PHASE_LOBBY, PHASE_LOBBY },
-        { 6, 2, 2 }, { 6, 3, 0 }, { 6, 255, 0 },        /* map */
+        { 6, MAP_ALL, MAP_ALL }, { 6, MAP_ALL + 1, 0 }, { 6, 255, 3 },        /* map */
         { 7, 1, 1 }, { 7, 3, 3 }, { 7, 5, 5 }, { 7, 0, 3 }, { 7, 4, 3 },
         { 8, 3, 3 }, { 8, 4, 3 }, { 9, 2, 2 }, { 9, 3, 2 }      /* bots */
     };
@@ -618,6 +649,7 @@ int main(void)
     TestLimits();
     TestBombOnce();
     TestResult();
+    TestTallied();
     TestStart();
     TestAnySeat();
     TestStartWithoutMe();

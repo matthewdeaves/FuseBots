@@ -43,9 +43,15 @@ void Screens_ClearHits(void)
 void Screens_AddHit(short id, short x, short y, short w, short h)
 {
     Hit *t;
+    short i;
 
-    if (gHits >= HITS_MAX) return;
-    t = &gHit[gHits++];
+    /* drawn again in part, a screen adds what it has: once is enough */
+    for (i = 0; i < gHits; i++)
+        if (gHit[i].id == id && gHit[i].r.left == x && gHit[i].r.top == y)
+            break;
+    if (i >= HITS_MAX) return;
+    t = &gHit[i];
+    if (i == gHits) gHits++;
     t->id = id;
     t->r.left = x;
     t->r.top = y;
@@ -132,7 +138,7 @@ static void LoadChoices(void)
     Sound_SetEnabled(b[3] != 0);
     gC->colour = (unsigned char)(b[5] & 3);
     gC->nlocal = (unsigned char)(b[6] == 2 ? 2 : 1);
-    gC->mapId = (unsigned char)(b[7] % MAP_COUNT);
+    gC->mapId = (unsigned char)(b[7] % (MAP_ALL + 1));
     gC->bestOf = (unsigned char)(b[8] == 1 || b[8] == 5 ? b[8] : 3);
     gC->bots = (unsigned char)(b[9] & 3);
     gC->botLevel = (unsigned char)(b[10] > 2 ? 2 : b[10]);
@@ -236,7 +242,8 @@ void Screens_SoundOff(void)
     x = (short)(gGame.winWidth - w - 2);
     h = (short)(Renderer_LineHeight(UI_SMALL) + 2);
     Screens_AddHit(HIT_SOUND, x, 2, w, h);
-    Renderer_DrawPanelBox(x, 2, w, h);
+    Renderer_DrawBox(UI_BOX_FRAME, x, 2, w, h,
+                     UI_BTN_REST);
     Renderer_DrawText((short)(x + w / 2), 3, kText, UI_SMALL, UI_CENTRE,
                       UI_DIM);
 }
@@ -246,16 +253,6 @@ const char *Screens_RobotName(short colour)
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
 
     return kName[colour & 3];
-}
-
-void Screens_Podium(short cx, short top, short width, short height)
-{
-    short slab = (short)(gGame.tileSize / 6 + 2);
-    short base = (short)(width - width / 10);
-
-    Renderer_DrawPanelBox((short)(cx - base / 2), (short)(top + slab - 1),
-                          base, (short)(height - slab + 1));
-    Renderer_DrawPanelBox((short)(cx - width / 2), top, width, slab);
 }
 
 /* One line per finished round: what every machine must agree on. */
@@ -342,7 +339,8 @@ static void AutoEnter(const char *env)
     gC->bots = (unsigned char)AutoValue(env, "bots", 0);
     gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
     gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
-    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
+    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) %
+                                (MAP_ALL + 1));
     Session_EnterLobby();
     Screens_TransitionTo(SCREEN_LOBBY);
 }

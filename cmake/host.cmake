@@ -102,7 +102,7 @@ function(bt_test_options NAME)
 endfunction()
 
 # The rules are compiled once for all the tests that need the whole of them
-set(RULES session.c round.c bot.c tilemap.c raycast.c movement.c net_wire.c)
+set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
 list(TRANSFORM RULES PREPEND src/ OUTPUT_VARIABLE files)
 add_library(tested_rules OBJECT ${files})
 bt_test_options(tested_rules)
@@ -126,6 +126,7 @@ function(bt_test NAME)
 endfunction()
 
 bt_test(test_movement movement.c)
+bt_test(test_layout layout.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
 bt_test(test_tilemap RULES)

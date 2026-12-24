@@ -19,7 +19,9 @@
 #define HIM     0x0A000004UL
 #define STRANGER 0x0A000009UL
 #define ROUND   500
-#define START_BYTES 50
+#define START_BYTES 51
+#define END_BYTES 57
+#define TALLY_AT 35
 #define SEATS_AT 18
 enum { SLOT_ME = 0, SLOT_HER, SLOT_HIM, SLOT_BOT };
 

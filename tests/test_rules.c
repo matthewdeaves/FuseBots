@@ -756,7 +756,7 @@ static void TestWinner(void)
     CHECK_EQ(gC->scores[SLOT_ME], 1, "a point");
     s = Last(MSG_END);
     CHECK(s && s->data[2] == 0 && s->data[3] == SLOT_ME && s->data[4] == 1 &&
-          s->data[8] == 0 && s->len == 35 && s->data[34] == 0xE, "told of");
+          s->data[8] == 0 && s->len == END_BYTES && s->data[34] == 0xE, "told of");
     CHECK_EQ(Round_Why(SLOT_ME), WHY_NONE, "nothing to explain");
     /* nobody left: a draw, and no point */
     Open(1);

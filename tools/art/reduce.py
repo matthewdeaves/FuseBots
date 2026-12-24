@@ -562,7 +562,7 @@ def to_indexed(img, palette, dither=0.0):
 
 
 def diffuse(img, palette):
-    """Floyd-Steinberg to the shared palette, for the two full pictures."""
+    """Floyd-Steinberg to the shared palette, for the title."""
     pal = Image.new("P", (1, 1))
     flat = list(palette)
     flat[1] = (0, 0, 0)
@@ -638,29 +638,24 @@ def main():
     title = dusk(load_render("title"))
     for i, (x, y, r) in enumerate(sparks.load("title")):
         sparks.soft(title, x * title.width, y * title.height, r * title.width, 5 + i)
-    back = load_render("backdrop")
 
     sdl = rendered_sheets(64)
     for name, img in sdl.items():
         write_bmp(os.path.join(GFX, "sdl", name + ".bmp"), img)
-    for name, img in (("title", title), ("backdrop", back)):
-        resize(img, (1280, 832)).convert("RGB").save(os.path.join(GFX, "sdl", name + ".bmp"))
+    resize(title, (1280, 832)).convert("RGB").save(os.path.join(GFX, "sdl", "title.bmp"))
 
     col = rendered_sheets(32)
-    pics = {"title": punch(resize(title, (640, 416)), 1.06, 1.08, 70).convert("RGB"),
-            "backdrop": resize(back, (640, 416)).convert("RGB")}
-    palette = make_palette(col, pics.values())
+    pic = punch(resize(title, (640, 416)), 1.06, 1.08, 70).convert("RGB")
+    palette = make_palette(col, [pic])
     for name, img in col.items():
         to_indexed(img, palette, 10.0 if name == "tiles" else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
-    for name, img in pics.items():
-        diffuse(img, palette).save(os.path.join(GFX, "colour", name + ".png"))
+    diffuse(pic, palette).save(os.path.join(GFX, "colour", "title.png"))
 
     se = se_art.sheets()
     for name, img in se.items():
         img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
     size = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
     se_pics.title(size).save(os.path.join(GFX, "se", "title.png"), optimize=True)
-    se_pics.backdrop(size).save(os.path.join(GFX, "se", "backdrop.png"), optimize=True)
 
 
 if __name__ == "__main__":

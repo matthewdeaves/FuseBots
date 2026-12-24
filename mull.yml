@@ -1,4 +1,4 @@
 # What `cmake --build b --target mutants` changes: see tools/mutants.cmake.
 # The rules and the network's edge; notes/mutation.md sorts what survives.
 mutators: [cxx_all, cxx_logical]
-includePaths: ['src/(session|round|bot|tilemap|raycast|movement|net_wire|frameplan)\.c']
+includePaths: ['src/(session|round|tally|bot|tilemap|raycast|movement|net_wire|frameplan)\.c']

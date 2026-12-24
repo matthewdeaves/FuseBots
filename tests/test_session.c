@@ -694,6 +694,38 @@ static void TestNextRound(void)
     }
 }
 
+/* All maps in turn, and the counts of the rounds added up for the cards. */
+static void TestThroughMatch(void)
+{
+    unsigned char m[START_BYTES];
+    const Sent *s;
+    int round, i;
+
+    Wait();
+    PutStartOf(m, ROUND, 1);
+    m[4] = 5;
+    m[50] = MAP_ALL;
+    gC->tally.matchKnocks[1] = 7;               /* of the match before */
+    Hear(HER, MSG_START, m, START_BYTES);
+    for (round = 1; round <= 4; round++) {
+        CHECK(gC->matchRound == round && gC->mMap == (round - 1) % MAP_COUNT &&
+              gC->mMapSet == MAP_ALL, "the next map");
+        gC->phase = PHASE_PLAY;
+        gC->playStart = now;
+        gC->knocks[1] = 2;
+        gC->crates[2] = 100;
+        Win(round & 1 ? SLOT_ME : SLOT_HIM);
+        s = Last(MSG_END);
+        CHECK(s && s->len == END_BYTES && s->data[TALLY_AT + 1] == 2 &&
+              s->data[TALLY_AT + 4 + 2] == 100 &&
+              s->data[TALLY_AT + 8 + 1] == 2 * round &&
+              NetWire_GetU16(s->data + TALLY_AT + 12 + 4) == 100 * round,
+              "this round's and the match's");
+        for (i = 0; i < ROUND_SETTLE_TICKS; i++) Tick(1);
+        Session_Continue();
+    }
+}
+
 /* Who sits in the next round when it is full or nobody is left. */
 static void TestNextSeats(void)
 {
@@ -869,6 +901,7 @@ int main(void)
     TestStalled();
     TestMatchOver();
     TestNextRound();
+    TestThroughMatch();
     TestNextSeats();
     TestPositions();
     TestNoReferee();

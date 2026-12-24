@@ -1,8 +1,8 @@
 """
 resources.py -- write the classic Mac resources and icons from the reduced art.
 
-  resources/fusebots_art_colour.r   'clut' 300, PICT 300-310 (8-bit, one palette)
-  resources/fusebots_art_se.r       PICT 400-410 and masks 410-418 (1-bit, version 1)
+  resources/fusebots_art_colour.r   'clut' 300, PICT 300-310 and 320 on (8-bit, one palette)
+  resources/fusebots_art_se.r       PICT 400-419, 420 on and masks 410-418, 440 on (1-bit, version 1)
   resources/fusebots_snd.r          'snd ' 1000-1011 (22 kHz) and 1020 (title loop)
   resources/fusebots_snd_se.r       'snd ' 1100-1111 (11 kHz)
   resources/fusebots_icons.r        ICN#, icl4, icl8, ics#, ics4, ics8 128
@@ -10,6 +10,7 @@ resources.py -- write the classic Mac resources and icons from the reduced art.
 """
 import io
 import os
+import re
 import struct
 import sys
 import wave
@@ -19,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import icon_art
 import sparks
-from common import GFX, ROOT, SFX, SHEET_ORDER, load_render, resize
+from common import GFX, ROOT, SFX, SHEET_ORDER, RENDERS, load_render, resize
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import png2pict  # noqa: E402
@@ -30,6 +31,19 @@ RES = os.path.join(ROOT, "resources")
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
          ("shield", 309, 409, 417), ("bigbots", 310, 419, 418)]
+
+
+def ui_sheets():
+    """The menus' sheets, in the order of include/uiplaces.def: 320, 420 and
+    440 plus the line's number; only those marked M have a mask on the SE, and
+    one without a size there (0, 0) is not in the SE program."""
+    with open(os.path.join(ROOT, "include", "uiplaces.def")) as f:
+        found = re.findall(r'^UI_SHEET\(\w+, *"([\w-]+)", *\d+, *\d+, *(\d+), *\d+, *\d+, *([PMD])', f.read(), re.M)
+    return [(name, 320 + i, 420 + i if width != "0" else None, 440 + i if how == "M" else None)
+            for i, (name, width, how) in enumerate(found)]
+
+
+PICS += ui_sheets()
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
           "round_start", "round_win", "draw", "hurry", "count", "shield",
           "kick", "place2", "place3", "explode2"]
@@ -93,6 +107,8 @@ def pict_1bit(rgba):
 def se_resources():
     blocks = []
     for name, _, rid, mask_id in PICS:
+        if rid is None:
+            continue
         img = Image.open(os.path.join(GFX, "se", name + ".png")).convert("RGBA")
         blocks.append(rez_data("PICT", rid, name, pict_1bit(img)))
         if mask_id:
@@ -265,6 +281,9 @@ def main():
     colour_resources()
     se_resources()
     sound_resources()
+    if not os.path.exists(os.path.join(RENDERS, "appicon.png")):
+        print("no render of the app icon: icons left as they are")
+        return
     master = app_icon()
     os.makedirs(os.path.join(GFX, "icons"), exist_ok=True)
     resize(master, (512, 512)).save(os.path.join(GFX, "icons", "FuseBots-512.png"), optimize=True)

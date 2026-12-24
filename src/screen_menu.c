@@ -3,6 +3,7 @@
  * the sparks on the title's fuses redraw only their own small squares.
  */
 #include "screens.h"
+#include "ui.h"
 #include "core.h"
 #include "input.h"
 #include "sound.h"
@@ -11,9 +12,9 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { ROW_PLAY, ROW_VOLUME, ROW_QUIT, ROWS };
+enum { MENU_PLAY, MENU_VOLUME, MENU_QUIT, MENU_ROWS };
 
-static short gSelection = ROW_PLAY;
+static short gSelection = MENU_PLAY;
 static int gDirty = TRUE;
 static short gSoundShown = -1;
 static short gIrisShown;
@@ -36,7 +37,7 @@ static short gSpark, gSparkShown;   /* 0 .. SPARK_CYCLE - 1 */
 
 void Menu_Init(void)
 {
-    gSelection = ROW_PLAY;
+    gSelection = MENU_PLAY;
     gDirty = TRUE;
 }
 
@@ -47,7 +48,7 @@ void Menu_Redraw(void)
 
 static void Select(short step)
 {
-    gSelection = (short)((gSelection + step) % ROWS);
+    gSelection = (short)((gSelection + step) % MENU_ROWS);
     gDirty = TRUE;
     Sound_Post(SND_MENU_MOVE);
 }
@@ -85,10 +86,10 @@ static void DrawSparks(void)
 static void Activate(void)
 {
     Sound_Post(SND_MENU_OK);
-    if (gSelection == ROW_PLAY) {
+    if (gSelection == MENU_PLAY) {
         Session_EnterLobby();
         Screens_TransitionTo(SCREEN_LOBBY);
-    } else if (gSelection == ROW_QUIT) {
+    } else if (gSelection == MENU_QUIT) {
         Game_RequestQuit();
     }
 }
@@ -102,7 +103,7 @@ static void Clicks(void)
     if (row == HIT_NONE) return;
     gSelection = row;
     gDirty = TRUE;
-    if (row != ROW_VOLUME) Activate();
+    if (row != MENU_VOLUME) Activate();
     else if (part == 1) Sound_SetEnabled(!Sound_IsEnabled());
     else Screens_StepVolume((short)(part - 1));
 }
@@ -116,9 +117,9 @@ void Menu_Update(void)
         gSparkTicks = (short)(gSparkTicks - step);
         gSpark = (short)((gSpark + 1) % SPARK_CYCLE);
     }
-    if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(ROWS - 1);
+    if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(MENU_ROWS - 1);
     if (Input_WasKeyPressed(KEY_DOWN_ARROW)) Select(1);
-    if (gSelection == ROW_VOLUME) {
+    if (gSelection == MENU_VOLUME) {
         if (Input_WasKeyPressed(KEY_LEFT_ARROW)) Screens_StepVolume(-1);
         if (Input_WasKeyPressed(KEY_RIGHT_ARROW)) Screens_StepVolume(1);
     }
@@ -127,65 +128,56 @@ void Menu_Update(void)
     Clicks();
 }
 
-/* The part of the title picture left clear for the menu, at this size. */
-static void FreeArea(short *x, short *y, short *w, short *h)
+/* Where the i-th row's button and words stand, and whether the keys are on
+ * it. */
+static void Button(short row, const char *words)
 {
-    if (gGame.winWidth >= 1280) {
-        *x = ART_TITLE_FREE_SDL_X;    *y = ART_TITLE_FREE_SDL_Y;
-        *w = ART_TITLE_FREE_SDL_W;    *h = ART_TITLE_FREE_SDL_H;
-    } else if (gGame.winWidth >= 640) {
-        *x = ART_TITLE_FREE_COLOUR_X; *y = ART_TITLE_FREE_COLOUR_Y;
-        *w = ART_TITLE_FREE_COLOUR_W; *h = ART_TITLE_FREE_COLOUR_H;
-    } else {
-        *x = ART_TITLE_FREE_SE_X;     *y = ART_TITLE_FREE_SE_Y;
-        *w = ART_TITLE_FREE_SE_W;     *h = ART_TITLE_FREE_SE_H;
+    static const short kBox[MENU_ROWS] = {
+        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_QUIT
+    };
+    static const short kWords[MENU_ROWS] = {
+        UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_QUIT_T
+    };
+    short state = UI_BTN_REST;
+
+    if (row == MENU_VOLUME && !Sound_IsEnabled()) state = UI_BTN_OFF;
+    if (gSelection == row) state = UI_BTN_CHOSEN;
+    Ui_Button(row, kBox[row], 0, 0, state);
+    if (gSelection == row) {
+        LayPlace at;
+
+        Ui_Place(kBox[row], 0, 0, &at);
+        Ui_Spark(&at);
     }
+    Ui_Words(kWords[row], 0, 0, words, Ui_Ink(state));
 }
 
-/* A row's button, which a click finds. */
-static void Button(short row, short cx, short top, short w, short h,
-                   short state)
+static void Buttons(void)
 {
-    Screens_AddHit(row, (short)(cx - w / 2), top, w, h);
-    Renderer_DrawButton((short)(cx - w / 2), top, w, h, state);
-}
-
-/* Play and Quit, with the volume between them. */
-static void Choice(short cx, short y, short w, short row, const char *text)
-{
-    short h = Renderer_LineHeight(UI_BIG);
-    int chosen = gSelection == row;
-
-    Button(row, cx, (short)(y - h / 8), w, (short)(h + h / 4),
-           (short)(chosen ? UI_BTN_CHOSEN : UI_BTN_REST));
-    Renderer_DrawText(cx, y, text, UI_BIG, UI_CENTRE,
-                      chosen ? UI_ACCENT : UI_WHITE);
-}
-
-static void VolumeRow(short cx, short y, short w)
-{
-    char text[32];
-    short h = Renderer_LineHeight(UI_NORMAL);
-    int chosen = gSelection == ROW_VOLUME;
-    short state = (short)(Sound_IsEnabled() ? UI_BTN_REST : UI_BTN_OFF);
+    static const UiKey kKeys[2] = {
+        { "Arrows", "choose", HIT_NONE }, { "Return", "go on", HIT_NONE }
+    };
+    LayPlace keys;
+    char volume[32];
 
     if (Sound_IsEnabled())
-        sprintf(text, "< Volume %d%% >",
+        sprintf(volume, "Volume %d%%",
                 (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
-        strcpy(text, "Sound off (M)");
-    Button(ROW_VOLUME, cx, (short)(y - 4), w, (short)(h + 8),
-           (short)(chosen ? UI_BTN_CHOSEN : state));
-    Renderer_DrawText(cx, y, text, UI_NORMAL, UI_CENTRE,
-                      chosen ? UI_ACCENT :
-                      Sound_IsEnabled() ? UI_WHITE : UI_DIM);
+        strcpy(volume, "Sound off (M)");
+    Button(MENU_PLAY, "Play");
+    Button(MENU_VOLUME, volume);
+    if (Sound_IsEnabled())
+        Ui_Piece(UI_TITLE_SIGN, 0, 0, UIS_SIGN, 0, 2, UI_INK_BLACK);
+    Button(MENU_QUIT, "Quit");
+    Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
+    if (keys.w)                 /* none on the SE: its picture is calm there */
+        Ui_Box(UI_TITLE_KEYS, 0, 0, UIS_STEEL, 0);
+    Ui_Keys(UI_TITLE_HINT, kKeys, 2);
 }
 
 void Menu_Draw(void)
 {
-    short x, y, w, h, cx, boxW;
-    short big = Renderer_LineHeight(UI_BIG);
-    short normal = Renderer_LineHeight(UI_NORMAL);
     short iris = Screens_Iris();
 
     UiRect fuses[FUSES];
@@ -205,27 +197,18 @@ void Menu_Draw(void)
     gSoundShown = SoundShown();
     gIrisShown = iris;
 
-    FreeArea(&x, &y, &w, &h);
-    cx = (short)(x + w / 2);
-    boxW = (short)(w * 5 / 8);
-
     patch = only && Renderer_BeginScreenPatch(fuses, FUSES);
     if (!patch) Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
     DrawSparks();
-    if (patch) {                /* no fuse reaches the rows below */
+    if (patch) {                /* no fuse reaches the buttons */
         Screens_DrawIris();
         Renderer_EndScreenDraw();
         return;
     }
     Screens_ClearHits();
-    y = (short)(y + h - big * 3 - normal * 2);
-    Choice(cx, y, boxW, ROW_PLAY, "Play");
-    y = (short)(y + big * 3 / 2);
-    VolumeRow(cx, y, boxW);
-    y = (short)(y + normal + big / 2);
-    Choice(cx, y, boxW, ROW_QUIT, "Quit");
+    Buttons();
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }

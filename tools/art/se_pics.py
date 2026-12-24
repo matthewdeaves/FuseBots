@@ -1,5 +1,5 @@
 """
-se_pics.py -- the Mac SE's title and backdrop, 512 x 312, built for one bit:
+se_pics.py -- the Mac SE's title, 512 x 312, built for one bit:
 a black stage (the game draws white text with a black edge on it), pixel art
 cast from the game's own sprites, and hard edges everywhere. The rectangle
 ART_TITLE_FREE_* of artdefs.h is left black for the menu.
@@ -207,25 +207,4 @@ def title(size):
         rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))      # a black gap to the floor
         img.paste(Image.new("RGBA", bot.size, BK), (x, top), rim)
         img.alpha_composite(bot, (x, top))
-    return img
-
-
-def backdrop(size):
-    """For the lobby and the scores: nearly black, decoration at the corners."""
-    w, h = size
-    img = Image.new("RGBA", size, BK)
-    d = ImageDraw.Draw(img)
-    d.fontmode = "1"
-    for y in range(12, h, 24):
-        for x in range(12, w, 24):
-            d.point((x, y), fill=WH)
-    bomb = se_art.bombs().crop((0, 0, 24, 24))
-    for pts in (((0, 58), (22, 46), (16, 20), (44, 24), (56, 8)),
-                ((511, 66), (482, 56), (492, 30), (462, 18), (444, 26)),
-                ((0, 250), (30, 262), (20, 290), (52, 282), (70, 296)),
-                ((511, 244), (490, 270), (466, 258), (458, 292), (436, 284))):
-        cord(d, pts, 3)
-        sparkle(d, pts[2][0], pts[2][1], 8)
-        x, y = pts[-1]
-        paste(img, bomb, int(x) - 12, int(y) - 8)
     return img

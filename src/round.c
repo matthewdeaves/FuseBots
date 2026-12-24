@@ -1125,24 +1125,43 @@ static int WalledTogether(void)
     return best[i];
 }
 
+unsigned short Round_Rival(int winner)
+{
+    unsigned char others;
+    unsigned short top = 0;
+    int i;
+
+    if (winner < 0 || winner >= MAX_PLAYERS) return 0;
+    others = (unsigned char)(Walled() & ~(1 << winner));
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if ((others & (1 << i)) && Merit(i) > top) top = Merit(i);
+    }
+    return top;
+}
+
+/* The slot the figure above is of, or -1. */
+int Round_RivalSlot(int winner)
+{
+    unsigned short top = Round_Rival(winner);
+    int i;
+
+    for (i = 0; top && i < MAX_PLAYERS; i++) {
+        if (i != winner && (Walled() & (1 << i)) && Merit(i) == top) return i;
+    }
+    return -1;
+}
+
 /* What put the winner of a round ahead of those walled in with it, for any
  * machine to say: the winner is told, the counts it has itself. */
 int Round_Why(int winner)
 {
-    unsigned char others, knocked = 0;
-    unsigned short top = 0;
-    int i;
+    unsigned short top;
 
-    if (winner < 0 || winner >= MAX_PLAYERS || gC->a[winner].alive)
+    if (winner < 0 || winner >= MAX_PLAYERS || gC->a[winner].alive ||
+        !(Walled() & ~(1 << winner)))
         return WHY_NONE;
-    others = (unsigned char)(Walled() & ~(1 << winner));
-    if (!others) return WHY_NONE;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (!(others & (1 << i))) continue;
-        if (gC->knocks[i] > knocked) knocked = gC->knocks[i];
-        if (Merit(i) > top) top = Merit(i);
-    }
-    if (gC->knocks[winner] > knocked) return WHY_KNOCKS;
+    top = Round_Rival(winner);
+    if (gC->knocks[winner] > top >> 8) return WHY_KNOCKS;
     return Merit(winner) > top ? WHY_CRATES : WHY_LOT;
 }
 

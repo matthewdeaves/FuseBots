@@ -185,6 +185,77 @@ static void TestBlit(void)
     }
 }
 
+#define PART_SRC 6              /* words a row of the part's picture */
+#define PART_ROWS 20
+
+/* Pixel by pixel what a part has to do: any place on both sides, the four
+ * ways, clipped. */
+static void TestPart(void)
+{
+    static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
+    static unsigned short bits[PART_ROWS * PART_SRC];
+    static unsigned short mask[PART_ROWS * PART_SRC];
+    Blit1Surf s;
+    Blit1Cut cut;
+    Blit1Image img;
+    int n, i, j, k;
+
+    srand(3);
+    for (n = 0; n < 40000; n++) {
+        int width = 1 + rand() % (W_WORDS * 16);
+        int height = 1 + rand() % ROWS;
+        int w = 1 + rand() % (PART_SRC * 16);
+        int h = 1 + rand() % PART_ROWS;
+        int sx = rand() % (PART_SRC * 16 - w + 1);
+        int sy = rand() % (PART_ROWS - h + 1);
+        int x = rand() % 150 - 40;
+        int y = rand() % 80 - 36;
+        int how = rand() % 4;
+        unsigned short *ref = want + GUARD * W_WORDS;
+
+        for (i = 0; i < PART_ROWS * PART_SRC; i++) {
+            bits[i] = (unsigned short)rand();
+            mask[i] = (unsigned short)rand();
+        }
+        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++)
+            got[i] = want[i] = (unsigned short)rand();
+        s.base = got + GUARD * W_WORDS;
+        s.rowWords = W_WORDS;
+        s.width = (short)width;
+        s.height = (short)height;
+        img.bits = bits;
+        img.mask = mask;
+        img.rowWords = PART_SRC;
+        cut.sx = (short)sx;
+        cut.sy = (short)sy;
+        cut.w = (short)w;
+        cut.h = (short)h;
+        Blit1_Part(&s, (short)x, (short)y, &img, &cut, how);
+        for (j = 0; j < h; j++) {
+            for (i = 0; i < w; i++) {
+                int dx = x + i, dy = y + j, v;
+
+                if (dx < 0 || dy < 0 || dx >= width || dy >= height
+                    || dx >= W_WORDS * 16) continue;
+                v = Pixel(bits, PART_SRC, sx + i, sy + j);
+                k = Pixel(ref, W_WORDS, dx, dy);
+                if (how == BLIT1_COPY) k = v;
+                else if (how == BLIT1_OR) k |= v;
+                else if (how == BLIT1_BIC) k &= !v;
+                else k = (k & !Pixel(mask, PART_SRC, sx + i, sy + j)) | v;
+                SetPixel(ref, W_WORDS, dx, dy, k);
+            }
+        }
+        CHECK(memcmp(got, want, sizeof(got)) == 0);
+        if (memcmp(got, want, sizeof(got)) != 0) {
+            printf("  x=%d y=%d sx=%d sy=%d w=%d h=%d how=%d\n",
+                   x, y, sx, sy, w, h, how);
+            return;
+        }
+    }
+}
+
 /* Every start and end in a row, several rows, against a byte at a time. */
 /* rows of the two sides differ: the SE's field is 32 bytes wide, its frame 40 */
 static void CheckCopyRect(int dstRow, int srcRow, int first, int end)
@@ -364,7 +435,6 @@ static void TestBlocks(void)
 static void TestClipAndLayout(void)
 {
     CellClip c = { -4, 10, 32, 0, 32, 48 };
-    short head, slot, tile;
 
     CHECK(Clip_Cell(&c, 480, 40));
     CHECK(c.dx == 0 && c.sx == 36 && c.w == 28 && c.dy == 10 && c.h == 30);
@@ -373,35 +443,6 @@ static void TestClipAndLayout(void)
     c.dx = 0; c.dy = -16; c.sx = 0; c.sy = 0; c.w = 32; c.h = 48;
     CHECK(Clip_Cell(&c, 480, 416));
     CHECK(c.dy == 0 && c.sy == 16 && c.h == 32);
-
-    for (tile = 16; tile <= 32; tile = (short)(tile + 8)) {
-        Hud_Layout(tile, 13, &head, &slot);
-        CHECK(head + 4 * slot == 13 * tile);
-        CHECK(head >= tile && slot >= 2 * tile + 4);
-    }
-}
-
-/* A bot holding all three marks, on both classic panels: nothing covers
- * anything.  A one-digit count is up to 8 pixels wide. */
-static void TestSlotTop(void)
-{
-    static const short kPanel[2][2] = { { 24, 152 }, { 32, 160 } };
-    int i;
-
-    for (i = 0; i < 2; i++) {
-        short tile = kPanel[i][0], w = kPanel[i][1];
-        HudTop t;
-        short pop, marksEnd;
-
-        Hud_SlotTop(tile, w, &t);
-        pop = t.markUnit;       /* the shield's inverted box reaches past */
-        marksEnd = (short)(t.markX + 2 * t.markStep + 7 * t.markUnit);
-        CHECK(t.markX - pop >= tile + 2);                 /* portrait */
-        CHECK(t.markX + 7 * t.markUnit + pop <= t.markX + t.markStep);
-        CHECK(marksEnd <= t.botX);
-        CHECK(t.botX + tile <= HUD_TROPHY_X(&t, tile, 8));
-        CHECK(t.countX <= w - 1);
-    }
 }
 
 static void TestSum(void)
@@ -524,6 +565,7 @@ static void TestSpread(void)
 int main(void)
 {
     TestBlit();
+    TestPart();
     TestPacked();
     TestCopyTiles();
     TestCopyRect();
@@ -533,7 +575,6 @@ int main(void)
     TestBlocks();
     TestClipAndLayout();
     TestSum();
-    TestSlotTop();
     TestSnd();
     TestStretch();
     TestSpread();
