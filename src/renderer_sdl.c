@@ -734,6 +734,29 @@ static void BgFill(int col, int row, int r, int g, int b, int inset)
                                              (Uint8)g, (Uint8)b));
 }
 
+/* Cover the flowers of the garden border tile just drawn (ART_HEDGE_PICK). */
+static void CoverFlowers(const SDL_Rect *cell, int col, int row)
+{
+    static const unsigned char kAt[ART_HEDGE_FLOWERS][4] = ART_HEDGE_RECTS;
+    Sheet *sh = &gSheet[SHEET_TILES];
+    int i;
+
+    for (i = 0; i < ART_HEDGE_FLOWERS; i++) {
+        SDL_Rect from, to;
+
+        if (!(ART_HEDGE_PICK(col, row) & (1 << i))) continue;
+        from.x = cell->x + kAt[i][0] * sh->tw / 64;
+        from.y = cell->y + (kAt[i][1] + ART_HEDGE_COVER) * sh->th / 64;
+        from.w = (kAt[i][2] - kAt[i][0]) * sh->tw / 64;
+        from.h = (kAt[i][3] - kAt[i][1]) * sh->th / 64;
+        to.x = col * gBgCell + kAt[i][0] * gBgCell / 64;
+        to.y = row * gBgCell + kAt[i][1] * gBgCell / 64;
+        to.w = (kAt[i][2] - kAt[i][0]) * gBgCell / 64;
+        to.h = (kAt[i][3] - kAt[i][1]) * gBgCell / 64;
+        SDL_BlitScaled(sh->scaled, &from, gBgSurface, &to);
+    }
+}
+
 static void BgTile(int tile, int col, int row)
 {
     Sheet *sh = &gSheet[SHEET_TILES];
@@ -748,6 +771,7 @@ static void BgTile(int tile, int col, int row)
     dst.w = dst.h = gBgCell;
     if (sh->tw == gBgCell) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
     else SDL_BlitScaled(sh->scaled, &src, gBgSurface, &dst);
+    if (tile == ART_TILE_BORDER && src.y == 0) CoverFlowers(&src, col, row);
 }
 
 static void ShapeTile(int tile, int col, int row)

@@ -1286,6 +1286,28 @@ static short TileColumn(const TileMap *map, short c, short r)
 }
 
 /* Redraws only the tiles whose picture changed. */
+/* Cover the flowers of the garden border tile drawn at x, y
+ * (ART_HEDGE_PICK), colour only; the background's port must be current. */
+static void CoverFlowers(short x, short y, short pick)
+{
+    static const unsigned char kAt[ART_HEDGE_FLOWERS][4] = ART_HEDGE_RECTS;
+    const Sheet *s = &gSheet[SHEET_TILES];
+    short ts = gGame.tileSize, left = (short)(ART_TILE_BORDER * s->cellW);
+    short i;
+    Rect from, to;
+
+    for (i = 0; i < ART_HEDGE_FLOWERS; i++) {
+        if (!(pick & (1 << i))) continue;
+        SetRect(&to, (short)(kAt[i][0] * ts / 64), (short)(kAt[i][1] * ts / 64),
+                (short)(kAt[i][2] * ts / 64), (short)(kAt[i][3] * ts / 64));
+        from = to;
+        OffsetRect(&from, left, (short)(ART_HEDGE_COVER * ts / 64));
+        OffsetRect(&to, x, y);
+        CopyBits(WorldBits(s->gw), WorldBits(gBgWorld), &from, &to, srcCopy,
+                 NULL);
+    }
+}
+
 void Renderer_RebuildBackground(void)
 {
     const TileMap *map = TileMap_Get();
@@ -1309,6 +1331,11 @@ void Renderer_RebuildBackground(void)
             gTileArt[r][c] = (unsigned char)(col + 1);
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), INTO_BACKGROUND);
+            if (col == ART_TILE_BORDER && gTheme == 0 && !gGame.isMacSE
+                && gSheet[SHEET_TILES].ok) {
+                CoverFlowers((short)(c * ts), (short)(r * ts),
+                             (short)ART_HEDGE_PICK(c, r));
+            }
             gPlan->dirty[r] |= (TileBits)(1 << c);
         }
     }
