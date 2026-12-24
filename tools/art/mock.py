@@ -80,15 +80,20 @@ def screen(tier, theme):
     # a blast with its centre at (5, 5)
     pieces = [(5, 5, 0), (4, 5, 1), (3, 5, 5), (6, 5, 1), (7, 5, 6), (5, 4, 2), (5, 3, 3), (5, 6, 2), (5, 7, 4)]
     for c, r, p in pieces:
-        put(tier.cell("flame", p, d["ART_FLAME_BURN"] + 1), c * t, r * t)
+        se = tier.sub == "se"
+        put(tier.cell("flame", p, d["ART_SE_FLAME_ROWS"] - 1 if se else d["ART_FLAME_BURN"] + 1), c * t, r * t)
     for k, (c, r) in enumerate(((3, 9), (9, 7))):
         put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + 2 * k, theme), c * t, r * t)
     put(tier.cell("bombs", 0, 0), 8 * t, 9 * t)
     put(tier.cell("bombs", d["ART_BOMB_HOT"], 0), 11 * t, 7 * t)
     for k in range(d["ART_POWER_TYPES"]):
         put(tier.cell("powerups", k, k % 2 * 3), (6 + k) * t, 11 * t)
-    put(tier.cell("fx", 2, d["ART_FX_DUST"]), 13 * t, 11 * t)
-    put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
+    if tier.sub == "se":
+        put(tier.cell("fx", 2, d["ART_SE_FX_ROW_CHIPS"] + theme), 13 * t, 11 * t)
+        put(tier.cell("fx", 2, 0), 3 * t, 7 * t)
+    else:
+        put(tier.cell("fx", 2, d["ART_FX_ROW_CHIPS"] + theme), 13 * t, 11 * t)
+        put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
     # bombers: (colour, pose, x, y)
     actors = [(0, 7, 1, 1), (1, 17, 12.6, 1),
               (2, 3, 1.4, 11), (3, 24, 13, 11), (2, d["ART_POSE_WIN"] + 1, 9, 3)]
@@ -122,7 +127,7 @@ def panel(tier, img, x0):
         dr.text((x0 + t * 3 // 2 + 2, y), name, font=font, fill=ink)
         for k in range(3 - i % 3):
             img.alpha_composite(tier.cell("icons", 4, 0), (x0 + t * 7 // 2 + k * t * 3 // 8, y))
-    for k, icon in enumerate((5, 6, 7)):
+    for k, icon in enumerate((5, 6)):
         img.alpha_composite(tier.cell("icons", icon, 0), (x0 + t // 2 + k * t * 3 // 2, int(8.2 * t)))
     for k in range(6):
         img.alpha_composite(tier.cell("powerups", k, 0), (x0 + t // 4 + (k % 3) * t * 3 // 2,

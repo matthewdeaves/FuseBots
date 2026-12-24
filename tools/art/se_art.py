@@ -238,8 +238,8 @@ def crumble(theme, f):
             d.line(path, fill=K, width=2)
         return stamp(b, m, False)
     rnd = random.Random(theme * 10 + f)
-    spread = [0, 1.6, 3.6, 5.5, 7, 8][f]
-    scale = [1, 0.92, 0.70, 0.48, 0.30, 0.16][f]
+    spread = [0, 1.0, 2.2, 3.4, 4.2, 4.6][f]
+    scale = [1, 0.80, 0.62, 0.46, 0.30, 0.16][f]
     for n, (poly, (dx, dy)) in enumerate(SHARDS):
         if f >= 4 and n % 2:
             continue
@@ -256,6 +256,10 @@ def crumble(theme, f):
             piece[mm] = K
         ox = int(round(dx * spread + rnd.uniform(-0.6, 0.6)))
         oy = int(round(dy * spread * 0.8 + (f - 2.5) * 0.8 * (f > 2)))
+        ys, xs = np.nonzero(mm)
+        if len(xs):                   # a piece stops at the edge, it is never cut
+            ox = int(np.clip(ox, min(0, 1 - xs.min()), max(0, T - 2 - xs.max())))
+            oy = int(np.clip(oy, min(0, 1 - ys.min()), max(0, T - 2 - ys.max())))
         moved_m = _move(mm.astype(np.uint8) * 255, ox, oy)
         moved_p = _move(piece, ox, oy)
         out = stamp(Image.fromarray(moved_p), Image.fromarray(moved_m))
@@ -352,14 +356,14 @@ def bomb(f):
     d.line([x0 + 2, band, x0 + w - 2, band], fill=lit)
     for x in range(x0 + 5, x0 + w - 3, 4):
         d.point((x, band + 2), fill=lit)
-    d.line([cx + 4, y0 - 2, cx + 6, y0 - 4, cx + 8, y0 - 3], fill=BK, width=2)
-    sx, sy = cx + 9, max(4, y0 - 2)
+    d.line([cx + 3, y0 - 2, cx + 4, max(3, y0 - 4), cx + 6, max(4, y0 - 2)], fill=BK, width=2)
+    sx, sy = cx + 6, max(6, y0 - 1)
     if not hot:
         spark(d, sx + [0, 0, -1, -1, 0, 0][f], sy + [0, -1, 0, 1, 0, -1][f], [5, 4, 5, 4, 5, 4][f], f)
     else:
         spark(d, sx - 1, sy + 1, 5, f)
         spark(d, sx - 1, sy + 1, 4, f + 1)
-        for x, y in ((2, 4), (4, 6), (2, 9)) if invert else ((21, 16), (23, 19), (1, 14), (2, 5)):
+        for x, y in ((2, 4), (4, 6), (2, 9)) if invert else ((20, 15), (21, 19), (1, 14), (2, 5)):
             d.line([x, y, x + 1, y - 1], fill=BK)
     return o.done()
 
@@ -373,34 +377,41 @@ def bombs():
 
 # ---- flame: hard shapes, white hot inside a ragged black edge
 
+def _zig(u):
+    """A 6 px tall triangle wave, three teeth to a tile, so arms join."""
+    k = (u % 8) / 8.0
+    return 3.0 * (1.0 - np.abs(k * 4 - 2))
+
+
 def flame_cell(piece, f):
-    """A ragged black-edged band, white hot inside. The two dying frames keep
-    the same footprint (the tile still kills) and turn into grey smoke, then
-    into a broken outline."""
-    die = f - A["ART_FLAME_DIE"]
+    """A black blast with a white bolt down its middle. Nothing else on the
+    board is mostly black with a zigzag in it, so no part of a deadly tile can
+    be taken for floor. f is the burst or the fire: all the SE draws."""
     x, y = flame.grid(T)
-    d = flame.depth(piece, x, y, f)
+    d = flame.depth(piece, x, y, A["ART_FLAME_BURN"])
     yy, xx = np.mgrid[0:T, 0:T]
-    inside = d > 0.02
-    out = np.zeros((T, T, 4), np.uint8)
-    out[inside] = WH
-    alt = f % 2
-    if die < 0:
-        black = inside & (d <= 0.40)
-        # tongues of black licking into the heat, swapping places every frame
-        u = x if piece in (A["ART_FLAME_H"], A["ART_FLAME_END_L"], A["ART_FLAME_END_R"]) else y
-        if piece == A["ART_FLAME_CENTRE"]:
-            u = np.arctan2(y - 0.5, x - 0.5) / np.pi * 2
-        lick = 0.40 + 0.30 * np.abs(((u * 4 + alt * 0.5) % 1.0) * 2 - 1)
-        black |= inside & (d <= lick)
-        # a dotted ember ring, then the white heat
-        black |= inside & (d <= 0.82) & ((xx + yy + alt) % 2 == 0) & ((xx - yy) % 4 == 0)
-    elif die == 0:
-        black = inside & ((d <= 0.24) | (((xx + yy) % 2 == 0) & (d <= 0.70)))
+    burst = f < A["ART_FLAME_BURN"]
+    across = piece in (A["ART_FLAME_H"], A["ART_FLAME_END_L"], A["ART_FLAME_END_R"])
+    u = xx if across else yy
+    # teeth round the outline: two pixels in, two out
+    inside = d > 0.02 + 0.12 * (((xx + yy + (2 if burst else 0)) // 2) % 2)
+    mid = (T - 1) / 2.0
+    h = (np.abs(yy - mid - _zig(xx)) <= 2.0) & (d > 0.30)
+    v = (np.abs(xx - mid - _zig(yy)) <= 2.0) & (d > 0.30)
+    if piece == A["ART_FLAME_CENTRE"]:
+        r = np.hypot(xx - mid, yy - mid)
+        ang = np.arctan2(yy - mid, xx - mid)
+        star = r <= 6.0 + 3.5 * np.cos(ang * 8)
+        bolt = (h | v | star) & ~(r <= 2.5)
     else:
-        black = inside & (((d <= 0.24) & (((xx + yy) // 3) % 2 == 0))
-                          | ((xx % 4 == 1) & (yy % 4 == 1)))
-    out[black] = BK
+        bolt = h if across or piece == A["ART_FLAME_END_L"] else v
+    if burst:
+        # fatter and whiter for its moment, still edged and cored with black
+        core = bolt
+        bolt = (dilate(dilate(core)) & (d > 0.25)) & ~core
+    out = np.zeros((T, T, 4), np.uint8)
+    out[inside] = BK
+    out[inside & bolt] = WH
     halo = dilate(out[..., 3] > 0) & ~(out[..., 3] > 0)
     # no halo on the cell edge, or neighbouring pieces would show a seam
     halo[0, :] = halo[-1, :] = halo[:, 0] = halo[:, -1] = False
@@ -410,9 +421,9 @@ def flame_cell(piece, f):
 
 def flames():
     s = blank_sheet("flame", T)
-    for f in range(A["ART_FLAME_FRAMES"]):
+    for row in range(A["ART_SE_FLAME_ROWS"]):
         for p in range(A["ART_FLAME_PIECES"]):
-            put(s, "flame", T, p, f, flame_cell(p, f))
+            put(s, "flame", T, p, row, flame_cell(p, row + A["ART_SE_FLAME_FIRST"]))
     return s
 
 
@@ -565,7 +576,7 @@ BADGE = ("#############",
          "..#ooo#ooo#..",
          "...##ooo##...",
          ".....###.....")
-BADGE_AT = (11, 28)
+BADGE_AT = (10, 28)
 # where the white gleam crosses the rim, frame by frame
 GLEAM = ((1, 0), (6, 0), (12, 1), (10, 5), (6, 7), (2, 5))
 
@@ -629,7 +640,7 @@ def shield_cell(frame):
         return Image.fromarray(a, "RGBA")
     if frame == A["ART_SHIELD_BREAK"]:   # the brackets flare and burst
         stroke(dilate(arcs()), True)
-        for x, y in ((12, 27), (21, 27)):
+        for x, y in ((11, 27), (19, 27)):
             _twinkle(a, x, y, 3)
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
@@ -639,7 +650,7 @@ def shield_cell(frame):
         at = i * np.pi / 4 + 0.35 + (i % 3 - 1) * 0.12
         x = cx + rx * grow * np.cos(at) * (1.0 if i % 2 else 0.94)
         y = cy - ry * grow * np.sin(at) * (1.0 if i % 2 else 0.94) + (k - 1) * (k - 1) * 0.7
-        x, y = min(T - 2.5, max(2.5, x)), min(SH - 2.5, max(2.5, y))
+        x, y = min(T - 3.5, max(3.5, x)), min(SH - 3.5, max(3.5, y))
         if k < 4:                    # a tumbling sliver of the shell
             tilt = at + np.pi / 2 + (k - 1) * (0.7 if i % 2 else -0.7)
             n = [0, 4.0, 3.0, 2.0][k]
@@ -676,18 +687,12 @@ def puff(d, x, y, r):
         d.ellipse([x - r, y - r, x + r, y + r], fill=WH, outline=BK)
 
 
-def fx_cell(kind, f):
+def fx_cell(kind, f, theme=0):
+    """A sparkle, or what the map's block breaks into: splinters of crate,
+    rivets and bent plate off a drum, shards of ice."""
     o = Obj()
     d = o.d
-    if kind == A["ART_FX_DUST"]:      # two little clouds kicked out sideways
-        r = [2, 3, 3, 2, 2, 1][f]
-        for s in (-1, 1):
-            puff(d, 12 + s * (3 + f * 1.6), 20 - f // 2, r)
-            if f in (1, 2, 3):
-                puff(d, 12 + s * (1 + f * 1.1), 21 - f, r - 1)
-        if f >= 4:
-            d.point([(12 - 11, 17), (12 + 11, 17)], fill=BK)
-    elif kind == A["ART_FX_PICKUP"]:  # sparkles bursting upwards
+    if kind == A["ART_FX_PICKUP"]:    # sparkles bursting upwards
         r = 3 + f * 1.7
         for k in range(6):
             ang = k * np.pi / 3 - np.pi / 2
@@ -695,29 +700,37 @@ def fx_cell(kind, f):
             n = [3, 4, 3, 2, 2, 1][f] if k % 2 == 0 else [1, 2, 3, 2, 1, 1][f]
             d.line([x - n, y, x + n, y], fill=BK)
             d.line([x, y - n, x, y + n], fill=BK)
-    elif kind == A["ART_FX_SMOKE"]:   # thinning rings drifting up
-        for i, (x, y, r) in enumerate(((8, 16, 4), (16, 15, 5), (12, 9, 4))):
-            rr = r + [0, 1, 1, 0, -1, -2][f] - (f >= 4) * (i == 0)
-            puff(d, x + (i - 1) * f * 0.7, y - f * 1.3, rr)
-    else:                             # chips of block flying out
-        rnd = random.Random(5)
-        for k in range(9):
-            ang = k * 2 * np.pi / 9 + rnd.uniform(-0.3, 0.3)
-            v = rnd.uniform(1.4, 2.4)
-            x = 12 + np.cos(ang) * v * (f + 1)
-            y = 12 + np.sin(ang) * v * (f + 1) * 0.7 + f * f * 0.45
-            n = 3 if f < 2 else (2 if f < 4 else 1)
+        return o.done()
+    rnd = random.Random(5)
+    for k in range(9 if theme == 0 else 7):
+        ang = k * 2 * np.pi / (9 if theme == 0 else 7) + rnd.uniform(-0.3, 0.3)
+        v = rnd.uniform(1.4, 2.4)
+        x = 12 + np.cos(ang) * v * (f + 1)
+        y = 12 + np.sin(ang) * v * (f + 1) * 0.7 + f * f * 0.45
+        n = 3 if f < 2 else (2 if f < 4 else 1)
+        if theme == 0:
             if k % 2:
                 n -= 1
             d.rectangle([x, y, x + n, y + max(1, n - 1)], fill=BK)
+        elif theme == 1:              # hollow rivets and washers
+            if n > 1 and k % 2 == 0:
+                d.ellipse([x - 2, y - 2, x + 2, y + 2], outline=BK, fill=WH)
+            else:
+                d.line([x, y, x + n, y - n], fill=BK, width=2 if n > 1 else 1)
+        else:                         # white shards with a black edge
+            m = n if k % 2 == 0 else max(1, n - 1)
+            d.polygon([(x, y - m - 1), (x + m, y), (x, y + m + 1), (x - m, y)],
+                      fill=WH, outline=BK)
     return o.done()
 
 
 def fx():
     s = blank_sheet("fx", T)
-    for k in range(A["ART_FX_KINDS"]):
-        for f in range(A["ART_FX_FRAMES"]):
-            put(s, "fx", T, f, k, fx_cell(k, f))
+    for f in range(A["ART_FX_FRAMES"]):
+        put(s, "fx", T, f, 0, fx_cell(A["ART_FX_PICKUP"], f))
+        for theme in range(A["ART_THEMES"]):
+            put(s, "fx", T, f, A["ART_SE_FX_ROW_CHIPS"] + theme,
+                fx_cell(A["ART_FX_CHIPS"], f, theme))
     return s
 
 
@@ -800,15 +813,8 @@ def icons():
         d.ellipse([1, 1, 22, 22], fill=BK)
         d.line([6, 12, 10, 16, 17, 7], fill=WH, width=3)
 
-    def net(d):
-        pts = [(5, 18), (18, 18), (12, 5)]
-        d.line(pts + [pts[0]], fill=BK, width=2)
-        for x, y in pts:
-            d.rectangle([x - 4, y - 3, x + 4, y + 3], fill=WH, outline=BK, width=2)
-
     obj(A["ART_ICON_BOT"], bot)
     obj(A["ART_ICON_READY"], tick)
-    obj(A["ART_ICON_NET"], net)
     return s
 
 

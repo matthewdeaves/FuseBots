@@ -296,9 +296,9 @@ def rendered_shield(t):
     is bright or dense in the render stays, as a thin solid rim and glint."""
     s = blank_sheet("shield", t)
     size = (t, t * 3 // 2)
-    # The bubble is drawn a little larger than it was rendered, and higher, so
+    # The bubble is drawn a little taller than it was rendered, and higher, so
     # that it still goes round the robot from ears to feet.
-    wide, high = int(round(t * 1.14)), int(round(t * 1.5 * 1.13))
+    wide, high = t, int(round(t * 1.5 * 1.13))
     at = (int(round((t - wide) / 2.0)), int(round(t * 25.5 / 32.0 - high * 27.0 / 48.0)))
     for f in range(A["ART_SHIELD_FRAMES"]):
         im = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -393,8 +393,15 @@ def rendered_icons(t):
     return s
 
 
+# (light, dark) of a theme's smoke and chips: garden, factory, ice
+SMOKE_COLOURS = (((164, 158, 178), (104, 98, 116)), ((132, 122, 112), (62, 56, 58)),
+                 ((244, 250, 255), (180, 208, 232)))
+CHIP_COLOURS = (((226, 164, 92), (150, 96, 52)), ((88, 190, 140), (36, 104, 80)),
+                ((214, 248, 255), (78, 196, 224)))
+
+
 # effects are flat shapes, drawn at four times the size and averaged down
-def fx_frame(kind, f, n):
+def fx_frame(kind, f, n, theme=0):
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     u = f / (A["ART_FX_FRAMES"] - 1.0)
@@ -432,8 +439,9 @@ def fx_frame(kind, f, n):
             y = 0.62 - 0.36 * u - 0.10 * (j % 2)
             r = (0.17 - 0.012 * j) * (0.75 + 0.5 * u) * (1.0 - 0.75 * u * u)
             al = int(225 * (1.0 - 0.7 * u))
-            disc(x, y, r, (104, 98, 116, al))
-            disc(x - 0.03, y - 0.03, r * 0.65, (164, 158, 178, al))
+            light, dark = SMOKE_COLOURS[theme]
+            disc(x, y, r, dark + (al,))
+            disc(x - 0.03, y - 0.03, r * 0.65, light + (al,))
     else:
         for j in range(8):
             a = -np.pi * (0.08 + 0.84 * rng.rand())
@@ -444,18 +452,21 @@ def fx_frame(kind, f, n):
             spin = rng.rand() * 6 + u * (6 if j % 2 else -6)
             pts = [((x + s * (1 + 0.4 * (k % 2)) * np.cos(spin + k * np.pi / 2)) * n,
                     (y + s * (1 + 0.4 * (k % 2)) * np.sin(spin + k * np.pi / 2)) * n) for k in range(4)]
-            d.polygon(pts, fill=((226, 164, 92, fade) if j % 2 else (150, 96, 52, fade)))
+            d.polygon(pts, fill=CHIP_COLOURS[theme][0 if j % 2 else 1] + (fade,))
     return img
 
 
 def rendered_fx(t):
     s = blank_sheet("fx", t)
-    for k in range(A["ART_FX_KINDS"]):
+    rows = [(A["ART_FX_DUST"], 0), (A["ART_FX_PICKUP"], 0)]
+    rows += [(A[k], theme) for k in ("ART_FX_SMOKE", "ART_FX_CHIPS")
+             for theme in range(A["ART_THEMES"])]
+    for row, (k, theme) in enumerate(rows):
         for f in range(A["ART_FX_FRAMES"]):
-            im = resize(fx_frame(k, f, t * 4), (t, t))
+            im = resize(fx_frame(k, f, t * 4, theme), (t, t))
             if t < 64:
                 im = hard_outline(im, (70, 54, 60))
-            put(s, "fx", t, f, k, im)
+            put(s, "fx", t, f, row, im)
     return s
 
 

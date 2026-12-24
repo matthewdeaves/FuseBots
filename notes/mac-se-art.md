@@ -24,7 +24,7 @@ The same tier serves any Mac with a 512 px wide screen or a screen set to black 
 
 Every beat in `animation.md`, plus things one bit does very well:
 
-- Flame alternates between two hard-edged shapes, white-hot in the middle with a ragged black edge.
+- Flame is two frames, the burst and the fire: solid black with a ragged edge and a white zigzag bolt down the middle, so no part of a deadly tile reads as floor.
 - A bomb inverts for its last flashes. A broken block bursts into solid chips.
 - Death: a short invert, then the character falls apart in 8 frames.
 - No iris. Screens change, and the field gives way to the score card, with a box wipe in four steps of plain black; a round starts with no transition.

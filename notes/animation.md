@@ -27,6 +27,6 @@ Renderers only draw the frame they are told to.
 |---|---|---|
 | SDL | 48 | nothing |
 | Colour classic | 16 | full-screen fades; shake only if the frame time allows |
-| Mac SE | 4 | shake, dust; screen wipes in a few large steps |
+| Mac SE | 4 | shake, sparkle and chips (no dust or smoke); screen wipes in a few large steps |
 
 The target for the SE is 10 fps or better with everything on (last measured on the real one, 2026-12-22: 6.6 busy, 12.0 quiet). While it is below that, effects go first, then idle frames, never the bomb or flame beats.
