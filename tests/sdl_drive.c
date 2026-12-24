@@ -127,6 +127,37 @@ static int Lit(const char *name, int x, int y)
     return lit;
 }
 
+/* Is the top of the side panel, where the clock is, the same in both? */
+static int SameClock(const char *one, const char *two)
+{
+    char path[512];
+    SDL_Surface *a, *b;
+    int x, y, width, same = 1;
+
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, one);
+    a = SDL_LoadBMP(path);
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, two);
+    b = SDL_LoadBMP(path);
+    if (a == NULL || b == NULL || a->w != b->w || a->h != b->h) return 0;
+    /* the game is centred, its height filling the window or less */
+    width = a->h * gGame.winWidth / gGame.winHeight;
+    if (width > a->w) width = a->w;
+    x = (a->w - width) / 2 + width * gGame.playWidth / gGame.winWidth;
+    for (y = a->h * 5 / 100; y < a->h * 13 / 100; y++) {
+        const Uint8 *p = (const Uint8 *)a->pixels + y * a->pitch;
+        const Uint8 *q = (const Uint8 *)b->pixels + y * b->pitch;
+        int off = x * a->format->BytesPerPixel;
+
+        if (memcmp(p + off, q + off,
+                   (size_t)((a->w - x) * a->format->BytesPerPixel)) != 0) {
+            same = 0;
+        }
+    }
+    SDL_FreeSurface(a);
+    SDL_FreeSurface(b);
+    return same;
+}
+
 static void Windows(void)
 {
     int w, h, fw, fh;
@@ -346,6 +377,17 @@ static void Keyboard(void)
     CHECK(Capture("twoplayers"), "a picture of the two");
     Key(XK_Right, 0); Key(XK_Left, 0); Key(XK_d, 0); Key(XK_a, 0);
     Frames(2);
+
+    /* after a round the clock stays as it last read; before one it is full */
+    gC->playStart = gC->now - 40 * 60;
+    CHECK(Capture("clock-play"), "a picture in play");
+    gC->phase = PHASE_SCORE;
+    gC->phaseStart = gC->now;            /* the field still up, no card yet */
+    CHECK(Capture("clock-after"), "a picture after play");
+    CHECK(SameClock("clock-play", "clock-after"), "the clock holds after play");
+    gC->phase = PHASE_WAIT;
+    CHECK(Capture("clock-before"), "a picture before play");
+    CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
 }
 
 int main(int argc, char *argv[])

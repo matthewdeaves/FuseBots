@@ -47,12 +47,14 @@ static short gTheme;
 static int gFull;                /* redraw the whole field */
 static Card gCard;
 static int gCardShown;
+static short gClock;             /* on the panel; held once play is over */
 #define PIECES_MAX 30          /* confetti pieces tracked for redrawing */
 
 void Game_Init(void)
 {
     gFull = TRUE;
     gCardShown = 0;
+    gClock = (SUDDEN_DEATH_TICKS + 59) / 60;
     Input_SetLocalPlayers(gC->nlocal);
 }
 
@@ -198,10 +200,12 @@ static void UpdateHud(void)
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
-    left = gC->phase == PHASE_PLAY
-               ? SUDDEN_DEATH_TICKS - (gC->now - gC->playStart)
-               : SUDDEN_DEATH_TICKS;
-    h.secondsLeft = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    if (gC->phase <= PHASE_PLAY) {   /* full time before play */
+        left = SUDDEN_DEATH_TICKS;
+        if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
+        gClock = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    }
+    h.secondsLeft = gClock;
     /* the renderer works out what of it changed */
     Renderer_DrawHud(&h);
 }
