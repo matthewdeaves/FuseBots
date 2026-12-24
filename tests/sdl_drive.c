@@ -52,7 +52,7 @@ static void Frames(int n)
     while (n-- > 0) Frame();
 }
 
-static void Key(KeySym sym, int down)
+static void PressKey(KeySym sym, int down)
 {
     XEvent e;
 
@@ -70,9 +70,9 @@ static void Key(KeySym sym, int down)
 
 static void Tap(KeySym sym)
 {
-    Key(sym, 1);
+    PressKey(sym, 1);
     Frames(2);
-    Key(sym, 0);
+    PressKey(sym, 0);
     Frames(2);
 }
 
@@ -213,15 +213,15 @@ static void Windows(void)
     CHECK(Capture("back") && !Lit("back", 3, 50) && Lit("back", 50, 95),
           "windowed picture after fullscreen");
 
-    Key(XK_Alt_L, 1);
+    PressKey(XK_Alt_L, 1);
     Tap(XK_Return);
-    Key(XK_Alt_L, 0);
+    PressKey(XK_Alt_L, 0);
     Frames(2);
     CHECK((SDL_GetWindowFlags(gWin) & full) == full, "Alt-Return fullscreen");
     CHECK(gGame.currentScreen == SCREEN_MENU, "Alt-Return is not Return");
-    Key(XK_Super_L, 1);
+    PressKey(XK_Super_L, 1);
     Tap(XK_Return);
-    Key(XK_Super_L, 0);
+    PressKey(XK_Super_L, 0);
     Frames(2);
     CHECK((SDL_GetWindowFlags(gWin) & full) == 0, "Cmd-Return comes back");
     CHECK(gGame.currentScreen == SCREEN_MENU, "Cmd-Return is not Return");
@@ -327,18 +327,18 @@ static void Keyboard(void)
     int i;
 
     Input_SetLocalPlayers(2);
-    Key(XK_Right, 1);
-    Key(XK_a, 1);
+    PressKey(XK_Right, 1);
+    PressKey(XK_a, 1);
     Intents(&a, &b);
     CHECK(a.dx == 1 && b.dx == -1, "arrows and WASD at once, apart");
-    Key(XK_space, 1);
+    PressKey(XK_space, 1);
     Intents(&a, &b);
     CHECK(a.bomb && !b.bomb, "Space is player 1's bomb");
-    Key(XK_space, 0);
-    Key(XK_Tab, 1);
+    PressKey(XK_space, 0);
+    PressKey(XK_Tab, 1);
     Intents(&a, &b);
     CHECK(!a.bomb && b.bomb, "Tab is player 2's bomb");
-    Key(XK_Tab, 0);
+    PressKey(XK_Tab, 0);
 
     Focus(0);
     Intents(&a, &b);
@@ -346,13 +346,13 @@ static void Keyboard(void)
     Focus(1);
     Intents(&a, &b);
     CHECK(a.dx == 0 && b.dx == 0, "a key held across focus stays let go");
-    Key(XK_Right, 0);
-    Key(XK_a, 0);
+    PressKey(XK_Right, 0);
+    PressKey(XK_a, 0);
     Intents(&a, &b);
-    Key(XK_a, 1);
+    PressKey(XK_a, 1);
     Intents(&a, &b);
     CHECK(b.dx == -1, "pressed again, it works");
-    Key(XK_a, 0);
+    PressKey(XK_a, 0);
     Intents(&a, &b);
 
     /* a real round with both at this keyboard */
@@ -380,15 +380,15 @@ static void Keyboard(void)
     x0 = gC->a[0].x; y0 = gC->a[0].y;
     x1 = gC->a[1].x; y1 = gC->a[1].y;
     /* towards the middle, whichever corner each has */
-    Key(x0 < 7 * UNIT ? XK_Right : XK_Left, 1);
-    Key(x1 < 7 * UNIT ? XK_d : XK_a, 1);
+    PressKey(x0 < 7 * UNIT ? XK_Right : XK_Left, 1);
+    PressKey(x1 < 7 * UNIT ? XK_d : XK_a, 1);
     Frames(12);
     CHECK(gC->a[0].x != x0 && gC->a[0].y == y0, "player 1 walks");
     CHECK(gC->a[1].x != x1 && gC->a[1].y == y1, "player 2 walks too");
     CHECK((gC->a[0].x > x0) == (x0 < 7 * UNIT), "player 1 the right way");
     CHECK((gC->a[1].x > x1) == (x1 < 7 * UNIT), "player 2 the right way");
     CHECK(Capture("twoplayers"), "a picture of the two");
-    Key(XK_Right, 0); Key(XK_Left, 0); Key(XK_d, 0); Key(XK_a, 0);
+    PressKey(XK_Right, 0); PressKey(XK_Left, 0); PressKey(XK_d, 0); PressKey(XK_a, 0);
     Frames(2);
 
     /* after a round the clock stays as it last read; before one it is full */
