@@ -1,0 +1,645 @@
+/*
+ * test_session.c -- One machine among others: what it tells them and when,
+ * whom it seats, who is the referee, when it gives somebody up (session.c).
+ * What it takes from them is test_edge.c's.
+ */
+#include "one_machine.h"
+
+/* A LOBBY as `from` would send it */
+static void HearLobby(unsigned long from, int ready, int phase, int cls)
+{
+    unsigned char m[16];
+
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[1] = (unsigned char)ready;
+    m[2] = 2;
+    m[3] = 1;
+    m[4] = (unsigned char)cls;
+    m[5] = (unsigned char)phase;
+    m[7] = 3;
+    Hear(from, MSG_LOBBY, m, 16);
+}
+
+static int Count(int type, unsigned long to)
+{
+    int i, n = 0;
+
+    for (i = 0; i < nSent; i++) n += sent[i].type == type && sent[i].to == to;
+    return n;
+}
+
+/* ---- In the lobby ---- */
+
+static void TestLobbySent(void)
+{
+    const Sent *s;
+    int i;
+
+    Wait();
+    gC->ready = 1;
+    gC->colour = 3;
+    gC->nlocal = 2;
+    gC->mapId = 2;
+    gC->bestOf = 5;
+    gC->bots = 1;
+    gC->botLevel = 2;
+    gC->highRound = 0x1234;
+    nSent = 0;
+    Session_Changed();
+    CHECK(Count(MSG_LOBBY, HER) == 1 && Count(MSG_LOBBY, HIM) == 1, "to each");
+    s = Last(MSG_LOBBY);
+    CHECK(s->len == 16 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
+          s->data[2] == 3 && s->data[3] == 2 && s->data[4] == 1 &&
+          s->data[5] == PHASE_LOBBY && s->data[6] == 2 && s->data[7] == 5 &&
+          s->data[8] == 1 && s->data[9] == 2, "my choices");
+    CHECK(NetWire_GetU32(s->data + 10) == s->to, "and how I see it");
+    CHECK_EQ(NetWire_GetU16(s->data + 14), 0x1234, "the highest round heard of");
+    gC->ready = 0;
+    nSent = 0;
+    for (i = 0; i < 10 * LOBBY_SEND_TICKS; i++) Tick(1);
+    CHECK_EQ(Count(MSG_LOBBY, HER), 10, "once a second");
+}
+
+static void TestPeers(void)
+{
+    unsigned long ip;
+    int i;
+
+    Wait();
+    CHECK(!strcmp(gC->myName, "me") && !strcmp(gC->peers[0].name, "her"), "names");
+    Session_PeerUp(STRANGER, "Maximiliane Theodora", now);
+    CHECK(!strcmp(gC->peers[2].name, "Maximiliane"), "a long name is cut");
+    Session_PeerUp(ME, "me", now);
+    Session_PeerUp(0, "nobody", now);
+    CHECK_EQ(gC->peers[3].used, 0, "I am no peer of mine");
+    for (ip = 1; ip <= 9; ip++) Session_PeerUp(ip, "x", now);
+    for (i = 0; i < MAX_PEERS; i++) CHECK(gC->peers[i].used, "eight there is room for");
+    CHECK(gC->peers[7].ip == 5, "and the ninth is not taken");
+    Session_PeerDown(HER);
+    Session_PeerUp(77, "new", now);
+    CHECK(gC->peers[0].ip == 77, "one that went makes room");
+    CHECK_EQ(gC->peers[0].lobbyAt, 0, "nothing left of the old one");
+    /* ten seconds of silence and it is not counted on any more */
+    HearLobby(77, 1, PHASE_MATCH, 1);
+    now += LOBBY_FORGET_TICKS - 1;
+    Session_Tick(now, 1);
+    CHECK_EQ(gC->peers[0].ready, 1, "still known");
+    Session_Tick(++now, 1);
+    CHECK(!gC->peers[0].ready && !gC->peers[0].lobbyAt &&
+          gC->peers[0].phase == PHASE_OFF, "forgotten");
+}
+
+/* I lead, having the lowest address: my START seats all who are ready, in
+ * order of address, a bot in what is left, each in a colour of its own. */
+static void TestStartSent(void)
+{
+    const Sent *s = 0;
+    const unsigned char *m;
+    int i, k;
+
+    Wait();
+    HearLobby(HIM, 1, PHASE_LOBBY, 0);
+    HearLobby(HER, 0, PHASE_LOBBY, 3);
+    gC->colour = 2;
+    gC->bots = 1;
+    gC->mapId = 1;
+    gC->botLevel = 2;
+    gC->bestOf = 5;
+    gC->highRound = 700;
+    gC->ready = 1;
+    for (i = 0; i < 200; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "she is not ready");
+    HearLobby(HER, 1, PHASE_LOBBY, 3);
+    Session_Tick(now, 1);
+    CHECK(Session_Leader() && !Session_LeaderPeer(), "I lead");
+    for (i = 0; i < START_SETTLE_TICKS; i++) {
+        CHECK_EQ(gC->phase, PHASE_LOBBY, "a second to change one's mind");
+        Tick(1);
+    }
+    s = Last(MSG_START);
+    CHECK(s && s->to == 0 && s->len == START_BYTES, "START to all");
+    if (!s) return;
+    m = s->data;
+    CHECK(m[0] == BT_PROTOCOL_VERSION && NetWire_GetU16(m + 1) == 701 &&
+          m[3] == 1 && m[4] == 5 && m[5] == 1 &&
+          NetWire_GetU16(m + 6) == Map_Crc(1) && m[12] == 2 && m[13] == 0,
+          "what was chosen, and a new number");
+    for (i = 14; i < 18; i++) CHECK_EQ(m[i], 0, "no points yet");
+    CHECK(NetWire_GetU32(m + SEATS_AT) == ME && NetWire_GetU32(m + SEATS_AT + 8) == HER &&
+          NetWire_GetU32(m + SEATS_AT + 16) == HIM && m[SEATS_AT + 29] == KIND_BOT,
+          "in order of address, then the bot");
+    CHECK(m[SEATS_AT + 7] == 1 && m[SEATS_AT + 15] == 3 && m[SEATS_AT + 23] == 0,
+          "how fast each is");
+    for (i = 0; i < 4; i++)
+        for (k = 0; k < i; k++)
+            CHECK(m[SEATS_AT + 8 * i + 6] != m[SEATS_AT + 8 * k + 6], "its own colour");
+    CHECK_EQ(m[SEATS_AT + 6], 2, "mine, as I am the first to choose");
+    CHECK_EQ(gC->round, 701, "I take it myself");
+    CHECK(gC->order[0] == HER && gC->order[1] == ME && gC->order[2] == HIM,
+          "the fastest is the referee");
+    CHECK_EQ(gC->nOrder, 3, "three machines");
+}
+
+/* Alone with bots there is nobody to wait for; with two at my keyboard both
+ * get a seat; and never with fewer than two players. */
+static void TestStartAlone(void)
+{
+    int local, bots, i;
+
+    for (local = 1; local <= 2; local++) {
+        for (bots = 0; bots <= 3; bots++) {
+            int humans = 0, robots = 0, want = local + bots;
+
+            Session_Init(ME, "me", 1, 7);
+            Session_EnterLobby();
+            gC->nlocal = (unsigned char)local;
+            gC->bots = (unsigned char)bots;
+            gC->ready = 1;
+            Session_Tick(++now, 1);
+            CHECK_EQ(gC->phase, PHASE_WAIT, "at once");
+            for (i = 0; i < 4; i++) {
+                humans += gC->a[i].kind == KIND_HUMAN;
+                robots += gC->a[i].kind == KIND_BOT;
+            }
+            if (want < 2) want = 2;
+            if (want > 4) want = 4;
+            CHECK_EQ(humans, local, "people");
+            CHECK_EQ(humans + robots, want, "and bots");
+            if (local == 2) CHECK(gC->a[0].localIdx == 0 && gC->a[1].localIdx == 1,
+                                  "each with its own keys");
+        }
+    }
+}
+
+/* Whom a START waits for. */
+static void TestStartWaits(void)
+{
+    static const struct { int phase, version, waits; } kOther[] = {
+        { PHASE_LOBBY, 0, 0 }, { PHASE_MATCH, 0, 1 }, { PHASE_MATCH, 1, 0 },
+        { PHASE_PLAY, 0, 1 }, { PHASE_SCORE, 0, 1 }, { PHASE_PLAY, 1, 0 },
+        { PHASE_OFF, 0, 0 }
+    };
+    int i, k;
+
+    for (i = 0; i < (int)(sizeof(kOther) / sizeof(kOther[0])); i++) {
+        Wait();
+        Session_PeerDown(HIM);
+        HearLobby(HER, 1, kOther[i].phase, 1);
+        if (kOther[i].version) gC->peers[0].version = BT_PROTOCOL_VERSION - 1;
+        CHECK_EQ(Session_AtCard(), kOther[i].phase == PHASE_MATCH && !kOther[i].version,
+                 "at the winner's card");
+        CHECK_EQ(Session_OtherVersion(), kOther[i].version, "another version");
+        CHECK_EQ(Session_MatchElsewhere(), kOther[i].waits && kOther[i].phase != PHASE_MATCH,
+                 "a match without me");
+        gC->ready = 1;
+        for (k = 0; k < 100; k++) Session_Tick(++now, 1);
+        CHECK_EQ(gC->phase == PHASE_LOBBY, kOther[i].waits, "waits, or does not");
+    }
+    /* somebody with a lower address leads */
+    Wait();
+    Session_PeerUp(ME - 1, "low", now);
+    HearLobby(ME - 1, 1, PHASE_LOBBY, 1);
+    Session_PeerDown(HER);
+    Session_PeerDown(HIM);
+    gC->ready = 1;
+    for (k = 0; k < 100; k++) Tick(1);
+    CHECK(!Session_Leader() && Session_LeaderPeer()->ip == ME - 1, "it leads");
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "so the START is not mine to send");
+}
+
+/* ---- Before the first bomb ---- */
+
+static void TestCount(void)
+{
+    unsigned char m[START_BYTES];
+    int later, i, was, beeps;
+
+    for (later = 0; later <= 1; later++) {
+        int step = later ? COUNT_STEP : COUNT_STEP_FIRST;
+
+        Wait();
+        PutStartOf(m, ROUND, 0);
+        m[3] = (unsigned char)(1 + later);
+        Hear(HER, MSG_START, m, START_BYTES);
+        CHECK(Last(MSG_READY) && NetWire_GetU16(Last(MSG_READY)->data) == ROUND,
+              "I have it");
+        CHECK_EQ(Session_Countdown(), 0, "no count yet");
+        CHECK_EQ(Session_Awaited(), SLOT_HER, "for her");
+        Hear(HER, MSG_READY, m + 1, 2);
+        CHECK_EQ(Session_Awaited(), SLOT_HIM, "for him");
+        for (i = 0; i < 50; i++) Tick(1);
+        CHECK_EQ(Session_Countdown(), 0, "still waiting");
+        Hear(HIM, MSG_READY, m + 1, 2);
+        CHECK_EQ(Session_Awaited(), -1, "for nobody");
+        for (i = was = beeps = 0; gC->phase == PHASE_WAIT && i < 999; i++) {
+            Tick(1);
+            if (gC->phase != PHASE_WAIT) break;
+            CHECK_EQ(Session_Countdown(), 3 - i / step, "three, two, one");
+            CHECK_EQ(gC->events >> EV_COUNTDOWN & 1, Session_Countdown() != was,
+                     "each heard once");
+            was = Session_Countdown();
+            gC->events = 0;
+        }
+        CHECK_EQ(i, 3 * step, "and off");
+        CHECK(gC->events & 1 << EV_ROUND_START, "heard");
+    }
+    /* she never says so: after five seconds it goes on without */
+    Wait();
+    PutStartOf(m, ROUND, 0);
+    Hear(HER, MSG_START, m, START_BYTES);
+    Hear(HIM, MSG_READY, m + 1, 2);
+    for (i = 0; !Session_Countdown() && i < 999; i++) Tick(1);
+    CHECK_EQ(i, READY_TIMEOUT_TICKS, "long enough");
+    CHECK_EQ(Session_Awaited(), -1, "nobody is waited for now");
+}
+
+/* The fastest first, those alike in the order of the seats. */
+static void TestOrder(void)
+{
+    unsigned char m[START_BYTES];
+
+    Wait();
+    PutStartOf(m, ROUND, 0);
+    PutSeat(m, 0, ME, KIND_HUMAN, 1);
+    PutSeat(m, 1, HER, KIND_HUMAN, 3);
+    PutSeat(m, 2, HIM, KIND_HUMAN, 1);
+    PutSeat(m, 3, STRANGER, KIND_HUMAN, 2);
+    m[13] = 1;                                  /* the first has gone */
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK(gC->nOrder == 4 && gC->order[0] == HER && gC->order[1] == STRANGER &&
+          gC->order[2] == ME && gC->order[3] == HIM, "order");
+    CHECK_EQ(gC->refIdx, 1, "the referee it names");
+    CHECK_EQ(gC->goneMask, 1, "those before it are gone");
+}
+
+/* ---- A round in progress ---- */
+
+/* One who comes late is told all: the seats, and how things stand. */
+static void TestLateJoiner(void)
+{
+    const Sent *s;
+    const unsigned char *m;
+    int i;
+
+    Begin(1);
+    gC->a[SLOT_BOT].bombsMax = 0;               /* or it drops one of its own */
+    for (i = 0; i < 100; i++) Tick(1);
+    MASK_SET(gC->taken, 33);
+    Round_Destroy(4, 1);
+    Round_Kill(SLOT_HIM);
+    gC->a[SLOT_ME].x = gC->a[SLOT_ME].y = 7 * UNIT;
+    Round_SetClosed(1);
+    gC->a[SLOT_HER].range = 5;
+    gC->a[SLOT_HER].bombsMax = 4;
+    gC->a[SLOT_HER].speed = 2;
+    gC->a[SLOT_HER].kick = 1;
+    gC->a[SLOT_HER].shields = 2;
+    gC->a[SLOT_HER].broken = 1;
+    Round_AddBomb(9, 2, 1, 3, 1);
+    gC->scores[SLOT_HIM] = 1;
+    Session_PeerUp(STRANGER, "new", now);
+    HearLobby(STRANGER, 0, PHASE_LOBBY, 1);
+    nSent = 0;
+    Tick(1);
+    CHECK(!Last(MSG_START), "not ready: does not want to");
+    HearLobby(STRANGER, 1, PHASE_LOBBY, 1);
+    Tick(1);
+    CHECK_EQ(Count(MSG_START, STRANGER), 1, "the round's START");
+    CHECK_EQ(Count(MSG_SYNC, STRANGER), 1, "and its state");
+    s = Last(MSG_START);
+    CHECK(NetWire_GetU16(s->data + 1) == ROUND && s->data[3] == 1 && s->data[4] == 3 &&
+          s->data[14 + SLOT_HIM] == 1 && NetWire_GetU32(s->data + 8) == 0x01234567UL &&
+          NetWire_GetU32(s->data + SEATS_AT + 8) == HER &&
+          s->data[SEATS_AT + 29] == KIND_BOT, "this round's");
+    s = Last(MSG_SYNC);
+    m = s->data;
+    CHECK(NetWire_GetU16(m) == ROUND, "round");
+    CHECK(MASK_GET(m + 2, MAP_COLS + 4) && !MASK_GET(m + 2, MAP_COLS + 5), "crates broken");
+    CHECK(MASK_GET(m + 2 + MASK_BYTES, 33), "pickups taken");
+    m += 2 + 2 * MASK_BYTES;
+    CHECK_EQ(m[0], 1 << SLOT_HIM, "who is out");
+    CHECK_EQ(NetWire_GetU16(m + 1), 1, "walls");
+    CHECK_EQ(NetWire_GetU16(m + 3), now - gC->playStart, "the clock");
+    m += 5 + 6;
+    CHECK(m[0] == 5 && m[1] == 4 && m[2] == 2 && m[3] == 2 && m[4] == 2 && m[5] == 1,
+          "powers");
+    m += 18;
+    CHECK(m[0] == 1 && m[1] == 9 && m[2] == 2 && m[3] == 1 && m[4] == (0x80 | 3) &&
+          m[5] == FUSE_TICKS - 2, "the bomb");
+    nSent = 0;
+    for (i = 0; i < 50; i++) Tick(1);
+    CHECK_EQ(Count(MSG_START, STRANGER), 0, "once");
+    nSent = 0;
+    for (i = 0; i < 2 * SYNC_TICKS; i++) Tick(1);
+    CHECK_EQ(Count(MSG_SYNC, 0), 2, "all are told how it stands every two seconds");
+    CHECK(Session_IsReferee(), "nothing changed for me");
+}
+
+/* The referee goes, by its own word or without one, and the next takes over:
+ * the bots, and what everybody has to agree on. */
+static void TestTakeOver(void)
+{
+    unsigned char m[2];
+    int i, left;
+
+    for (left = 0; left <= 1; left++) {
+        Begin(0);
+        CHECK(!Session_SlotIsMine(SLOT_BOT), "the bot is hers");
+        CHECK_EQ(Session_SeatFree(), 0, "all seats taken");
+        if (left) {
+            NetWire_PutU16(m, ROUND - 1);
+            Hear(HER, MSG_LEAVE, m, 2);
+            CHECK(!Session_IsReferee(), "that was another round");
+            NetWire_PutU16(m, ROUND);
+            Hear(HER, MSG_LEAVE, m, 2);
+        } else {
+            for (i = 0; i < LIVENESS_TICKS - 1; i++) {
+                Hear(HIM, 0xFF, 0, 0);
+                Session_Tick(++now, 1);
+            }
+            CHECK(!Session_IsReferee(), "five seconds");
+            Session_Tick(++now, 1);
+        }
+        CHECK(Session_IsReferee(), "I am next");
+        CHECK(Session_SlotIsMine(SLOT_BOT) && !Session_SlotIsMine(SLOT_HER),
+              "the bot is mine now");
+        CHECK(Session_SlotLeft(SLOT_HER) && !gC->a[SLOT_HER].alive, "she has left");
+        CHECK(!Session_SlotLeft(SLOT_HIM) && !Session_SlotLeft(SLOT_BOT), "nobody else");
+        CHECK_EQ(Session_SeatFree(), 1, "her seat is free");
+        CHECK(Last(MSG_SYNC) != 0, "everyone hears how I see it");
+        /* he is silent too, a while after her */
+        for (i = 0; i < LIVENESS_TICKS + 1; i++) Session_Tick(++now, 1);
+        CHECK(Session_SlotLeft(SLOT_HIM), "and I may give him up");
+    }
+    /* one who is not the referee leaves that to the referee */
+    Begin(0);
+    for (i = 0; i < 2 * LIVENESS_TICKS; i++) {
+        Hear(HER, 0xFF, 0, 0);
+        Session_Tick(++now, 1);
+    }
+    CHECK(!Session_SlotLeft(SLOT_HIM), "she would say so");
+}
+
+/* The next but one speaks as the referee: only if the one before it has been
+ * quiet for two seconds here too. */
+static void TestSuspect(void)
+{
+    unsigned char m[BLAST_HEAD];
+    int quiet;
+
+    for (quiet = SUSPECT_TICKS - 1; quiet <= SUSPECT_TICKS; quiet++) {
+        Begin(0);
+        memset(m, 0, sizeof(m));
+        NetWire_PutU16(m, ROUND);
+        m[3] = m[4] = 1;
+        now += quiet;
+        Hear(HIM, MSG_BLAST, m, BLAST_HEAD);
+        CHECK_EQ(gC->flameT[1][1] != 0, quiet == SUSPECT_TICKS, "his blast counts");
+        CHECK_EQ(gC->refIdx, quiet == SUSPECT_TICKS ? 2 : 0, "and so does he");
+    }
+}
+
+/* She is heard, but says nothing of the round for fifteen seconds. */
+static void TestStalled(void)
+{
+    int i;
+
+    Begin(0);
+    gC->refHeard = now;
+    nSent = 0;
+    for (i = 0; i < STALL_TICKS - 1; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "may still come");
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "back to the lobby");
+    CHECK_EQ(gC->dropped, 1, "which says why");
+    CHECK(Last(MSG_LEAVE) && NetWire_GetU16(Last(MSG_LEAVE)->data) == ROUND,
+          "and the others are told");
+}
+
+/* ---- After a round ---- */
+
+static void Win(int slot)
+{
+    int i;
+
+    for (i = 0; i < 4; i++) gC->a[i].alive = (unsigned char)(i == slot);
+    for (i = 0; gC->phase == PHASE_PLAY && i < 200; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "over");
+}
+
+/* When a match ends: enough points, too many rounds, or nobody to play. */
+static void TestMatchOver(void)
+{
+    static const struct { int best, had, round, left, over; } kCase[] = {
+        { 1, 0, 1, 0, 1 }, { 3, 0, 1, 0, 0 }, { 3, 1, 2, 0, 1 },
+        { 5, 1, 2, 0, 0 }, { 5, 2, 3, 0, 1 }, { 3, 0, 6, 0, 0 },
+        { 3, 0, 7, 0, 1 }, { 5, 0, 1, 2, 0 }, { 5, 0, 1, 3, 1 }
+    };
+    int i, k;
+
+    for (i = 0; i < (int)(sizeof(kCase) / sizeof(kCase[0])); i++) {
+        Begin(1);
+        gC->mBestOf = (unsigned char)kCase[i].best;
+        gC->scores[SLOT_ME] = (unsigned char)kCase[i].had;
+        gC->matchRound = (unsigned char)kCase[i].round;
+        for (k = 1; k <= kCase[i].left; k++) gC->a[k].left = 1;
+        Win(SLOT_ME);
+        CHECK_EQ(gC->scores[SLOT_ME], kCase[i].had + 1, "a point");
+        CHECK_EQ(gC->matchOver, kCase[i].over, "the match");
+        CHECK_EQ(Last(MSG_END)->data[8], kCase[i].over, "as told");
+    }
+    CHECK_EQ(gC->phase, PHASE_SCORE, "the points are shown");
+    for (i = 0; i < SCORE_TICKS - 1; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "five seconds");
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_MATCH, "then the winner's card");
+    for (i = 0; i < MATCH_TICKS - 1; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_MATCH, "fifteen");
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "then the lobby");
+    CHECK_EQ(gC->ready, 0, "for whoever wants another");
+}
+
+/* The next round: the points and the match go on, one who left is not seated,
+ * one who waited is, and nothing of the last round is left. */
+static void TestNextRound(void)
+{
+    static const Actor kNone;
+    unsigned char m[2];
+    int i, r, c;
+
+    Begin(1);
+    NetWire_PutU16(m, ROUND);
+    Hear(HIM, MSG_LEAVE, m, 2);
+    Session_PeerUp(STRANGER, "new", now);
+    HearLobby(STRANGER, 1, PHASE_LOBBY, 2);
+    Tick(1);
+    Round_AddBomb(8, 7, 7, 1, 0);
+    Round_SlideBomb(9, 6, 6);
+    Round_Burn(9, 9);
+    Round_Destroy(5, 1);
+    Round_SetClosed(3);
+    memset(gC->flameT, 9, sizeof(gC->flameT));
+    gC->lit = 0x1FFF;
+    memset(gC->knocks, 3, 4);
+    memset(gC->crates, 3, 4);
+    gC->counted = 15;
+    for (i = 0; i < 4; i++) {
+        Actor *a = &gC->a[i];
+
+        a->range = a->bombsMax = 5;
+        a->speed = a->pierce = a->kick = 1;
+        a->shields = 3;
+        a->broken = 2;
+        a->nextBomb = 4;
+        a->safeT = 9;
+        a->accum = 7;
+    }
+    Win(SLOT_HER);
+    Session_Continue();
+    CHECK_EQ(gC->phase, PHASE_SCORE, "Return is taken after a second and a half");
+    for (i = 0; i < ROUND_SETTLE_TICKS; i++) Tick(1);
+    nSent = 0;
+    Session_Continue();
+    CHECK_EQ(gC->phase, PHASE_WAIT, "the next");
+    CHECK(gC->round == ROUND + 1 && gC->matchRound == 2, "one further");
+    CHECK_EQ(gC->scores[SLOT_HER], 1, "her point stays");
+    CHECK(gC->a[SLOT_HIM].kind == KIND_HUMAN && gC->a[SLOT_HIM].ip == STRANGER,
+          "his seat has gone to the new one");
+    CHECK(gC->a[SLOT_BOT].kind == KIND_BOT, "the bot plays on");
+    CHECK(gC->haveResult == 0 && gC->winner == WINNER_DRAW && !gC->matchOver, "open");
+    CHECK(gC->closed == 0 && gC->lit == 0 && gC->counted == 0 && gC->nBurnt == 0 &&
+          gC->lastIn == 0, "nothing burns or has closed");
+    CHECK_EQ(Round_LiveBombs(), 0, "no bombs");
+    for (r = 0; r < MAP_ROWS; r++)
+        for (c = 0; c < MAP_COLS; c++)
+            CHECK(!gC->bombGrid[r][c] && !gC->flameT[r][c] && !gC->crumbleT[r][c] &&
+                  !MASK_GET(gC->taken, r * MAP_COLS + c) &&
+                  Map_HasBlock(0, c, r) == (gC->map.tiles[r][c] == TILE_BLOCK),
+                  "the map is new");
+    for (i = 0; i < 4; i++) {
+        const Actor *a = &gC->a[i];
+
+        CHECK(!gC->knocks[i] && !gC->crates[i], "nothing counted");
+        CHECK(a->alive && !a->left && a->range == 1 && a->bombsMax == 1 &&
+              a->speed == 0 && a->pierce == 0 && a->kick == 0 && a->shields == 0 &&
+              a->broken == 0 && a->nextBomb == 0 && a->safeT == kNone.safeT &&
+              a->deathT == 0 && a->accum == 0 && !a->walks, "all start alike");
+        CHECK(a->x == TileMap_GetSpawnCol((short)i) * UNIT && a->tx == a->x &&
+              a->y == TileMap_GetSpawnRow((short)i) * UNIT && a->ty == a->y,
+              "from a corner");
+        CHECK_EQ(gC->bombs[9].ahead, 0, "news of old bombs is forgotten");
+    }
+}
+
+/* ---- Who is told where the players are ---- */
+
+static void Walk(int ticks)
+{
+    nSent = 0;
+    gC->inDx[0] = 1;
+    while (ticks-- > 0) Tick(1);
+    gC->inDx[0] = 0;
+}
+
+static void TestPositions(void)
+{
+    const Sent *s;
+    int i;
+
+    Begin(0);
+    HearLobby(HER, 1, PHASE_PLAY, 1);
+    HearLobby(HIM, 1, PHASE_PLAY, 1);
+    for (i = 0; i < 40; i++) Tick(1);
+    nSent = 0;
+    for (i = 0; i < 4 * POS_BEAT_TICKS; i++) Tick(1);
+    CHECK_EQ(Count(MSG_POS, HER), 4, "standing: twice a second");
+    Walk(1 + POS_TURN_TICKS);
+    CHECK_EQ(Count(MSG_POS, HER), 1, "setting off: soon");
+    s = Last(MSG_POS);
+    CHECK(s->len == 8 && NetWire_GetU16(s->data) == ROUND && s->data[2] == SLOT_ME &&
+          s->data[3] == (DIR_RIGHT | POS_WALKS) &&
+          NetWire_GetU16(s->data + 4) > UNIT && NetWire_GetU16(s->data + 6) == UNIT,
+          "all of it");
+    CHECK_EQ(Count(MSG_POS, HIM), 1, "to him as well");
+
+    /* from or to a slow Mac: seldom, and by way of the referee */
+    Begin(0);
+    gC->myClass = 0;
+    HearLobby(HER, 1, PHASE_PLAY, 1);
+    HearLobby(HIM, 1, PHASE_PLAY, 1);
+    for (i = 0; i < 100; i++) Tick(1);
+    Walk(12);
+    CHECK_EQ(Count(MSG_POS, HIM), 0, "she passes it on");
+    CHECK(Count(MSG_POS, HER) <= 2 && Count(MSG_POS, HER) >= 1, "to her not often");
+    /* she is silent: then he is told by me */
+    nSent = 0;
+    for (i = 0; i < SUSPECT_TICKS - 1; i++) {
+        Hear(HIM, 0xFF, 0, 0);
+        Session_Tick(++now, 1);
+    }
+    CHECK_EQ(Count(MSG_POS, HIM), 0, "she may only be slow");
+    Hear(HIM, 0xFF, 0, 0);
+    Session_Tick(++now, 1);
+    CHECK_EQ(Count(MSG_POS, HIM), 1, "two seconds");
+
+    /* and the referee does pass it on, between two of which one is slow */
+    Begin(1);
+    HearLobby(HER, 1, PHASE_PLAY, 0);
+    HearLobby(HIM, 1, PHASE_PLAY, 1);
+    nSent = 0;
+    for (i = 0; i < 40; i++) Tick(1);
+    for (i = 0; i < nSent; i++) {
+        if (sent[i].type != MSG_POS) continue;
+        CHECK_EQ(sent[i].len, sent[i].to == HER ? 2 + 3 * 6 : 2 + 2 * 6,
+                 "her: him, me and the bot; him: me and the bot");
+    }
+    CHECK(Count(MSG_POS, HER) > 0 && Count(MSG_POS, HIM) > 0, "both hear");
+}
+
+/* A START names me: I leave for the menu, and then say that I am gone. */
+static void TestLeaving(void)
+{
+    unsigned char m[START_BYTES];
+
+    Begin(0);
+    nSent = 0;
+    Session_LeaveMatch();
+    CHECK(Count(MSG_LEAVE, 0) == 1 && gC->phase == PHASE_LOBBY && !gC->ready, "out");
+    PutStartOf(m, ROUND + 1, 0);
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "she had not heard it yet");
+    CHECK(Count(MSG_LEAVE, 0) == 2 &&
+          NetWire_GetU16(Last(MSG_LEAVE)->data) == ROUND + 1, "once more");
+    gC->ready = 1;
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_WAIT, "but if I want to again");
+    Session_Quit();
+    CHECK_EQ(gC->phase, PHASE_OFF, "to the menu");
+    PutStartOf(m, ROUND + 9, 0);
+    nSent = 0;
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_OFF, "stays there");
+    CHECK_EQ(Count(MSG_LEAVE, 0), 1, "and says so");
+}
+
+int main(void)
+{
+    TestLobbySent();
+    TestPeers();
+    TestStartSent();
+    TestStartAlone();
+    TestStartWaits();
+    TestCount();
+    TestOrder();
+    TestLateJoiner();
+    TestTakeOver();
+    TestSuspect();
+    TestStalled();
+    TestMatchOver();
+    TestNextRound();
+    TestPositions();
+    TestLeaving();
+    return TEST_RESULT();
+}
