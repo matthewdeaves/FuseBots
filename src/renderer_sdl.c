@@ -1801,11 +1801,11 @@ static void FreePieces(void)
 int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                     short ink)
 {
-    Piece *p;
+    const Piece *p = gSDL != NULL ? UiSheet(sheet) : NULL;
     SDL_Rect from, to;
 
     (void)ink;          /* the colours are in the art */
-    if (gSDL == NULL || (p = UiSheet(sheet)) == NULL) return 0;
+    if (p == NULL) return 0;
     from.x = part->left;
     from.y = part->top;
     from.w = part->right - part->left;
@@ -1849,11 +1849,10 @@ void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
 
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
 {
-    Piece *p;
+    const Piece *p = gSDL != NULL ? UiSheet(sheet) : NULL;
     int x, y;
 
-    if (gSDL == NULL || (p = UiSheet(sheet)) == NULL
-        || sx + w > p->src->w || sy + h > p->src->h) return 0;
+    if (p == NULL || sx + w > p->src->w || sy + h > p->src->h) return 0;
     for (x = w - 1; x >= 0; x--) {
         for (y = 0; y < h; y++) {
             const Uint32 *row = (const Uint32 *)

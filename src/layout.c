@@ -56,8 +56,8 @@ void Layout_At(short size, short id, short dx, short dy, LayPlace *out)
     out->y = (short)(at[1] + dy);
     out->w = at[2];
     out->h = at[3];
-    out->align = e->align;
-    out->size = e->size;
+    out->align = (short)e->align;
+    out->size = (short)e->size;
 }
 
 void Layout_Get(short size, short id, LayPlace *out)

@@ -11,6 +11,7 @@
 #include "core.h"
 #include <peertalk.h>
 #include <clog.h>
+#include <stdio.h>
 #include <string.h>
 
 static PT_Context *gPTCtx = NULL;
@@ -84,6 +85,18 @@ static void log_to_debug(const char *msg, int len, void *user_data)
 {
     PT_DebugSend((PT_Context *)user_data, msg, (size_t)len);
 }
+
+/* Before every line, to sort the machines' logs into one: the round, the
+ * referee's ticks into it (99999 between rounds) and this machine's name. */
+static char gStamp[32], gStampName[16];
+
+static void Stamp(void)
+{
+    long t = gC->phase == PHASE_PLAY ? gC->now - gC->playStart
+           : gC->phase == PHASE_WAIT ? 0 : 99999L;
+
+    sprintf(gStamp, "%05u.%05ld %-8.8s ", (unsigned)gC->round, t, gStampName);
+}
 #endif
 
 static int SpeedClass(void)
@@ -116,6 +129,8 @@ void Net_Init(const char *playerName)
 
 #ifdef NETLOG
     PT_StartDebugBroadcast(gPTCtx, 0);
+    strncpy(gStampName, playerName, sizeof(gStampName) - 1);
+    clog_set_stamp(gStamp);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif
 
@@ -158,5 +173,8 @@ void Net_Poll(void)
 {
     if (!gPTCtx) return;
     PT_Poll(gPTCtx);
+#ifdef NETLOG
+    Stamp();
+#endif
     if (Session_NetRetryDue(App_Ticks())) StartDiscovery();
 }

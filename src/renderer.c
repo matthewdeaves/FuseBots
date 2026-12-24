@@ -2630,10 +2630,10 @@ static int PieceDot(const Piece *p, short x, short y)
 
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
 {
-    const Piece *p;
+    const Piece *p = gReady ? UiSheet(sheet) : NULL;
     short x, y;
 
-    if (!gReady || (p = UiSheet(sheet)) == NULL) return 0;
+    if (p == NULL) return 0;
     for (x = (short)(w - 1); x >= 0; x--)
         for (y = 0; y < h; y++)
             if (PieceDot(p, (short)(sx + x), (short)(sy + y)))
