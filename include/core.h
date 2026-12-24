@@ -289,7 +289,14 @@ typedef struct {
     Planner       plan;
 } Core;
 
+/* The tests have one for each machine. In the game it is a fixed address: a
+ * pointer variable was read again after nearly every write. */
+#ifdef BT_HOST_TEST
 extern Core *gC;
+#else
+extern Core gCore;
+#define gC (&gCore)
+#endif
 
 /* Supplied by the platform (net.c) or the test harness. ip 0 = everyone. */
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len);

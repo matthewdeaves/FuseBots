@@ -45,8 +45,12 @@
 #define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
 
+#ifdef BT_HOST_TEST
 static Core sCore;
 Core *gC = &sCore;
+#else
+Core gCore;
+#endif
 
 /* match state that needs no screen access */
 #define SYNC_BOMB_AGE 120
