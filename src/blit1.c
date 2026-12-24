@@ -285,18 +285,27 @@ static void PairsStraight(const unsigned int *pair, unsigned short *d,
                           long step, short n)
 {
     unsigned int m;
+    short odds = (short)(n & 3);
 
-    n--;
-    __asm__ volatile(
-        "1: move.l (%[pair])+,%[m]\n\t"
-        "and.l (%[d]),%[m]\n\t"
-        "or.l (%[pair])+,%[m]\n\t"
-        "move.l %[m],(%[d])\n\t"
+/* four rows to a turn, as in CopyThree */
+#define ROW \
+        "move.l (%[pair])+,%[m]\n\t" \
+        "and.l (%[d]),%[m]\n\t" \
+        "or.l (%[pair])+,%[m]\n\t" \
+        "move.l %[m],(%[d])\n\t" \
         "adda.l %[step],%[d]\n\t"
-        "dbra %[n],1b"
-        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (n), [m] "=&d" (m)
-        : [step] "r" (step)
-        : "cc", "memory");
+#define LOOP(count, body) \
+    __asm__ volatile( \
+        "1: " body "subq.w #1,%[n]\n\t" "bne.s 1b" \
+        : [pair] "+a" (pair), [d] "+a" (d), [n] "+d" (count), [m] "=&d" (m) \
+        : [step] "r" (step) \
+        : "cc", "memory")
+
+    n = (short)(n >> 2);
+    if (odds) LOOP(odds, ROW);
+    if (n) LOOP(n, ROW ROW ROW ROW);
+#undef ROW
+#undef LOOP
 }
 
 static void PairsRight(const unsigned int *pair, unsigned short *d, long step,
@@ -395,36 +404,38 @@ static void PairsLeft(const unsigned int *pair, unsigned short *d, long step,
 }
 #endif
 
+/* Drawn for every sprite on the field: 16-bit sums, which all fit. */
 int Blit1_DrawPacked(const Blit1Surf *dst, short x, short y,
                      const Blit1Packed *cell, long half, short w, short skip)
 {
     const unsigned int *pair = cell->pair;
-    short first = cell->first, rows = cell->rows, word, shift, cut;
+    short rows = cell->rows, word, shift, cut;
     unsigned short *d;
     long step;
 
-    if (x < 0 || x + w > dst->width) return 0;
+    if (x < 0 || (short)(x + w) > dst->width) return 0;
     word = (short)(x >> 4);
     shift = (short)(x & 15);
-    if (word + (shift > 8 ? 3 : 2) > dst->rowWords) return 0;
+    if (word > (short)(dst->rowWords - (shift > 8 ? 3 : 2))) return 0;
 
     /* rows left out at the top: asked for, or above the surface */
-    cut = (short)(skip - first);
-    if (cut < -y - first) cut = (short)(-y - first);
+    y = (short)(y + cell->first);
+    cut = (short)(skip - cell->first);
+    if (cut < (short)-y) cut = (short)-y;
     if (cut > 0) {
         pair += cut * 2;
-        first = (short)(first + cut);
+        y = (short)(y + cut);
         rows = (short)(rows - cut);
     }
-    y = (short)(y + first);
-    if (y + rows > dst->height) rows = (short)(dst->height - y);
+    cut = (short)(dst->height - y);
+    if (rows > cut) rows = cut;
     if (rows <= 0) return 1;
 
     d = dst->base + (long)y * dst->rowWords + word;
     step = (long)dst->rowWords * 2;
-    if (shift == 0) PairsStraight(pair, d, step, rows);
+    if (shift == 8) PairsStraight(pair + half, d, step, rows);
+    else if (shift == 0) PairsStraight(pair, d, step, rows);
     else if (shift < 8) PairsRight(pair, d, step, rows, shift);
-    else if (shift == 8) PairsStraight(pair + half, d, step, rows);
     else PairsLeft(pair, d, step, rows, (short)(16 - shift));
     return 1;
 }
