@@ -9,16 +9,14 @@ from PIL import Image
 from common import A, blank_sheet, put
 
 # half width of an arm (tiles), per animation frame: burst, burn loop, die
-WIDTH = [0.20, 0.36, 0.44, 0.39, 0.43, 0.38, 0.36, 0.34]
+WIDTH = [0.20, 0.36, 0.44, 0.39, 0.43, 0.38, 0.36]
 # depth thresholds (0 = outer edge, 1 = middle) and their colours
 BANDS = [(0.00, (196, 30, 10)), (0.14, (242, 84, 8)), (0.34, (255, 152, 12)),
          (0.54, (255, 214, 40)), (0.76, (255, 250, 190))]
-# the two dying frames: the same outline, so the deadly tile stays covered,
-# turning to smoke with a fading core
-SMOKE = [[(0.00, (84, 60, 66)), (0.14, (128, 96, 96)), (0.40, (172, 140, 134)),
-          (0.62, (240, 120, 30)), (0.84, (255, 200, 80))],
-         [(0.00, (90, 86, 104)), (0.14, (126, 122, 140)), (0.40, (160, 156, 174)),
-          (0.70, (192, 188, 204))]]
+# the dying frame: the same outline, so the deadly tile stays covered, turning
+# to smoke with a fading core
+SMOKE = [(0.00, (84, 60, 66)), (0.14, (128, 96, 96)), (0.40, (172, 140, 134)),
+         (0.62, (240, 120, 30)), (0.84, (255, 200, 80))]
 
 
 def ripple(u, frame):
@@ -36,7 +34,7 @@ def arm(x, y, frame):
 def end_right(x, y, frame):
     """An arm coming in from the left and ending in a rounded, licking tip."""
     body = arm(x, y, frame)
-    tip = [0.66, 0.82, 0.93, 0.89, 0.92, 0.86, 0.84, 0.80][frame]
+    tip = [0.66, 0.82, 0.93, 0.89, 0.92, 0.86, 0.84][frame]
     start = 0.45
     k = np.clip((x - start) / (tip - start), 0, None)
     lick = 0.09 * np.sin((y - 0.5) * 28 + frame * 2.0) * k
@@ -82,7 +80,7 @@ def colour_cell(piece, frame, t, ss=4, soft=False):
     d = depth(piece, x, y, frame)
     rgba = np.zeros((t * ss, t * ss, 4), np.float32)
     die = frame - A["ART_FLAME_DIE"]
-    for level, col in (SMOKE[die] if die >= 0 else BANDS):
+    for level, col in (SMOKE if die >= 0 else BANDS):
         rgba[d > level] = col + (255,)
     if soft:
         # a faint glow outside the outer band, for the tier with real alpha

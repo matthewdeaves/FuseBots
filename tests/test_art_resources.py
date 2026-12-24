@@ -25,7 +25,8 @@ PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 40
          ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416),
          ('shield', 309, 409, 417)]
 SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
-          'round_start', 'round_win', 'draw', 'hurry', 'count', 'shield']
+          'round_start', 'round_win', 'draw', 'hurry', 'count', 'shield',
+          'kick', 'place2', 'place3', 'explode2']
 
 
 def read_r(filename):
@@ -103,10 +104,14 @@ def check_sounds():
         res = read_r(filename)
         total = 0
         for i, name in enumerate(SOUNDS):
+            if sub == '11k' and name == 'explode2':   # not for a one voice Mac
+                assert ('snd ', base + i) not in res
+                continue
             samples, rate, _, end = decode_snd(res[('snd ', base + i)])
             assert (samples, rate) == wav(sub, name) and end == 0, name
             total += len(res[('snd ', base + i)])
-        assert total < (200 if sub == '22k' else 56) * 1024, '%s: %d bytes' % (filename, total)
+        # the SE's kick and takes of place are paid for by art it never draws
+        assert total < (200 if sub == '22k' else 58) * 1024, '%s: %d bytes' % (filename, total)
         if sub == '22k':
             samples, rate, start, end = decode_snd(res[('snd ', 1020)])
             assert (samples, rate) == wav('11k', 'mus_title') and start == 0 and end == len(samples)
@@ -142,10 +147,12 @@ def shapes(t):
     return {'tiles': (a['ART_TILE_COLS'] * t, a['ART_THEMES'] * t),
             'players': (a['ART_POSE_COLS'] * t, a['ART_COLOURS'] * a['ART_POSE_ROWS'] * t * 3 // 2),
             'bombs': (a['ART_BOMB_FRAMES'] * t, t),
-            'flame': (a['ART_FLAME_PIECES'] * t, a['ART_FLAME_FRAMES'] * t),
+            'flame': (a['ART_FLAME_PIECES'] * t,
+                      a['ART_SE_FLAME_ROWS' if t == 24 else 'ART_FLAME_FRAMES'] * t),
             'powerups': (a['ART_POWER_TYPES'] * t, a['ART_POWER_FRAMES'] * t),
             'icons': (a['ART_ICONS'] * t, t),
-            'fx': (a['ART_FX_FRAMES'] * t, a['ART_FX_KINDS'] * t),
+            'fx': (a['ART_FX_FRAMES'] * t,
+                   a['ART_SE_FX_ROWS' if t == 24 else 'ART_FX_ROWS'] * t),
             'shield': (a['ART_SHIELD_FRAMES'] * t, t * 3 // 2),
             'bigbots': (a['ART_BIG_COLS'] * big(t), a['ART_COLOURS'] * big(t) * 3 // 2)}
 
@@ -194,6 +201,90 @@ def check_fit():
                         if box and (box[0] == 0 or box[2] == cw or box[1] == 0):
                             bad.append((sub, name, x // cw, y // ch, box))
     assert not bad, '%d cells cut off: %s' % (len(bad), bad[:12])
+
+
+def check_se_pom():
+    """The Mac SE Zig wears its pom in every pose it stands, walks or dances
+    in: a solid ball on the tip of the cone, the first ink of the cell."""
+    a = artdefs()
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'players.png')) as im:
+        px = im.convert('RGBA').load()
+    poses = list(range(a['ART_POSE_DEATH'])) + list(range(a['ART_POSE_WIN'], a['ART_POSES']))
+    poses.remove(a['ART_POSE_SPAWN'])                # a spark, no robot yet
+    bad = []
+    for p in poses:
+        x0 = p % a['ART_POSE_COLS'] * 24
+        y0 = (3 * a['ART_POSE_ROWS'] + p // a['ART_POSE_COLS']) * 36
+        runs = []                                    # longest black run of each row
+        for y in range(y0, y0 + 36):
+            run = best = 0
+            for x in range(x0, x0 + 24):
+                run = run + 1 if px[x, y][3] > 127 and px[x, y][0] < 128 else 0
+                best = max(best, run)
+            runs.append(best)
+        top = next(y for y, w in enumerate(runs) if w)
+        if runs[top] < 3 or min(runs[top + 1:top + 4]) < 5:
+            bad.append(p)
+    assert not bad, 'no pom in poses %s' % bad
+
+
+def solid_pixels(sub, name, ext, alpha):
+    """Where a sheet draws: black ink for the SE (its white halo may be cut),
+    every index but the transparent one for colour."""
+    with Image.open(os.path.join(RES, 'gfx', sub, name + '.' + ext)) as im:
+        if sub == 'colour':
+            return im.point(lambda v: 255 if v != 1 else 0, 'L')
+        rgba = im.convert('RGBA')
+    out = rgba.getchannel('A').point(lambda v: 255 if v >= alpha else 0)
+    if sub == 'se':
+        out = ImageChops.multiply(out, rgba.convert('L').point(lambda v: 255 if v < 128 else 0))
+    return out
+
+
+def check_edges():
+    """Bombs, the shield and a breaking block are whole inside their cells:
+    nothing drawn lies on an edge, where it was cut off flat."""
+    a = artdefs()
+    last = a['ART_TILE_CRUMBLE'] + a['ART_CRUMBLE_FRAMES']
+    bad = []
+    for sub, t, ext in (('sdl', 64, 'bmp'), ('colour', 32, 'png'), ('se', 24, 'png')):
+        # (sheet, cell height, columns, the edges that count: left top right bottom)
+        sheets = [('bombs', t, range(a['ART_BOMB_FRAMES']), (1, 1, 1, sub != 'se')),
+                  ('tiles', t, range(a['ART_TILE_CRUMBLE'] + (3 if sub == 'se' else 1), last), (1, 1, 1, 1))]
+        if sub != 'se':                      # the SE's shield is the cell's corners
+            sheets.append(('shield', t * 3 // 2, range(a['ART_SHIELD_FRAMES']), (1, 1, 1, 1)))
+        for name, ch, cols, edges in sheets:
+            solid = solid_pixels(sub, name, ext, 40 if name == 'shield' else 128)
+            for y in range(solid.height // ch):
+                for x in cols:
+                    box = solid.crop((x * t, y * ch, x * t + t, y * ch + ch)).getbbox()
+                    if box and any(on and v == limit for on, v, limit in zip(edges, box, (0, 0, t, ch))):
+                        bad.append((sub, name, x, y, box))
+    assert not bad, '%d cells cut at an edge: %s' % (len(bad), bad[:12])
+
+
+def check_outlines():
+    """Bolt and Zig are two shapes, not two colours of one: the tops of their
+    outlines differ in every standing and walking pose (colour and SDL; they
+    once differed by a quarter)."""
+    a = artdefs()
+    bad = []
+    for sub, t, ext in (('sdl', 64, 'bmp'), ('colour', 32, 'png')):
+        solid = solid_pixels(sub, 'players', ext, 128)
+        ch = t * 3 // 2
+        for pose in range(a['ART_POSE_IDLE']):
+            col, row = pose % a['ART_POSE_COLS'], pose // a['ART_POSE_COLS']
+            cells = [solid.crop((col * t, y * ch, col * t + t, (y + 1) * ch))
+                     for y in (c * a['ART_POSE_ROWS'] + row for c in (2, 3))]
+            boxes = [c.getbbox() for c in cells]
+            top = min(b[1] for b in boxes)
+            cut = top + (max(b[3] for b in boxes) - top) * 2 // 5
+            bolt, zig = (c.crop((0, top, t, cut)) for c in cells)
+            apart = sum(ImageChops.difference(bolt, zig).histogram()[1:])
+            either = sum(ImageChops.lighter(bolt, zig).histogram()[1:])
+            if apart < 0.40 * either:
+                bad.append((sub, pose, round(apart / either, 2)))
+    assert not bad, 'Bolt and Zig alike: %s' % bad[:12]
 
 
 def check_se_shield():
@@ -288,6 +379,9 @@ def main():
                          ('SDL sheets and waves have the agreed shapes', check_sdl),
                          ('no bomber is cut off by its cell', check_fit),
                          ('the SE shield leaves the bomber clear', check_se_shield),
+                         ('the SE Zig wears its pom', check_se_pom),
+                         ('no bomb, shield or debris is cut by its cell', check_edges),
+                         ('Bolt and Zig are apart by outline', check_outlines),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

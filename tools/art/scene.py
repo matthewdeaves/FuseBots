@@ -372,12 +372,18 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         face(head, c, mood, -0.29, 0.27, 0.15, 0)
         cyl(0.34, 0.09, (0, 0, 0.50), trim, head, bevel=0.03)
         sphere(0.20, (0, 0, 0.52), shell, (1, 1, 0.55), head)
+        cz = 0.30 + lz * 0.8
+        out = (0.43 if BOLD[0] else 0.45) + max(0.0, -lz) * 0.5
         for s in (-1, 1):
-            cx, cz = s * ((0.34 if BOLD[0] else 0.385) + max(0.0, -lz) * 0.5), 0.30 + lz * 0.8
-            cyl(0.185, 0.14, (cx, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
-            cyl(0.10, 0.05, (cx + s * 0.075, lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
-        cyl(0.055, 0.06, (ls * 0.3, lb * 0.3, 0.64 + lz * 0.5), accent, head)
-        fuse([(0.0, 0.0, 0.64), (0.05 + ls, lb * 0.5, 0.90 + lz), (0.19 + ls * 1.6, lb, 1.09 + lz * 1.5)], head)
+            cyl(0.21, 0.15, (s * out, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
+            cyl(0.11, 0.05, (s * (out + 0.08), lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
+        top = 0.84 + lz * 0.5
+        band = [(out * math.cos(i * math.pi / 10), lb * 0.4, cz + (top - cz) * math.sin(i * math.pi / 10) ** 0.8)
+                for i in range(11)]
+        for i in range(10):
+            rod(band[i], band[i + 1], 0.055, trim, head)
+            sphere(0.055, band[i + 1], trim, parent=head, seg=10)
+        fuse([(0.0, lb * 0.4, top), (0.07 + ls, lb * 0.5, 0.97 + lz), (0.19 + ls * 1.6, lb, 1.05 + lz * 1.5)], head)
     else:
         sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
         face(head, c, mood, -0.29, 0.27, 0.148, 0)
@@ -385,13 +391,13 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         hat.rotation_euler = (math.radians(-8) - lb * 2.0, ls * 2.2, 0)
         hat.scale = (1.0 - lz * 0.8, 1.0 - lz * 0.8, 1.0 + lz * 1.4)
         if BOLD[0]:     # a squatter cone: the tall one cost the whole robot its size
-            hat.scale = (hat.scale[0] * 1.08, hat.scale[1] * 1.08, hat.scale[2] * 0.70)
-        cyl(0.31, 0.05, (0, 0, 0.0), accent, hat)
+            hat.scale = (hat.scale[0] * 1.08, hat.scale[1] * 1.08, hat.scale[2] * 1.02)
+        cyl(0.40, 0.06, (0, 0, 0.0), accent, hat, bevel=0.02)
         prof = [(0.245, 0.0), (0.175, 0.17), (0.105, 0.34), (0.035, 0.50)]
         cols = [shell, accent, shell]
         for i in range(3):
             lathe(prof[i:i + 2], (0, 0, 0.02), cols[i], 28, hat)
-        sphere(0.082, (0, 0, 0.55), accent, parent=hat)
+        sphere(0.11, (0, 0, 0.56), accent, parent=hat)
         fuse([(0.04, 0, 0.57), (0.19 + ls, lb * 0.5, 0.70 + lz), (0.29 + ls * 1.6, lb, 0.76 + lz * 1.2)], hat, 0.14)
     return head
 
@@ -690,9 +696,9 @@ def floor(theme, variant):
             for sy in (-1, 1):
                 sphere(0.032, (sx * 0.40, sy * 0.40, 0.0), mat("8992a6", 0.35, 0.6), (1, 1, 0.6), seg=12)
         if variant == 1:
-            for i in range(-2, 3):
-                for j in range(-2, 3):
-                    box((0.11, 0.028, 0.012), (i * 0.13, j * 0.13, 0.004), mat("7b8498", 0.45, 0.4),
+            for i in range(-1, 2):
+                for j in range(-1, 2):
+                    box((0.17, 0.06, 0.012), (i * 0.23, j * 0.23, 0.004), mat("757e93", 0.45, 0.4),
                         rot=(0, 0, math.pi / 4 if (i + j) % 2 else -math.pi / 4))
     else:
         base = "a9cfe8" if variant == 0 else "9fc6e2"
@@ -798,15 +804,15 @@ def block_parts(theme):
         obs.append(box((W, 0.04, 0.07), (0, MID_Y - D / 2, 0.05), frame, 0.01))
         for x in (-W / 2 + 0.05, W / 2 - 0.05):
             obs.append(box((0.1, 0.04, H), (x, MID_Y - D / 2, H / 2), frame, 0.01))
-    elif theme == 1:     # orange drum
-        orange = mat("e2701c", 0.42, 0.2)
-        rim = mat("8d3f10", 0.4, 0.4)
-        obs.append(cyl(0.355, 0.42, (0, MID_Y, 0.21), orange, bevel=0.03))
+    elif theme == 1:     # green drum: orange is the flame's and the hot bomb's
+        paint = mat("2f9d78", 0.42, 0.2)
+        rim = mat("17604a", 0.4, 0.4)
+        obs.append(cyl(0.355, 0.42, (0, MID_Y, 0.21), paint, bevel=0.03))
         for z in (0.09, 0.30, 0.43):
             obs.append(cyl(0.375, 0.05, (0, MID_Y, z), rim, bevel=0.015))
-        obs.append(cyl(0.30, 0.03, (0, MID_Y, 0.445), orange, bevel=0.01))
+        obs.append(cyl(0.30, 0.03, (0, MID_Y, 0.445), paint, bevel=0.01))
         obs.append(cyl(0.085, 0.04, (-0.11, MID_Y + 0.09, 0.47), mat("30343e", 0.4, 0.6)))
-        obs.append(box((0.30, 0.07, 0.03), (0.04, MID_Y - 0.08, 0.465), mat("ffe05a", 0.5), 0.008, rot=(0, 0, 0.6)))
+        obs.append(box((0.30, 0.07, 0.03), (0.04, MID_Y - 0.08, 0.465), mat("dfe8ee", 0.5), 0.008, rot=(0, 0, 0.6)))
     else:                # snowy crystal cube of ice
         ice = mat("58d0e6", 0.12, noise=0.12, noise_scale=4)
         obs.append(box((0.82, 0.64, 0.38), (0, MID_Y, 0.20), ice, 0.11))
@@ -819,7 +825,7 @@ def block_parts(theme):
     return obs
 
 
-CHUNK = [["c28a45", "8a5626", "d9a35c"], ["e2701c", "8d3f10", "ffa040"], ["58d0e6", "a4ecf6", "f4fdff"]]
+CHUNK = [["c28a45", "8a5626", "d9a35c"], ["2f9d78", "17604a", "58be8c"], ["58d0e6", "a4ecf6", "f4fdff"]]
 
 
 def crumble(theme, frame):
@@ -861,11 +867,27 @@ def tile_job(theme, col):
     return build
 
 
+def keep_in(obs, margin=0.075):
+    """Move each piece in until all of it is in the picture: nothing is cut at
+    a cell's edge. The camera is one unit wide and looks straight along y."""
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    for ob in obs:
+        at = [world_to_camera_view(scene, scene.camera, ob.matrix_world @ Vector(c)) for c in ob.bound_box]
+        move = []
+        for axis in (0, 1):
+            low, high = min(v[axis] for v in at), max(v[axis] for v in at)
+            move.append(max(0.0, margin - low) - max(0.0, high - (1.0 - margin)))
+        ob.location.x += move[0]
+        ob.location.y += move[1]
+
+
 def crumble_job(theme, frame):
     def build():
         stage(1.0, math.cos(TILE_TILT), (0, 0, 0), TILE_TILT, PPT,
               int(round(PPT * math.cos(TILE_TILT))), ambient=0.62)
         crumble(theme, frame)
+        keep_in([o for o in bpy.context.scene.objects if o.type == "MESH"])
     return build
 
 
@@ -891,7 +913,7 @@ def make_bomb(frame, loc=(0, 0, 0), scale=1.0, spark=True):
         a = k * math.pi / 4 + 0.39
         sphere(0.024, (0.343 * math.cos(a), 0.343 * math.sin(a), 0.30), mat("e8ecf8", 0.3, 0.8), parent=g, seg=10)
     cyl(0.115, 0.11, (0.04, 0, 0.68), mat("d8a030", 0.3, 0.9), g)
-    pts = [(0.04, 0, 0.72), (0.07, -0.01, 0.82), (0.15, -0.02, 0.86), (0.22, -0.03, 0.83)]
+    pts = [(0.04, 0, 0.72), (0.06, -0.01, 0.82), (0.12, -0.02, 0.85), (0.17, -0.03, 0.82)]
     for a, b in zip(pts, pts[1:]):
         rod(a, b, 0.028, mat("d9c7a0", 0.8), g)
     tip = Vector(pts[-1])
@@ -900,7 +922,7 @@ def make_bomb(frame, loc=(0, 0, 0), scale=1.0, spark=True):
     rnd = random.Random(frame)
     hot = mat("fff2a0", 0.5, emit=4.0)
     mid = mat("ff8a10", 0.5, emit=2.5)
-    r = [0.10, 0.14, 0.17, 0.12, 0.16, 0.13, 0.20, 0.23][frame]
+    r = [0.09, 0.12, 0.14, 0.11, 0.13, 0.11, 0.15, 0.16][frame]
     sphere(r * 0.45, tip, hot, parent=g, seg=12)
     for k in range(7):
         a = k * 2 * math.pi / 7 + frame * 0.45
@@ -1106,7 +1128,7 @@ def shield_job(frame):
         k = frame - 6
         rnd = random.Random(91)
         if k == 0:
-            sphere(1.0, (0, 0, cz), bubble_mat(1.3), (rx * 1.02, 0.3, rz * 1.02), seg=64)
+            sphere(1.0, (0, 0, cz), bubble_mat(1.3), (rx * 0.99, 0.3, rz * 1.02), seg=64)
             hit = Vector((-0.17, -0.34, cz + 0.23))
             for a in (0.3, 1.5, 2.6, 3.7, 4.6, 5.5):
                 p = hit
@@ -1123,9 +1145,11 @@ def shield_job(frame):
         span = [0.0, 0.62, 0.45, 0.27, 0.12][k]
         for i in range(9):
             a = i * 2 * math.pi / 9 + 0.25 + rnd.uniform(-0.15, 0.15)
-            gg = min(grow, 1.0 / max(abs(math.cos(a)) * rx / 0.47, 0.001))
+            gg = min(grow, 1.0 / max(abs(math.cos(a)) * rx / 0.42, 0.001))
             zz = -0.05 * (k - 1) * (k - 1) * 0.35
             c = on(a, gg * rnd.uniform(0.93, 1.02)) + Vector((0, 0, zz))
+            reach = 0.455 - span * 0.28             # reduce.py crops past these
+            c.x, c.z = max(-reach, min(reach, c.x)), max(-0.60, min(0.50, c.z))
             if k < 4:           # a curved piece of the shell, tumbling
                 tang = Vector((-rx * math.sin(a), 0, rz * math.cos(a))).normalized()
                 out = Vector((math.cos(a), 0, math.sin(a)))
@@ -1154,24 +1178,16 @@ def portrait_job(c):
 
 
 def icon_job(i):
-    def build():
-        if i == 6:      # ready: tick
-            obj_stage(1.0, 0.40)
-            g = empty((0, 0, 0.40))
-            g.rotation_euler = (ACTOR_TILT, 0, 0)
-            cyl(0.43, 0.12, (0, 0, -0.08), mat("20a048", 0.4), g, bevel=0.05)
-            w = mat("ffffff", 0.4, emit=0.8)
-            rod((-0.23, 0.01, 0.04), (-0.06, -0.17, 0.04), 0.07, w, g)
-            rod((-0.06, -0.17, 0.04), (0.25, 0.17, 0.04), 0.07, w, g)
-            for p in ((-0.23, 0.01), (-0.06, -0.17), (0.25, 0.17)):
-                sphere(0.07, (p[0], p[1], 0.04), w, parent=g)
-        else:             # net: three linked machines
-            obj_stage(1.0, 0.40)
-            pts = [(-0.30, 0, 0.18), (0.30, 0, 0.18), (0, 0, 0.66)]
-            for a, b in ((0, 1), (1, 2), (2, 0)):
-                rod(pts[a], pts[b], 0.045, mat("e8ecf8", 0.4))
-            for p, c in zip(pts, ("ffc61a", "2f8fe8", "30c060")):
-                sphere(0.16, p, mat(c, 0.3))
+    def build():            # ready: a tick
+        obj_stage(1.0, 0.40)
+        g = empty((0, 0, 0.40))
+        g.rotation_euler = (ACTOR_TILT, 0, 0)
+        cyl(0.43, 0.12, (0, 0, -0.08), mat("20a048", 0.4), g, bevel=0.05)
+        w = mat("ffffff", 0.4, emit=0.8)
+        rod((-0.23, 0.01, 0.04), (-0.06, -0.17, 0.04), 0.07, w, g)
+        rod((-0.06, -0.17, 0.04), (0.25, 0.17, 0.04), 0.07, w, g)
+        for p in ((-0.23, 0.01), (-0.06, -0.17), (0.25, 0.17)):
+            sphere(0.07, (p[0], p[1], 0.04), w, parent=g)
     return build
 
 
@@ -1329,13 +1345,18 @@ def backdrop():
                       ([(5.3, -1.6), (4.7, -2.15), (3.9, -1.95), (3.6, -2.6)], 0.36),
                       ([(-1.9, 3.4), (-1.6, 2.95), (-0.9, 3.05), (-0.4, 3.4)], 0.0),
                       ([(0.6, -3.4), (1.1, -2.95), (1.8, -3.05), (2.3, -3.4)], 0.0)):
+        if size:
+            pts = pts[1:]                 # a shorter cord: its free end is in sight
         rope([(x, y, 0.06) for x, y in pts], 0.035, cord)
         x, y = pts[-1]
         if not size:
             continue
         sphere(size, (x, y, size * 0.5), shell)
-        cyl(size * 0.32, size * 0.3, (x, y, size * 1.45), mat("66708f", 0.4, 0.6))
-        sx, sy = pts[1]
+        u = Vector((pts[-2][0] - x, pts[-2][1] - y, 0)).normalized()
+        foot = Vector((x, y, size * 1.2))
+        rod(foot + u * size * 0.6, foot + u * size * 1.3, size * 0.34, mat("66708f", 0.4, 0.6))
+        rod(foot + u * size * 1.25, (pts[-2][0], pts[-2][1], 0.06), 0.035, cord)
+        sx, sy = pts[0]
         sphere(0.045, (sx, sy, 0.12), glow, seg=10)
         for i in range(8):
             a = i * math.pi / 4 + 0.3
@@ -1367,8 +1388,7 @@ def main():
         job("shield_%d" % f, shield_job(f))
     for c in range(4):
         job("icon_%d" % c, portrait_job(c))
-    for i in (6, 7):            # the trophy and the computer player are drawn in 2D
-        job("icon_%d" % i, icon_job(i))
+    job("icon_6", icon_job(6))       # the trophy and the computer player are drawn in 2D
     job("appicon", appicon)
     job("title", title)
     job("backdrop", backdrop)

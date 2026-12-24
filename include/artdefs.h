@@ -66,7 +66,7 @@
 #define ART_BOMB_FRAMES     8
 
 /* flame: columns are pieces, rows are frames, cells T x T, masked.
- * 0..1 burst out, 2..5 burn (loop), 6 dying; 7 is smoke
+ * 0..1 burst out, 2..5 burn (loop), 6 dying; the Mac SE keeps 1..2 only
  * and is not shown, since a flame kills to its last tick. The flame fills the
  * deadly tile for as long as it kills. */
 /* The pieces, in the order of the rules' flame shapes (core.h): a shape is
@@ -82,7 +82,11 @@
 #define ART_FLAME_BURN      2
 #define ART_FLAME_BURN_FRAMES 4
 #define ART_FLAME_DIE       6
-#define ART_FLAME_FRAMES    8
+#define ART_FLAME_FRAMES    7
+/* the Mac SE draws the burst and the fire only (anim.c), and its sheet holds
+   just those two rows, from this frame on */
+#define ART_SE_FLAME_FIRST  1
+#define ART_SE_FLAME_ROWS   2
 
 /* powerups: columns are types, rows are frames (bob and glint, a loop),
  * cells T x T, masked */
@@ -103,7 +107,7 @@
 #define ART_SHIELD_BREAK_FRAMES  5
 #define ART_SHIELD_FRAMES       11
 
-/* fx: columns are frames, rows are effects, cells T x T, masked. Played once,
+/* fx: columns are frames, cells T x T, masked. Played once,
  * for show only: an effect never looks like flame and never hides a bomb. */
 #define ART_FX_DUST         0   /* feet, and a bomb being put down */
 #define ART_FX_PICKUP       1   /* sparkle when a power-up is taken */
@@ -111,13 +115,19 @@
 #define ART_FX_CHIPS        3   /* pieces of a broken block */
 #define ART_FX_KINDS        4
 #define ART_FX_FRAMES       6
+/* The sheet's rows: dust, sparkle, then smoke and chips once per theme. The
+   Mac SE draws neither dust nor smoke: sparkle, then chips per theme. */
+#define ART_FX_ROW_SMOKE    2
+#define ART_FX_ROW_CHIPS    5
+#define ART_FX_ROWS         8
+#define ART_SE_FX_ROW_CHIPS 1
+#define ART_SE_FX_ROWS      4
 
 /* icons: one row, cells T x T, masked. 0..3 player portraits by colour */
 #define ART_ICON_TROPHY     4
 #define ART_ICON_BOT        5
 #define ART_ICON_READY      6
-#define ART_ICON_NET        7
-#define ART_ICONS           8
+#define ART_ICONS           7
 
 /* big bombers for the lobby and score screens: one row a colour, seen face
  * on at their own height (the podium), masked. Columns ART_BIG_IDLE + 0..2

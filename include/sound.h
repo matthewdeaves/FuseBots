@@ -17,7 +17,12 @@
 #define SND_HURRY       9
 #define SND_COUNTDOWN   10      /* each number of the 3-2-1 */
 #define SND_SHIELD      11      /* a shield breaking */
-#define SND_COUNT       12      /* how many there are */
+#define SND_KICK        12
+/* other takes of the same sound, played in turn (screens.c) */
+#define SND_PLACE_B     13
+#define SND_PLACE_C     14
+#define SND_EXPLODE_B   15      /* not loaded by a one voice Mac: its memory */
+#define SND_COUNT       16      /* how many there are */
 
 #define MUS_NONE        0
 #define MUS_TITLE       1

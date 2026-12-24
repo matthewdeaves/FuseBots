@@ -18,9 +18,10 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | `se_art.py` | Mac SE tiles, bombs, flame, power-ups, effects, icons |
 | `se_pics.py` | Mac SE title and backdrop, 512 x 312 |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
-| `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note |
+| `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note and the kick |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
 | `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
+| `../make-sdl-font.py` | `resources/font/ui.bmp` and `src/sdl_font.h` from `tools/art/sources/lato/` (Lato, SIL OFL 1.1; source and checksums in `resources/font/LICENSE.txt`) |
 
 ## Outputs
 
@@ -29,7 +30,7 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
 | Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309 and bigbots 310, magenta is transparent |
 | Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw) |
-| Classic sound | `resources/fusebots_snd.r` (1000-1011, title loop 1020), `resources/fusebots_snd_se.r` (1100-1111) |
+| Classic sound | `resources/fusebots_snd.r` (1000-1015, title loop 1020), `resources/fusebots_snd_se.r` (1100-1114: no second explosion on a one voice Mac); place has three takes and explode two, played in turn |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
 Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are

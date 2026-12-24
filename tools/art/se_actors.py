@@ -276,19 +276,23 @@ def visor(cv, c, cx, cy, p, head):
     """A large dark face with two big eyes."""
     inside = erode(head)
     if p.view == "back":                  # a vent, so the back reads as a back
+        if c == BOLT:                     # two thick vents
+            for k in (-1, 3):
+                cv.paint(rect(cx - 4, cy + k - 1, cx + 4, cy + k + 1, 0) & inside, True)
+            return
         for k in (-2, 1, 4):
             cv.paint(rect(cx - 4, cy + k - 1, cx + 4, cy + k, 0) & inside, c != RUSTY)
         return
     t = p.turn
     if p.view == "side":
         x0, x1 = cx - 2, cx + 9
-        eyes = [(cx, 4), (cx + 5, 3)]
+        eyes = [(cx - 1, 3), (cx + 4, 3)]
     else:
         x0, x1 = cx - 7 + t, cx + 7 + t
         eyes = [(cx - 5 + t, 4), (cx + 1 + t, 4)]
     y0, y1 = cy - 3, cy + 5
     glass = rect(x0, y0, x1, y1, 2)
-    if c in (RUSTY, BOLT):                # a white bezel against a busy fill
+    if c == RUSTY:                        # a white bezel against the black
         cv.paint(rect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 2) & inside, False)
     cv.paint(glass & inside, True)
     ey = cy - 2
@@ -322,8 +326,10 @@ def loose_front(cv, c, cx, cy, a, b, p):
     if c == BOLT:                         # and two solid cups
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
-            px = cx + s * (a - 1.3) if p.view != "side" else cx - 5
-            cup = rect(px - 2.5, cy - 4 + ly, px + 2.5, cy + 5 + ly, 1)
+            px = cx + s * (a - 0.4) if p.view != "side" else cx - 5
+            half = 1.7 if p.view != "side" else 2.5
+            px = min(max(px, 4.0), 20.0)      # whole inside the cell, swaying too
+            cup = rect(px - half, cy - 4 + ly, px + half, cy + 5 + ly, 1)
             cv.paint(dilate(cup), False)
             cv.paint(cup, True)
 
@@ -332,7 +338,7 @@ def head(cv, c, cx, cy, p):
     a, b = min(9.8, 9.2 + p.sq * 0.4), 7.4 - p.sq * 0.5
     loose_behind(cv, c, cx, cy, a, b, p)
     m = head_mask(c, cx, cy, a, b)
-    cv.part(m, FILL[c] if c != ZIG else "white", (cx, cy), light=S > 1)
+    cv.part(m, FILL[c] if c in (PIP, RUSTY) else "white", (cx, cy), light=S > 1)
     visor(cv, c, cx, cy, p, m)
     loose_front(cv, c, cx, cy, a, b, p)
     topper(cv, c, cx, cy - b, p)
@@ -365,7 +371,7 @@ def topper(cv, c, cx, top, p):
         mid = (tip[1] + base_y) / 2.0
         cv.paint(cone & (Y > mid - 1.5) & (Y < mid + 1.5), True)
         cv.paint(rect(cx - 9, base_y - 1, cx + 9, base_y + 1.5, 1), True)
-        spark(cv, tip[0], tip[1], k)
+        spark(cv, tip[0], tip[1], 0)     # a pom: the same ball in every pose
 
 
 SPARKS = [                     # '#' black: a solid ball, then a star
@@ -379,11 +385,12 @@ def spark(cv, x, y, k, small=False):
     """A small solid shape, never dithered."""
     art = (SMALL_SPARKS if small else SPARKS)[k]
     r = len(art) / 2.0
+    x0, y0 = np.floor(x - r + 0.5), np.floor(y - r + 0.5)     # whole pixels, or nothing shows
     ink = np.zeros((CH, CW), bool)
     for j, row in enumerate(art):
         for i, ch in enumerate(row):
             if ch == "#":
-                ink |= rect(x - r + i, y - r + j, x - r + 1 + i, y - r + 1 + j)
+                ink |= rect(x0 + i, y0 + j, x0 + 1 + i, y0 + 1 + j)
     cv.paint(ink, True)
 
 
@@ -425,11 +432,11 @@ def figure(c, p):
             cv.paint(line(12 + s * 6, bottom - 5, x, y, 2.0), True)
             cv.paint(superellipse(x, y, 3.8, 3.8, 2.0), False)
         hand(cv, x, y, c)
-    if p.hands == "clap":                 # the smack
-        for x0, y0, x1, y1 in ((12, hy - 6.0, 12, hy - 4.4), (8.2, hy - 5.6, 9.4, hy - 4.2),
-                               (15.8, hy - 5.6, 14.6, hy - 4.2)):
+    if p.hands == "clap":                 # the smack, beside the hands and off the face
+        for x0, y0, x1, y1 in ((2.4, hy - 2.6, 4.4, hy - 1.4), (2.4, hy + 2.4, 4.4, hy + 1.2),
+                               (21.6, hy - 2.6, 19.6, hy - 1.4), (21.6, hy + 2.4, 19.6, hy + 1.2)):
             mark = line(x0, y0, x1, y1, 1.1)
-            cv.paint(dilate(dilate(mark)), False)
+            cv.paint(dilate(mark), False)
             cv.paint(mark, True)
     if p.flip:
         # mirror the shape, then keep the lamp on the left by shifting nothing
@@ -466,8 +473,8 @@ def walk_pose(d, f):
 IDLE = [
     Pose(sq=2, dy=0, lag=(0, -1)),
     Pose(mood="blink"),
-    Pose(turn=-3, hx=-1, lag=(2, 0)),
-    Pose(turn=3, hx=1, lag=(-2, 0)),
+    Pose(turn=-2, hx=-1, lag=(2, 0)),
+    Pose(turn=2, hx=1, lag=(-2, 0)),
 ]
 
 WIN = [
@@ -583,9 +590,10 @@ PODIUM = [
 ]
 
 
-def podium_image(c, col):
-    """A column of the big sheet: twice as fine as the game's own poses."""
-    set_scale(2)
+def podium_image(c, col, scale=2):
+    """A column of the big sheet: twice as fine as the game's own poses (three
+    times for the title, which so shows the very robots that are played)."""
+    set_scale(scale)
     try:
         return figure(c, flicked(PODIUM[col], col)).image()
     finally:
@@ -650,6 +658,15 @@ def trim(img, ceiling):
     return Image.fromarray(a, "RGBA")
 
 
+def floor_row(img):
+    """The last row of a cell is mostly white halo under the feet, on the SE's
+    white floor: nothing to see and a row to draw. Left out."""
+    a = np.array(img)
+    if not ((a[-1, :, 3] > 0) & (a[-1, :, 0] == 0)).any():
+        a[-1] = 0
+    return Image.fromarray(a, "RGBA")
+
+
 def players():
     s = blank_sheet("players", W)
     for c in range(A["ART_COLOURS"]):
@@ -657,6 +674,7 @@ def players():
             img = pose_image(c, p)
             if (c, p) in CEILING:
                 img = trim(img, CEILING[(c, p)])
+            img = floor_row(img)
             put(s, "players", W, p % A["ART_POSE_COLS"], c * A["ART_POSE_ROWS"] + p // A["ART_POSE_COLS"],
                 img)
     return s

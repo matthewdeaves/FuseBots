@@ -68,7 +68,11 @@ static const unsigned char kPriority[SND_COUNT] = {
     9,  /* draw */
     6,  /* hurry */
     6,  /* countdown */
-    7   /* shield breaking */
+    7,  /* shield breaking */
+    3,  /* kick */
+    3,  /* place, second take */
+    3,  /* place, third take */
+    5   /* explode, second take */
 };
 
 static Sample gSample[SND_COUNT];
@@ -551,7 +555,11 @@ void Sound_Init(void)
         CLOG_WARN("No sound channel: sound off");
         return;
     }
-    for (i = 0; i < SND_COUNT; i++) loaded = (short)(loaded + LoadEffect(i, base));
+    for (i = 0; i < SND_COUNT; i++) {
+        /* a second bang is a long sample: not on a one voice Mac */
+        if (i == SND_EXPLODE_B && want == 1) continue;
+        loaded = (short)(loaded + LoadEffect(i, base));
+    }
     if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
         gMusicChan = OpenChannel();
     }
@@ -638,6 +646,7 @@ void Sound_Post(short id)
     Voice *pick = NULL;
     unsigned long now;
 
+    if (id == SND_EXPLODE_B && gSample[id].header == NULL) id = SND_EXPLODE;
     if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
         || gSample[id].header == NULL) return;
 
