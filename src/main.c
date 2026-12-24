@@ -316,7 +316,7 @@ static void Click(Point where)
     GrafPtr old;
 
     GetPort(&old);
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
     GlobalToLocal(&where);
     SetPort(old);
     Screens_Click(where.h, where.v);
@@ -555,17 +555,10 @@ const char *App_Autoplay(void)
 /* Beside the application, where the log goes. */
 static OSErr OpenChoices(short *ref)
 {
-#ifdef BT_CARBON
-    OSErr err = HCreate(0, 0, CHOICES_NAME, 'FBot', 'pref');
-
-    if (err != noErr && err != dupFNErr) return err;
-    return HOpenDF(0, 0, CHOICES_NAME, fsRdWrPerm, ref);
-#else
     OSErr err = Create(CHOICES_NAME, 0, 'FBot', 'pref');
 
     if (err != noErr && err != dupFNErr) return err;
     return FSOpen(CHOICES_NAME, 0, ref);
-#endif
 }
 
 int App_ReadChoices(unsigned char *bytes, int len)
