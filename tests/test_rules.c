@@ -4,6 +4,7 @@
  * machines are test_sim.c's.
  */
 #include "one_machine.h"
+#include "tally.h"
 
 static const signed char kDx[4] = { 0, 0, -1, 1 };  /* up down left right */
 static const signed char kDy[4] = { -1, 1, 0, 0 };
@@ -805,15 +806,18 @@ static void TestWalledWhom(void)
 /* What put a winner ahead of whoever was walled in with it. */
 static void TestWhy(void)
 {
-    static const struct { unsigned char knocks[4], crates[4], why; } kCase[] = {
-        { { 2, 0, 1, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS },
-        { { 2, 1, 0, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS },
-        { { 2, 0, 0, 5 }, { 0, 0, 0, 0 }, WHY_KNOCKS },   /* 3 was not there */
-        { { 1, 0, 1, 0 }, { 5, 9, 4, 0 }, WHY_CRATES },
-        { { 1, 1, 0, 0 }, { 5, 4, 9, 0 }, WHY_CRATES },
-        { { 1, 0, 1, 0 }, { 4, 9, 4, 0 }, WHY_LOT },
-        { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, WHY_LOT }
+    static const struct {
+        unsigned char knocks[4], crates[4], why, rival, than;
+    } kCase[] = {
+        { { 2, 0, 1, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS, 2, 1 },
+        { { 2, 1, 0, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS, 1, 1 },
+        { { 2, 0, 0, 5 }, { 0, 0, 0, 0 }, WHY_KNOCKS, 0, 0 },    /* 3 was not there */
+        { { 1, 0, 1, 0 }, { 5, 9, 4, 0 }, WHY_CRATES, 2, 4 },
+        { { 1, 1, 0, 0 }, { 5, 4, 9, 0 }, WHY_CRATES, 1, 4 },
+        { { 1, 0, 1, 0 }, { 4, 9, 4, 0 }, WHY_LOT, 2, 4 },
+        { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, WHY_LOT, 0, 0 }
     };
+    unsigned char m[TALLY_LEN];
     int i, k;
 
     for (i = 0; i < (int)(sizeof(kCase) / sizeof(kCase[0])); i++) {
@@ -824,6 +828,10 @@ static void TestWhy(void)
         memcpy(gC->knocks, kCase[i].knocks, 4);
         memcpy(gC->crates, kCase[i].crates, 4);
         CHECK_EQ(Round_Why(0), kCase[i].why, "why");
+        Tally_Close(0);
+        Tally_Put(m);
+        CHECK(m[20] == (kCase[i].why | (kCase[i].rival << 4)) &&
+              m[21] == kCase[i].than, "than whom, and by what figure");
         CHECK_EQ(Round_Why(WINNER_DRAW), WHY_NONE, "nobody won");
         CHECK_EQ(Round_Why(4), WHY_NONE, "nobody won");
         Put(1, 7 * UNIT, 7 * UNIT);

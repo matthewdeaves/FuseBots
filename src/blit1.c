@@ -904,7 +904,7 @@ void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
 
     word = (short)(x >> 4);
     r.words = (short)(((x + w - 1) >> 4) - word + 1);
-    if (r.words > PART_WORDS) return;
+    if (r.words < 1 || r.words > PART_WORDS) return;
     from = (short)(sx - (x & 15));  /* the picture's pixel on the first word */
     r.at = (short)(from < 0 ? -1 : from >> 4);
     r.shift = (short)(from & 15);
@@ -915,10 +915,10 @@ void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
 
     d = dst->base + (long)y * dst->rowWords + word;
     bits = src->bits + (long)sy * src->rowWords;
-    mask = how == BLIT1_MASKED ? src->mask + (long)sy * src->rowWords : NULL;
+    mask = how == BLIT1_MASKED ? src->mask + (long)sy * src->rowWords : bits;
     for (; h > 0; h--) {
         PartLine(&r, bits, v);
-        if (mask != NULL) {
+        if (how == BLIT1_MASKED) {
             PartLine(&r, mask, m);
             mask += src->rowWords;
         }

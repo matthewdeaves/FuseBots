@@ -28,7 +28,8 @@ edge, runs the tests, and lists every change that no test noticed. Files:
 | **All** | **4170** | **3830** | **91.8 %** |
 
 67 minutes on two busy cores. One of the 340 left let a bomb number one too high
-into a SYNC; it has a test since.
+into a SYNC; it has a test since. `tally.c` came later: 53 changes, run alone;
+the one left is a clamp at 0.
 
 What the first runs led to:
 
