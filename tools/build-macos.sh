@@ -3,7 +3,7 @@
 # build-macos.sh -- FuseBots.app for modern Macs, run on a Mac with Xcode or
 # its command line tools. SDL2 is built from a pinned commit and linked in, so
 # the app needs nothing installed. The slices for older Macs come from
-# build-osx-ppc.sh and build-osx-notary-intel.sh; tools/fuse-mac.py joins them.
+# build-osx-ppc.sh and build-osx-notary-intel.sh; tools/release-mac.sh joins them.
 #
 # env:
 #   ARCHS         default "arm64"; "arm64 x86_64" for both
@@ -56,14 +56,12 @@ ARCHFLAGS=""
 for a in $ARCHS; do ARCHFLAGS="$ARCHFLAGS -arch $a"; done
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
-# The game sources are the list in build-sdl.sh.
-SOURCES="$(sed -n '/^GAME_SOURCES="/,/^"/p' tools/build-sdl.sh | grep -o 'src/[a-z0-9_]*\.c')"
+SOURCES="$(tools/sources.sh sdl) $(PEERTALK_DIR="$PEERTALK_DIR" CLOG_DIR="$CLOG_DIR" tools/sources.sh libs)"
 # shellcheck disable=SC2046,SC2086
 xcrun --sdk macosx clang $ARCHFLAGS -mmacosx-version-min="$MIN" -O2 -std=gnu89 -Wall -Wextra \
   $DEFS -Iinclude -I"$PEERTALK_DIR/include" \
   -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -isystem "$SDL/include" \
-  $SOURCES "$PEERTALK_DIR"/src/core/pt_{core,memory,discovery,messaging}.c \
-  "$PEERTALK_DIR/src/platform/posix/pt_posix.c" "$CLOG_DIR/src/clog_posix.c" \
+  $SOURCES \
   $("$SDL/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots"
 strip -S "$OUT/FuseBots"
 

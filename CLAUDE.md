@@ -100,8 +100,8 @@ while (!gQuitting) {
 
 ### Layers
 
-`notes/architecture.md` says who owns what; `tests/check_layers.py` enforces it from the includes and
-runs with the host tests. Rules (`session.c`, `round.c`, `bot.c`, `tilemap.c`, `movement.c`, `raycast.c`,
+`notes/architecture.md` says who owns what. `src/SOURCES` is the one list of source files, with each
+file's layer; the host build gives a layer only the headers it may include. Rules (`session.c`, `round.c`, `bot.c`, `tilemap.c`, `movement.c`, `raycast.c`,
 `net_wire.c`) use no Toolbox, SDL, network, clock or logging: all their state is in the `Core` struct
 (`gC`, `include/core.h`). Screens use `app.h` and `core.h`. `net.c` is the only user of `peertalk.h`.
 
@@ -178,7 +178,7 @@ match and round. Screens read `gC` and write only the local choices and inputs.
 ### Tests
 
 ```bash
-make -C tests check   # unit tests, layer check, test_sim (about a minute)
+make -C tests check   # CMake: ctest (units, layers, test_sim, about 2 minutes), then the health target
 make -C tests soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
 ```
 
@@ -187,6 +187,22 @@ crashes, walk-outs, cut links, late joins, mixed speed classes and frame rates) 
 checks that they agree every round. `SIM_SEED`/`SIM_SEEDS` choose seeds; `SIM_TRACE=1` prints rounds,
 `=2` every state change. `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
 client play a match unattended and log `RESULT` lines.
+
+The `health` target runs lizard (15 branches, 80 lines, 7 parameters; exceptions in
+`tools/lizard-whitelist.txt`), cppcheck for dead code, jscpd for clones, and shellcheck. clang-tidy
+(`.clang-tidy`) and scan-build need SDL2's headers: `tools/static-analysis.sh`.
+
+### Tooling
+
+CMake builds, ctest tests, small jobs on Mac file formats are C (`tools/macfile.c`), shell only calls
+other programs. What is Python, and why it stays:
+- `tools/art/scene.py`: Blender has no other script language.
+- `tools/art/*.py` and `tools/png2pict.py`: numpy and Pillow programs that draw and reduce the art, run only
+  when the art changes, in a container without a C compiler. Every committed picture depends on their exact
+  output, so they are ported only together with new art.
+- `tests/test_art_resources.py`, `tests/test_png2pict.py`: read that output back, with Pillow.
+- `tools/make-sdl-font.py`: draws the font once, with Pillow.
+- `notes/council/score.py`: adds up a review's answers; no build or test uses it.
 
 ## Code Style
 
@@ -214,7 +230,7 @@ through `net_wire.c`, a byte at a time; never send a raw struct.
 
 **Mac SE performance**: measured figures and the method are in `notes/performance.md` (busy scene 6.6 fps, quiet 12.0 on the real machine, 2026-12-22). Keep Toolbox traps out of hot paths. Direction input must use accumulated edges: at these rates a quick tap can complete entirely between frames.
 
-**SDL2 build seam (`BT_POSIX`)**: no Toolbox at all. `game.h` is the Toolbox header (Apple's headers) and only `main.c`, the classic backends and the timing builds may include it; everything shared uses `app.h`, `core.h` and `renderer.h`. The screens draw only through `Renderer_` calls. `sdl_backend.h` carries SDL types between the SDL backends: never include it from shared code. `tests/check_layers.py` enforces this.
+**SDL2 build seam (`BT_POSIX`)**: no Toolbox at all. `game.h` is the Toolbox header (Apple's headers) and only `main.c`, the classic backends and the timing builds may include it; everything shared uses `app.h`, `core.h` and `renderer.h`. The screens draw only through `Renderer_` calls. `sdl_backend.h` carries SDL types between the SDL backends: never include it from shared code. The host build enforces this (`cmake/sources.cmake`).
 
 **FUSEBOTS_DEBUG**: CMake option (default ON). When OFF, adds `-DCLOG_STRIP` causing all `CLOG_*` macros to expand to `((void)0)`. clog library still linked (PeerTalk depends on it). `FUSEBOTS_NETLOG` (default OFF) also broadcasts the log to the network. Guard `clog_init`/`clog_set_file`/`clog_set_network_sink`/`clog_shutdown` with `#ifndef CLOG_STRIP`.
 

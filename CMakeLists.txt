@@ -17,8 +17,10 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "RetroPPC")
         set(PT_PLATFORM "OT")
     endif()
 else()
-    message(FATAL_ERROR "FuseBots targets Classic Mac only (Retro68 or RetroPPC)")
+    set(BT_PLATFORM "HOST")     # the SDL game and the tests: cmake/host.cmake
+    set(PT_PLATFORM "POSIX")
 endif()
+include(cmake/sources.cmake)
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
@@ -81,41 +83,27 @@ endif()
 # BT_AUTOPLAY in screens.c), so machines without an environment can be tested
 set(FUSEBOTS_AUTOPLAY "" CACHE STRING "Unattended match, e.g. machines=3,bots=1,bestof=3")
 
+if(BT_PLATFORM STREQUAL "HOST")
+    include(cmake/host.cmake)
+    return()
+endif()
+
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -O2")
 
-# Game sources
-set(GAME_SOURCES
-    src/main.c
-    src/screens.c
-    src/screen_loading.c
-    src/screen_menu.c
-    src/screen_lobby.c
-    src/screen_game.c
-    src/anim.c
-    src/tilemap.c
-    src/session.c
-    src/round.c
-    src/bot.c
-    src/raycast.c
-    src/renderer.c
-    src/blit1.c
-    src/blit8.c
-    src/fullscreen.c
-    src/frameplan.c
-    src/poses.c
-    src/movement.c
-    src/input.c
-    src/net.c
-    src/net_wire.c
-    src/sound_mac.c
-    src/sndres.c
-)
+set(BT_BUILDS both classic)
 if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
-    list(APPEND GAME_SOURCES src/matchstat.c) # timing of a real match
+    list(APPEND BT_BUILDS match)    # timing of a real match
 elseif(FUSEBOTS_PROFILE)
-    list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
+    list(APPEND BT_BUILDS timing)   # timing and the benchmark
 endif()
+bt_sources(GAME_SOURCES BUILDS ${BT_BUILDS})
+# each file sees the headers of its layer only
+foreach(layer rules network screens backends main)
+    bt_sources(files LAYER ${layer} BUILDS ${BT_BUILDS})
+    set_source_files_properties(${files} PROPERTIES
+                                INCLUDE_DIRECTORIES ${BT_LAYER_${layer}})
+endforeach()
 
 # The rules, and what lists and draws a frame, run many times a second: on a
 # 68000 -O3 takes a further tenth off the rules for 13K of code, and 2% off a
@@ -151,6 +139,7 @@ bt_pascal_hex("${BT_VERSION}" BT_SHORT_HEX)
 bt_pascal_hex("FuseBots ${BT_VERSION}" BT_LONG_HEX)
 string(APPEND BT_VERS_HEX "${BT_SHORT_HEX}${BT_LONG_HEX}")
 configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
+
 set(GAME_RESOURCES
     resources/fusebots.r
     ${CMAKE_CURRENT_BINARY_DIR}/fusebots_version.r
@@ -177,15 +166,14 @@ endif()
 # Build the application
 add_application(FuseBots ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR FUSB)
 
-# The Finder shows the icon only with the bundle bit set
+# The Finder shows the icon only with the bundle bit set, by a program for the
+# computer that builds
+find_program(BT_HOST_CC NAMES cc gcc clang REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 add_custom_target(FuseBots_bundle ALL
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/set-bundle-bit.sh FuseBots.bin
+    COMMAND ${BT_HOST_CC} -o macfile ${CMAKE_CURRENT_SOURCE_DIR}/tools/macfile.c
+    COMMAND ./macfile icon FuseBots.bin
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 add_dependencies(FuseBots_bundle FuseBots_APPL)
-
-target_include_directories(FuseBots PRIVATE
-    include
-)
 
 # When debug logging is OFF, strip all CLOG_* macros to ((void)0)
 if(NOT FUSEBOTS_DEBUG)

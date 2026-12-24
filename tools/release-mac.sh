@@ -32,9 +32,10 @@ notarise() { # FILE
   esac
 }
 
-names() { python3 -I "$TOOLS/fuse-mac.py" --list "$1" | cut -d' ' -f1 | tr '\n' ' '; }
+cc -o "$OUT/macfile" "$TOOLS/macfile.c"
+names() { "$OUT/macfile" slices "$1" | cut -d' ' -f1 | tr '\n' ' '; }
 
-python3 -I "$TOOLS/fuse-mac.py" "$OUT/FuseBots-fat" "$@"
+"$OUT/macfile" fuse "$OUT/FuseBots-fat" "$@"
 "$TOOLS/make-app.sh" "$OUT/FuseBots-fat" "$OUT"
 xattr -cr "$APP"
 codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP"
