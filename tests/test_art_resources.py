@@ -24,6 +24,23 @@ PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 40
          ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
          ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416),
          ('shield', 309, 409, 417)]
+
+
+def ui_sheets():
+    """(name, SE mask?, (SE w, h), (colour w, h)) out of include/uiplaces.def."""
+    with open(os.path.join(ROOT, 'include', 'uiplaces.def')) as f:
+        rows = re.findall(r'^UI_SHEET\((.*)\)$', f.read(), re.M)
+    out = []
+    for row in rows:
+        v = [x.strip().strip('"') for x in row.split(',')]
+        cols, lines = int(v[2]), int(v[3])
+        out.append((v[1], v[7] == 'M', (cols * int(v[4]), lines * int(v[5])), (cols * int(v[8]), lines * int(v[9]))))
+    return out
+
+
+UI = ui_sheets()
+PICTS += [(name, 320 + i, 420 + i if se[0] else None, 440 + i if mask else None)
+          for i, (name, mask, se, _) in enumerate(UI)]
 SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
           'round_start', 'round_win', 'draw', 'hurry', 'count', 'shield',
           'kick', 'place2', 'place3', 'explode2']
@@ -66,6 +83,8 @@ def check_colour(tmp):
 def check_se(tmp):
     res = read_r('fusebots_art_se.r')
     for name, _, pict_id, mask_id in PICTS:
+        if pict_id is None:
+            continue
         src = Image.open(os.path.join(RES, 'gfx', 'se', name + '.png')).convert('RGBA')
         px = src.load()
         for rid, is_mask in ((pict_id, False), (mask_id, True)):
@@ -131,7 +150,9 @@ def check_sizes():
     size = sum(len(v) for f in ('fusebots_art_se.r', 'fusebots_snd_se.r') for v in read_r(f).values())
     assert size < 256 * 1024, 'SE art and sound resources: %d bytes' % size
     unpacked = 0
-    for name, _, _, mask_id in PICTS:
+    for name, _, se_id, mask_id in PICTS:
+        if se_id is None:
+            continue
         w, h = se_size(name)
         plane = (w + 31) // 32 * 4 * h
         unpacked += plane * (4 if mask_id else 1)
@@ -169,6 +190,11 @@ def check_tiers():
         for name, size in shapes(t).items():
             with Image.open(os.path.join(RES, 'gfx', sub, name + '.png')) as im:
                 assert im.size == size, (sub, name, im.size, size)
+    for name, _, se, colour in UI:
+        if se[0]:
+            assert se_size(name) == se, (name, se_size(name))
+        with Image.open(os.path.join(RES, 'gfx', 'colour', name + '.png')) as im:
+            assert im.size == colour, (name, im.size)
     for name in ('title', 'backdrop'):
         assert se_size(name) == (a['ART_SE_WIN_W'], a['ART_SE_WIN_H']), name
     # the middle of each title is left calm for the menu: no character pixels
@@ -299,6 +325,7 @@ def check_se_shield():
 
 def check_sdl():
     want = dict(shapes(64), title=(1280, 832), backdrop=(1280, 832))
+    want.update((name, (w * 2, h * 2)) for name, _, _, (w, h) in UI)
     for name, size in want.items():
         path = os.path.join(RES, 'gfx', 'sdl', name + '.bmp')
         head = open(path, 'rb').read(30)

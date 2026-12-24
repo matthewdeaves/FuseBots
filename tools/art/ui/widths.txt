@@ -1,0 +1,18 @@
+S Arrows
+S Space
+S Return
+S Esc
+S WASD
+S Tab
+S choose
+S go on
+S move
+S bomb
+S ready
+S menu
+S 1:
+S 2:
+S Walled in: Rusty knocked out more than Zig, 2 to 1
+S Walled in: Rusty broke more crates than Bolt, 88 to 87
+H RUSTY WINS THE ROUND
+H RUSTY WINS THE MATCH!

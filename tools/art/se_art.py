@@ -6,13 +6,14 @@ darkest thing near it. Walls have a top and a front face in heavy patterns;
 breakable blocks are light objects with a black outline on the floor. Each
 theme has its own marks and shapes.
 """
+import os
 import random
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 import flame
-from common import A, blank_sheet, dilate, put
+from common import A, GFX, blank_sheet, cell, dilate, put
 
 T = 24
 K, W = 0, 255
@@ -290,6 +291,7 @@ def _move(a, dx, dy):
 
 def tiles():
     s = blank_sheet("tiles", T)
+    drawn = Image.open(os.path.join(GFX, "se", "tiles.png")).convert("RGBA")
 
     def solid(img):
         return img.convert("RGBA")
@@ -303,6 +305,9 @@ def tiles():
             cells[A["ART_TILE_CRUMBLE"] + f] = crumble(th, f)
         for col, im in cells.items():
             put(s, "tiles", T, col, th, im)
+        # the falling mark is drawn by hand, in the picture itself
+        falling = A["ART_TILE_FALLING"]
+        put(s, "tiles", T, falling, th, cell(drawn, "tiles", T, falling, th))
     return s
 
 

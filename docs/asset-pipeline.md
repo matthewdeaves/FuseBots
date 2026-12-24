@@ -7,16 +7,20 @@ The outputs are committed, so building the game needs none of these tools.
     GAME_ART=/path/to/game-art.sh tools/art/build.sh   # everything (renders first)
     GAME_ART=... tools/art/build.sh --no-render        # reuse tools/art/out/render
 
-`build.sh` runs in place if `blender` is on the PATH (Blender 4.3, python3,
-Pillow, numpy, ffmpeg, DejaVu fonts).
+`build.sh` works in three steps: the sheets in the art container (Blender 4.3,
+python3, Pillow, numpy, ffmpeg, DejaVu fonts), the menus' pieces (`ui/ui.sh
+pieces`: ImageMagick, a C compiler with zlib), the resources. Where `blender` is
+on the PATH it makes only the first; then run `ui.sh pieces tools/art/out/ui`
+and `build.sh --resources`.
 
 | Script | Makes |
 |---|---|
-| `scene.py` | Blender scenes: bombers, tiles, bombs, power-ups, icons, title, backdrop |
+| `scene.py` | Blender scenes: bombers, tiles, bombs, power-ups, icons, title |
 | `flame.py` | SDL and colour flame pieces, computed so that neighbours join exactly |
 | `se_actors.py` | Mac SE bombers, 24 x 36, built from shapes and placed pose by pose |
 | `se_art.py` | Mac SE tiles, bombs, flame, power-ups, effects, icons |
-| `se_pics.py` | Mac SE title and backdrop, 512 x 312 |
+| `se_pics.py` | Mac SE title, 512 x 312 |
+| `ui/` | The menus and the panel: Blender models (`ui.py`), the cut into sheets, their places in the palette (`uipal.c`), mock-ups and the check of the words (`ui.sh`); contract in `tools/art/MENUS.md` |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
 | `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note and the kick |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
@@ -28,8 +32,8 @@ Pillow, numpy, ffmpeg, DejaVu fonts).
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309 and bigbots 310, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw) |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310 and the menus 320 on, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw); the menus 420 on, masks 440 on |
 | Classic sound | `resources/fusebots_snd.r` (1000-1015, title loop 1020), `resources/fusebots_snd_se.r` (1100-1114: no second explosion on a one voice Mac); place has three takes and explode two, played in turn |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
@@ -52,7 +56,8 @@ the SE ones about 50 KB, only while the lobby or card is up; without them those
 screens show the player sprites.
 
 The Mac SE art is drawn by script at its final size, not reduced from the
-renders: flat black, white and two patterns, a black outline and a white halo. Mask 410 (tiles) is black
+renders, but for the menus (`resources/gfx/se/ui-*.png`, `backdrop.png`), which
+are pictures to edit: flat black, white and two patterns, a black outline and a white halo. Mask 410 (tiles) is black
 everywhere except around the crumble pieces.
 
 The 1-bit pictures are version 1 PICTs holding a BitMap, the form original

@@ -107,15 +107,6 @@ def board(w, h):
             bolt(x, y, 2, 2.0)
 
 
-def chain(w, h):
-    """Two links, 16 high, that repeat."""
-    m = mat("aab4cc", "metal")
-    for y in (-16, 0, 16):
-        pts = [(4 + 2.6 * math.cos(math.tau * i / 16), y + 5 + 5.4 * math.sin(math.tau * i / 16), 0) for i in range(17)]
-        tube(pts, 1.1, m, 8)
-        tube([(4, y + 9, 1), (4, y + 17, 1)], 1.2, m, 8)
-
-
 def around(x0, y0, x1, y1, r):
     """Clockwise round a box from the middle of its left side."""
     pts = [(x0, (y0 + y1) / 2), (x0, y0 + r)]
@@ -479,7 +470,7 @@ def main():
     out = ARGS[0]
     want = ARGS[1].split(",") if len(ARGS) > 1 and ARGS[1] else [""]
     over = int(ARGS[2]) if len(ARGS) > 2 else 2     # 1: quick, for the colour Macs only
-    jobs = [("board", 72, 72, board, {}), ("chain", 8, 16, chain, {}), ("plate", 40, 40, plate, {}),
+    jobs = [("board", 72, 72, board, {}), ("plate", 40, 40, plate, {}),
             ("steel", 72, 56, steel, {}), ("hazard", 64, 64, hazard, {}), ("key", 24, 18, key, {}),
             ("crate", 144, 64, crate, {}), ("rays", 192, 192, rays, {}), ("letters", 11 * CELL_W, 4 * CELL_H, letters, {}),
             ("falling", 32, 32, falling, {})]

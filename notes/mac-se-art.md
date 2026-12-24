@@ -17,7 +17,7 @@ The same tier serves any Mac with a 512 px wide screen or a screen set to black 
 - **Light from the top left**, as in the other versions: white edges on that side, black weight on the other.
 - **Themes differ by pattern and shape:** hedges and flowers, rivets and plates, ice cracks and snow.
 - **Pixels placed by script or by hand at final size.** Renders may guide a pose; they are never scaled down into sprites.
-- **Pictures** (title, backdrops): made at 512 x 312 with Atkinson dithering, crisp drawn outlines on top and clean areas behind text.
+- **Pictures** (the title): made at 512 x 312 with Atkinson dithering, crisp drawn outlines on top and clean areas behind text.
 - **Type:** Chicago and Geneva at their own sizes, black on white or reversed.
 
 ## Motion

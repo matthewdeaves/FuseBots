@@ -12,10 +12,24 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
+# The menus' pieces (tools/art/ui) need ImageMagick and a C compiler, which are
+# in other containers: so three steps, sheets, pieces, resources.
 if ! command -v blender >/dev/null 2>&1; then
     : "${GAME_ART:?blender not found: set GAME_ART to the game-art.sh wrapper}"
-    CPUS="${CPUS:-2}" exec bash "$GAME_ART" -C . sh tools/art/build.sh "$@"
+    CPUS="${CPUS:-2}" bash "$GAME_ART" -C . sh tools/art/build.sh --sheets "$@"
+    [ "${1:-}" = "--no-render" ] || tools/art/ui/ui.sh render tools/art/out/ui
+    tools/art/ui/ui.sh pieces tools/art/out/ui
+    CPUS="${CPUS:-2}" exec bash "$GAME_ART" -C . sh tools/art/build.sh --resources
 fi
+
+export PYTHONDONTWRITEBYTECODE=1
+if [ "${1:-}" = "--resources" ]; then
+    python3 tools/art/resources.py
+    python3 tests/test_art_resources.py
+    python3 tests/test_png2pict.py
+    exit
+fi
+[ "${1:-}" != "--sheets" ] || shift
 
 if [ "${1:-}" != "--no-render" ]; then
     rm -rf tools/art/out/render
@@ -29,11 +43,7 @@ if [ "${1:-}" != "--no-render" ]; then
     fi
 fi
 
-export PYTHONDONTWRITEBYTECODE=1
 python3 tools/art/reduce.py
 python3 tools/art/sound.py
-python3 tools/art/resources.py
 python3 tools/art/mock.py
 python3 tools/make-sdl-font.py tools/art/sources/lato
-python3 tests/test_art_resources.py
-python3 tests/test_png2pict.py
