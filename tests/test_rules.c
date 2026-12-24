@@ -892,6 +892,33 @@ static void TestWalledWhom(void)
     CHECK(won[0] > 3 && won[1] > 3, "either may win");
 }
 
+/* Two against two: a partner's knockout is none, the round is over when one
+ * side is left, and both of it get the point. */
+static void TestTeams(void)
+{
+    int i;
+
+    Open(1);
+    for (i = 0; i < 4; i++) CHECK_EQ(Round_Team(i), i, "each for itself");
+    gC->mTeams = 1;
+    for (i = 0; i < 4; i++) CHECK_EQ(Round_Team(i), i > 1, "two and two");
+    gC->a[SLOT_BOT].alive = 1;
+    Round_Knock(SLOT_ME, SLOT_HER, SLOT_HER);
+    CHECK_EQ(gC->knocks[SLOT_HER], 0, "not for a partner");
+    CHECK_EQ(gC->by[SLOT_ME], SLOT_HER, "but it is told");
+    Round_Knock(SLOT_HIM, SLOT_HER, SLOT_HER);
+    CHECK_EQ(gC->knocks[SLOT_HER], 1, "for one of the others");
+    for (i = 0; i < 2 * ROUND_SETTLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "one of each side: it goes on");
+    gC->a[SLOT_HIM].alive = 1;
+    Round_Kill(SLOT_HER);
+    for (i = 0; i <= ROUND_SETTLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "one side left");
+    CHECK(Round_Team(gC->winner) == 1, "won");
+    CHECK(gC->scores[SLOT_HIM] == 1 && gC->scores[SLOT_BOT] == 1 &&
+          gC->scores[SLOT_ME] == 0 && gC->scores[SLOT_HER] == 0, "a point for both");
+}
+
 /* What put a winner ahead of whoever was walled in with it. */
 static void TestWhy(void)
 {
@@ -1021,6 +1048,7 @@ int main(void)
     TestClockCaps();
     TestWinner();
     TestWalledWhom();
+    TestTeams();
     TestWhy();
     TestShown();
     TestWalksOn();

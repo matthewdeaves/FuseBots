@@ -73,6 +73,14 @@ static void PutSeat(unsigned char *m, int slot, unsigned long ip, int kind,
     p[7] = (unsigned char)cls;
 }
 
+static int Count(int type, unsigned long to)
+{
+    int i, n = 0;
+
+    for (i = 0; i < nSent; i++) n += sent[i].type == type && sent[i].to == to;
+    return n;
+}
+
 /* A START as the layout in session.c has it */
 static void PutStartOf(unsigned char *m, int round, int refereeMe)
 {

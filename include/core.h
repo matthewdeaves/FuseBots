@@ -425,6 +425,7 @@ int  Round_ClosingAt(int n, short *col, short *row);
 int  Round_ClosingIn(int n);            /* and in how many ticks it falls */
 int Round_Destroy(int col, int row);      /* 1: a crate broke */
 void Round_Lay(int col, int row);        /* a crate, there again or new */
+void Round_Unlay(int col, int row);      /* there never was one */
 /* Is a robot, other than this slot's, on any part of the tile? */
 int  Round_Occupied(int col, int row, int but);
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */

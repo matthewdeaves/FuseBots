@@ -133,6 +133,8 @@ bt_test(test_tilemap RULES)
 bt_test(test_rules RULES)
 bt_test(test_edge RULES)
 bt_test(test_session RULES)
+bt_test(test_spark RULES)
+bt_test(test_bot RULES)
 bt_test(test_blit1 blit1.c frameplan.c sndres.c)
 set_target_properties(test_blit1 PROPERTIES TEST_LAUNCHER "")   # five seconds
 bt_test(test_blit8 blit8.c)

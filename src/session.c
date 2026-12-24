@@ -257,7 +257,8 @@ static void LaneMask(unsigned char *mask)
     }
 }
 
-/* The referee's crates that I had not heard of. */
+/* The referee's word on them, both ways: two that each began a match may have
+ * told me of different crates under one round's number. */
 static void ApplyLane(const unsigned char *mask)
 {
     int c, r, bit = 0;
@@ -265,7 +266,9 @@ static void ApplyLane(const unsigned char *mask)
     for (r = 1; r <= MAP_ROWS - 2; r++) {
         for (c = 1; c <= MAP_COLS - 2;
              c += r == 1 || r == MAP_ROWS - 2 ? 1 : MAP_COLS - 3, bit++) {
-            if (MASK_GET(mask, bit) && !Map_HasBlock(c, r)) Round_Lay(c, r);
+            if (MASK_GET(mask, bit) == Map_HasBlock(c, r)) continue;
+            if (MASK_GET(mask, bit)) Round_Lay(c, r);
+            else Round_Unlay(c, r);
         }
     }
 }

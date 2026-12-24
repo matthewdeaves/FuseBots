@@ -308,19 +308,20 @@ void Round_SlotGone(int slot)
 
 int Round_Team(int slot)
 {
-    return gC->mTeams ? slot / 2 : slot;
+    return slot >> gC->mTeams;
 }
 
 /* How many are left that are not on one side, and one of the last. */
 static int SidesIn(int *one)
 {
-    int i, n = 0, seen = 0;
+    const Actor *a = gC->a;
+    int i, n = 0, last = -1;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind == KIND_NONE || !gC->a[i].alive) continue;
+    for (i = 0; i < MAX_PLAYERS; i++, a++) {
+        if (a->kind == KIND_NONE || !a->alive) continue;
         *one = i;
-        if (seen & (1 << Round_Team(i))) continue;
-        seen |= 1 << Round_Team(i);
+        if (gC->mTeams && last == i >> 1) continue;
+        last = i >> 1;
         n++;
     }
     return n;
@@ -635,6 +636,15 @@ void Round_Lay(int col, int row)
     gC->map.tiles[row][col] = TILE_BLOCK;
     gC->tileSeq++;
     gC->crumbleT[row][col] = 0;
+    gC->bombSeq++;
+}
+
+void Round_Unlay(int col, int row)
+{
+    gC->laid[row] &= (TileBits)~(1 << col);
+    if (gC->map.tiles[row][col] != TILE_BLOCK) return;
+    gC->map.tiles[row][col] = TILE_FLOOR;
+    gC->tileSeq++;
     gC->bombSeq++;
 }
 
@@ -1035,11 +1045,11 @@ static int ClosePause(void)
 /* With only bots in it the rest is cut to what marks the next wall. */
 static void CutRest(void)
 {
-    long cut = gC->now - (CLOSE_REST - CLOSE_WARN);
+    long cut;
 
-    if (gC->closed == Map_CloseField() && gC->closeAt - cut > 0 &&
-        NobodyPlaying())
-        gC->closeAt = cut;
+    if (gC->closed != Map_CloseField() || !NobodyPlaying()) return;
+    cut = gC->now - (CLOSE_REST - CLOSE_WARN);
+    if (gC->closeAt - cut > 0) gC->closeAt = cut;
 }
 
 int Round_ClosingIn(int n)

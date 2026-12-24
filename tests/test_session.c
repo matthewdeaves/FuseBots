@@ -21,14 +21,6 @@ static void HearLobby(unsigned long from, int ready, int phase, int cls)
     Hear(from, MSG_LOBBY, m, 17);
 }
 
-static int Count(int type, unsigned long to)
-{
-    int i, n = 0;
-
-    for (i = 0; i < nSent; i++) n += sent[i].type == type && sent[i].to == to;
-    return n;
-}
-
 /* ---- In the lobby ---- */
 
 static void TestLobbySent(void)
@@ -89,6 +81,28 @@ static void TestPeers(void)
     Session_Tick(++now, 1);
     CHECK(!gC->peers[0].ready && !gC->peers[0].lobbyAt &&
           gC->peers[0].phase == PHASE_OFF, "forgotten");
+}
+
+/* Two against two needs four: bots take the seats that are free. */
+static void TestTeamSeats(void)
+{
+    const Sent *s;
+    int teams, i, seated;
+
+    for (teams = 0; teams <= 1; teams++) {
+        Wait();
+        gC->teams = (unsigned char)teams;
+        gC->ready = 1;
+        nSent = 0;
+        HearLobby(HER, 1, PHASE_LOBBY, 0);
+        HearLobby(HIM, 1, PHASE_LOBBY, 0);
+        for (i = 0; i < 200 && !Last(MSG_START); i++) Session_Tick(++now, 1);
+        s = Last(MSG_START);
+        CHECK(s && s->data[51] == teams, "said");
+        CHECK_EQ(gC->mTeams, teams, "taken");
+        for (i = seated = 0; i < 4; i++) seated += gC->a[i].kind != KIND_NONE;
+        CHECK_EQ(seated, teams ? 4 : 3, "seats");
+    }
 }
 
 /* I lead, having the lowest address: my START seats all who are ready, in
@@ -884,6 +898,7 @@ static void TestLeaving(void)
 
 int main(void)
 {
+    TestTeamSeats();
     TestLobbySent();
     TestPeers();
     TestStartSent();

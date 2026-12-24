@@ -589,7 +589,9 @@ static UniversalProcPtr gRealExit;
 /*
  * ExitToShell is patched because everything ends there: Quit, a library that
  * gives up, "Force Quit" and the button of a debugger. The patch lies in our
- * memory too, so it goes first. After a bomb a Mac starts anew.
+ * memory too, so it goes first. Under the Finder alone a Mac starts anew after
+ * a bomb; under MultiFinder it goes on, and there too the game can be started
+ * again after one in the middle of a sound (tried on an emulated SE).
  */
 static pascal void Leave(void)
 {

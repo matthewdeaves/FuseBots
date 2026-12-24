@@ -26,10 +26,25 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* ---- A SYNC as the layout in session.c has it ---- */
 
 #define TAKEN_AT  (2 + MASK_BYTES)
-#define DEAD_AT   (2 + 2 * MASK_BYTES + 6)
+#define LANES_AT  (2 + 2 * MASK_BYTES)
+#define DEAD_AT   (LANES_AT + 6)
 #define POWERS_AT (DEAD_AT + 5)
 #define COUNT_AT  (POWERS_AT + 4 * 6)
 #define BOMBS_AT  (COUNT_AT + 1)
+
+/* The i-th tile of the outer lanes, in reading order: 13 above, two in each of
+ * nine rows, 13 below. */
+static int LaneRow(int i)
+{
+    return i < 13 ? 1 : i < 31 ? 2 + (i - 13) / 2 : MAP_ROWS - 2;
+}
+
+static int LaneCol(int i)
+{
+    if (i < 13) return 1 + i;
+    if (i >= 31) return i - 30;
+    return (i - 13) % 2 ? MAP_COLS - 2 : 1;
+}
 
 /* What the referee knows, as it stands at the start of a round */
 static void PutSync(unsigned char *m)
@@ -38,6 +53,9 @@ static void PutSync(unsigned char *m)
 
     memset(m, 0, MSG_MAXLEN);
     NetWire_PutU16(m, ROUND);
+    for (i = 0; i < 44; i++) {              /* the crates it began with */
+        if (Map_HasBlock(LaneCol(i), LaneRow(i))) MASK_SET(m + LANES_AT, i);
+    }
     NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
     for (i = 0; i < MAX_PLAYERS; i++)
         m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;

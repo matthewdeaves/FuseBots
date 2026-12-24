@@ -689,16 +689,18 @@ static void CheckSeats(void)
 
 /* Every wall of sudden death lands on the tile this machine had marked: the
  * next in the spiral after the walls it knew of.  Only a pillar, already a
- * wall, goes unmarked. */
+ * wall, goes unmarked; and the first where a machine that was the referee for a
+ * moment had drawn a corner of its own. */
 static void Warned(int i)
 {
-    static int closed[MAXM], mark[MAXM];
+    static int closed[MAXM], mark[MAXM], from[MAXM];
     static unsigned short round[MAXM];
     short col, row;
     int c, r;
 
     if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
-        gC->closed == closed[i] + 1) {
+        gC->closed == closed[i] + 1 &&
+        (closed[i] || gC->closeFrom == from[i])) {
         Map_CloseCell(gC->closeFrom, closed[i], &c, &r);
         if (mark[i] >= 0) {
             CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
@@ -711,6 +713,7 @@ static void Warned(int i)
     }
     round[i] = gC->phase == PHASE_PLAY ? gC->round : 0;
     closed[i] = gC->closed;
+    from[i] = gC->closeFrom;
     mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
 }
 
@@ -755,12 +758,18 @@ static void AddMachine(void)
     Add(gC->round);
     Add(gC->events);
     Add(gC->winner);
-    Add(gC->closed);
+    Add(gC->closed | gC->closeFrom << 8);
+    AddBytes(gC->by, MAX_PLAYERS);
+    AddBytes(gC->chain, MAX_PLAYERS);
     AddBytes(gC->scores, MAX_PLAYERS);
     AddBytes(gC->knocks, MAX_PLAYERS);
     AddBytes(gC->crates, MAX_PLAYERS);
     AddBytes(gC->taken, MASK_BYTES);
     for (i = 0; i < MAX_PLAYERS; i++) AddActor(&gC->a[i]);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Add(gC->spark[i].at);
+        Add(gC->shove[i].cell | gC->shove[i].mark << 8);
+    }
     for (i = 0; i < MAX_BOMBS; i++) {
         const CBomb *b = &gC->bombs[i];
         if (!b->on) continue;
