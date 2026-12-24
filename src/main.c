@@ -16,9 +16,7 @@
 #include "sound.h"
 #include "artdefs.h"
 #include "bt_profile.h"
-#ifdef BT_PROFILE
 #include "core.h"
-#endif
 #include <clog.h>
 #include <Gestalt.h>
 #ifdef BT_PROFILE
@@ -298,14 +296,23 @@ static void LogHeapZone(long obtainable)
     (void)obtainable;
 }
 
-#define STALE_KEY_TICKS 20    /* a tap older than this is let go */
+#define STALE_KEY_TICKS 20    /* in play, a tap older than this is let go */
+/* A menu or a card may take the Mac SE seconds to draw; a key pressed
+ * meanwhile is meant for it. */
+#define STALE_MENU_TICKS 240
+
+static long StaleTicks(void)
+{
+    return gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY
+        ? STALE_KEY_TICKS : STALE_MENU_TICKS;
+}
 
 static void HandleKey(const EventRecord *event)
 {
     if (event->modifiers & cmdKey) {
         HandleMenuChoice(MenuKey((char)(event->message & charCodeMask)));
     } else if (event->what == keyDown &&
-               TickCount() - event->when < STALE_KEY_TICKS) {
+               (long)(TickCount() - event->when) < StaleTicks()) {
         Input_KeyDown((unsigned char)((event->message & keyCodeMask) >> 8));
     }
 }
