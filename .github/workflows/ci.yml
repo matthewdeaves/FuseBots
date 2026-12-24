@@ -90,8 +90,8 @@ jobs:
     # SDL2 / POSIX build (modern desktop + Apple Silicon track, 011-macosx-sdl2).
     # Proves the portable core + SDL backends (renderer_sdl/input_sdl/main_posix/
     # mac_shim/platform_posix) compile and link on a little-endian host against
-    # PeerTalk's POSIX backend. Runtime play is validated on hardware; this job
-    # guards the build.
+    # PeerTalk's POSIX backend, draws its window and starts the Linux package.
+    # docs/building.md says what is proven where.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -108,6 +108,14 @@ jobs:
           CLOG_DIR: ${{ runner.temp }}/clog
         run: bash tools/test-sdl.sh
 
+      - name: Package it for Linux and start the packaged game
+        env:
+          PEERTALK_DIR: ${{ runner.temp }}/peertalk
+          CLOG_DIR: ${{ runner.temp }}/clog
+        run: |
+          bash tools/package-linux.sh
+          bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
+
   build-macos:
     # The Apple Silicon part of the Mac app, with its own SDL built in.
     runs-on: macos-latest
@@ -122,3 +130,6 @@ jobs:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
         run: bash tools/build-macos.sh
+
+      - name: Start the app
+        run: bash tools/smoke-sdl.sh build-macos/FuseBots.app/Contents/MacOS/FuseBots
