@@ -19,8 +19,12 @@ Each script explains its settings at the top.
 
 ```bash
 make -C tests check          # the rules, whole simulated matches, drawing
+cmake --build build-tests --target health    # sizes, dead code, clones, scripts
 tools/static-analysis.sh
 ```
+
+CMake builds the tests and `ctest` runs them. The health target runs lizard,
+cppcheck, jscpd and shellcheck; `make check` includes it when they are all here.
 
 ## What is proven where
 
@@ -31,9 +35,14 @@ tools/static-analysis.sh
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
-| 68k and 68k-se | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
-| PowerPC classic (MacTCP, Open Transport) | compiled | real Macs |
-| Intel and PowerPC parts of the Mac app | not built | their build scripts; real Macs |
+| 68k and 68k-se | compiled, packed | `tools/smoke-classic.sh` in an emulator; real Macs |
+| PowerPC classic (MacTCP, Open Transport) | compiled | `tools/smoke-ppc.sh` in an emulator; real Macs |
+| Intel part of the Mac app | the same code built and started for 10.13 on an Intel Mac | the 10.6 build we ship, its i386 part; real Macs |
+| PowerPC part of the Mac app | not built; the rules and wire format run as big-endian PowerPC code | its build script; real Macs |
+
+The last two cannot be built there as we ship them: the Intel part needs Xcode
+4.6 on Mac OS X 10.7, the PowerPC part Apple's 10.3 SDK, and neither may be put
+in a public image.
 
 CI cannot start a classic build: that needs Apple's ROMs and system disks, which
 it may not have. With your own, the maxivmac emulator and hfsutils:
@@ -42,6 +51,14 @@ it may not have. With your own, the maxivmac emulator and hfsutils:
 CMAKE_ARGS=-DFUSEBOTS_AUTOPLAY=machines=1,bots=3,bestof=1,net=0 \
   OUT=build-auto tools/build-classic.sh 68k-se
 tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-auto/68k-se/FuseBots.bin out
+```
+
+A PowerPC version runs in QEMU, with your own Mac OS 9 disk:
+
+```bash
+CMAKE_ARGS=-DFUSEBOTS_AUTOPLAY=machines=1,bots=3,bestof=1,net=0 \
+  OUT=build-auto tools/build-classic.sh ppc-ot
+tools/smoke-ppc.sh macos9.qcow2 build-auto/ppc-ot/FuseBots.bin out
 ```
 
 The game plays a round of bots and quits; the script fails if its log does not
