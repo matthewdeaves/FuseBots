@@ -1309,6 +1309,98 @@ static void TestNoBotsWhileWaiting(void)
     nq = 0;
 }
 
+static int Seated_(void)
+{
+    int k, n = 0;
+
+    for (k = 0; k < MAX_PLAYERS; k++) n += gC->a[k].kind == KIND_HUMAN;
+    return n;
+}
+
+static void Frames(long until, const int *dir);
+
+static int AllIn(int phase)
+{
+    int i;
+
+    for (i = 0; i < nm; i++) {
+        if (cores[i].phase != phase) return 0;
+    }
+    return 1;
+}
+
+static void ReadyUp(int i)
+{
+    Use(i);
+    gC->ready = 1;
+    Session_Changed();
+}
+
+/* A rematch asked for while one machine is still on the winner's card waits
+ * for it; the card times out, so the wait ends. */
+static void TestRematchWaits(void)
+{
+    int i;
+    long end;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    simRng = 77;
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "n", 2, 5);
+        gC->bots = 0;
+        gC->bestOf = 1;
+        gC->autopilot = 1;
+    }
+    Connect(0, 1);
+    Connect(0, 2);
+    Connect(1, 2);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+    }
+    Frames(t_now + 100, 0);
+    for (i = 0; i < nm; i++) ReadyUp(i);
+    for (end = t_now + MATCH_LIMIT; !AllIn(PHASE_MATCH) && t_now < end; )
+        Frames(t_now + 2, 0);
+    CHECK(AllIn(PHASE_MATCH), "all on the winner's card");
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_Continue();
+    }
+    Frames(t_now + 20, 0);
+    ReadyUp(0);
+    ReadyUp(1);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_MATCH, "the third is still on the card");
+    CHECK(cores[0].phase == PHASE_LOBBY && cores[1].phase == PHASE_LOBBY,
+          "no rematch without it");
+    Use(0);
+    CHECK(Session_AtCard(), "and they are told why");
+    Frames(t_now + MATCH_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_LOBBY, "the card times out");
+    Use(0);
+    CHECK(!Session_AtCard(), "nobody on a card now");
+    ReadyUp(2);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK(gC->phase >= PHASE_WAIT && Seated_() == 3,
+              "the rematch has everyone");
+    }
+    nq = 0;
+}
+
 /* One machine at 3 frames a second (a Mac SE, busy) and two at 30, each
  * player holding a direction on a board without crates: all go as far, and
  * all agree where everyone is. */
@@ -1689,6 +1781,7 @@ int main(void)
     TestIdenticalSync();
     TestLobbySeats();
     TestNoBotsWhileWaiting();
+    TestRematchWaits();
     TestSlowMachine();
     TestCutOff();
     printf("test_sim\n");

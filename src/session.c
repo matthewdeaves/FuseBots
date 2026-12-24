@@ -740,6 +740,26 @@ static int LobbyPeer(const Peer *p)
            p->phase == PHASE_LOBBY;
 }
 
+/* Still on the winner's card: not to be left out of a rematch.  The card
+ * times out (MATCH_TICKS) and a machine that stops talking is not waited
+ * for, so neither is this. */
+static int OnCard(const Peer *p, long now)
+{
+    return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
+           (p->phase & ~WATCH_FLAG) == PHASE_MATCH &&
+           now - p->lastHeard < LIVENESS_TICKS;
+}
+
+int Session_AtCard(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (OnCard(&gC->peers[i], gC->now)) return 1;
+    }
+    return 0;
+}
+
 /* The machines in the lobby, me included, in address order: all of them,
  * or only those that are ready. */
 static void SeatLobby(Seat *s, int readyOnly)
@@ -1485,6 +1505,7 @@ static void LobbyTick(void)
         if (p->used && !p->lobbyAt &&
             gC->now - p->lastHeard < LIVENESS_TICKS)
             waiting++;
+        if (OnCard(p, gC->now)) waiting++;
         if (!LobbyPeer(p)) continue;
         others++;
         if (!gC->peers[i].ready) waiting++;

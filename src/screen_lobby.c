@@ -237,6 +237,7 @@ static const char *Status(int others)
     if (Session_MatchElsewhere())
         return gC->ready ? "You join at the next round"
                          : "Match running: ready to join";
+    if (gC->ready && Session_AtCard()) return "Waiting for the others";
     if (others) return "Starts when all are ready";
     /* two at this keyboard are not alone */
     if (gC->nlocal > 1) return "Ready starts the match";

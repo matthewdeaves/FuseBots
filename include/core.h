@@ -315,6 +315,7 @@ int  Session_Leader(void);       /* lobby settings are mine */
 void Session_LobbySeats(Seat *seats);
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
+int  Session_AtCard(void);     /* a machine is still on the winner's card */
 int  Session_OtherVersion(void);
 /* Discovery may fail for a moment (MacTCP): the transport says how it went,
  * and asks when to try again.  netPending is for the lobby to show. */
