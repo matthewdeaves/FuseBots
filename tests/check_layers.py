@@ -28,12 +28,12 @@ LAYERS = {
         SDL | {'renderer.h', 'input.h', 'sound.h', 'screens.h'},
         True),
     'screens': (
-        ['anim', 'screens', 'screen_menu', 'screen_lobby', 'screen_loading', 'screen_game', 'screen_score', 'profile'],
+        ['anim', 'screens', 'screen_menu', 'screen_lobby', 'screen_loading', 'screen_game', 'profile'],
         TOOLBOX | SDL | {'peertalk.h', 'game.h'},
         False),
     'backends': (
         ['renderer', 'renderer_sdl', 'input', 'input_sdl', 'sound_mac', 'sound_sdl', 'mac_shim', 'platform_posix', 'assets_sdl',
-         'shot_sdl', 'blit1', 'blit8', 'fullscreen', 'frameplan', 'dirty', 'panel', 'sndres'],
+         'shot_sdl', 'blit1', 'blit8', 'fullscreen', 'frameplan', 'sndres'],
         {'peertalk.h', 'net.h'},
         True),
     'main': (['main', 'main_posix', 'bench', 'matchstat'], {'peertalk.h'}, True),

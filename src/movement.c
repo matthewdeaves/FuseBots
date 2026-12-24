@@ -1,8 +1,8 @@
 /*
  * movement.c -- Resolution-independent movement accumulator. See movement.h.
  *
- * Extracted from player.c (011-macosx-sdl2) so the accumulator arithmetic is
- * host unit testable, isolated from the Player/Toolbox state around it.
+ * On its own, with no state and no Toolbox, so the arithmetic is host unit
+ * testable.
  */
 #include "movement.h"
 

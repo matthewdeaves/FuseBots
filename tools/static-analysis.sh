@@ -78,8 +78,6 @@ $("$cl" -cc1 -analyzer-checker-help-developer 2>/dev/null)"
         alpha.security.taint.GenericTaint alpha.security.taint.TaintPropagation; do
         case "$known" in *" $c "*|*" $c"$'\n'*) en+=(-enable-checker "$c");; *) echo "   (no $c here)";; esac
     done
-    # alpha.deadcode.UnreachableCode is deliberately NOT enabled: its one hit
-    # (bomb.c Bomb_PlaceAt loop increment) is a false positive.
     "$sb" ${llvm:+--use-analyzer="$llvm/clang"} "${en[@]}" --status-bugs -o "$out/scan-build" \
         bash "$out/sb_inner.sh" > "$out/scan-build.log" 2>&1 \
         && ! grep -qE '^error:|encountered problems' "$out/scan-build.log" \
