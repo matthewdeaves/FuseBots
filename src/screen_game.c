@@ -270,9 +270,8 @@ static void HeaderText(HudState *h)
     h->textSeq++;
     sprintf(h->title, "Round %d, first to %d", gC->matchRound,
             gC->mBestOf / 2 + 1);
-    strcpy(h->note, "Esc: leave");
-    if (state == NOTE_OUT) strcpy(h->note, "Out.  Esc: leave");
-    if (state == NOTE_ASK) strcpy(h->note, "Again to leave");
+    strcpy(h->note, state == NOTE_OUT ? "Out.  Esc: leave" :
+                    state == NOTE_ASK ? "Again to leave" : "Esc: leave");
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",
                 Screens_RobotName(gC->a[who].colour));

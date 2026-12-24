@@ -54,6 +54,15 @@ static void InitGameState(void)
     gGame.window = NULL; /* SDL renderer owns the real window */
 }
 
+static void Click(const SDL_MouseButtonEvent *b)
+{
+    int x = b->x, y = b->y;
+
+    if (b->button != SDL_BUTTON_LEFT) return;
+    Renderer_ToGame(&x, &y);
+    Screens_Click((short)x, (short)y);
+}
+
 /*
  * PumpEvents -- Drain the SDL event queue: quit, the window shortcuts
  * (F or Alt/Cmd-Return fullscreen, F3 frame counter), focus and controllers.
@@ -76,12 +85,7 @@ static void PumpEvents(void)
                 Screens_Redraw();
             break;
         case SDL_MOUSEBUTTONDOWN:
-            if (e.button.button == SDL_BUTTON_LEFT) {
-                int x = e.button.x, y = e.button.y;
-
-                Renderer_ToGame(&x, &y);
-                Screens_Click((short)x, (short)y);
-            }
+            Click(&e.button);
             break;
         case SDL_KEYDOWN:
             if (e.key.repeat) break;
