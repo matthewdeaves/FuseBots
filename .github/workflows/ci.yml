@@ -97,7 +97,7 @@ jobs:
       # CI is set here, so a health check that cannot run fails the job.
       - name: Install the health checkers, and Pillow for the art tests
         run: |
-          sudo apt-get update && sudo apt-get install -y cppcheck shellcheck
+          sudo apt-get update && sudo apt-get install -y cppcheck shellcheck clang-tidy
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"

@@ -1,9 +1,14 @@
-# For tools/static-analysis.sh. C89 has no snprintf or strlcpy, sprintf's
+# For the health target and tools/static-analysis.sh. A finding is mended, or
+# excused where it stands. C89 has no snprintf or strlcpy, sprintf's
 # result is of no use here, and the products widened are tile and pixel offsets
 # far below 32 bits.
 Checks: >
   -*,bugprone-*,clang-analyzer-*,cert-*,concurrency-*,performance-*,
-  portability-*,
+  portability-*,misc-unused-*,misc-redundant-expression,
+  readability-function-cognitive-complexity,readability-else-after-return,
+  readability-misleading-indentation,readability-non-const-parameter,
+  readability-redundant-*,readability-duplicate-include,
+  readability-inconsistent-declaration-parameter-name,
   -bugprone-easily-swappable-parameters,-bugprone-signed-bitwise,
   -bugprone-narrowing-conversions,-bugprone-branch-clone,
   -concurrency-mt-unsafe,-bugprone-too-small-loop-variable,-cert-err33-c,

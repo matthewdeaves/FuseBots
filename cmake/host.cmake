@@ -163,20 +163,32 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 # ---- Health ----
-# Function sizes (lizard), dead code (cppcheck), clones of ten lines or more
-# (jscpd) and the shell scripts (shellcheck). A missing tool fails the target.
-# jscpd takes a share of all lines, renamed copies included: the threshold is
-# just above what there is, so a longer clone fails.
+# Function sizes (lizard: complexity 15, 80 lines, 7 parameters), dead code and
+# other findings (cppcheck), clones of ten lines or more, renamed ones too
+# (jscpd: none), the shell scripts (shellcheck) and clang-tidy over the sources
+# that need no SDL; tools/static-analysis.sh has it for the rest. A missing
+# tool fails the target. A finding is mended, or excused where it stands.
 file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
      build-all.sh tools/*.sh tools/art/*.sh tests/*.sh)
+# One file a run: clang-tidy 18 invents a va_list finding in the second.
+set(tidy)
+foreach(file ${RULES} anim.c poses.c blit1.c blit8.c frameplan.c sndres.c)
+    list(APPEND tidy COMMAND clang-tidy --quiet src/${file} -- -std=c89
+         -DBT_HOST_TEST -Itests -Iinclude)
+endforeach()
 add_custom_target(health
     COMMAND lizard -C 15 -a 7 -T nloc=80 -W tools/lizard-whitelist.txt
             --warnings_only src include
     COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
             --check-level=exhaustive --suppress=staticFunction
             -DBT_PROFILE -DBT_AUTOPLAY_TEXT=1 -D__m68k__=1 -Iinclude src
+    COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --std=c89
+            --enable=warning,style,performance,portability
+            --check-level=exhaustive --suppress=missingIncludeSystem
+            -Iinclude src
     COMMAND jscpd --min-lines 10 --ignore-identifiers --reporters console
-            --threshold 1 src include
-    COMMAND shellcheck -S warning ${BT_SCRIPTS}
+            --threshold 0 src include
+    COMMAND shellcheck ${BT_SCRIPTS}
+    ${tidy}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     VERBATIM)

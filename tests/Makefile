@@ -20,7 +20,7 @@ ifneq ($(wildcard $(ROOT)/../peertalk/CMakeLists.txt),)
 export PEERTALK_DIR ?= $(ROOT)/../peertalk
 endif
 JOBS ?= 2
-TOOLS = lizard cppcheck jscpd shellcheck
+TOOLS = lizard cppcheck jscpd shellcheck clang-tidy
 
 all: check
 
