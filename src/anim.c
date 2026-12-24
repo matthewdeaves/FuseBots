@@ -467,70 +467,86 @@ static void Clocks(short dt)
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
 }
 
-/* Over the complexity limit: one pass that runs every timer down by dt, once
- * each frame, in the order they feed each other. */
-void Anim_Tick(const Core *c, short dt)
+static void AgeEffects(short dt)
 {
-    int i, playing, card;
+    int i;
 
-    if (dt < 0) dt = 0;
-    if (dt > TICKS_MAX) dt = TICKS_MAX;
-    Clocks(dt);
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) continue;
         Advance(&g.fx[i].age, dt);
         if (g.fx[i].age >= FX_LIFE) g.fx[i].on = 0;
     }
+}
 
-    playing = c != NULL && c->phase >= PHASE_WAIT;
-    if (!playing) {
-        g.inRound = 0;
-        g.card = 0;
-        g.phase = c != NULL ? c->phase : PHASE_OFF;
-        g.goT = g.shakeT = g.irisT = TICKS_MAX;
-        memset(g.fx, 0, sizeof(g.fx));
-        return;
-    }
+/* No round is shown. */
+static void Rest(int phase)
+{
+    g.inRound = 0;
+    g.card = 0;
+    g.phase = (unsigned char)phase;
+    g.goT = g.shakeT = g.irisT = TICKS_MAX;
+    memset(g.fx, 0, sizeof(g.fx));
+}
 
-    if (!g.inRound || c->round != g.round) {
-        g.inRound = 1;
-        g.phase = c->phase;
-        NewRound(c);
-    } else {
-        Advance(&g.roundT, dt);
-        Advance(&g.irisT, dt);
-        Advance(&g.goT, dt);
-        Advance(&g.shakeT, dt);
-        Advance(&g.cardT, dt);
-        Advance(&g.trophyT, dt);
-        Advance(&g.countT, dt);
-    }
-    if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
-    if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
-    g.phase = c->phase;
-    g.closeLeft = TICKS_MAX;
+static void RoundClocks(short dt)
+{
+    Advance(&g.roundT, dt);
+    Advance(&g.irisT, dt);
+    Advance(&g.goT, dt);
+    Advance(&g.shakeT, dt);
+    Advance(&g.cardT, dt);
+    Advance(&g.trophyT, dt);
+    Advance(&g.countT, dt);
+}
 
-    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
-    TrackField(c);
+/* The iris closes on the winner, or the middle, and then the card opens. */
+static void CloseRound(const Core *c)
+{
+    long due = CardDue(c);
+    int card = c->phase == PHASE_MATCH || (c->phase == PHASE_SCORE && due <= 0);
 
-    card = c->phase == PHASE_MATCH ||
-           (c->phase == PHASE_SCORE && CardDue(c) <= 0);
     if (card && !g.card) {
         g.cardT = 0;
         g.openT = 0;
     }
     g.card = (unsigned char)card;
-
-    if (c->phase == PHASE_SCORE && !card && CardDue(c) <= CLOSE_TICKS_A) {
-        g.closeLeft = (short)CardDue(c);
-        if (c->winner < MAX_PLAYERS) {
-            g.ix = (short)(c->a[c->winner].x + UNIT / 2);
-            g.iy = (short)(c->a[c->winner].y + UNIT / 2);
-        } else {
-            g.ix = (short)(MAP_COLS * UNIT / 2);
-            g.iy = (short)(MAP_ROWS * UNIT / 2);
-        }
+    g.closeLeft = TICKS_MAX;
+    if (c->phase != PHASE_SCORE || card || due > CLOSE_TICKS_A) return;
+    g.closeLeft = (short)due;
+    if (c->winner < MAX_PLAYERS) {
+        g.ix = (short)(c->a[c->winner].x + UNIT / 2);
+        g.iy = (short)(c->a[c->winner].y + UNIT / 2);
+    } else {
+        g.ix = (short)(MAP_COLS * UNIT / 2);
+        g.iy = (short)(MAP_ROWS * UNIT / 2);
     }
+}
+
+void Anim_Tick(const Core *c, short dt)
+{
+    int i;
+
+    if (dt < 0) dt = 0;
+    if (dt > TICKS_MAX) dt = TICKS_MAX;
+    Clocks(dt);
+    AgeEffects(dt);
+    if (c == NULL || c->phase < PHASE_WAIT) {
+        Rest(c != NULL ? c->phase : PHASE_OFF);
+        return;
+    }
+    if (!g.inRound || c->round != g.round) {
+        g.inRound = 1;
+        g.phase = c->phase;
+        NewRound(c);
+    } else {
+        RoundClocks(dt);
+    }
+    if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
+    if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
+    g.phase = c->phase;
+    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
+    TrackField(c);
+    CloseRound(c);
 }
 
 /* ---- Frames ---- */
@@ -544,30 +560,29 @@ static int Idle(int slot, int still)
                                   (slot >> 1)) & 7];
 }
 
-/* Over the complexity limit: one test per pose, in order of precedence; a
- * table would hide which wins. */
+static int Dying(int ticks)
+{
+    return ART_POSE_DEATH + Clamp(ticks * ART_DEATH_FRAMES / DEATH_TICKS,
+                                  ART_DEATH_FRAMES - 1);
+}
+
+/* The first that fits, in this order */
 int Anim_PlayerPose(const Core *c, int slot)
 {
     const Actor *a;
     const Track *p;
-    int t, f;
+    int t;
 
     if (slot < 0 || slot >= MAX_PLAYERS) return -1;
     a = &c->a[slot];
     p = &g.p[slot];
-    if (a->kind == KIND_NONE || a->left || (!a->alive && a->deathT <= 0))
-        return -1;
-    if (!a->alive) {
-        t = DEATH_TICKS - a->deathT;
-        f = Clamp(t * ART_DEATH_FRAMES / DEATH_TICKS, ART_DEATH_FRAMES - 1);
-        return ART_POSE_DEATH + f;
-    }
+    if (a->kind == KIND_NONE || a->left) return -1;
+    if (!a->alive) return a->deathT > 0 ? Dying(DEATH_TICKS - a->deathT) : -1;
     if (c->phase >= PHASE_SCORE && c->winner == slot)
         return ART_POSE_WIN + MOD16(DIV16(g.loop, 8), ART_WIN_FRAMES);
-    if (p->still < STOP_TICKS) {
-        f = DIV16(p->walked * ART_WALK_FRAMES, STRIDE);
-        return ART_POSE_WALK(a->facing, f);
-    }
+    if (p->still < STOP_TICKS)
+        return ART_POSE_WALK(a->facing,
+                             DIV16(p->walked * ART_WALK_FRAMES, STRIDE));
     /* pop in at the start, unless already off and walking */
     if (!p->moved && g.roundT < SPAWN_END) {
         t = g.roundT - slot * SPAWN_STAGGER;

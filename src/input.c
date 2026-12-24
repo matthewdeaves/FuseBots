@@ -38,13 +38,13 @@ void Input_Init(void)
 void Input_Poll(void)
 {
     KeyMap newKeys;
-    KeyWord *nw;
+    const KeyWord *nw;
     short i;
     static long sLogTick = 0;
     long now;
 
     GetKeys(newKeys);
-    nw = (KeyWord *)newKeys;
+    nw = (const KeyWord *)newKeys;
 
     /* OR new key-down edges into accumulator */
     for (i = 0; i < 4; i++) {
@@ -149,17 +149,6 @@ void Input_SetLocalPlayers(short count)
       (KEY_BYTE(KEY_W) & KEY_BIT(KEY_W))) \
          ? HELD(KEY_W, KEY_S, KEY_A, KEY_D) : 0)
 
-static void ReadPad(InputIntent *out, int held, KeyOrder *order)
-{
-    int dir = NewestDir(order, held);
-
-    if (out->dx != 0 || out->dy != 0) return;
-    if (dir == HELD_UP) out->dy = -1;
-    else if (dir == HELD_DOWN) out->dy = 1;
-    else if (dir == HELD_LEFT) out->dx = -1;
-    else if (dir == HELD_RIGHT) out->dx = 1;
-}
-
 static KeyOrder gArrows, gLetters;
 
 void Input_GetIntent(short localIdx, InputIntent *out)
@@ -168,11 +157,11 @@ void Input_GetIntent(short localIdx, InputIntent *out)
     out->dy = 0;
     out->bomb = 0;
     if (localIdx == 0) {
-        ReadPad(out, HELD_ARROWS, &gArrows);
-        if (gLocalPlayers < 2) ReadPad(out, HELD_WASD, &gLetters);
+        ReadDirs(out, HELD_ARROWS, &gArrows);
+        if (gLocalPlayers < 2) ReadDirs(out, HELD_WASD, &gLetters);
         out->bomb = Input_WasKeyPressed(KEY_SPACE);
     } else if (localIdx == 1) {
-        ReadPad(out, HELD_WASD, &gLetters);
+        ReadDirs(out, HELD_WASD, &gLetters);
         out->bomb = Input_WasKeyPressed(KEY_TAB);
     }
 }

@@ -220,39 +220,47 @@ static int Button(const Pad *p, SDL_GameControllerButton b)
     return SDL_GameControllerGetButton(p->ctl, b) != 0;
 }
 
-/* Over the complexity limit: one test per button and stick direction. */
+/* The d-pad, else the stick along its longer way. */
+static void Steer(Pad *p)
+{
+    int x = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTX);
+    int y = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTY);
+
+    p->dx = p->dy = 0;
+    if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_UP)) p->dy = -1;
+    else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) p->dy = 1;
+    else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) p->dx = -1;
+    else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) p->dx = 1;
+    else if (abs(x) > STICK_DEAD && abs(x) >= abs(y)) p->dx = x < 0 ? -1 : 1;
+    else if (abs(y) > STICK_DEAD) p->dy = y < 0 ? -1 : 1;
+}
+
+/* What the menus see of a pad: arrows, Return, Space and Escape. */
+static void PadAsKeys(const Pad *p, unsigned char *keys)
+{
+    if (p->dy < 0) SetBit(keys, KEY_UP_ARROW);
+    if (p->dy > 0) SetBit(keys, KEY_DOWN_ARROW);
+    if (p->dx < 0) SetBit(keys, KEY_LEFT_ARROW);
+    if (p->dx > 0) SetBit(keys, KEY_RIGHT_ARROW);
+    if (p->aDown) SetBit(keys, KEY_SPACE);
+    if (p->aDown || Button(p, SDL_CONTROLLER_BUTTON_START))
+        SetBit(keys, KEY_RETURN);
+    if (Button(p, SDL_CONTROLLER_BUTTON_BACK)) SetBit(keys, KEY_ESCAPE);
+}
+
 static void PollPads(unsigned char *keys)
 {
     int i;
 
     for (i = 0; i < MAX_PADS; i++) {
         Pad *p = &gPad[i];
-        int x, y, a;
+        int was = p->aDown;
+
         if (p->ctl == NULL) continue;
-        x = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTX);
-        y = SDL_GameControllerGetAxis(p->ctl, SDL_CONTROLLER_AXIS_LEFTY);
-        p->dx = p->dy = 0;
-        if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_UP)) p->dy = -1;
-        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) p->dy = 1;
-        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) p->dx = -1;
-        else if (Button(p, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) p->dx = 1;
-        else if (abs(x) > STICK_DEAD && abs(x) >= abs(y)) p->dx = x < 0 ? -1 : 1;
-        else if (abs(y) > STICK_DEAD) p->dy = y < 0 ? -1 : 1;
-
-        a = Button(p, SDL_CONTROLLER_BUTTON_A);
-        if (a && !p->aDown) p->bombEdge = 1;
-        p->aDown = a;
-
-        if (p->dy < 0) SetBit(keys, KEY_UP_ARROW);
-        if (p->dy > 0) SetBit(keys, KEY_DOWN_ARROW);
-        if (p->dx < 0) SetBit(keys, KEY_LEFT_ARROW);
-        if (p->dx > 0) SetBit(keys, KEY_RIGHT_ARROW);
-        if (a) {
-            SetBit(keys, KEY_SPACE);
-            SetBit(keys, KEY_RETURN);
-        }
-        if (Button(p, SDL_CONTROLLER_BUTTON_START)) SetBit(keys, KEY_RETURN);
-        if (Button(p, SDL_CONTROLLER_BUTTON_BACK)) SetBit(keys, KEY_ESCAPE);
+        Steer(p);
+        p->aDown = Button(p, SDL_CONTROLLER_BUTTON_A);
+        if (p->aDown && !was) p->bombEdge = 1;
+        PadAsKeys(p, keys);
     }
 }
 
@@ -325,18 +333,13 @@ static void ReadKeys(InputIntent *out, unsigned char up, unsigned char down,
                      unsigned char left, unsigned char right,
                      KeyOrder *order)
 {
-    int held = 0, dir;
+    int held = 0;
 
     if (KeyActive(up)) held |= HELD_UP;
     if (KeyActive(down)) held |= HELD_DOWN;
     if (KeyActive(left)) held |= HELD_LEFT;
     if (KeyActive(right)) held |= HELD_RIGHT;
-    dir = NewestDir(order, held);
-    if (out->dx != 0 || out->dy != 0) return;
-    if (dir == HELD_UP) out->dy = -1;
-    else if (dir == HELD_DOWN) out->dy = 1;
-    else if (dir == HELD_LEFT) out->dx = -1;
-    else if (dir == HELD_RIGHT) out->dx = 1;
+    ReadDirs(out, held, order);
 }
 
 /*
