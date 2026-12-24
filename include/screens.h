@@ -30,6 +30,8 @@ short Screens_Clicked(short *part);
 /* The raw click, for the field; 0 if there was none. */
 extern int gScreensClicked;   /* asked each frame, so no call */
 int  Screens_ClickAt(short *x, short *y);
+/* TRUE while a click waits to be taken by either of these. */
+int  Screens_HasClick(void);
 /* Is there anything to click: the arrow is hidden while a round is played. */
 int  Screens_WantsPointer(void);
 int  Game_CardUp(void);

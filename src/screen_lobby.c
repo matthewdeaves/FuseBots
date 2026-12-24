@@ -142,7 +142,6 @@ static void Clicks(void)
     short part, row = Screens_Clicked(&part);
 
     if (row == HIT_NONE) return;
-    gC->dropped = 0;
     if (row == HIT_BACK) {
         Back();
         return;
@@ -152,18 +151,21 @@ static void Clicks(void)
     else Change(part == 0 ? -1 : 1);
 }
 
-void Lobby_Update(void)
+/* Why they are back here is said until they do something: any key, any
+ * click. */
+static void ForgetDropped(void)
 {
-    static const unsigned char kKeys[] = {
-        KEY_ESCAPE, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
-        KEY_RIGHT_ARROW, KEY_RETURN, KEY_SPACE
-    };
     short k;
 
-    /* why they are back here: said until they do something */
-    for (k = 0; k < (short)sizeof(kKeys); k++)
-        if (Input_WasKeyPressed(kKeys[k])) gC->dropped = 0;
+    if (!gC->dropped) return;
+    if (Screens_HasClick()) gC->dropped = 0;
+    for (k = 0; k < 128; k++)
+        if (Input_WasKeyPressed((unsigned char)k)) gC->dropped = 0;
+}
 
+void Lobby_Update(void)
+{
+    ForgetDropped();
     if (Input_WasKeyPressed(KEY_ESCAPE)) {
         Back();
         return;

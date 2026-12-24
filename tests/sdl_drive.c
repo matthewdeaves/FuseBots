@@ -444,9 +444,8 @@ static void Keyboard(void)
     Tap(XK_m);
     Screens_Redraw();
     CHECK(Capture("muted-lobby"), "the lobby with sound off");
+    CHECK(!gC->dropped, "any key clears it, M too");
     Tap(XK_m);
-    Tap(XK_Down);
-    CHECK(!gC->dropped, "a key clears it");
 }
 
 int main(int argc, char *argv[])

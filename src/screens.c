@@ -59,6 +59,11 @@ void Screens_AddHit(short id, short x, short y, short w, short h)
     t->r.bottom = (short)(y + h);
 }
 
+int Screens_HasClick(void)
+{
+    return gScreensClicked;
+}
+
 int Screens_ClickAt(short *x, short *y)
 {
     if (!gScreensClicked) return 0;
