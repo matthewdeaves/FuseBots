@@ -107,7 +107,8 @@ static void Arms(const CBomb *b, unsigned char *arm)
         if ((unsigned char)(*(at) - 1) >= (t)) *(at) = (t); \
     } while (0)
 
-/* arm: from Arms(). */
+/* arm: from Arms(). Four arms written out: it runs for every bomb.
+ * NOLINTNEXTLINE(readability-function-cognitive-complexity) */
 static void MarkBlast(unsigned char *d, int cell, const unsigned char *arm,
                       int t)
 {
@@ -252,12 +253,7 @@ static int Passable(const unsigned char *d, int cell, int ticks, int speed)
     return ticks + speed + MARGIN < (d[cell] - 1) * 4;
 }
 
-static int Walkable(int col, int row)
-{
-    return !Round_Solid(col, row) && !gC->bombGrid[row][col];
-}
-
-/* Walkable, for a neighbour of a tile inside the border. */
+/* No wall, crate or bomb there?  For a neighbour of a tile inside the border. */
 static int Open(int cell)
 {
     unsigned char t = (&gC->map.tiles[0][0])[sTile[cell]];
@@ -645,7 +641,7 @@ void Bot_Plan(void)
             FinishPlan();
             return;
         }
-        else if (gC->drop[c] > 1) Snatch(p, c, speed);
+        if (gC->drop[c] > 1) Snatch(p, c, speed);
         Expand(p, c, speed);
     }
     if (Settled(p)) FinishPlan();
@@ -715,16 +711,18 @@ static int Opportunity(int slot, int cell)
     return enemy && Rand(2) && CanEscape(a, cell);
 }
 
+/* Within less than half a tile of `cell`, so in it already: the last of the way
+ * is no step that a wall or a bomb could stop.  Once a tile only: inside
+ * Bot_Steer it makes the other calls slower. */
+#ifdef __GNUC__
+__attribute__((noinline))
+#endif
 static void Arrive(int slot, int cell, unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
     Actor *a = &gC->a[slot];
     int col = sCol[cell], row = sRow[cell];
 
-    if (Cell(a) != cell && !Walkable(col, row)) {
-        b->len = b->pos = 0;
-        return;
-    }
     /* the bomb planned here needs a look too: wait a frame for the next one */
     if (b->pos + 1 >= b->len && b->wantBomb && gC->botLooked) return;
     a->x = (short)(col * UNIT);
@@ -782,7 +780,7 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     int cell, ex, ey, tol;
 
     *dx = *dy = 0;
@@ -796,12 +794,9 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
     }
     ex = sCol[cell] * UNIT - a->x;
     ey = sRow[cell] * UNIT - a->y;
-    if ((unsigned short)dt < 128)     /* a hardware divide will do */
-        tol = (unsigned short)((unsigned short)(UNIT * dt) /
-                               (unsigned short)Round_SpeedTicks(a->speed)) /
-              2 + 16;
-    else
-        tol = UNIT * dt / Round_SpeedTicks(a->speed) / 2 + 16;
+    /* a hardware divide will do: dt is a slice of a frame, 4 ticks at most */
+    tol = (unsigned short)((unsigned short)(UNIT * dt) /
+                           (unsigned short)Round_SpeedTicks(a->speed)) / 2 + 16;
     if (ex >= -tol && ex <= tol && ey >= -tol && ey <= tol) {
         Arrive(slot, cell, bomb);
         return;

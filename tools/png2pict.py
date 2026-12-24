@@ -36,7 +36,6 @@ All multi-byte values are big-endian.
 """
 import argparse
 import struct
-import subprocess
 import sys
 
 MAGENTA = (0xFF, 0x00, 0xFF)

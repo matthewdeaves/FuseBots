@@ -147,6 +147,7 @@ static void LoadChoices(void)
 {
     unsigned char b[CHOICES_LEN];
 
+    /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
     if (Unattended()) return;
     PackChoices(gKept);
     if (App_ReadChoices(b, CHOICES_LEN) != CHOICES_LEN || b[0] != 'F' ||
@@ -167,6 +168,7 @@ void Screens_KeepChoices(void)
 {
     unsigned char b[CHOICES_LEN];
 
+    /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
     if (Unattended()) return;
     PackChoices(b);
     if (memcmp(b, gKept, CHOICES_LEN) == 0) return;
@@ -183,14 +185,21 @@ void Screens_Init(void)
     Loading_Init();
 }
 
-#ifndef CLOG_STRIP
-static const char *gScreenNames[] = {"LOADING", "MENU", "LOBBY", "GAME"};
-#endif
+/* Indexed by ScreenState. */
+static const struct {
+    const char *name;
+    void (*init)(void), (*update)(void), (*draw)(void), (*redraw)(void);
+} kScreens[] = {
+    { "LOADING", Loading_Init, Loading_Update, Loading_Draw, Loading_Redraw },
+    { "MENU",    Menu_Init,    Menu_Update,    Menu_Draw,    Menu_Redraw },
+    { "LOBBY",   Lobby_Init,   Lobby_Update,   Lobby_Draw,   Lobby_Redraw },
+    { "GAME",    Game_Init,    Game_Update,    Game_Draw,    Game_Redraw }
+};
 
 static void Enter(ScreenState newScreen)
 {
     CLOG_INFO("Screen transition: %s -> %s",
-              gScreenNames[gGame.currentScreen], gScreenNames[newScreen]);
+              kScreens[gGame.currentScreen].name, kScreens[newScreen].name);
     gGame.currentScreen = newScreen;
 
     /* Flush stale key presses so the new screen starts clean. */
@@ -200,12 +209,7 @@ static void Enter(ScreenState newScreen)
     /* a menu is left: what was chosen there is worth keeping */
     if (newScreen != SCREEN_GAME) Screens_KeepChoices();
 
-    switch (newScreen) {
-    case SCREEN_LOADING: Loading_Init(); break;
-    case SCREEN_MENU:    Menu_Init();    break;
-    case SCREEN_LOBBY:   Lobby_Init();   break;
-    case SCREEN_GAME:    Game_Init();    break;
-    }
+    kScreens[newScreen].init();
 }
 
 void Screens_TransitionTo(ScreenState newScreen)
@@ -218,12 +222,7 @@ void Screens_TransitionTo(ScreenState newScreen)
 
 void Screens_Redraw(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Redraw(); break;
-    case SCREEN_MENU:    Menu_Redraw();    break;
-    case SCREEN_LOBBY:   Lobby_Redraw();   break;
-    case SCREEN_GAME:    Game_Redraw();    break;
-    }
+    kScreens[gGame.currentScreen].redraw();
 }
 
 short Screens_Iris(void)
@@ -489,12 +488,7 @@ void Screens_SoundKeys(void)
 
 void Screens_Update(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Update(); break;
-    case SCREEN_MENU:    Menu_Update();    break;
-    case SCREEN_LOBBY:   Lobby_Update();   break;
-    case SCREEN_GAME:    Game_Update();    break;
-    }
+    kScreens[gGame.currentScreen].update();
 
     gScreensClicked = FALSE;           /* a click nothing took is gone */
     Autoplay();
@@ -510,10 +504,5 @@ void Screens_Update(void)
 
 void Screens_Draw(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Draw(); break;
-    case SCREEN_MENU:    Menu_Draw();    break;
-    case SCREEN_LOBBY:   Lobby_Draw();   break;
-    case SCREEN_GAME:    Game_Draw();    break;
-    }
+    kScreens[gGame.currentScreen].draw();
 }

@@ -27,7 +27,8 @@ if(SDL2_FOUND)
         bt_sources(files LAYER ${layer} BUILDS both sdl)
         add_library(${layer} OBJECT ${files})
         target_include_directories(${layer} PRIVATE ${BT_LAYER_${layer}})
-        target_compile_options(${layer} PRIVATE -std=gnu89 -Wall -Wextra)
+        target_compile_options(${layer} PRIVATE -std=gnu89 -Wall -Wextra
+            -Werror=incompatible-pointer-types)
         target_compile_definitions(${layer} PRIVATE BT_POSIX PT_PLATFORM_POSIX
             $<$<BOOL:${FUSEBOTS_PROFILE}>:BT_PROFILE>)
     endforeach()
@@ -85,35 +86,81 @@ endif()
 # ---- Tests ----
 enable_testing()
 
-# A program in tests/ with the sources it exercises, their Toolbox types from
+# How the tests and what they test are compiled: Toolbox types come from
 # tests/host_mac_types.h.
+function(bt_test_options NAME)
+    target_include_directories(${NAME} PRIVATE tests include)
+    target_compile_definitions(${NAME} PRIVATE BT_HOST_TEST
+        $<$<BOOL:${CMAKE_TEST_LAUNCHER}>:BT_MUTANTS>)
+    target_compile_options(${NAME} PRIVATE -std=c89 -Wall -Wextra
+                           -Wno-unused-function)
+    # a mutant that reads past an array stops there
+    if(CMAKE_TEST_LAUNCHER)
+        target_compile_options(${NAME} PRIVATE -fsanitize=bounds
+                               -fsanitize-trap=bounds)
+    endif()
+endfunction()
+
+# The rules are compiled once for all the tests that need the whole of them
+set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
+list(TRANSFORM RULES PREPEND src/ OUTPUT_VARIABLE files)
+add_library(tested_rules OBJECT ${files})
+bt_test_options(tested_rules)
+
+# A program in tests/ with the sources it exercises, or the word RULES
 function(bt_program NAME)
     set(sources)
     foreach(file ${ARGN})
-        list(APPEND sources src/${file})
+        if(file STREQUAL "RULES")
+            list(APPEND sources $<TARGET_OBJECTS:tested_rules>)
+        else()
+            list(APPEND sources src/${file})
+        endif()
     endforeach()
     add_executable(${NAME} tests/${NAME}.c ${sources})
-    target_include_directories(${NAME} PRIVATE tests include)
-    target_compile_definitions(${NAME} PRIVATE BT_HOST_TEST)
-    target_compile_options(${NAME} PRIVATE -std=c89 -Wall -Wextra
-                           -Wno-unused-function)
+    bt_test_options(${NAME})
 endfunction()
 function(bt_test NAME)
     bt_program(${NAME} ${ARGN})
     add_test(NAME ${NAME} COMMAND ${NAME})
 endfunction()
 
-set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
 bt_test(test_movement movement.c)
 bt_test(test_layout layout.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
+bt_test(test_tilemap RULES)
+bt_test(test_rules RULES)
+bt_test(test_edge RULES)
+bt_test(test_session RULES)
 bt_test(test_blit1 blit1.c frameplan.c sndres.c)
+set_target_properties(test_blit1 PROPERTIES TEST_LAUNCHER "")   # five seconds
 bt_test(test_blit8 blit8.c)
 bt_test(test_frameplan frameplan.c)
-bt_test(test_powerups ${RULES})
+bt_test(test_powerups RULES)
+bt_test(test_cases RULES)     # test_sim's small situations, no matches
+bt_test(test_digest RULES)    # five of its matches, as numbers
 bt_test(test_anim anim.c poses.c)
-bt_test(test_sim ${RULES})
+# in parts that run side by side; the longest are started first
+bt_program(test_sim RULES)
+set(BT_SIM_SEEDS 800 CACHE STRING "Matches test_sim plays, in four parts")
+set(BT_SIM_FUZZ 200000 CACHE STRING "Messages it fuzzes, in two parts")
+math(EXPR quarter "${BT_SIM_SEEDS} / 4")
+math(EXPR half "${BT_SIM_FUZZ} / 2")
+set(parts known "fuzz 99 ${half}" "fuzz 7 ${half}")
+foreach(i RANGE 3)
+    math(EXPR first "${i} * ${quarter} + 1")
+    list(APPEND parts "matches ${first} ${quarter}")
+endforeach()
+if(CMAKE_TEST_LAUNCHER)     # every mutant runs the tests: not these
+    set(parts)
+endif()
+foreach(part ${parts})
+    string(REPLACE " " "_" name "sim_${part}")
+    separate_arguments(part)
+    add_test(NAME ${name} COMMAND test_sim ${part})
+    set_tests_properties(${name} PROPERTIES COST 10)
+endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
 bt_test(test_input input.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
@@ -135,8 +182,8 @@ add_test(NAME layers_no_platform
 
 # Run by hand (tests/Makefile): how rounds between bots go, and how late each
 # machine shows the others' players.
-bt_program(balance ${RULES})
-bt_program(lag ${RULES})
+bt_program(balance RULES)
+bt_program(lag RULES)
 set_target_properties(balance lag PROPERTIES EXCLUDE_FROM_ALL ON)
 
 # The Mac file formats our packages need, and a test of it
@@ -148,20 +195,41 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 # ---- Health ----
-# Function sizes (lizard), dead code (cppcheck), clones of ten lines or more
-# (jscpd) and the shell scripts (shellcheck). A missing tool fails the target.
-# jscpd takes a share of all lines, renamed copies included: the threshold is
-# just above what there is, so a longer clone fails.
+# Function sizes (lizard: complexity 15, 80 lines, 7 parameters), dead code and
+# other findings (cppcheck), clones of ten lines or more, renamed ones too
+# (jscpd: none), the shell scripts (shellcheck) and clang-tidy over the sources
+# that need no SDL; tools/static-analysis.sh has it for the rest. A missing
+# tool fails the target. Off: variables declared at the top of a function,
+# functions that only a test calls too, and the types of PeerTalk's callbacks. A finding is mended, or excused where it stands.
 file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
      build-all.sh tools/*.sh tools/art/*.sh tests/*.sh)
+# One file a run: clang-tidy 18 invents a va_list finding in the second.
+set(tidy)
+foreach(file ${RULES} anim.c poses.c blit1.c blit8.c frameplan.c sndres.c)
+    list(APPEND tidy COMMAND clang-tidy --quiet src/${file} -- -std=c89
+         -DBT_HOST_TEST -Itests -Iinclude)
+endforeach()
 add_custom_target(health
     COMMAND lizard -C 15 -a 7 -T nloc=80 -W tools/lizard-whitelist.txt
             --warnings_only src include
     COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
             --check-level=exhaustive --suppress=staticFunction
             -DBT_PROFILE -DBT_AUTOPLAY_TEXT=1 -D__m68k__=1 -Iinclude src
+    COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --std=c89
+            --enable=warning,style,performance,portability
+            --check-level=exhaustive --suppress=missingIncludeSystem
+            --suppress=variableScope --suppress=constParameterCallback
+            --suppress=staticFunction -Iinclude src
     COMMAND jscpd --min-lines 10 --ignore-identifiers --reporters console
-            --threshold 1 src include
-    COMMAND shellcheck -S warning ${BT_SCRIPTS}
+            --threshold 0 src
+    COMMAND shellcheck ${BT_SCRIPTS}
+    ${tidy}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     VERBATIM)
+
+# Mutation testing: tools/mutants.cmake. MIN is the least share caught.
+add_custom_target(mutants
+    COMMAND ${CMAKE_COMMAND} -DBIN=${CMAKE_BINARY_DIR}/mutants -DMIN=80
+            -P tools/mutants.cmake
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    USES_TERMINAL)

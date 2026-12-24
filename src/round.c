@@ -122,7 +122,6 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
     npos = pos + dir * s;
     lead = dir > 0 ? (pos + UNIT - 1) / UNIT : pos / UNIT;
     newLead = dir > 0 ? (npos + UNIT - 1) / UNIT : npos / UNIT;
-    if (npos < 0) npos = 0;
     if (newLead != lead) {
         lo = cross / UNIT;
         hi = (cross + UNIT - 1) / UNIT;
@@ -185,7 +184,7 @@ static void Kick(Actor *a, int dx, int dy)
     next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
     col = dx ? next : line;
     row = dx ? line : next;
-    if (!InMap(col, row) || !gC->bombGrid[row][col]) return;
+    if (!gC->bombGrid[row][col]) return;    /* the border keeps it inside */
     a->kickAt = gC->now;
     if (Session_IsReferee()) {
         Round_RefKick(slot, col, row, a->facing);
@@ -242,8 +241,8 @@ static void Interpolate(Actor *a, short dt, short pace)
         a->y = a->ty;
     } else {
         /* at most 2 * UNIT * 30: 16 bits, one hardware divide on a 68000 */
-        sx = (short)(dx * dt) / (short)pace;
-        sy = (short)(dy * dt) / (short)pace;
+        sx = (short)(dx * dt) / pace;
+        sy = (short)(dy * dt) / pace;
         if (!sx && dx) sx = dx > 0 ? 1 : -1;
         if (!sy && dy) sy = dy > 0 ? 1 : -1;
         a->x = (short)(a->x + sx);
@@ -258,11 +257,6 @@ int Round_HasShield(int slot)
     const Actor *a = &gC->a[slot];
 
     return ACTOR_SHIELDED(a);
-}
-
-int Round_SafeTicks(int slot)
-{
-    return gC->a[slot].alive ? gC->a[slot].safeT : 0;
 }
 
 int Round_HasPierce(int slot)
@@ -310,7 +304,7 @@ void Round_SlotGone(int slot)
     a->broken = a->shields;
 }
 
-int Round_AliveCount(int *lastAlive)
+static int AliveCount(int *lastAlive)
 {
     int i, n = 0;
 
@@ -327,7 +321,6 @@ int Round_AliveCount(int *lastAlive)
  * how many, whatever else told it of a death first. */
 void Round_Knock(int slot, int by)
 {
-    if (slot < 0 || slot >= MAX_PLAYERS) return;
     if (!(gC->counted & (1 << slot))) {
         gC->counted |= (unsigned char)(1 << slot);
         if (by != slot && by >= 0 && by < MAX_PLAYERS) gC->knocks[by]++;
@@ -365,10 +358,10 @@ static int Lighter(int slot)
 /* Flame has reached one of my actors: the shield takes it, or it dies. */
 static void Burn(int slot)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     unsigned char m[4];
 
-    if (Round_SafeTicks(slot) > 0) return;
+    if (a->safeT > 0) return;
     if (a->shields <= a->broken) {
         Die(slot, Lighter(slot));
         return;
@@ -398,7 +391,7 @@ static int InFlame(const Actor *a, int after)
 
 static void CheckDeath(int slot)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     int col, row;
 
     if (!a->alive) return;
@@ -406,13 +399,13 @@ static void CheckDeath(int slot)
     /* sudden death: crushed when a wall lands on the actor's tile */
     col = (a->x + UNIT / 2) / UNIT;
     row = (a->y + UNIT / 2) / UNIT;
-    if (gC->closed && InMap(col, row) && gC->map.tiles[row][col] == TILE_WALL)
+    if (gC->closed && gC->map.tiles[row][col] == TILE_WALL)
         Die(slot, slot);
 }
 
 /* ---- Bombs ---- */
 
-static void RemoveBomb(int id)
+void Round_RemoveBomb(int id)
 {
     CBomb *b = &gC->bombs[id];
 
@@ -423,22 +416,17 @@ static void RemoveBomb(int id)
     gC->bombSeq++;
 }
 
-void Round_RemoveBomb(int id)
-{
-    if (id >= 0 && id < MAX_BOMBS) RemoveBomb(id);
-}
-
 void Round_AddBomb(int id, int col, int row, int range, int pierce)
 {
     CBomb *b;
     int ahead;
 
-    if (id < 0 || id >= MAX_BOMBS || !InMap(col, row)) return;
+    if (!InMap(col, row)) return;
     if (range < 1) range = 1;
     if (range > RANGE_MAX) range = RANGE_MAX;
     b = &gC->bombs[id];
     ahead = b->ahead;
-    RemoveBomb(id);
+    Round_RemoveBomb(id);
     b->on = 1;
     b->col = (unsigned char)col;
     b->row = (unsigned char)row;
@@ -515,8 +503,7 @@ static const short kDR[4] = { -1, 1, 0, 0 };
 
 static int MayKick(int slot, int dir)
 {
-    return slot >= 0 && slot < MAX_PLAYERS && gC->a[slot].alive &&
-           gC->a[slot].kick && dir >= DIR_UP && dir <= DIR_RIGHT;
+    return gC->a[slot].alive && gC->a[slot].kick && dir >= DIR_UP && dir <= DIR_RIGHT;
 }
 
 /* Referee: the bomb on this tile slides until something stops it, or as far
@@ -530,9 +517,7 @@ void Round_RefKick(int slot, int col, int row, int dir)
     dc = kDC[dir - DIR_UP];
     dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
-        if (!InMap(c + dc, r + dr) || Blocked(c + dc, r + dr) ||
-            Occupied(c + dc, r + dr, slot))
-            break;
+        if (Blocked(c + dc, r + dr) || Occupied(c + dc, r + dr, slot)) break;
         c += dc;
         r += dr;
     }
@@ -553,8 +538,7 @@ static void TryPlaceBomb(int slot)
     int i, id = -1, live = 0;
     unsigned char m[8];
 
-    if (!InMap(col, row) || Round_Solid(col, row) || gC->bombGrid[row][col])
-        return;
+    if (Blocked(col, row)) return;
     for (i = 0; i < BOMBS_PER_SLOT; i++)
         live += gC->bombs[slot * BOMBS_PER_SLOT + i].on;
     if (live >= a->bombsMax) return;
@@ -609,7 +593,7 @@ static int PowerupAt(int col, int row);
 
 int Round_Destroy(int col, int row)
 {
-    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return 0;
+    if (gC->map.tiles[row][col] != TILE_BLOCK) return 0;
     gC->map.tiles[row][col] = TILE_FLOOR;
     gC->tileSeq++;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
@@ -680,12 +664,11 @@ static void FlameArm(int col, int row, int d, int len, int range, int by)
 void Round_Blast(int id, int col, int row, int range,
                  const unsigned char *len)
 {
-    int d, by = (id / BOMBS_PER_SLOT) & (MAX_PLAYERS - 1);
+    int d, by = id / BOMBS_PER_SLOT;
 
-    if (!InMap(col, row)) return;
-    if (id >= 0 && id < MAX_BOMBS && gC->bombs[id].on &&
-        gC->bombs[id].col == col && gC->bombs[id].row == row)
-        RemoveBomb(id);
+    if (gC->bombs[id].on && gC->bombs[id].col == col &&
+        gC->bombs[id].row == row)
+        Round_RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
     SetFlame(col, row, FLAME_CENTRE, by);
     for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range, by);
@@ -765,7 +748,7 @@ static void RefereeBlasts(void)
     for (head = 0; head < tail; head++)
         PlanBlast(queue[head], msg[head], queue, queued, &tail);
     for (head = 0; head < tail; head++) {
-        unsigned char *m = msg[head];
+        const unsigned char *m = msg[head];
         Round_Blast(m[2], m[3], m[4], m[5], m + 6);
         for (i = 0; i < m[10]; i++)
             Round_Burn(m[BLAST_HEAD + i] % MAP_COLS,
@@ -852,7 +835,7 @@ void Round_Burn(int col, int row)
 {
     int type;
 
-    if (!InMap(col, row) || MASK_GET(gC->taken, row * MAP_COLS + col)) return;
+    if (MASK_GET(gC->taken, row * MAP_COLS + col)) return;
     type = PowerupAt(col, row);
     MASK_SET(gC->taken, row * MAP_COLS + col);
     if (type == PW_NONE) return;
@@ -872,12 +855,9 @@ static void Raise(unsigned char *v, int max)
 
 void Round_Grant(int slot, int col, int row, int shields)
 {
-    Actor *a;
-    int type;
+    Actor *a = &gC->a[slot];
+    int type = PowerupAt(col, row);
 
-    if (slot < 0 || slot >= MAX_PLAYERS || !InMap(col, row)) return;
-    a = &gC->a[slot];
-    type = PowerupAt(col, row);
     /* a SYNC may have told me of this pickup already: count it once */
     if (MASK_GET(gC->taken, row * MAP_COLS + col)) type = PW_NONE;
     MASK_SET(gC->taken, row * MAP_COLS + col);
@@ -895,9 +875,7 @@ int Round_RefGrant(int slot, int col, int row)
     unsigned char m[6];
     int shields;
 
-    if (slot < 0 || slot >= MAX_PLAYERS || !gC->a[slot].alive ||
-        Round_Powerup(col, row) == PW_NONE)
-        return 0;
+    if (!gC->a[slot].alive || Round_Powerup(col, row) == PW_NONE) return 0;
     /* only the referee gives a shield: at most one unbroken one */
     shields = gC->a[slot].shields;
     if (PowerupAt(col, row) == PW_SHIELD && shields <= gC->a[slot].broken)
@@ -968,7 +946,7 @@ void Round_SetClosed(int n)
         for (i = 0; i < MAX_BOMBS; i++) {
             if (gC->bombs[i].on && gC->bombs[i].col == col &&
                 gC->bombs[i].row == row)
-                RemoveBomb(i);
+                Round_RemoveBomb(i);
         }
         gC->bombSeq++;
     }
@@ -1055,14 +1033,11 @@ void Round_Setup(void)
         a->deathT = 0;
         a->animT = 0;
         a->claimCell = -1;
-        a->claimAt = 0;
         a->kickAt = gC->now - KICK_RETRY_TICKS;
         a->sentX = -1;
         a->sentY = -1;
         a->sentFacing = 0;
-        a->movedAt = a->turnedAt = 0;
         a->walks = 0;
-        a->unheard = 0;
     }
     Bot_Reset();
 }
@@ -1093,16 +1068,15 @@ static long ClockCap(void)
     return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
 }
 
-/* The next wall.  It comes sooner while a person who is out waits, sooner
- * yet with none left to play, and not at all once the round is decided. */
+/* The next wall.  It comes sooner while a person who is out waits or none is
+ * left to play, and not at all once the round is decided. */
 static void RefereeClose(void)
 {
     long since = gC->now - gC->closeAt;
 
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS || gC->settleAt != 0 ||
-        gC->closed >= Map_CloseCount() || since < RUSH_TICKS ||
-        (since < CLOSE_TICKS && !NobodyPlaying() &&
-         (since < OUT_CLOSE_TICKS || ClockCap() == SUDDEN_DEATH_TICKS)))
+        gC->closed >= Map_CloseCount() || since < OUT_CLOSE_TICKS ||
+        (since < CLOSE_TICKS && ClockCap() == SUDDEN_DEATH_TICKS))
         return;
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
@@ -1194,7 +1168,7 @@ int Round_Why(int winner)
 static void RefereeResult(void)
 {
     int last = WINNER_DRAW;
-    int n = Round_AliveCount(&last);
+    int n = AliveCount(&last);
     long from;
 
     if (n > 1) {
@@ -1289,7 +1263,7 @@ static void BotControl(int slot, short dt)
 /* An actor of this machine during play: ask its brain, then act. */
 static void Control(int slot, short dt)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
 
     if (a->kind == KIND_BOT || gC->autopilot) {
         BotControl(slot, dt);
@@ -1416,7 +1390,7 @@ static void BurnFuses(short dt, int playing)
         else if (playing) {
             b->late = (short)(b->late + dt);
             /* its BLAST is never coming: drop it */
-            if (b->late > GHOST_BOMB_TICKS) RemoveBomb(i);
+            if (b->late > GHOST_BOMB_TICKS) Round_RemoveBomb(i);
         }
     }
 }

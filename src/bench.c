@@ -94,7 +94,7 @@ static void StackFill(void)
 {
     unsigned long *p = StackFloor();
     volatile char here = 0;
-    unsigned long *end = (unsigned long *)(((unsigned long)&here - 512UL) & ~3UL);
+    const unsigned long *end = (const unsigned long *)(((unsigned long)&here - 512UL) & ~3UL);
 
     if (!p) return;
     while (p < end) *p++ = STACK_FILL;

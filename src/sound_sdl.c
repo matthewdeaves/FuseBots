@@ -72,52 +72,61 @@ static Sint16 Limit(int x)
     return (Sint16)x;
 }
 
-/* Over the complexity limit: the audio callback keeps voices and music in one
- * loop over the samples, so a sample is mixed and limited once. */
+/* The next sample of every voice, ramped at both ends. */
+static int EffectsSample(void)
+{
+    int sum = 0, v;
+
+    for (v = 0; v < VOICES; v++) {
+        Voice *vc = &gVoice[v];
+        int s, left;
+        if (vc->clip == NULL) continue;
+        s = vc->clip->data[vc->pos] * SFX_GAIN / UNITY;
+        left = vc->clip->len - vc->pos;
+        if (vc->pos < RAMP_IN) s = s * vc->pos / RAMP_IN;
+        if (left <= RAMP_OUT) s = s * (left - 1) / RAMP_OUT;
+        vc->last = s;
+        sum += s;
+        if (++vc->pos >= vc->clip->len) vc->clip = NULL;
+    }
+    return sum;
+}
+
+/* The next sample of the music: it fades out, changes and fades in. */
+static int MusicSample(void)
+{
+    const Clip *m = &gMusicClip[gMusicTrack];
+    int s;
+
+    if (gMusicTrack != gMusicWanted) {
+        if (gMusicFade > 0 && m->data != NULL) {
+            gMusicFade--;
+        } else {
+            gMusicTrack = gMusicWanted;
+            gMusicPos = 0;
+            gMusicFade = 0;
+            m = &gMusicClip[gMusicTrack];
+        }
+    } else if (gMusicFade < RATE / 8) {
+        gMusicFade++;
+    }
+    if (m->data == NULL) return 0;      /* so is MUS_NONE's */
+    s = m->data[gMusicPos] * MUSIC_GAIN / UNITY * gMusicFade / (RATE / 8);
+    if (++gMusicPos >= m->len) gMusicPos = 0;
+    return s;
+}
+
 static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
 {
     Sint16 *out = (Sint16 *)stream;
     int n = bytes / 2;
-    int i, v;
+    int i;
     int target = gEnabled ? UNITY * gVolume / SND_VOLUME_MAX : 0;
 
     (void)userdata;
     for (i = 0; i < n; i++) {
-        int sum = 0;
+        int sum = EffectsSample() + MusicSample() + gTail;
 
-        for (v = 0; v < VOICES; v++) {
-            Voice *vc = &gVoice[v];
-            int s, left;
-            if (vc->clip == NULL) continue;
-            s = vc->clip->data[vc->pos] * SFX_GAIN / UNITY;
-            left = vc->clip->len - vc->pos;
-            if (vc->pos < RAMP_IN) s = s * vc->pos / RAMP_IN;
-            if (left <= RAMP_OUT) s = s * (left - 1) / RAMP_OUT;
-            vc->last = s;
-            sum += s;
-            if (++vc->pos >= vc->clip->len) vc->clip = NULL;
-        }
-
-        /* music: fade out, switch, fade in */
-        if (gMusicTrack != gMusicWanted) {
-            if (gMusicFade > 0 && gMusicClip[gMusicTrack].data != NULL) {
-                gMusicFade--;
-            } else {
-                gMusicTrack = gMusicWanted;
-                gMusicPos = 0;
-                gMusicFade = 0;
-            }
-        } else if (gMusicFade < RATE / 8) {
-            gMusicFade++;
-        }
-        if (gMusicTrack != MUS_NONE && gMusicClip[gMusicTrack].data != NULL) {
-            const Clip *m = &gMusicClip[gMusicTrack];
-            int s = m->data[gMusicPos] * MUSIC_GAIN / UNITY;
-            sum += s * gMusicFade / (RATE / 8);
-            if (++gMusicPos >= m->len) gMusicPos = 0;
-        }
-
-        sum += gTail;
         gTail -= gTail / 32 + (gTail > 0) - (gTail < 0);
 
         if (gMaster < target) gMaster++;
@@ -217,45 +226,56 @@ void Sound_Shutdown(void)
 
 void Sound_Idle(void) { /* the audio thread does the work */ }
 
-/* Over the complexity limit, all of it choosing a voice: nothing if the same
- * sound is only just starting; else a free voice, else the least important
- * and furthest along, unless it matters more than the new sound. */
-void Sound_Post(short id)
+/* Whether this sound is only just starting: another is not put on top. */
+static int JustStarted(short id)
 {
-    Voice *pick = NULL;
     short v;
 
+    for (v = 0; v < VOICES; v++)
+        if (gVoice[v].clip != NULL && gVoice[v].id == id &&
+            gVoice[v].pos < REPEAT_GUARD) return 1;
+    return 0;
+}
+
+/* A free voice, else the least important and of those the furthest along. */
+static Voice *PickVoice(void)
+{
+    Voice *pick = &gVoice[0];
+    short v;
+
+    for (v = 0; v < VOICES; v++) {
+        Voice *vc = &gVoice[v];
+        if (vc->clip == NULL) return vc;
+        if (vc->priority < pick->priority ||
+            (vc->priority == pick->priority && vc->pos > pick->pos)) pick = vc;
+    }
+    return pick;
+}
+
+/* The device is locked: the callback uses the voices too. */
+static void Start(short id)
+{
+    Voice *pick;
+
+    if (JustStarted(id)) return;
+    pick = PickVoice();
+    if (pick->clip != NULL) {
+        if (kPriority[id] < pick->priority) return;
+        gTail += pick->last;
+    }
+    pick->clip = &gClip[id];
+    pick->pos = 0;
+    pick->last = 0;
+    pick->id = id;
+    pick->priority = kPriority[id];
+}
+
+void Sound_Post(short id)
+{
     if (gDevice == 0 || !gEnabled || id < 0 || id >= SND_COUNT ||
         gClip[id].data == NULL) return;
-
     SDL_LockAudioDevice(gDevice);
-    for (v = 0; v < VOICES; v++) {
-        Voice *vc = &gVoice[v];
-        if (vc->clip != NULL && vc->id == id && vc->pos < REPEAT_GUARD) {
-            SDL_UnlockAudioDevice(gDevice);
-            return;                 /* already starting: do not stack it */
-        }
-    }
-    for (v = 0; v < VOICES; v++) {
-        Voice *vc = &gVoice[v];
-        if (vc->clip == NULL) {
-            pick = vc;
-            break;
-        }
-        /* least important, then furthest along */
-        if (pick == NULL || vc->priority < pick->priority ||
-            (vc->priority == pick->priority && vc->pos > pick->pos)) {
-            pick = vc;
-        }
-    }
-    if (pick->clip == NULL || kPriority[id] >= pick->priority) {
-        if (pick->clip != NULL) gTail += pick->last;
-        pick->clip = &gClip[id];
-        pick->pos = 0;
-        pick->last = 0;
-        pick->id = id;
-        pick->priority = kPriority[id];
-    }
+    Start(id);
     SDL_UnlockAudioDevice(gDevice);
 }
 

@@ -79,6 +79,7 @@ static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
 }
 
 /* TRUE when that makes a tile dirty that was not. */
+/* cppcheck-suppress constParameterPointer; row writes into it */
 static int MarkSpan(FramePlan *p, const PlanSpan *s)
 {
     TileBits *row = p->dirty + s->r0;
@@ -111,7 +112,6 @@ void Plan_Reset(FramePlan *p)
 
     for (r = 0; r < MAX_GRID_ROWS; r++) p->dirty[r] = kUpTo[p->cols];
     memset(p->over, 0, sizeof(p->over));
-    p->count = 0;
     p->prevCount = 0;
     p->hudValid = 0;
     p->fullPresent = 1;
@@ -150,9 +150,9 @@ void Plan_Begin(FramePlan *p)
     p->count = 0;
     p->next = p->list[p->now];
     if (p->tile != gTileFor && p->tile > 0) FillTileOf(p->tile);
-    p->wide = p->tile > 0 ? (short)(p->cols * p->tile) : 0;
+    p->wide = (short)(p->cols * p->tile);
     if (p->wide > PIXELS) p->wide = 0;  /* past the table: the slow way */
-    p->high = p->tile > 0 ? (short)(p->rows * p->tile) : 0;
+    p->high = (short)(p->rows * p->tile);
     if (p->high > PIXELS) p->high = 0;
 }
 
@@ -325,6 +325,5 @@ void Plan_End(FramePlan *p)
 {
     memset(p->dirty, 0, sizeof(p->dirty));
     p->prevCount = p->count;
-    p->count = 0;
     p->now ^= 1;
 }

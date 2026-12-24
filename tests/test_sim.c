@@ -10,6 +10,12 @@
  *
  * The second part feeds random and damaged messages to every handler.
  *
+ *   test_sim                    all of it
+ *   test_cases                  small situations only (tests/test_cases.c)
+ *   test_digest                 five matches go as they always went
+ *   test_sim known              seeds that failed once
+ *   test_sim matches FIRST N    N matches from that seed on
+ *   test_sim fuzz SEED N        N messages
  *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
  */
@@ -707,6 +713,68 @@ static void Warned(int i)
     mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
 }
 
+/* ---- The digest of a match ---- */
+
+/* All that the rules decide, boiled down to a number: that of a few matches
+ * is written down in TestDigest. */
+static unsigned long digest;
+static int digesting;
+
+static void Add(long v)
+{
+    digest = ((digest ^ ((unsigned long)v & 0xFFFFUL)) * 16777619UL) &
+             0xFFFFFFFFUL;
+}
+
+static void AddBytes(const unsigned char *b, int n)
+{
+    while (n-- > 0) Add(*b++);
+}
+
+static void AddActor(const Actor *a)
+{
+    Add(a->x);
+    Add(a->y);
+    Add(a->tx);
+    Add(a->ty);
+    Add(a->alive | a->left << 1 | a->moving << 2 | a->walks << 3 |
+        a->facing << 4);
+    Add(a->range | a->bombsMax << 4 | a->speed << 8);
+    Add(a->pierce | a->kick << 1 | a->shields << 2 | a->broken << 8);
+    Add(a->safeT);
+    Add(a->deathT);
+    Add(a->animT);
+}
+
+static void AddMachine(void)
+{
+    int i;
+
+    Add(gC->phase | gC->watching << 4 | gC->refIdx << 5);
+    Add(gC->round);
+    Add(gC->events);
+    Add(gC->winner);
+    Add(gC->closed);
+    AddBytes(gC->scores, MAX_PLAYERS);
+    AddBytes(gC->knocks, MAX_PLAYERS);
+    AddBytes(gC->crates, MAX_PLAYERS);
+    AddBytes(gC->taken, MASK_BYTES);
+    for (i = 0; i < MAX_PLAYERS; i++) AddActor(&gC->a[i]);
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (!b->on) continue;
+        Add(i | b->col << 5 | b->row << 9);
+        Add(b->range | b->pierce << 4);
+        Add(b->fuse);
+        Add(b->slideT);
+    }
+    for (i = 0; i < MAP_ROWS; i++) {
+        AddBytes(gC->map.tiles[i], MAP_COLS);
+        AddBytes(gC->flameT[i], MAP_COLS);
+        AddBytes(gC->crumbleT[i], MAP_COLS);
+    }
+}
+
 static void RunMatch(unsigned long seed)
 {
     int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
@@ -894,6 +962,7 @@ static void RunMatch(unsigned long seed)
                 Session_Continue();
                 if (last && gC->phase == PHASE_MATCH) tSkipped++;
             }
+            if (digesting) AddMachine();
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
                 started = 1;
@@ -995,13 +1064,13 @@ static void Invariants(void)
     CHECK_EQ(grid, live, "bomb grid matches bombs");
 }
 
-static void Fuzz(long count)
+static void Fuzz(long count, unsigned long seed)
 {
     static Packet seen[64];
     int nseen = 0, i, k;
     long n;
 
-    simRng = 99;
+    simRng = seed;
     nm = 3;
     for (n = 0; n < count; n++) {
         unsigned char *buf;
@@ -1017,7 +1086,7 @@ static void Fuzz(long count)
             nq = 0;
             t_now = 1000;
             latency = 1;
-    jitter = lossPct = 0;
+            jitter = lossPct = 0;
             for (i = 0; i < nm; i++) {
                 alive[i] = 1;
                 offset[i] = 0;
@@ -1085,6 +1154,7 @@ static void Fuzz(long count)
         if (n % 16 == 0 || Rnd(8) == 0) Invariants();
         if (g_fails > 20) return;
     }
+    printf("  %ld fuzzed messages\n", count);
 }
 
 /* The retry rule net.c follows. */
@@ -1292,7 +1362,7 @@ static void TestLobbySeats(void)
 {
     unsigned long seed;
 
-    for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
+    for (seed = 1; seed <= TIMES(200); seed++) LobbySeats(seed);
 }
 
 static int BotSeats(void)
@@ -2137,17 +2207,10 @@ static void TestNewestKey(void)
     CHECK_EQ(NewestDir(&o, 0), 0, "none");
 }
 
-int main(void)
-{
-    const char *e;
-    long seeds = 800, fuzz = 200000, first = 1, i;
+/* ---- The parts, which ctest runs side by side ---- */
 
-    if ((e = getenv("SIM_SEEDS")) != 0) seeds = atol(e);
-    if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
-    if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
-    tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
-    slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
-    longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+static void Cases(void)
+{
     TestDiscoveryRetry();
     TestOwnAddress();
     TestQuietAtStart();
@@ -2166,22 +2229,95 @@ int main(void)
     TestWalledTogether();
     TestKnockCredit();
     TestPlaces();
-    printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
     TestRelayFailover();
-    if (!getenv("SIM_SEED")) {
-        Regressions();
-        /* and a share of matches with a very slow machine in them */
-        longFrames = 1;
-        for (i = 0; i < 100 && g_fails < 20; i++)
-            RunMatch((unsigned long)(5000 + i));
-        longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+}
+
+/* Four robots of a level by themselves on one machine, for a round: how
+ * they decide, with the time an SE has for it and a faster Mac. */
+static void Robots(int level, int speedClass, int dt)
+{
+    memset(cores, 0, sizeof(cores));
+    nm = 1;
+    nq = 0;
+    Use(0);
+    Session_Init(Ip(0), "n", speedClass, 42UL + (unsigned long)level);
+    Session_EnterLobby();
+    gC->bots = 3;
+    gC->botLevel = (unsigned char)level;
+    gC->mapId = (unsigned char)level;
+    gC->autopilot = gC->ready = 1;
+    for (t_now = 1000; t_now < 30000 && gC->matchRound < 2; t_now += dt) {
+        Session_Tick(t_now, (short)dt);
+        AddMachine();
+        gC->events = 0;
     }
-    for (i = 0; i < seeds && g_fails < 20; i++)
+    CHECK_EQ(gC->matchRound, 2, "a round is played");
+}
+
+/* Whole matches as they went when these numbers were written down. Another
+ * number is a changed rule, robot or message: if it was meant, write down the
+ * new one; if not, something has broken that no other test looks at. It is the
+ * same on every processor, or two kinds of Mac would not agree. */
+static void TestDigest(void)
+{
+    static const struct { unsigned long seed, digest; } kKnown[] = {
+        { 24, 0x9841F0E7UL },       /* nobody leaves */
+        { 12, 0x8ED4DA3DUL },       /* the referee crashes */
+        { 33, 0xD79E1FB3UL },       /* one joins late; sudden death */
+        { 46, 0x69697511UL },       /* one walks out, a link is cut */
+        { 3, 0x8D5A42E9UL }         /* one crashes and comes back */
+    };
+    static const unsigned long kRobots[6] = {
+        0xB1E97FA4UL, 0x6CE6686AUL, 0xF4BF3760UL,       /* easy to hard */
+        0xD47842EBUL, 0xBA9A7589UL, 0x2DC6C094UL        /* on an SE */
+    };
+    int i;
+
+    digesting = 1;
+    for (i = 0; i < (int)(sizeof(kKnown) / sizeof(kKnown[0])); i++) {
+        digest = 2166136261UL;
+        RunMatch(kKnown[i].seed);
+        if (digest != kKnown[i].digest)
+            printf("  seed %lu: 0x%08lX\n", kKnown[i].seed, digest);
+        CHECK(digest == kKnown[i].digest, "the match goes as it always went");
+    }
+    for (i = 0; i < 6; i++) {
+        digest = 2166136261UL;
+        Robots(i % 3, i < 3 ? 2 : 0, i < 3 ? 2 : 5 * i - 8);
+        if (digest != kRobots[i])
+            printf("  robots %d: 0x%08lX\n", i, digest);
+        CHECK(digest == kRobots[i], "robots decide as they always did");
+    }
+    digesting = 0;
+}
+
+static void Matches(long first, long count)
+{
+    long i;
+
+    for (i = 0; i < count && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
+}
+
+/* The seeds that went wrong once, and a share of matches with a machine at
+ * 2 to 3 frames a second in them. */
+static void Known(void)
+{
+    int was = longFrames;
+
+    Regressions();
+    longFrames = 1;
+    Matches(5000, 100);
+    longFrames = was;
+}
+
+/* What the matches held: a scenario that never happens tests nothing. */
+static void Totals(void)
+{
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
            "%ld machine comparisons, %ld power-ups\n",
            tMatches, tRounds, tDraw, tSudden, tCompared, tPickups);
@@ -2194,15 +2330,63 @@ int main(void)
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
     printf("  %ld walls of sudden death marked before they landed\n", tWarned);
-    CHECK(tWarned > 0 || getenv("SIM_SEED"), "sudden death was marked");
     printf("  %ld final score cards skipped\n", tSkipped);
-    CHECK(tSkipped > 0 || getenv("SIM_SEED"), "the last card can be skipped");
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
-    Fuzz(fuzz);
-    printf("  %ld fuzzed messages\n", fuzz);
+    if (tMatches < 100) return;
+    CHECK(tWarned > 0, "sudden death was marked");
+    CHECK(tSkipped > 0, "the last card can be skipped");
+    CHECK(tCompared > 0 && tTakeover > 0 && tLeave > 0 && tLatePlayed > 0,
+          "machines came, went and were compared");
+}
+
+static long Setting(const char *name, long usual)
+{
+    const char *e = getenv(name);
+
+    return e != 0 ? atol(e) : usual;
+}
+
+#if defined(CASES_ONLY)
+int main(void)
+{
+    Cases();
     return TEST_RESULT();
 }
+#elif defined(DIGEST_ONLY)
+int main(void)
+{
+    TestDigest();
+    return TEST_RESULT();
+}
+#else
+int main(int argc, char **argv)
+{
+    const char *part = argc > 1 ? argv[1] : "";
+    int all = !*part;
+
+    tracing = Setting("SIM_TRACE", 0) > 1;
+    slowOnly = Setting("SIM_SLOW", 0) != 0;
+    longFrames = Setting("SIM_LONG", 0) != 0;
+    printf("test_sim %s\n", part);
+    if (all) Cases();
+    if ((all && !getenv("SIM_SEED")) || !strcmp(part, "known")) Known();
+    if (!strcmp(part, "matches") && argc == 4)
+        Matches(atol(argv[2]), atol(argv[3]));
+    if (all)
+        Matches(Setting("SIM_SEED", 1), Setting("SIM_SEEDS", 800));
+    if (all || tMatches) Totals();
+    if (!strcmp(part, "fuzz") && argc == 4)
+        Fuzz(atol(argv[3]), (unsigned long)atol(argv[2]));
+    if (all)
+        Fuzz(Setting("SIM_FUZZ", 200000), 99);
+    if (g_checks == 0) {
+        printf("no part of that name\n");
+        return 2;
+    }
+    return TEST_RESULT();
+}
+#endif

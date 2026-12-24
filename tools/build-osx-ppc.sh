@@ -38,11 +38,13 @@ fetch_sdl() {
 # Refuse a tree that would fail halfway through a long build.
 check_sdl() {
   local version
-  [ -f "$1/configure" ] && [ -f "$1/include/SDL_version.h" ] ||
+  if ! [ -f "$1/configure" ] || ! [ -f "$1/include/SDL_version.h" ]; then
     die "SDL_SRC=$1 is not an SDL source tree"
+  fi
   version="$(awk '/#define SDL_(MAJOR_VERSION|MINOR_VERSION|PATCHLEVEL)[ \t]/ {printf "%s.", $3}' "$1/include/SDL_version.h")"
-  [ "$version" = 2.0.3. ] && [ -f "$1/src/joystick/darwin/SDL_sysjoystick_legacy.c" ] ||
+  if [ "$version" != 2.0.3. ] || ! [ -f "$1/src/joystick/darwin/SDL_sysjoystick_legacy.c" ]; then
     die "SDL_SRC=$1 is the wrong tree. Needed: tag $SDL_TAG ($SDL_COMMIT) of $SDL_REPO; unset SDL_SRC to fetch it"
+  fi
 }
 
 if [ "${1:-}" != --inside ]; then

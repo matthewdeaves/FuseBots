@@ -11,6 +11,7 @@ yes() { "$macfile" "$@" > out 2>&1 || { echo "FAIL: $*: $(cat out)"; bad=1; }; }
 no() { if "$macfile" "$@" > out 2>&1; then echo "FAIL: allowed: $*"; bad=1; fi; }
 zeros() { dd if=/dev/zero bs="$1" count=1 2>/dev/null; }
 hex() { od -An -v -tx1 "$@" | tr -d ' \n'; }
+# shellcheck disable=SC2059 # the text is ours, with \\ooo in it
 poke() { printf "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null; }
 
 # MacBinary: 5 bytes of data, 3 of resources. The CRC was worked out

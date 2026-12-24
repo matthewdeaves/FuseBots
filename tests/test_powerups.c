@@ -185,7 +185,7 @@ static void Flame(int i, int col, int row)
     static const unsigned char none[4] = { 0, 0, 0, 0 };
 
     Use(i);
-    Round_Blast(-1, col, row, 0, none);
+    Round_Blast(BOMBS_PER_SLOT - 1, col, row, 0, none);
 }
 
 static int Holds(int slot, int i)
@@ -208,7 +208,7 @@ static void test_drop_rates(void)
     for (k = 0; k < MAX_PLAYERS; k++) {
         if (gC->a[k].kind != KIND_NONE) players++;
     }
-    for (seed = 1; seed <= 3000; seed++) {
+    for (seed = 1; seed <= TIMES(3000); seed++) {
         gC->seed = (unsigned long)seed * 2654435761UL;
         Round_PlaceShields();
         shields = 0;
@@ -246,7 +246,7 @@ static void test_shield_takes_one_hit(void)
     CHECK(cores[1].a[1].alive && !Holds(1, 1), "broken, not dead");
     CHECK(cores[1].events & (1 << EV_SHIELD_HIT), "heard at home");
     Use(1);
-    CHECK(Round_SafeTicks(1) > 80, "safe for a while");
+    CHECK(gC->a[1].safeT > 80, "safe for a while");
     Use(0);
     gC->events = 0;
     DeliverFrom(1);
@@ -561,13 +561,22 @@ static int WalkBombs(int down, int bombs, int owner, int off, int d, int dt)
     return (down ? a->y : a->x) - LANE * UNIT;
 }
 
+/* Back to the start of the round, for the many walks. */
+static Core first[2];
+
+static void Again(void)
+{
+    memcpy(cores, first, sizeof(cores));
+    nq = 0;
+}
+
 static void WalkOne(int down, int owner, int dt)
 {
     int off, d, end, on;
 
-    for (off = -UNIT; off <= UNIT; off++) {
+    for (off = -UNIT; off <= UNIT; off += EACH(16)) {
         for (d = -1; d <= 1; d += 2) {
-            Start();
+            Again();
             end = WalkBombs(down, 1, owner, off, d, dt);
             on = off >= -UNIT / 2 && off < UNIT / 2;
             if (on || off * d > 0)
@@ -583,10 +592,10 @@ static void WalkTwo(int down, int dt)
 {
     int off, back, on;
 
-    for (off = -UNIT; off <= 2 * UNIT; off++) {
-        Start();
+    for (off = -UNIT; off <= 2 * UNIT; off += EACH(16)) {
+        Again();
         back = WalkBombs(down, 2, 0, off, -1, dt);
-        Start();
+        Again();
         on = WalkBombs(down, 2, 0, off, 1, dt);
         CHECK(back <= -UNIT || on >= 2 * UNIT, "a way out");
         if (off < UNIT / 2) CHECK(back <= -UNIT, "out on the near side");
@@ -600,6 +609,8 @@ static void test_bombs_block(void)
     int i, down;
 
     printf("test_bombs_block\n");
+    Start();
+    memcpy(first, cores, sizeof(first));
     for (i = 0; i < 4; i++) {
         for (down = 0; down <= 1; down++) {
             WalkOne(down, 1, kDt[i]);   /* his own bomb */
