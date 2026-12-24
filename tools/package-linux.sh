@@ -21,6 +21,7 @@ mkdir -p "$OUT/$NAME"
 cp "$OUT/obj-sdl/FuseBots" "$OUT/$NAME/"
 strip "$OUT/$NAME/FuseBots"
 # data next to the binary, where assets_sdl.c looks for it
+cp "$ROOT/LICENSE" "$OUT/$NAME/"
 cp "$ROOT/resources/font/LICENSE.txt" "$OUT/$NAME/FONT-LICENSE.txt"
 for dir in gfx/sdl sfx/sdl font; do
   mkdir -p "$OUT/$NAME/resources/$dir"

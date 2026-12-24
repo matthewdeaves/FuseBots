@@ -3,8 +3,8 @@
  *
  * The classic backend (input.c) polls GetKeys() into a 128-bit KeyMap indexed
  * by Mac hardware scan code, and the game asks about keys by those codes
- * (KEY_UP_ARROW = 0x7E, etc.). We keep that exact contract so screen_*.c and
- * player.c are unchanged: this file samples SDL's keyboard state, maps each SDL
+ * (KEY_UP_ARROW = 0x7E, etc.). We keep that exact contract so the screens are
+ * unchanged: this file samples SDL's keyboard state, maps each SDL
  * scancode back to its Mac scan code, and stores held bits + accumulated edges
  * in the same byte/bit layout Input_IsKeyDown/WasKeyPressed expect.
  *
@@ -219,6 +219,7 @@ static int Button(const Pad *p, SDL_GameControllerButton b)
     return SDL_GameControllerGetButton(p->ctl, b) != 0;
 }
 
+/* Over the complexity limit: one test per button and stick direction. */
 static void PollPads(unsigned char *keys)
 {
     int i;

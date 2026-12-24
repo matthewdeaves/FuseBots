@@ -41,6 +41,7 @@ static void Frame(void)
     Net_Poll();
     Input_Poll();
     gGame.deltaTicks = 2;
+    Screens_SoundKeys();
     Screens_Update();
     Screens_Draw();
     Input_ConsumeFrame();
@@ -127,6 +128,37 @@ static int Lit(const char *name, int x, int y)
     return lit;
 }
 
+/* Is the top of the side panel, where the clock is, the same in both? */
+static int SameClock(const char *one, const char *two)
+{
+    char path[512];
+    SDL_Surface *a, *b;
+    int x, y, width, same = 1;
+
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, one);
+    a = SDL_LoadBMP(path);
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, two);
+    b = SDL_LoadBMP(path);
+    if (a == NULL || b == NULL || a->w != b->w || a->h != b->h) return 0;
+    /* the game is centred, its height filling the window or less */
+    width = a->h * gGame.winWidth / gGame.winHeight;
+    if (width > a->w) width = a->w;
+    x = (a->w - width) / 2 + width * gGame.playWidth / gGame.winWidth;
+    for (y = a->h * 5 / 100; y < a->h * 13 / 100; y++) {
+        const Uint8 *p = (const Uint8 *)a->pixels + y * a->pitch;
+        const Uint8 *q = (const Uint8 *)b->pixels + y * b->pitch;
+        int off = x * a->format->BytesPerPixel;
+
+        if (memcmp(p + off, q + off,
+                   (size_t)((a->w - x) * a->format->BytesPerPixel)) != 0) {
+            same = 0;
+        }
+    }
+    SDL_FreeSurface(a);
+    SDL_FreeSurface(b);
+    return same;
+}
+
 static void Windows(void)
 {
     int w, h, fw, fh;
@@ -138,6 +170,8 @@ static void Windows(void)
     /* a still menu draws nothing until something happens */
     CHECK(!Capture("still"), "a still menu is not redrawn");
     Renderer_SaveScreenshot("/dev/null");
+    for (w = 0; w < 4; w++) Screens_Update();   /* 8 ticks, no key */
+    CHECK(Capture("spark"), "the fuses on the title spark");
 
     SDL_SetWindowSize(gWin, 900, 700);
     XSync(gDpy, False);
@@ -325,6 +359,16 @@ static void Keyboard(void)
     Tap(XK_Return);
     Frames(20);
     CHECK(gGame.currentScreen == SCREEN_LOBBY, "Return chooses Play");
+
+    /* alone, one bot is seated whatever was chosen: the row says one, and
+     * steps from there */
+    gC->bots = 0;
+    Tap(XK_Up); Tap(XK_Up);
+    Tap(XK_Right);
+    CHECK(gC->bots == 2, "Right from the one seated bot gives two");
+    Tap(XK_Left); Tap(XK_Left);
+    CHECK(gC->bots == 3, "fewer than one goes round to three");
+    Tap(XK_Down); Tap(XK_Down);
     gC->nlocal = 2;
     gC->bots = 0;
     gC->ready = 1;
@@ -346,6 +390,47 @@ static void Keyboard(void)
     CHECK(Capture("twoplayers"), "a picture of the two");
     Key(XK_Right, 0); Key(XK_Left, 0); Key(XK_d, 0); Key(XK_a, 0);
     Frames(2);
+
+    /* after a round the clock stays as it last read; before one it is full */
+    gC->playStart = gC->now - 40 * 60;
+    CHECK(Capture("clock-play"), "a picture in play");
+    gC->phase = PHASE_SCORE;
+    gC->phaseStart = gC->now;            /* the field still up, no card yet */
+    CHECK(Capture("clock-after"), "a picture after play");
+    CHECK(SameClock("clock-play", "clock-after"), "the clock holds after play");
+    gC->phase = PHASE_WAIT;
+    CHECK(Capture("clock-before"), "a picture before play");
+    CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
+    Tap(XK_m);
+    CHECK(Capture("muted-play"), "the panel with sound off");
+    Tap(XK_m);
+
+    /* sudden death: the tile the next wall takes is marked */
+    gC->phase = PHASE_PLAY;
+    gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
+    Round_SetClosed(4);
+    CHECK(Capture("closing"), "a picture of the next wall marked");
+
+    /* the last round's card can be gone past */
+    Session_EndRound(0);
+    gC->matchOver = 1;
+    gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
+    CHECK(Capture("lastcard"), "the last score card");
+    Tap(XK_Return);
+    CHECK(gC->phase == PHASE_MATCH, "Return goes on to the winner");
+
+    /* cut off from a match: the lobby says so until a key */
+    Session_LeaveMatch();
+    gC->dropped = 1;
+    Frames(40);
+    Screens_Redraw();
+    CHECK(Capture("cutoff"), "the lobby after a lost match");
+    Tap(XK_m);
+    Screens_Redraw();
+    CHECK(Capture("muted-lobby"), "the lobby with sound off");
+    Tap(XK_m);
+    Tap(XK_Down);
+    CHECK(!gC->dropped, "a key clears it");
 }
 
 int main(int argc, char *argv[])

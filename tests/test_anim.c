@@ -224,18 +224,19 @@ static void TestFlame(void)
         c.flameT[3][3] = (unsigned char)t;
         f = Anim_FlameFrame(c.flameT[3][3]);
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
-        CHECK(f < ART_FLAME_FRAMES, "flame frame in range");
+        CHECK(f < ART_FLAME_FRAMES - 1, "no smoke while the flame kills");
     }
-    /* the Mac SE: burst, fire, smoke, each drawn once */
+    /* the Mac SE: burst then fire, each drawn once; its later frames are
+     * pale enough to read as smoke */
     Setup(ANIM_TIER_SE);
     for (t = FLAME_TICKS, burn = 0, k = -1; t > 0; t--) {
         f = Anim_FlameFrame(t);
-        CHECK(f >= 0 && f < ART_FLAME_FRAMES, "SE flame frame in range");
+        CHECK(f >= 0 && f <= ART_FLAME_BURN, "SE shows fire while it kills");
         CHECK(f >= k, "SE flame never goes back a frame");
         if (f != k) burn++;
         k = f;
     }
-    CHECK_EQ(burn, 3, "three pictures to a flame on the SE");
+    CHECK_EQ(burn, 2, "two pictures to a flame on the SE");
     CHECK_EQ(Anim_FlameFrame(0), -1, "dead flame is not drawn on the SE");
     Setup(ANIM_TIER_FULL);
     /* the same, counted down as round.c does it */
@@ -467,9 +468,22 @@ static void TestPodium(void)
              "without the big art");
 }
 
+/* The rules store a flame's shape; drawing uses it as the art's column. */
+static void TestFlameShapes(void)
+{
+    CHECK_EQ(FLAME_CENTRE, ART_FLAME_CENTRE, "centre");
+    CHECK_EQ(FLAME_ACROSS, ART_FLAME_H, "across");
+    CHECK_EQ(FLAME_UPDOWN, ART_FLAME_V, "up and down");
+    CHECK_EQ(FLAME_END_UP, ART_FLAME_END_U, "end up");
+    CHECK_EQ(FLAME_END_DOWN, ART_FLAME_END_D, "end down");
+    CHECK_EQ(FLAME_END_LEFT, ART_FLAME_END_L, "end left");
+    CHECK_EQ(FLAME_END_RIGHT, ART_FLAME_END_R, "end right");
+}
+
 int main(void)
 {
     printf("test_anim\n");
+    TestFlameShapes();
     TestCount();
     TestWalk();
     TestIdle();

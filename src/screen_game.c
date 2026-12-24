@@ -12,6 +12,7 @@
 #include "artdefs.h"
 #include "anim.h"
 #include "input.h"
+#include "sound.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -21,7 +22,7 @@ typedef struct {
 
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
-    short round, over, matchOver, referee, trophy, iris, confetti;
+    short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
     short pose[MAX_PLAYERS];
 } Card;
@@ -47,12 +48,14 @@ static short gTheme;
 static int gFull;                /* redraw the whole field */
 static Card gCard;
 static int gCardShown;
+static short gClock;             /* on the panel; held once play is over */
 #define PIECES_MAX 30          /* confetti pieces tracked for redrawing */
 
 void Game_Init(void)
 {
     gFull = TRUE;
     gCardShown = 0;
+    gClock = (SUDDEN_DEATH_TICKS + 59) / 60;
     Input_SetLocalPlayers(gC->nlocal);
 }
 
@@ -198,10 +201,13 @@ static void UpdateHud(void)
     }
     h.round = gC->matchRound;
     h.bestOf = gC->mBestOf;
-    left = gC->phase == PHASE_PLAY
-               ? SUDDEN_DEATH_TICKS - (gC->now - gC->playStart)
-               : SUDDEN_DEATH_TICKS;
-    h.secondsLeft = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    h.muted = (short)!Sound_IsEnabled();
+    if (gC->phase <= PHASE_PLAY) {   /* full time before play */
+        left = SUDDEN_DEATH_TICKS;
+        if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
+        gClock = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    }
+    h.secondsLeft = gClock;
     /* the renderer works out what of it changed */
     Renderer_DrawHud(&h);
 }
@@ -220,7 +226,6 @@ static void DrawBanner(int banner, short lift)
                       kText[banner], UI_BIG, UI_CENTRE, UI_ACCENT);
 }
 
-/* Take the theme and map as they are now; restore what needs restoring. */
 /* Lists the cells with a power-up or a crumbling block. A block starts to
  * crumble as its tile turns to floor, so no cell joins without a change that
  * SyncField sees. */
@@ -262,6 +267,7 @@ static void ThinFloor(void)
     memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
 }
 
+/* Take the theme and map as they are now; restore what needs restoring. */
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
@@ -292,11 +298,14 @@ static void MarkAll(void)
     }
 }
 
-/* What is set into the floor: power-ups and crumbling blocks. */
+#define CLOSING_FRAME 3     /* of a breaking block: scattered pieces */
+
+/* What is set into the floor: power-ups, crumbling blocks and the mark of
+ * the next wall. */
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
-    short n;
+    short n, col, row;
 
     for (n = gFloorCount; n > 0; n--, f++) {
         if (f->power != PW_NONE)
@@ -306,6 +315,9 @@ static void DrawFloor(void)
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
+    /* grit where sudden death's next wall comes down */
+    if (Round_Closing(&col, &row))
+        Renderer_DrawCrumble(col, row, CLOSING_FRAME);
 }
 
 /* This frame's bombs, listed once: they are drawn, and then every player is
@@ -458,6 +470,7 @@ static void CardNow(Card *now)
     now->round = (short)gC->round;
     now->over = (short)over;
     now->matchOver = gC->matchOver;
+    now->muted = (short)!Sound_IsEnabled();
     now->referee = (short)Session_IsReferee();
     winner = CardWinner(over, &players);
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -482,7 +495,7 @@ static void CardTitle(int over, short winner)
         SlotName(winner, name);
         /* no second line here to say what it is */
         sprintf(text, "%s%s wins%s", name,
-                gC->a[winner].kind == KIND_BOT ? " (CPU)" : "",
+                gC->a[winner].kind == KIND_BOT ? " (bot)" : "",
                 over ? " the match!" : "");
     } else {
         strcpy(text, over ? "The match is drawn" : "Draw");
@@ -567,7 +580,7 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
     Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
     if (gC->a[i].kind == KIND_BOT)
-        Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
+        Renderer_DrawText(cx, (short)(text + small), "Bot", UI_SMALL,
                           UI_CENTRE, UI_DIM);
     CardTrophies(i, cx, (short)(text + small * 2), now);
     if (won && now->over)       /* the match: a trophy drops in, clear of
@@ -621,7 +634,7 @@ static void CardFooter(int over)
     const char *next = "Next round in a moment";
 
     if (over) next = "Return: back to the lobby";
-    else if (gC->matchOver) next = "";
+    else if (gC->matchOver) next = "Return: go on";
     else if (Session_IsReferee()) next = "Return: next round";
     Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
                           (short)(w * 2 / 3), (short)(small * 5 / 2));
@@ -736,6 +749,7 @@ static void DrawCard(void)
     CardTable(players, winner, &now);
     CardTitle(now.over, winner);
     CardFooter(now.over);
+    Screens_SoundOff();
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
@@ -746,6 +760,7 @@ void Game_Draw(void)
     if (gC->phase == PHASE_MATCH ||
         (gC->phase == PHASE_SCORE &&
          gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)) {
+        if (!gFull) Renderer_Wipe();   /* from the field to the card */
         DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {

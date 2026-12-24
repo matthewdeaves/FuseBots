@@ -13,7 +13,7 @@ try:
     from PIL import Image, ImageChops
 except ImportError:
     print('skipping test_art_resources.py (needs Pillow; run in the game-art container)')
-    sys.exit(0)
+    sys.exit(77)
 
 from test_png2pict import parse_pict  # noqa: E402  (the PICT reader)
 

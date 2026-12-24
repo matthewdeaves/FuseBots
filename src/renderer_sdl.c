@@ -141,6 +141,9 @@ static SDL_Rect MapRect(int x, int y, int w, int h)
 
 /* ==== Primitive shapes (fallback art and panels) ==== */
 
+/* Fill and Resample take more parameters than the limit: each is a source and
+ * a destination or a rectangle and a colour, spelled out to spare the callers
+ * a struct. */
 static void Fill(int x, int y, int w, int h, int cr, int cg, int cb, int ca)
 {
     SDL_Rect r = MapRect(x, y, w, h);
@@ -731,6 +734,29 @@ static void BgFill(int col, int row, int r, int g, int b, int inset)
                                              (Uint8)g, (Uint8)b));
 }
 
+/* Cover the flowers of the garden border tile just drawn (ART_HEDGE_PICK). */
+static void CoverFlowers(const SDL_Rect *cell, int col, int row)
+{
+    static const unsigned char kAt[ART_HEDGE_FLOWERS][4] = ART_HEDGE_RECTS;
+    Sheet *sh = &gSheet[SHEET_TILES];
+    int i;
+
+    for (i = 0; i < ART_HEDGE_FLOWERS; i++) {
+        SDL_Rect from, to;
+
+        if (!(ART_HEDGE_PICK(col, row) & (1 << i))) continue;
+        from.x = cell->x + kAt[i][0] * sh->tw / 64;
+        from.y = cell->y + (kAt[i][1] + ART_HEDGE_COVER) * sh->th / 64;
+        from.w = (kAt[i][2] - kAt[i][0]) * sh->tw / 64;
+        from.h = (kAt[i][3] - kAt[i][1]) * sh->th / 64;
+        to.x = col * gBgCell + kAt[i][0] * gBgCell / 64;
+        to.y = row * gBgCell + kAt[i][1] * gBgCell / 64;
+        to.w = (kAt[i][2] - kAt[i][0]) * gBgCell / 64;
+        to.h = (kAt[i][3] - kAt[i][1]) * gBgCell / 64;
+        SDL_BlitScaled(sh->scaled, &from, gBgSurface, &to);
+    }
+}
+
 static void BgTile(int tile, int col, int row)
 {
     Sheet *sh = &gSheet[SHEET_TILES];
@@ -745,6 +771,7 @@ static void BgTile(int tile, int col, int row)
     dst.w = dst.h = gBgCell;
     if (sh->tw == gBgCell) SDL_BlitSurface(sh->scaled, &src, gBgSurface, &dst);
     else SDL_BlitScaled(sh->scaled, &src, gBgSurface, &dst);
+    if (tile == ART_TILE_BORDER && src.y == 0) CoverFlowers(&src, col, row);
 }
 
 static void ShapeTile(int tile, int col, int row)
@@ -866,6 +893,11 @@ void Renderer_DrawIris(short cx, short cy, short step)
     gIrisX = cx;
     gIrisY = cy;
     gIris = step < 0 ? 0 : step;
+}
+
+void Renderer_Wipe(void)
+{
+    /* the Mac SE's: here the iris does it */
 }
 
 static unsigned long Root(unsigned long v)
@@ -1216,19 +1248,6 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            (short)(bottom - gGame.tileSize), pose);
 }
 
-/* Old call: pick a walk pose from the distance moved. */
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
-                         short facing)
-{
-    static const short kStep[4] = { 0, 1, 0, 2 };
-    short stride = (short)(gGame.tileSize / 4);
-    short frame = kStep[((pixelX + pixelY) / stride) & 3];
-
-    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
-    Renderer_DrawActor((short)(playerID & 3), pixelX, pixelY,
-                       (short)ART_POSE_WALK(facing, frame));
-}
-
 /* not done on this tier: the bomb stays under the player */
 void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
 {
@@ -1263,13 +1282,6 @@ void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
         Disc(x + ts * 3 / 4, y + ts / 5,
              ts / 16 + (frame % 3) * ts / 48, &spark);
     }
-}
-
-void Renderer_DrawBomb(short col, short row, short frameIndex)
-{
-    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
-                           (short)(row * gGame.tileSize),
-                           (short)(frameIndex < 0 ? 0 : frameIndex));
 }
 
 /* One arm of a drawn flame: across or down, `in` pixels in from the sides,
@@ -1337,11 +1349,6 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
     }
     if (!Blit(SHEET_FLAME, piece, frame, x, y, ts, ts))
         ShapeFlame(x, y, piece, frame);
-}
-
-void Renderer_DrawExplosion(short col, short row)
-{
-    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
 }
 
 /* The mark on a pickup when there is no art: a different shape for each. */
@@ -1756,6 +1763,10 @@ static void PaintPanel(void)
                           UI_CENTRE, UI_WARN);
     }
 
+    if (gHud.muted)
+        Renderer_DrawText((short)(x + w / 2), 116, "Sound off", UI_SMALL,
+                          UI_CENTRE, UI_DIM);
+
     for (i = 0; i < MAX_PLAYERS; i++) {
         const HudSlot *s = &gHud.slot[i];
         int y = 144 + i * 170, cx = x + 16;
@@ -1781,13 +1792,14 @@ static void PaintPanel(void)
             Renderer_DrawText((short)(x + w - 24), (short)(y + 52), "OUT",
                               UI_NORMAL, UI_RIGHT, UI_WARN);
         }
-        PowerupAt(cx + 4, y + 100, 44, ART_POWER_BOMB, 0);
-        Num(buf, "", s->bombs);
-        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        PowerupAt(cx + 94, y + 100, 44, ART_POWER_FLAME, 0);
+        /* flame, bomb, speed: the classic panels' order, the sheet's too */
+        PowerupAt(cx + 4, y + 100, 44, ART_POWER_FLAME, 0);
         Num(buf, "", s->range);
-        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
+        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
+                          UI_LEFT, UI_WHITE);
+        PowerupAt(cx + 94, y + 100, 44, ART_POWER_BOMB, 0);
+        Num(buf, "", s->bombs);
+        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
                           UI_LEFT, UI_WHITE);
         PowerupAt(cx + 184, y + 100, 44, ART_POWER_SPEED, 0);
         Num(buf, "", s->speed);

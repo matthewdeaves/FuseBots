@@ -60,6 +60,42 @@ The Mac OS X app is one download for all three kinds of Mac, and Apple has
 notarised it. The `.bin` files are the programs in MacBinary form. The floppy
 holds just the game, so start the Mac from its own disk.
 
+## Setting up a classic Mac
+
+The release script checks that each file is whole. The steps below have not
+all been tried on real Macs, and they depend on what yours can read.
+
+**Get the file across.** Use whatever your Mac already shares with a newer
+computer: a memory card or drive it can read, a file server, a serial cable.
+
+- A `.bin` file is one program packed in MacBinary. Copy it over as it is, then
+  decode it on the Mac with a MacBinary tool such as StuffIt Expander. Or, on
+  Linux, [hfsutils](https://www.mars.org/home/rob/proj/hfs/) unpacks it while
+  copying it to a Mac-format (HFS) disk or image:
+  `hmount disk.img && hcopy -m FuseBots-68K.bin :FuseBots && humount`.
+  The Mac SE program is also there as
+  [FuseBots-SE.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE.bin).
+- `FuseBots-SE-800K.dsk` is a floppy image for emulators and floppy drive
+  emulators. A PC or USB floppy drive **cannot** write an 800K Mac disk. To make
+  a real one, copy `FuseBots-SE-800K.image` to a Mac with a floppy drive and
+  write it with Disk Copy 4.2. (If Disk Copy does not list the file, its type
+  needs to be `dImg` and its creator `dCpy`.) Then drag FuseBots to your hard
+  disk.
+
+**Set up the network** (only to play with other computers). The Mac needs
+TCP/IP, usually over Ethernet, with an address on the same network as the
+others.
+
+- **MacTCP** (System 6 and 7): open the MacTCP control panel, pick Ethernet and
+  give the Mac a free address by hand, with the same subnet mask as your other
+  computers. Restart.
+- **Open Transport** (System 7.6.1 to Mac OS 9): open the TCP/IP control panel,
+  connect via Ethernet, and use DHCP or type the address in.
+
+If the machines do not find each other, check that they are on the same network
+(not a guest Wi-Fi) and that firewalls allow UDP ports 7353 and 7355 and TCP
+port 7354.
+
 ## Play together
 
 1. Put the computers on the same network.
@@ -76,7 +112,7 @@ Transport set up to play over the network.
 | Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
 
-Return is ready, Esc goes back, M mutes and - / + change the volume. On Mac OS X
+Return is ready, Esc leaves, M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.
 
 ## Power-ups

@@ -67,8 +67,7 @@ renderer/input/main-loop/time backends are swapped (`renderer_sdl.c`, `input_sdl
 `main_posix.c`, `platform_posix.c`) plus a small QuickDraw text/rect shim (`mac_shim.c`,
 `include/mac_shim.h`, `src/font8x8.h`) so `screen_*.c` stay identical. It is byte-order
 correct against big-endian classic Macs via `net_wire.c`. Headless smoke: `SDL_VIDEODRIVER=dummy
-BT_SCREENSHOT=out.bmp ./build-sdl/FuseBots` saves the menu frame; `tools/sdl_probe.c` dumps a
-gameplay board frame.
+BT_SCREENSHOT=out.bmp ./build-sdl/FuseBots` saves the menu frame.
 
 ## Assets
 

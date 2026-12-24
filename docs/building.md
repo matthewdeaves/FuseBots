@@ -22,6 +22,30 @@ make -C tests check          # the rules, whole simulated matches, drawing
 tools/static-analysis.sh
 ```
 
+## What is proven where
+
+"Compiled" says nothing about whether it runs.
+
+| Build | On every push (CI) | Only by hand |
+|---|---|---|
+| Rules, network play, drawing helpers | `make -C tests check` on Linux | |
+| SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
+| Apple Silicon app | built and started without a screen | everything on screen |
+| 68k | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
+| 68k-se | not built | `tools/smoke-classic.sh` in an emulator; real Macs |
+| PowerPC classic (MacTCP, Open Transport) | compiled | real Macs |
+| Intel and PowerPC parts of the Mac app | not built | their build scripts; real Macs |
+
+CI cannot start a classic build: that needs Apple's ROMs and system disks, which
+it may not have. With your own, the maxivmac emulator and hfsutils:
+
+```bash
+tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-68k-se/FuseBots.bin out
+```
+
+It takes pictures of the start and leaves you to look at them. The script
+explains its settings at the top.
+
 ## Making a release
 
 1. Build the four Mac parts and the four classic versions from the same commit.
@@ -35,6 +59,12 @@ tools/static-analysis.sh
    draft, publish, then run it again: it also tries each download link.
 
 ## Watching a game's log
+
+The SDL builds (Linux and Mac OS X) write `FuseBots Log`: in the folder the game
+was started from on Linux, in `~/Library/Logs` on a Mac. It records what matters;
+start the game from a terminal with `BT_LOG=debug` for everything, for example
+`BT_LOG=debug ./FuseBots` or
+`BT_LOG=debug FuseBots.app/Contents/MacOS/FuseBots`.
 
 A debug build made with `-DFUSEBOTS_NETLOG=ON` also sends its log over the network:
 

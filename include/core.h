@@ -16,8 +16,6 @@
 
 #define BT_PROTOCOL_VERSION 7
 
-#define MAP_COLS        15
-#define MAP_ROWS        13
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
 #define MAP_COUNT       3
@@ -77,6 +75,11 @@
 #define KICK_RETRY_TICKS    20
 #define SLIDE_TICKS         4      /* a kicked bomb takes for each tile */
 #define GHOST_BOMB_TICKS    300
+
+/* The shape of the flame on a tile (flamePiece): the centre of a blast, a
+ * straight piece across or down, or the far end of an arm. */
+enum { FLAME_CENTRE = 0, FLAME_ACROSS, FLAME_UPDOWN, FLAME_END_UP,
+       FLAME_END_DOWN, FLAME_END_LEFT, FLAME_END_RIGHT };
 
 enum { KIND_NONE = 0, KIND_HUMAN, KIND_BOT };
 enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
@@ -231,6 +234,7 @@ typedef struct {
     unsigned char winner, matchOver, haveResult, resultRef;
     unsigned char goneMask;    /* members (order index) lost this round */
     unsigned short leftRound;  /* round I walked out of */
+    unsigned char dropped;     /* lost touch with a match: the lobby says */
 
     /* round */
     Actor         a[MAX_PLAYERS];
@@ -344,6 +348,7 @@ void Round_SlideBomb(int id, int col, int row);
 void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
+int  Round_Closing(short *col, short *row); /* sudden death's next wall */
 void Round_Destroy(int col, int row);
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);

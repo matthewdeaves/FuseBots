@@ -1043,10 +1043,7 @@ static void LoadSheetColour(short which)
 
     s->gw = NewColourWorld(w, h);
     s->maskBM.baseAddr = NewPtrClear((long)maskRow * h);
-    if (s->gw == NULL || s->maskBM.baseAddr == NULL) {
-        CLOG_ERR("No memory for sheet %d", (int)which);
-        return;
-    }
+    if (s->gw == NULL || s->maskBM.baseAddr == NULL) return;
     s->maskBM.rowBytes = maskRow;
     SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
@@ -1084,10 +1081,6 @@ static void LoadSheetColour(short which)
 
 /* ==== Cells ==== */
 
-/*
- * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
- * boundW x boundH. The buffer's port must be current on the colour tier.
- */
 /* where DrawCell() draws, and what it clips to */
 #define INTO_FIELD      0   /* sprite over the field, in the work buffer */
 #define INTO_WINDOW     1   /* sprite anywhere in the window */
@@ -1235,6 +1228,10 @@ static void DrawCellColour(const CellPick *p, short x, short y)
     }
 }
 
+/*
+ * Draw one sheet cell at x, y in the work (or background) buffer, clipped to
+ * boundW x boundH. The buffer's port must be current on the colour tier.
+ */
 static void DrawCell(short which, short col, short row, short x, short y,
                      short into)
 {
@@ -1326,6 +1323,28 @@ static short TileColumn(const TileMap *map, short c, short r)
     return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
 }
 
+/* Cover the flowers of the garden border tile drawn at x, y
+ * (ART_HEDGE_PICK), colour only; the background's port must be current. */
+static void CoverFlowers(short x, short y, short pick)
+{
+    static const unsigned char kAt[ART_HEDGE_FLOWERS][4] = ART_HEDGE_RECTS;
+    const Sheet *s = &gSheet[SHEET_TILES];
+    short ts = gGame.tileSize, left = (short)(ART_TILE_BORDER * s->cellW);
+    short i;
+    Rect from, to;
+
+    for (i = 0; i < ART_HEDGE_FLOWERS; i++) {
+        if (!(pick & (1 << i))) continue;
+        SetRect(&to, (short)(kAt[i][0] * ts / 64), (short)(kAt[i][1] * ts / 64),
+                (short)(kAt[i][2] * ts / 64), (short)(kAt[i][3] * ts / 64));
+        from = to;
+        OffsetRect(&from, left, (short)(ART_HEDGE_COVER * ts / 64));
+        OffsetRect(&to, x, y);
+        CopyBits(WorldBits(s->gw), WorldBits(gBgWorld), &from, &to, srcCopy,
+                 NULL);
+    }
+}
+
 /* Redraws only the tiles whose picture changed. */
 void Renderer_RebuildBackground(void)
 {
@@ -1350,6 +1369,11 @@ void Renderer_RebuildBackground(void)
             gTileArt[r][c] = (unsigned char)(col + 1);
             DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
                      (short)(r * ts), INTO_BACKGROUND);
+            if (col == ART_TILE_BORDER && gTheme == 0 && !gGame.isMacSE
+                && gSheet[SHEET_TILES].ok) {
+                CoverFlowers((short)(c * ts), (short)(r * ts),
+                             (short)ART_HEDGE_PICK(c, r));
+            }
             gPlan->dirty[r] |= (TileBits)(1 << c);
         }
     }
@@ -1643,26 +1667,6 @@ void Renderer_DrawCrumble(short col, short row, short frame)
     if (frame >= ART_CRUMBLE_FRAMES) frame = ART_CRUMBLE_FRAMES - 1;
     DrawSprite(SHEET_TILES, (short)(ART_TILE_CRUMBLE + frame), gTheme,
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
-}
-
-/* Older entry points, until every caller uses the 2.0 names above. */
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
-                         short facing)
-{
-    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
-    Renderer_DrawActor(playerID, pixelX, pixelY,
-                       ART_POSE_STAND(facing));
-}
-
-void Renderer_DrawBomb(short col, short row, short frameIndex)
-{
-    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
-                           (short)(row * gGame.tileSize), frameIndex);
-}
-
-void Renderer_DrawExplosion(short col, short row)
-{
-    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
 }
 
 /* ==== Presenting ==== */
@@ -1974,7 +1978,7 @@ void Renderer_EndFrame(void)
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         PresentTiles(&p);
-        Hud_Layout(ts, GRID_ROWS, &headerH, &slotH);
+        Hud_Layout(ts, MAP_ROWS, &headerH, &slotH);
         PresentHeader(&p, gPanelDirty[0], headerH);
         for (i = 0; i < MAX_PLAYERS; i++)
             PresentSlot(&p, gPanelDirty[1 + i],
@@ -2030,6 +2034,44 @@ void Renderer_DrawIris(short cx, short cy, short step)
     RestorePort(&save);
 
     if (!gScreenInWork) Plan_Cover(gPlan);
+}
+
+#define WIPE_STEPS 4
+#define WIPE_TICKS 3
+
+void Renderer_Wipe(void)
+{
+#ifndef BT_CARBON               /* never a Mac SE */
+    GrafPtr was;
+    Rect r;
+    unsigned long done;
+    short w = gGame.winWidth, h = gGame.winHeight;
+    short i, x, y, px = 0, py = 0;
+
+    if (!gReady || !gGame.isMacSE) return;
+    GetPort(&was);
+    SetPort((WindowPtr)gGame.window);
+    for (i = 1; i <= WIPE_STEPS; i++, px = x, py = y) {
+        x = (short)(w / 2);
+        y = (short)(h / 2);
+        if (i < WIPE_STEPS) {
+            x = (short)(x * i / WIPE_STEPS);
+            y = (short)(y * i / WIPE_STEPS);
+        }
+        /* only the new ring: above, below, left and right of the hole */
+        SetRect(&r, px, py, (short)(w - px), y);
+        PaintRect(&r);
+        SetRect(&r, px, (short)(h - y), (short)(w - px), (short)(h - py));
+        PaintRect(&r);
+        SetRect(&r, px, y, x, (short)(h - y));
+        PaintRect(&r);
+        SetRect(&r, (short)(w - x), y, (short)(w - px), (short)(h - y));
+        PaintRect(&r);
+        Delay(WIPE_TICKS, &done);
+    }
+    SetPort(was);
+    gBandsValid = FALSE;        /* the window is not the last screen now */
+#endif
 }
 
 /* ==== Text ==== */
@@ -2405,6 +2447,7 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
         TextInPort(mid, 1, line, UI_SMALL, UI_CENTRE, UI_WHITE);
         strcpy(line, "best of ");
         NumberText(hud->bestOf, line + 8);
+        if (hud->muted) strcat(line, ", sound off");
         TextInPort(mid, (short)(1 + Renderer_LineHeight(UI_SMALL)), line,
                    UI_SMALL, UI_CENTRE, UI_DIM);
     } else {
@@ -2578,7 +2621,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 
 static int HeaderParts(const HudState *a, const HudState *b)
 {
-    if (a->round != b->round || a->bestOf != b->bestOf) return PANEL_ALL;
+    if (a->round != b->round || a->bestOf != b->bestOf ||
+        a->muted != b->muted) return PANEL_ALL;
     return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
 }
 
@@ -2604,7 +2648,7 @@ void Renderer_DrawHud(const HudState *hud)
     PROF_BEGIN(PROF_HUD);
     gHud = *hud;
     gPlan->hudValid = 1;
-    Hud_Layout(gGame.tileSize, GRID_ROWS, &headerH, &slotH);
+    Hud_Layout(gGame.tileSize, MAP_ROWS, &headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
     gOnBlack = TRUE;
@@ -2642,7 +2686,6 @@ void Renderer_BeginScreenDraw(void)
     FillBox(0, 0, gGame.winWidth, gGame.winHeight);
 }
 
-/* Show only the horizontal bands that changed since the last screen. */
 /* Grow each rect until no sprite on the screen is half in it. */
 static void TakeInSprites(void)
 {
@@ -2743,6 +2786,7 @@ static void EndScreenPatch(WindowPtr window)
     gBandsValid = FALSE;        /* the sums are of the screen before */
 }
 
+/* Show only the horizontal bands that changed since the last screen. */
 void Renderer_EndScreenDraw(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
@@ -2841,6 +2885,21 @@ static void Fatal(const char *what)
     ExitToShell();
 }
 
+/* A sheet that could not be allocated would draw nothing at all, so bombers
+ * or flames would be invisible: better not to start.  The big sheet is
+ * loaded later and the game does without it. */
+static void RequireSheets(void)
+{
+    short i;
+
+    for (i = 0; i < SHEET_BASE; i++) {
+        if (!gSheet[i].ok) {
+            CLOG_ERR("No memory for sheet %d", (int)i);
+            Fatal("no memory for art");
+        }
+    }
+}
+
 static void InitColour(void)
 {
     short i;
@@ -2927,6 +2986,7 @@ void Renderer_Init(void *window)
     {
         InitColour();
     }
+    RequireSheets();
     SetPort(savePort);
     CLOG_WARN("Renderer: buffers and art use %ld bytes, %ld free",
               freeBefore - FreeMem(), (long)FreeMem());

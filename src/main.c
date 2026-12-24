@@ -141,10 +141,10 @@ static void BT_GetScreenBounds(Rect *out)
  * Resource Manager chain (011-macosx-sdl2).
  *
  * A Mach-O app has no resource fork, so GetPicture() finds nothing and the
- * renderer falls back to colored shapes. We ship the classic PICTs (bomb
- * animation frames + colour splash) as a data-fork resource file at
+ * renderer falls back to colored shapes. We ship the classic PICTs as a
+ * data-fork resource file at
  * Contents/Resources/FuseBots.rsrc (built by Rez in tools/build-macosx.sh)
- * and open it here, before Renderer_Init runs LoadPICTResources. Missing or
+ * and open it here, before Renderer_Init loads the sheets. Missing or
  * unopenable resources are non-fatal — the fallback path still works
  * (Constitution VI). Run either as the .app or as the inner binary; CFBundle
  * locates the enclosing bundle from the executable path.
@@ -733,14 +733,9 @@ int main(void)
      * Prevents async MacTCP completions from referencing freed buffers
      * after ExitToShell reclaims the app heap.
      *
-     * NOTE: We intentionally do NOT call Net_DisconnectAllPeers() here.
-     * That sends goodbye frames via synchronous TCP, which requires the
-     * remote side to ACK — per MacTCP guide: "the connection may remain
-     * an arbitrary amount of time after TCPClose."  If two players quit
-     * simultaneously, both block waiting for the other's ACK (deadlock).
-     * PT_Shutdown uses TCPAbort/OTSndDisconnect (abortive disconnect)
-     * which tears down immediately.  The game-over flow in screen_game.c
-     * uses the graceful path because the game loop is still running. */
+     * No goodbye is sent to the peers first: PT_Shutdown drops the
+     * connections abortively, so two machines quitting together cannot
+     * wait on each other. */
     Net_Shutdown();
 
     Sound_Shutdown();

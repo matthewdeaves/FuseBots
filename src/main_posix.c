@@ -24,6 +24,7 @@
 #include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL2/SDL.h>
 
 /* The single global game state (defined here for the SDL build; main.c defines
@@ -155,6 +156,8 @@ static void MainLoop(void)
 static void OpenLog(void)
 {
     const char *file = "FuseBots Log";
+    /* BT_LOG=debug for everything (docs/building.md) */
+    const char *level = getenv("BT_LOG");
 #ifdef __APPLE__
     /* Started from the Finder the working directory is "/". */
     static char path[1024];
@@ -169,7 +172,8 @@ static void OpenLog(void)
 #endif
     clog_set_file(file);
     clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("FuseBots", CLOG_LVL_DBG);
+    clog_init("FuseBots", level != NULL && strcmp(level, "debug") == 0
+                              ? CLOG_LVL_DBG : CLOG_LVL_INFO);
 }
 #endif
 

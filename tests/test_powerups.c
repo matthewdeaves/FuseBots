@@ -1009,9 +1009,52 @@ static void test_late_bomb(void)
     CHECK(gC->bombs[id].on && gC->bombs[id].col == 3, "a new one is laid");
 }
 
+/* Push slot 0 up from row 3 at x, into the pillars of row 2, for a while. */
+static void PushUp(int x, int frame, int *endX, int *endY)
+{
+    int t;
+
+    Start();
+    Use(0);
+    cores[0].a[0].x = (short)x;
+    cores[0].a[0].y = 3 * UNIT;
+    cores[0].inDy[0] = -1;
+    for (t = 0; t < 40; t += frame) {
+        Use(0);
+        now += frame;
+        Session_Tick(now, (short)frame);
+        Deliver();
+    }
+    *endX = cores[0].a[0].x;
+    *endY = cores[0].a[0].y;
+}
+
+/* Corridor 1 or 3 free, a pillar between them: a player is slid into the free
+ * one unless all but squarely facing the pillar. */
+static void test_corner_slide(void)
+{
+    static const int kFrom[] = { 26, 90, 128, 160, 176, 200, 240 };
+    static const int kFrame[] = { 1, 9, 20 };    /* a fast Mac to a busy SE */
+    int i, x, y, d, f, slid;
+
+    for (i = 0; i < 3 * (int)(sizeof(kFrom) / sizeof(kFrom[0])); i++) {
+        d = kFrom[i / 3];
+        f = kFrame[i % 3];
+        slid = d <= 176;
+        PushUp(UNIT + d, f, &x, &y);        /* mostly by corridor 1 */
+        CHECK(gC->map.tiles[2][2] == TILE_WALL, "a pillar where the test wants one");
+        CHECK(slid ? x == UNIT && y < 3 * UNIT
+                   : x == UNIT + d && y == 3 * UNIT, "left of a pillar");
+        PushUp(3 * UNIT - d, f, &x, &y);    /* and by corridor 3 */
+        CHECK(slid ? x == 3 * UNIT && y < 3 * UNIT
+                   : x == 3 * UNIT - d && y == 3 * UNIT, "right of a pillar");
+    }
+}
+
 int main(void)
 {
     printf("== test_powerups ==\n");
+    test_corner_slide();
     test_drop_rates();
     test_shield_takes_one_hit();
     test_wall_beats_shield();

@@ -27,7 +27,7 @@ Every beat in `animation.md`, plus things one bit does very well:
 - Flame alternates between two hard-edged shapes, white-hot in the middle with a ragged black edge.
 - A bomb inverts for its last flashes. A broken block bursts into solid chips.
 - Death: a short invert, then the character falls apart in 8 frames.
-- Round start and end: an iris in large steps, centred on your own player at the start and on the winner at the end.
+- No iris. Screens change, and the field gives way to the score card, with a box wipe in four steps of plain black; a round starts with no transition.
 - Title: sparks run along the fuse, eyes blink; only those small areas are redrawn.
 - No flicker: everything is composed off screen, and only changed areas are copied.
 - No full-screen or rapid large-area flashing: at most three flashes a second.

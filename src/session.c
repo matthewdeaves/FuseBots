@@ -620,6 +620,7 @@ static void ApplyStart(const unsigned char *m)
     gone = (unsigned char)((1 << gC->refIdx) - 1);
     gC->haveResult = 0;
     gC->matchOver = 0;
+    gC->dropped = 0;
     gC->winner = WINNER_DRAW;
     gC->settleAt = 0;
     gC->startAt = 0;
@@ -1539,9 +1540,20 @@ void Session_Quit(void)
     SendLobby();
 }
 
+/* The winner's card, after the last round's.  Each machine goes there on its
+ * own, by the clock or by Return: the result is already everyone's. */
+static void ShowMatch(void)
+{
+    gC->phase = PHASE_MATCH;
+    gC->phaseStart = gC->now;
+}
+
 void Session_Continue(void)
 {
-    if (gC->phase == PHASE_SCORE && Session_IsReferee() && !gC->matchOver &&
+    if (gC->phase == PHASE_SCORE && gC->matchOver &&
+        gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)
+        ShowMatch();
+    else if (gC->phase == PHASE_SCORE && Session_IsReferee() && !gC->matchOver &&
         gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)
         StartNextRound();
     else if (gC->phase == PHASE_MATCH)
@@ -1648,8 +1660,7 @@ static void ScoreTick(void)
 {
     if (gC->now - gC->phaseStart < SCORE_TICKS) return;
     if (gC->matchOver) {
-        gC->phase = PHASE_MATCH;
-        gC->phaseStart = gC->now;
+        ShowMatch();
     } else if (Session_IsReferee()) {
         StartNextRound();
     }
@@ -1667,7 +1678,10 @@ void Session_Tick(long now, short dt)
 {
     gC->now = now;
     Liveness();
-    if (Stalled()) Session_LeaveMatch();
+    if (Stalled()) {
+        Session_LeaveMatch();
+        gC->dropped = 1;
+    }
 
     switch (gC->phase) {
     case PHASE_LOBBY:

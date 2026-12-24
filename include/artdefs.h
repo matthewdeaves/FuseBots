@@ -21,6 +21,19 @@
 #define ART_CRUMBLE_FRAMES  6
 #define ART_TILE_COLS       12
 
+/* The garden's hedge is one tile with two flowers, which all round the field
+ * read as ruled dots.  So each border tile keeps both, one or neither, chosen
+ * from its place alone (every machine shows the same garden): a flower is
+ * covered with the leaves ART_HEDGE_COVER below it.  Rects are left, top,
+ * right, bottom in 64ths of a tile.  The other themes, and the Mac SE's
+ * patterned hedge, have no flowers. */
+#define ART_HEDGE_FLOWERS   2
+#define ART_HEDGE_RECTS     { { 12, 12, 24, 24 }, { 44, 4, 56, 14 } }
+#define ART_HEDGE_COVER     18
+/* bit n set: flower n is covered */
+#define ART_HEDGE_PICK(c, r) \
+    ((((c) * (c) * 5 + (c) * 3 + (r) * (r) * 7 + (r) * 11) >> 1) & 3)
+
 /* players: cells T wide x 3T/2 tall, feet on the cell bottom; the top T/2
  * overlaps the tile above. Masked. The poses of one colour fill ART_POSE_ROWS
  * rows of ART_POSE_COLS, so the 64 px sheet stays under 2048 px wide, the
@@ -53,8 +66,11 @@
 #define ART_BOMB_FRAMES     8
 
 /* flame: columns are pieces, rows are frames, cells T x T, masked.
- * 0..1 burst out, 2..5 burn (loop), 6..7 die into smoke. The flame fills the
+ * 0..1 burst out, 2..5 burn (loop), 6 dying; 7 is smoke
+ * and is not shown, since a flame kills to its last tick. The flame fills the
  * deadly tile for as long as it kills. */
+/* The pieces, in the order of the rules' flame shapes (core.h): a shape is
+ * drawn as the piece of the same number. */
 #define ART_FLAME_CENTRE    0
 #define ART_FLAME_H         1
 #define ART_FLAME_V         2

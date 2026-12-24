@@ -12,14 +12,18 @@
 #include "raycast.h"
 #include "movement.h"
 #include "net_wire.h"
-#include "artdefs.h"
 #include "bt_profile.h"
 #include <string.h>
 
 #define STEP_MAX    64   /* largest single move: a quarter tile, no tunnelling */
 #define LONG_STEP   10   /* a longer frame (a slow Mac) is walked in slices */
 #define SLICE_TICKS 4
-#define NUDGE       80   /* corner slide threshold, units */
+#define NUDGE       80   /* near enough in line to kick a bomb, units */
+/* How far a blocked player is slid to reach a free corridor.  Past half a
+ * tile, so nobody stops dead a third to two thirds off line; only one
+ * squarely facing a wall stays put.  Robots keep the short reach: they steer
+ * by a path (bots, autopilot), and a long slide takes them off it. */
+#define SLIDE_REACH 176
 #define INTERP      6    /* ticks to make good an error in where one is shown */
 #define GUESS_TICKS 24
 
@@ -133,7 +137,14 @@ static int StepAxis(Actor *a, int dx, int dy, int s)
     return Shift(a, dx * s, dy * s) ? s : 0;
 }
 
-/* Blocked straight ahead but nearly lined up with a free corridor: slide. */
+/* Is the corridor at cross position `lane` closed just ahead? */
+static int ShutAhead(int next, int lane, int dx)
+{
+    return dx ? Blocked(next, lane / UNIT) : Blocked(lane / UNIT, next);
+}
+
+/* Blocked straight ahead with a free corridor within reach: slide to it.  The
+ * nearer of the two it overlaps if that one is free, so it never turns back. */
 static void CornerSlide(Actor *a, int dx, int dy, int s)
 {
     int cross = dx ? a->y : a->x;
@@ -142,12 +153,14 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     int target, next, amount;
 
     if (off == 0) return;
-    if (off <= NUDGE) target = cross - off;
-    else if (UNIT - off <= NUDGE) target = cross + (UNIT - off);
-    else return;
-
     next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
-    if (dx ? Blocked(next, target / UNIT) : Blocked(target / UNIT, next))
+    target = off <= UNIT / 2 ? cross - off : cross + (UNIT - off);
+    if (ShutAhead(next, target, dx)) {
+        target = off <= UNIT / 2 ? target + UNIT : target - UNIT;
+        if (ShutAhead(next, target, dx)) return;
+    }
+    if (Apart(target, cross) >
+        (a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH))
         return;
 
     amount = target - cross;
@@ -469,6 +482,9 @@ static int BombAt(int col, int row)
     return -1;
 }
 
+static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
+static const short kDR[4] = { -1, 1, 0, 0 };
+
 static int MayKick(int slot, int dir)
 {
     return slot >= 0 && slot < MAX_PLAYERS && gC->a[slot].alive &&
@@ -479,14 +495,12 @@ static int MayKick(int slot, int dir)
  * as it gets before it blows up. */
 void Round_RefKick(int slot, int col, int row, int dir)
 {
-    static const signed char kC[4] = { 0, 0, -1, 1 };
-    static const signed char kR[4] = { -1, 1, 0, 0 };
     unsigned char m[5];
     int id = BombAt(col, row), dc, dr, c = col, r = row, far;
 
     if (id < 0 || !MayKick(slot, dir)) return;
-    dc = kC[dir - DIR_UP];
-    dr = kR[dir - DIR_UP];
+    dc = kDC[dir - DIR_UP];
+    dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
         if (!InMap(c + dc, r + dr) || Blocked(c + dc, r + dr) ||
             Occupied(c + dc, r + dr, slot))
@@ -538,16 +552,13 @@ static void TryPlaceBomb(int slot)
 
 /* ---- Blasts ---- */
 
-static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
-static const short kDR[4] = { -1, 1, 0, 0 };
-
 /* Is `end` the cap of the straight piece `arm`? */
 static int CapOf(int arm, int end)
 {
-    if (arm == ART_FLAME_H)
-        return end == ART_FLAME_END_L || end == ART_FLAME_END_R;
-    if (arm == ART_FLAME_V)
-        return end == ART_FLAME_END_U || end == ART_FLAME_END_D;
+    if (arm == FLAME_ACROSS)
+        return end == FLAME_END_LEFT || end == FLAME_END_RIGHT;
+    if (arm == FLAME_UPDOWN)
+        return end == FLAME_END_UP || end == FLAME_END_DOWN;
     return 0;
 }
 
@@ -558,7 +569,7 @@ static void SetFlame(int col, int row, int piece)
     /* crossing flames read as a centre; a longer arm beats an end cap */
     if (old >= 0 && old != piece) {
         if (CapOf(old, piece)) piece = old;
-        else if (!CapOf(piece, old)) piece = ART_FLAME_CENTRE;
+        else if (!CapOf(piece, old)) piece = FLAME_CENTRE;
     }
     gC->flameT[row][col] = FLAME_TICKS;
     gC->lit |= (unsigned short)(1 << row);
@@ -622,15 +633,15 @@ int Round_Reach(int col, int row, int d, int range, int pierce)
  * any block there is broken (that is all a receiver needs to know). */
 static void FlameArm(int col, int row, int d, int len, int range)
 {
-    static const unsigned char kEnd[4] = { ART_FLAME_END_U, ART_FLAME_END_D,
-                                           ART_FLAME_END_L, ART_FLAME_END_R };
+    static const unsigned char kEnd[4] = { FLAME_END_UP, FLAME_END_DOWN,
+                                           FLAME_END_LEFT, FLAME_END_RIGHT };
     int i, c, r;
 
     for (i = 1; i <= len && i <= range; i++) {
         c = col + kDC[d] * i;
         r = row + kDR[d] * i;
         if (!InMap(c, r)) break;
-        SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? ART_FLAME_V : ART_FLAME_H);
+        SetFlame(c, r, i == len ? kEnd[d] : d < 2 ? FLAME_UPDOWN : FLAME_ACROSS);
         Round_Destroy(c, r);
     }
 }
@@ -645,7 +656,7 @@ void Round_Blast(int id, int col, int row, int range,
         gC->bombs[id].col == col && gC->bombs[id].row == row)
         RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
-    SetFlame(col, row, ART_FLAME_CENTRE);
+    SetFlame(col, row, FLAME_CENTRE);
     for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], range);
     EVENT(EV_EXPLODE);
 }
@@ -913,6 +924,26 @@ void Round_SetClosed(int n)
         }
         gC->bombSeq++;
     }
+}
+
+/* The tile the next wall of sudden death takes, for the screen to mark.  A
+ * wall lands every CLOSE_TICKS, half a second, so the next one is marked from
+ * the moment the last one lands; the first, from half a second before the
+ * clock runs out.  It goes by the walls this machine knows of, not by time, so
+ * a machine that lags marks a tile already gone, never one beyond the next.
+ * A watcher does not know the time until a wall lands.  0 if none. */
+int Round_Closing(short *col, short *row)
+{
+    int c, r;
+
+    if (gC->phase != PHASE_PLAY || gC->closed >= Map_CloseCount()) return 0;
+    if (!gC->closed && (gC->watching || gC->now - gC->playStart <
+                        SUDDEN_DEATH_TICKS - CLOSE_TICKS)) return 0;
+    Map_CloseCell(gC->closed, &c, &r);
+    if (gC->map.tiles[r][c] == TILE_WALL) return 0;    /* a pillar */
+    *col = (short)c;
+    *row = (short)r;
+    return 1;
 }
 
 /* ---- Round ---- */

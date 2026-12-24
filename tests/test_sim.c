@@ -82,7 +82,8 @@ static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, worstSkew;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tWarned, tSkipped,
+            worstSkew;
 
 static int Rnd(int n)
 {
@@ -664,6 +665,33 @@ static void CheckSeats(void)
     }
 }
 
+/* Every wall of sudden death lands on the tile this machine had marked: the
+ * next in the spiral after the walls it knew of.  Only a pillar, already a
+ * wall, goes unmarked. */
+static void Warned(int i)
+{
+    static int closed[MAXM], mark[MAXM];
+    static unsigned short round[MAXM];
+    short col, row;
+    int c, r;
+
+    if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
+        gC->closed == closed[i] + 1) {
+        Map_CloseCell(closed[i], &c, &r);
+        if (mark[i] >= 0) {
+            CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
+            tWarned++;
+        } else if (closed[i]) {
+            CHECK(Map_Row(gC->mMap, r)[c] == '#', "a wall unmarked");
+        } else {
+            CHECK(!Session_IsReferee(), "the first wall unmarked");
+        }
+    }
+    round[i] = gC->phase == PHASE_PLAY ? gC->round : 0;
+    closed[i] = gC->closed;
+    mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
+}
+
 static void RunMatch(unsigned long seed)
 {
     int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
@@ -845,8 +873,12 @@ static void RunMatch(unsigned long seed)
             }
             /* press Enter now and then on the score screens */
             if ((gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH) &&
-                Rnd(200) == 0)
+                Rnd(200) == 0) {
+                int last = gC->phase == PHASE_SCORE && gC->matchOver;
+
                 Session_Continue();
+                if (last && gC->phase == PHASE_MATCH) tSkipped++;
+            }
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
                 started = 1;
@@ -854,6 +886,7 @@ static void RunMatch(unsigned long seed)
             }
             Counting(i);
             Record(i);
+            Warned(i);
             if (partitioned || back >= 0) Invariants();
             if (i == late && gC->watching && !lateWatched) {
                 lateWatched = 1;
@@ -1366,6 +1399,50 @@ static void TestSlowMachine(void)
     nq = 0;
 }
 
+/* A member that stops hearing the referee ends up in the lobby and knows
+ * why. */
+static void TestCutOff(void)
+{
+    int i, j;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    memset(alive, 0, sizeof(alive));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 2;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "c", 2 - i, 99UL);
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) Connect(i, j);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    while (cores[2].phase != PHASE_PLAY && t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[2].phase, PHASE_PLAY, "in play before the cut");
+    /* nothing from the referee for as long as a match waits for it */
+    Use(2);
+    gC->refHeard = gC->now - STALL_TICKS;
+    Session_Tick(gC->now, 1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "the cut-off machine gave up");
+    CHECK_EQ(gC->dropped, 1, "and knows why it is in the lobby");
+    CHECK(!cores[0].dropped && !cores[1].dropped, "nobody else says so");
+    nq = 0;
+}
+
 /* Messages and bytes to and from a slow Mac in a round. */
 static double Traffic(int from, int to, const char *what, long ticks)
 {
@@ -1613,6 +1690,7 @@ int main(void)
     TestLobbySeats();
     TestNoBotsWhileWaiting();
     TestSlowMachine();
+    TestCutOff();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
@@ -1640,6 +1718,10 @@ int main(void)
     printf("  %ld links cut (%ld healed), %ld machines came back\n",
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
+    printf("  %ld walls of sudden death marked before they landed\n", tWarned);
+    CHECK(tWarned > 0 || getenv("SIM_SEED"), "sudden death was marked");
+    printf("  %ld final score cards skipped\n", tSkipped);
+    CHECK(tSkipped > 0 || getenv("SIM_SEED"), "the last card can be skipped");
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
