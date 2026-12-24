@@ -8,7 +8,7 @@
 #   make balance # how rounds between bots go, per level, map and player count
 #   make lag     # how late each machine shows the others' players
 #
-# CLOG_DIR and PEERTALK_DIR as in tools/build-sdl.sh.
+# CLOG_DIR, PEERTALK_DIR and GAMEKIT_DIR as in tools/build-sdl.sh.
 
 ROOT := $(abspath ..)
 BUILD ?= $(ROOT)/build-tests
@@ -18,6 +18,9 @@ export CLOG_DIR ?= $(ROOT)/../clog
 endif
 ifneq ($(wildcard $(ROOT)/../peertalk/CMakeLists.txt),)
 export PEERTALK_DIR ?= $(ROOT)/../peertalk
+endif
+ifneq ($(wildcard $(ROOT)/../gamekit/CMakeLists.txt),)
+export GAMEKIT_DIR ?= $(ROOT)/../gamekit
 endif
 JOBS ?= 2
 TOOLS = lizard cppcheck jscpd shellcheck clang-tidy

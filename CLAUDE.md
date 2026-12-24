@@ -30,6 +30,7 @@ Environment variables:
 - `RETRO68_TOOLCHAIN` — `~/Retro68-build/toolchain` (required)
 - `PEERTALK_DIR` — local peertalk checkout (optional; fetched from GitHub if omitted)
 - `CLOG_DIR` — local clog checkout (optional; fetched from GitHub if omitted)
+- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with 45199a9, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
 
 ```bash
 # 68k MacTCP (build-68k/) — Mac SE, System 6
@@ -47,17 +48,17 @@ cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/ret
   -DPT_PLATFORM=MACTCP && make
 
 # Using local checkouts (optional, overrides FetchContent):
-#   -DPEERTALK_DIR=~/peertalk -DCLOG_DIR=~/clog
+#   -DPEERTALK_DIR=~/peertalk -DCLOG_DIR=~/clog -DGAMEKIT_DIR=~/gamekit
 
 # SDL2 / POSIX (build-sdl/) -- modern desktop + Apple Silicon (011-macosx-sdl2)
 # Native gcc/clang, no cross toolchain. Needs libsdl2-dev + pkg-config and
-# peertalk/clog checkouts (defaults ../peertalk, ../clog). Runs on Linux (a
+# peertalk/clog/gamekit checkouts (defaults beside this one). Runs on Linux (a
 # faithful little-endian proxy for the M5) and modern macOS.
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/build-sdl.sh   # -> build-sdl/FuseBots
+PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog GAMEKIT_DIR=~/gamekit bash tools/build-sdl.sh   # -> build-sdl/FuseBots
 
 # Static analysis (cppcheck, clang-tidy, scan-build, make check under ASan/UBSan;
 # optional Retro68 -fanalyzer when RETRO68_TOOLCHAIN is set). Stages: cppcheck tidy scan tests retro68
-PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog bash tools/static-analysis.sh
+PEERTALK_DIR=~/peertalk CLOG_DIR=~/clog GAMEKIT_DIR=~/gamekit bash tools/static-analysis.sh
 ```
 
 After changes, always build and verify all three classic targets compile clean before committing.

@@ -96,14 +96,6 @@ typedef struct { short sx, sy, w, h; } Blit1Cut;
 void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
                 const Blit1Cut *cut, int how);
 
-/* Copy bytes [first, end) of each of so many rows from the same places in src.
- * The two sides have their own row bytes (the SE's field is narrower than its
- * frame), each a multiple of 4, and both start on even addresses; words and
- * longs are only touched at even ones, so a 68000 never sees an odd access. */
-void Copy_Rect(unsigned char *dst, short dstRowBytes,
-               const unsigned char *src, short srcRowBytes,
-               short first, short end, short rows);
-
 #define SE_TILE 24          /* pixels a side: three bytes a row */
 
 /* Copy the tiles set in a grid (bit c of each of so many rows of tiles) from

@@ -28,6 +28,7 @@
 #include "fullscreen.h"
 #include "frameplan.h"
 #include "bt_profile.h"
+#include <gk_bits1.h>
 #include <clog.h>
 #include <string.h>
 
@@ -1412,9 +1413,9 @@ static void RestoreTiles(void)
         row = gPlan->dirty[r];
         while (row) {
             Dirty_NextRun(&row, &start, &len);
-            Copy_Rect(dst + (long)r * ts * toRow, toRow,
-                      src + (long)r * ts * fromRow, fromRow,
-                      (short)(start * ts), (short)((start + len) * ts), ts);
+            GkBits1_Copy(dst + (long)r * ts * toRow, toRow,
+                         src + (long)r * ts * fromRow, fromRow,
+                         (short)(start * ts), (short)((start + len) * ts), ts);
         }
     }
 }
@@ -1792,10 +1793,10 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
         if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
         if (rc.bottom > gGame.winHeight) rc.bottom = gGame.winHeight;
         from = (long)rc.top * gWorkBits.rowBytes;
-        Copy_Rect(p->screen + from, gWorkBits.rowBytes,
-                  (const unsigned char *)gWorkBits.baseAddr + from,
-                  gWorkBits.rowBytes, (short)(rc.left >> 3),
-                  (short)((rc.right + 7) >> 3), (short)(rc.bottom - rc.top));
+        GkBits1_Copy(p->screen + from, gWorkBits.rowBytes,
+                     (const unsigned char *)gWorkBits.baseAddr + from,
+                     gWorkBits.rowBytes, (short)(rc.left >> 3),
+                     (short)((rc.right + 7) >> 3), (short)(rc.bottom - rc.top));
         return;
     }
     if (gGame.isMacSE) {

@@ -40,6 +40,14 @@ set(BT_NOT_FOR_screens ${BT_TOOLBOX} ${BT_SDL} peertalk.h)
 set(BT_NOT_FOR_backends peertalk.h net.h)
 set(BT_NOT_FOR_main peertalk.h)
 
+# GameKit: the backends and main may use all of it, the others none.
+file(GLOB BT_GAMEKIT RELATIVE ${gamekit_SOURCE_DIR}/src
+     ${gamekit_SOURCE_DIR}/src/*/*.h ${gamekit_SOURCE_DIR}/src/*/*/*.h)
+list(TRANSFORM BT_GAMEKIT REPLACE ".*/" "")
+foreach(layer rules network screens)
+    list(APPEND BT_NOT_FOR_${layer} ${BT_GAMEKIT})
+endforeach()
+
 # One folder of headers a layer, first in its include path, in place of
 # include/: links to what it may use, and an #error for each of the rest, so
 # that a breach does not compile and the compiler says by which way it came.

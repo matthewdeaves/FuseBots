@@ -5,20 +5,20 @@
 # SDL build's sources. What one command does is the health target
 # (cmake --build build --target health); .clang-tidy lists tidy's checks.
 #
-#   PEERTALK_DIR=../peertalk CLOG_DIR=../clog tools/static-analysis.sh [stage...]
+#   PEERTALK_DIR=../peertalk CLOG_DIR=../clog GAMEKIT_DIR=../gamekit tools/static-analysis.sh [stage...]
 #   stages: cppcheck tidy scan tests retro68      (default: all)
 #
 # env: OUT (default build-static), LLVM_BIN, RETRO68_TOOLCHAIN (for retro68)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-export PEERTALK_DIR="${PEERTALK_DIR:-$PWD/../peertalk}" CLOG_DIR="${CLOG_DIR:-$PWD/../clog}"
+export PEERTALK_DIR="${PEERTALK_DIR:-$PWD/../peertalk}" CLOG_DIR="${CLOG_DIR:-$PWD/../clog}" GAMEKIT_DIR="${GAMEKIT_DIR:-$PWD/../gamekit}"
 OUT="${OUT:-$PWD/build-static}"
 [ -z "${LLVM_BIN:-}" ] || PATH="$LLVM_BIN:$PATH"
 mkdir -p "$OUT"
 
 mapfile -t SRC < <(tools/sources.sh sdl)
 read -ra SDL < <(pkg-config --cflags sdl2) || { echo "SDL2 dev package needed" >&2; exit 1; }
-FLAGS=(-DBT_POSIX -DPT_PLATFORM_POSIX -I include -I "$PEERTALK_DIR/include" -isystem "$CLOG_DIR/include" "${SDL[@]}")
+FLAGS=(-DBT_POSIX -DPT_PLATFORM_POSIX -I include -I "$PEERTALK_DIR/include" -isystem "$CLOG_DIR/include" -isystem "$GAMEKIT_DIR/src/core" -isystem "$GAMEKIT_DIR/src/platform" "${SDL[@]}")
 [ "$(uname)" != Darwin ] || FLAGS+=(-isysroot "$(xcrun --show-sdk-path)")
 
 run_cppcheck() {
@@ -64,7 +64,8 @@ run_retro68() {
   for arch in m68k powerpc; do
     for f in $(tools/sources.sh classic); do
       "$RETRO68_TOOLCHAIN/bin/$arch-apple-macos-gcc" -O2 -fanalyzer -std=gnu89 -Wall -Wextra \
-        -I include -I "$PEERTALK_DIR/include" -I "$CLOG_DIR/include" -c "$f" -o /dev/null
+        -I include -I "$PEERTALK_DIR/include" -I "$CLOG_DIR/include" \
+        -I "$GAMEKIT_DIR/src/core" -I "$GAMEKIT_DIR/src/platform" -c "$f" -o /dev/null
     done
   done 2>&1 | tee "$OUT/retro68-all.txt"
   ! grep -q Wanalyzer "$OUT/retro68-all.txt"

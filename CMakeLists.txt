@@ -20,7 +20,6 @@ else()
     set(BT_PLATFORM "HOST")     # the SDL game and the tests: cmake/host.cmake
     set(PT_PLATFORM "POSIX")
 endif()
-include(cmake/sources.cmake)
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
@@ -65,6 +64,27 @@ else()
     )
     FetchContent_MakeAvailable(peertalk)
 endif()
+
+# --- GameKit ---
+# What our games share: cells and copies, the font, clock, files, whole screen.
+if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
+    set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}")
+endif()
+set(GAMEKIT_SDL OFF CACHE BOOL "" FORCE)
+
+if(DEFINED GAMEKIT_DIR)
+    message(STATUS "Using local gamekit: ${GAMEKIT_DIR}")
+    add_subdirectory(${GAMEKIT_DIR} ${CMAKE_BINARY_DIR}/gamekit)
+    set(gamekit_SOURCE_DIR ${GAMEKIT_DIR})
+else()
+    message(STATUS "Fetching gamekit from GitHub")
+    FetchContent_Declare(gamekit
+        GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
+        GIT_TAG        45199a94c2c2900915c7f94302192a089774f6d5
+    )
+    FetchContent_MakeAvailable(gamekit)
+endif()
+include(cmake/sources.cmake)
 
 # Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
 option(FUSEBOTS_DEBUG "Enable clog debug logging" ON)
@@ -212,7 +232,7 @@ endif()
 # FuseBots's own CLOG_* macro calls, not PeerTalk's internal logging.
 # peertalk PUBLIC include dir propagates automatically; clog PUBLIC include
 # dir propagates automatically.
-target_link_libraries(FuseBots peertalk clog)
+target_link_libraries(FuseBots gk_core gk_platform peertalk clog)
 
 # OT needs Open Transport libraries (peertalk links them PRIVATE,
 # which doesn't propagate through static libs to consumers).
