@@ -523,17 +523,16 @@ static void Scorch(int id)
 
 static void DrawScorches(void)
 {
-    int slot, n;
+    short k, n = (short)Round_LiveBombs();
 
     if (!Screens_BlastMarks()) return;
-    for (slot = 0; slot < MAX_PLAYERS; slot++) {
-        if (!HereAs(&gC->a[slot]) || gC->a[slot].kind != KIND_HUMAN) continue;
-        for (n = 0; n < BOMBS_PER_SLOT; n++) {
-            int id = slot * BOMBS_PER_SLOT + n;
-            const CBomb *b = &gC->bombs[id];
+    for (k = 0; k < n; k++) {
+        short id = gC->live[k];
+        const CBomb *b = &gC->bombs[id];
+        const Actor *a = &gC->a[id / BOMBS_PER_SLOT];
 
-            if (b->on && b->fuse > 0 && b->fuse <= SCORCH_TICKS) Scorch(id);
-        }
+        if (b->fuse > 0 && b->fuse <= SCORCH_TICKS && HereAs(a) &&
+            a->kind == KIND_HUMAN) Scorch(id);
     }
 }
 
@@ -608,12 +607,13 @@ static short gBombCount;
 
 static void DrawBombs(void)
 {
-    const CBomb *b = gC->bombs;
+    const unsigned char *live = gC->live;
     BombSeen *s = gBomb;
-    short i, back, ts = gGame.tileSize;
+    short n, back, ts = gGame.tileSize;
 
-    for (i = MAX_BOMBS; i > 0; i--, b++) {
-        if (!b->on) continue;
+    for (n = (short)Round_LiveBombs(); n > 0; n--) {
+        const CBomb *b = &gC->bombs[*live];
+
         s->px = (short)(b->col * ts);
         s->py = (short)(b->row * ts);
         if (b->slideT) {
@@ -623,7 +623,7 @@ static void DrawBombs(void)
         }
         s->frame = (short)Anim_BombFrame(b);
         s->look = (short)Anim_BombLook(b);
-        s->colour = gC->a[(MAX_BOMBS - i) / BOMBS_PER_SLOT].colour;
+        s->colour = gC->a[*live++ / BOMBS_PER_SLOT].colour;
         Renderer_DrawBombFrame(s->px, s->py, s->frame, s->look, s->colour);
         s++;
     }
