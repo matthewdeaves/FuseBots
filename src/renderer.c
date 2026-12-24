@@ -2633,18 +2633,21 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
     }
 }
 
-/* The library's memcmp goes byte by byte on a 68000. */
+/* The library's memcmp goes byte by byte on a 68000. This is asked for every
+ * slot in every frame. A slot is all shorts: a word may be left at its end. */
+typedef unsigned int __attribute__((may_alias, aligned(2))) SlotLong;
 typedef unsigned short __attribute__((may_alias)) SlotWord;
 
 static int SameSlot(const HudSlot *a, const HudSlot *b)
 {
-    const SlotWord *p = (const SlotWord *)a, *q = (const SlotWord *)b;
-    short n = (short)(sizeof(*a) / sizeof(*p));
+    const SlotLong *p = (const SlotLong *)a, *q = (const SlotLong *)b;
+    short n = (short)(sizeof(*a) / (2 * sizeof(*p)));
 
     do {
-        if (*p++ != *q++) return 0;
+        if (*p++ != *q++ || *p++ != *q++) return 0;
     } while (--n);
-    return 1;
+    if ((sizeof(*a) & 4) && *p++ != *q++) return 0;
+    return !(sizeof(*a) & 2) || *(const SlotWord *)p == *(const SlotWord *)q;
 }
 
 /* The parts of a slot that differ: 0 for none. */
