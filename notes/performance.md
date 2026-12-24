@@ -25,8 +25,10 @@ Built so far (`src/profile.c`): one scene, four players with long blasts and
 shields at the hardest bot level, the first 600 frames of play at a fixed
 step. It logs net, input with sound, update, bots, drawing and copy to screen
 (median, 95th percentile, worst) and a check figure that two runs of the same
-game must share, then quits. Not built: the frame plan as its own figure, the
-other scenes, start-up and between-round times, memory and network counts.
+game must share, then quits. The classic benchmark below also shows free memory
+and stack use, and an unattended match (`src/matchstat.c`) counts messages and
+bytes. Not built: the frame plan as its own figure, sudden death and bots alone
+as scenes, start-up and between-round times.
 
 - Classic: `cmake -DFUSEBOTS_PROFILE=ON` builds `src/bench.c` in place of
   `profile.c`. It needs no network or keyboard: 200 frames of a round's start,
@@ -191,10 +193,56 @@ Tried and dropped:
 
 - Working out sprite overlaps only for sprites on more than one tile: no gain
   in three versions (523 / 830 against 520 / 827, sound off).
-- `-O3` for the drawing files: 1.7% of a busy frame for 22 K of code. Left as
-  it is; file by file it may be worth it.
 - The driver's other two synthesisers: four-tone is no cheaper than free-form,
   and square wave would change how the game sounds.
 
 Largest costs left, busy: rules outside the robots (13 ms, a long tail with
 nothing above 2.5% of the frame), robots, sprites, restoring floor.
+
+## Mac SE, second round, 24 December 2026 (emulated)
+
+The same emulated Mac SE and the same reservations as above. No real SE has run
+this code: its last figures are still 12.0 quiet and 6.6 busy.
+
+The benchmark itself was wrong first. The clock at launch went into the round's
+seed, so two builds could play different matches, up to 4% apart. It now plays
+the same one every time and reports a check figure for each scene; only runs
+with the same check figures compare. The code the last round ended with takes
+564 / 910 ticks in this match (553 / 880 was in another).
+
+Ticks for the 200 frames, quiet / busy. Each line is one commit:
+
+| Step | After it |
+|---|---|
+| Where this round began | 564 / 910 |
+| Panel: the shield's mark alone, a glyph by its runs | 562 / 875 |
+| `-O3` for `screen_game.c`, `anim.c`, `renderer.c`: 19 K of code | 553 / 857 |
+| Showing tiles: one alone goes as longs | 551 / 850 |
+| Panel: slots compared a long at a time | 544 / 844 |
+| Sounds and the log: out at once when there is nothing | 541 / 840 |
+| Showing the frame: five ROM calls fewer | 536 / 836 |
+
+That is 21.2 to 22.3 frames a second in the quiet scene, 13.1 to 14.3 in the
+busy one: 5% and 8% less time. The matches were the same in every step, and so
+were the simulated ones on the host. No tables.
+
+The target, about 14.8 here for 10 on the real one, is still not reached.
+
+The benchmark's own phase timers are in all of these. With them taken out, the
+code of the `-O3` step took 508 / 810, not 553 / 857. That is no gain, only what a release build is spared;
+the real SE's figures were taken with the timers in, so compare with those.
+
+Tried and dropped:
+
+- Copying four tiles in a row at once: 571 / 888 against 562 / 875. Runs that
+  long are too rare to pay for looking.
+- `-O3` for `frameplan.c` and `blit1.c`: no gain, 540 / 947 against 538 / 943
+  in another match.
+
+Not tried: drawing a sprite that covers a whole tile straight from the clean
+floor, in place of restoring and then drawing. By counting cycles it would save
+1 to 2% of a busy frame, for a second format of the packed cells.
+
+Nothing stands out any more. The largest parts of a busy frame are drawing
+sprites (13%), copying tiles (12%), the ROM (11%) and the frame plan (7%); the
+rest is a long tail with nothing in the rules above 3%.

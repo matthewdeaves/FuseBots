@@ -4,21 +4,25 @@
 #
 #   tools/make-app.sh BINARY OUT_DIR      -> OUT_DIR/FuseBots.app
 #
-# env: MIN (LSMinimumSystemVersion, default 10.3.9), VERSION (default 2.0)
+# env: MIN (LSMinimumSystemVersion, default 10.3.9)
+# The version comes from the file VERSION.
 # Plain POSIX tools only, so it runs on Linux and on any Mac.
 set -euo pipefail
-[ $# -eq 2 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,9p' "$0" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$1"
 APP="$2/FuseBots.app"
 MIN="${MIN:-10.3.9}"
-VERSION="${VERSION:-2.0}"
+VERSION="$(cat "$ROOT/VERSION")"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/FuseBots"
 chmod 755 "$APP/Contents/MacOS/FuseBots"
 cp "$ROOT/resources/gfx/icons/FuseBots.icns" "$APP/Contents/Resources/"
+
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
+sed "s/@VERSION@/$VERSION/" "$ROOT/resources/README.txt" > "$APP/Contents/Resources/README.txt"
 
 # Game data, laid out as assets_sdl.c looks it up.
 for dir in gfx/sdl sfx/sdl font; do

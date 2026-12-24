@@ -3,19 +3,18 @@
 # release-mac.sh -- one notarised FuseBots disk image for PowerPC, Intel and
 # Apple Silicon, from the slices the build scripts make. Run on a current Mac.
 #
-#   tools/release-mac.sh VERSION OUT_DIR PPC I386 X86_64 ARM64
+#   tools/release-mac.sh OUT_DIR PPC I386 X86_64 ARM64
 #
 # env:
 #   SIGN_ID         the "Developer ID Application: ..." identity in the keychain
 #   NOTARY_PROFILE  a profile saved with: xcrun notarytool store-credentials
 #   PRECHECK        optional command, run on the image before it goes to Apple
 set -euo pipefail
-[ $# -eq 6 ] || { sed -n '2,11p' "$0" >&2; exit 2; }
+[ $# -eq 5 ] || { sed -n '2,11p' "$0" >&2; exit 2; }
 : "${SIGN_ID:?set SIGN_ID}" "${NOTARY_PROFILE:?set NOTARY_PROFILE}"
-VERSION="$1"
-mkdir -p "$2"
-OUT="$(cd "$2" && pwd)"
-shift 2
+mkdir -p "$1"
+OUT="$(cd "$1" && pwd)"
+shift
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
 APP="$OUT/FuseBots.app"
 PROGRAM="$APP/Contents/MacOS/FuseBots"
@@ -36,7 +35,7 @@ notarise() { # FILE
 names() { python3 -I "$TOOLS/fuse-mac.py" --list "$1" | cut -d' ' -f1 | tr '\n' ' '; }
 
 python3 -I "$TOOLS/fuse-mac.py" "$OUT/FuseBots-fat" "$@"
-VERSION="$VERSION" "$TOOLS/make-app.sh" "$OUT/FuseBots-fat" "$OUT"
+"$TOOLS/make-app.sh" "$OUT/FuseBots-fat" "$OUT"
 xattr -cr "$APP"
 codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP"
 codesign --verify --strict --all-architectures "$APP"

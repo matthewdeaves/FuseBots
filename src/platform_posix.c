@@ -7,8 +7,7 @@
  * behave identically to the classic builds. SDL_GetTicks (SDL 2.0.3 has no
  * 64-bit clock) wraps after 49 days; the 64-bit scale cannot overflow before.
  */
-#include "mac_shim.h"
-#include <SDL2/SDL.h>
+#include "sdl_backend.h"
 
 long TickCount(void)
 {

@@ -7,7 +7,7 @@
 #
 # Needs Blender 4.3, python3 with Pillow and numpy, and the DejaVu fonts. When
 # blender is not on the PATH the script re-runs itself in the game-art container
-# through $GAME_ART (the path of home-server's tools/game-art.sh).
+# through $GAME_ART (the path of a script that runs Blender in a container).
 set -eu
 cd "$(dirname "$0")/../.."
 

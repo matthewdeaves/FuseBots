@@ -31,8 +31,7 @@ tools/static-analysis.sh
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
-| 68k | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
-| 68k-se | not built | `tools/smoke-classic.sh` in an emulator; real Macs |
+| 68k and 68k-se | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
 | PowerPC classic (MacTCP, Open Transport) | compiled | real Macs |
 | Intel and PowerPC parts of the Mac app | not built | their build scripts; real Macs |
 
@@ -40,22 +39,27 @@ CI cannot start a classic build: that needs Apple's ROMs and system disks, which
 it may not have. With your own, the maxivmac emulator and hfsutils:
 
 ```bash
-tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-68k-se/FuseBots.bin out
+CMAKE_ARGS=-DFUSEBOTS_AUTOPLAY=machines=1,bots=3,bestof=1,net=0 \
+  OUT=build-auto tools/build-classic.sh 68k-se
+tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-auto/68k-se/FuseBots.bin out
 ```
 
-It takes pictures of the start and leaves you to look at them. The script
-explains its settings at the top.
+The game plays a round of bots and quits; the script fails if its log does not
+say so, or holds an error. It also takes pictures. It explains its settings at
+the top.
 
 ## Making a release
 
-1. Build the four Mac parts and the four classic versions from the same commit.
-2. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
+1. Set the version in the file `VERSION`: every package and the Finder's "Get
+   Info" take it from there.
+2. Build the four Mac parts and the four classic versions from the same commit.
+3. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
    it and makes the disk image.
-3. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
+4. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
    runs on Linux.
-4. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
+5. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
    classic files; add the disk image and its `.sha256`.
-5. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
+6. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
    draft, publish, then run it again: it also tries each download link.
 
 ## Watching a game's log

@@ -5,11 +5,10 @@
 # Produces a fat (universal) Mach-O with a PPC slice and an i386 slice so one
 # binary runs on OS X 10.4-10.7, PowerPC or Intel. Graphics use Carbon +
 # Color QuickDraw (renderer.c, unchanged); networking uses PeerTalk's POSIX/
-# BSD backend (Darwin is BSD). Adapted from ~/peertalk/tools/build-macosx-fat.sh.
+# BSD backend (Darwin is BSD). Adapted from PeerTalk's tools/build-macosx-fat.sh.
 #
-# RUN THIS ON THE OS X BUILD HOST (mini-intel: 10.7, gcc-4.0, 10.4u SDK).
-# From the Linux dev box: rsync the repo + ~/peertalk + ~/clog over, then
-# run this over ssh.
+# Run it on a Mac with Mac OS X 10.7 or older, gcc-4.0 and the 10.4u SDK, with
+# the peertalk and clog folders next to this one.
 #
 # env:
 #   PEERTALK_DIR  peertalk checkout (default: ../peertalk)
@@ -55,7 +54,7 @@ for a in $ARCHS; do ARCHFLAGS="$ARCHFLAGS -arch $a"; done
 #                   so we suppress the deprecation noise. All other warnings
 #                   stay on.
 COMMON="$ARCHFLAGS -isysroot $SDK -mmacosx-version-min=$MIN -O2 -std=gnu89 -fpascal-strings"
-WARN="-Wall -Wextra -Wno-deprecated-declarations -Wno-unused-parameter"
+WARN="-Wall -Wextra -Wno-deprecated-declarations"
 # clog header uses #pragma GCC diagnostic (unknown to gcc-4.0); -isystem silences it.
 INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core -isystem $CLOG_DIR/include"
 # BT_CARBON: FuseBots OS X Carbon build (guards Carbon init + compiles out
@@ -70,7 +69,7 @@ GAME_SOURCES="
   src/screen_lobby.c src/screen_game.c src/anim.c src/tilemap.c src/session.c
   src/round.c src/bot.c
   src/raycast.c src/renderer.c src/movement.c
-  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/blit8.c src/fullscreen.c src/frameplan.c src/sndres.c src/profile.c
+  src/input.c src/net.c src/net_wire.c src/sound_mac.c src/blit1.c src/blit8.c src/fullscreen.c src/frameplan.c src/poses.c src/sndres.c src/profile.c
 "
 SDK_SOURCES="
   $PEERTALK_DIR/src/core/pt_core.c
@@ -150,8 +149,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key>        <string>com.matthewdeaves.fusebots</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
     <key>CFBundleSignature</key>         <string>FUSB</string>
-    <key>CFBundleVersion</key>           <string>1.0</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key>           <string>$(cat VERSION)</string>
+    <key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
     <key>LSMinimumSystemVersion</key>    <string>$MIN</string>
     <key>NSHighResolutionCapable</key>   <true/>
 </dict>

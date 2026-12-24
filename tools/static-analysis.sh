@@ -94,7 +94,7 @@ retro68)
     : > "$out/retro68.txt"
     for arch in m68k powerpc; do
       for f in src/*.c; do
-        case "$f" in *_sdl.c|*main_posix.c|*mac_shim.c|*platform_posix.c) continue;; esac
+        case "$f" in *_sdl.c|*main_posix.c|*platform_posix.c) continue;; esac
         "$RETRO68_TOOLCHAIN/bin/$arch-apple-macos-gcc" -O2 -fanalyzer -std=gnu89 -Wall -Wextra \
             -I include -I "$pt/include" -I "$pt/src/core" -I "$clog/include" -c "$f" -o /dev/null 2>> "$out/retro68.txt"
       done

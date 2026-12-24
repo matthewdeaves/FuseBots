@@ -7,7 +7,6 @@
 | clog | Writing log lines cheaply on any Mac | Networks, games, who calls it |
 | peertalk | Finding peers, links, delivery, detecting a dead peer, memory for all of it | Players, bombs, rounds, message contents. Uses clog privately; no clog type in its public header |
 | FuseBots | Everything about the game, including its art and sound scripts and output | MacTCP, Open Transport, sockets: only what `peertalk.h` offers |
-| home-server | Containers and emulated Macs that any project can use | FuseBots specifics, beyond naming it as an example |
 
 A general fault goes to the repo that owns the subject; the game never works round a library bug. PeerTalk decides that a *link* is
 dead. The game decides that a *player* has left. Each library builds, tests and releases on its own, and FuseBots pins released versions.

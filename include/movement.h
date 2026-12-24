@@ -2,7 +2,7 @@
  * movement.h -- Resolution-independent movement accumulator.
  *
  * Speed is expressed as "ticks to cross one tile" (stats.speedTicks), so a
- * player crosses a tile in the same wall-clock time whether tiles are 16px
+ * player crosses a tile in the same wall-clock time whether tiles are 24px
  * (Mac SE) or 32px (PPC). Each tick adds tileSize units to a fractional
  * accumulator; whole pixels move out, the remainder carries. Pure integer
  * math -- host unit tested in tests/test_movement.c (property: identical

@@ -2,8 +2,7 @@
  * input.c -- Keyboard polling via GetKeys()
  *
  * GetKeys() returns 128 bits representing all keyboard keys.
- * We store current + previous state to detect key-down transitions.
- * Accumulated edges capture brief taps between frames (critical for
+ * A bit that was clear at the last poll is a key-down edge. Accumulated edges capture brief taps between frames (critical for
  * slow machines like Mac SE at ~6fps).
  * Source: Black Art (1996) Ch. 4, Mac Game Programming (2002) Ch. 7.
  */
@@ -25,7 +24,6 @@
  * (arm64/x86-64) would need `unsigned int[4]` or a 16-byte memcpy instead
  * -- but that path (SDL2) won't call GetKeys() at all. */
 static unsigned long gCurrentKeys[4];
-static unsigned long gPreviousKeys[4];
 static unsigned long gAccumEdges[4];  /* accumulated key-down edges between frames */
 
 void Input_Init(void)
@@ -33,7 +31,6 @@ void Input_Init(void)
     short i;
     for (i = 0; i < 4; i++) {
         gCurrentKeys[i] = 0;
-        gPreviousKeys[i] = 0;
         gAccumEdges[i] = 0;
     }
 }
@@ -102,15 +99,11 @@ void Input_KeyDown(unsigned char keyCode)
  * Input_ConsumeFrame -- Reset accumulated edges for next frame.
  *
  * Call this once per frame, after all Input_WasKeyPressed checks.
- * Copies current keys to previous for IsKeyDown, clears edge accumulator.
  */
 void Input_ConsumeFrame(void)
 {
     short i;
-    for (i = 0; i < 4; i++) {
-        gPreviousKeys[i] = gCurrentKeys[i];
-        gAccumEdges[i] = 0;
-    }
+    for (i = 0; i < 4; i++) gAccumEdges[i] = 0;
 }
 
 /*

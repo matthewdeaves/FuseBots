@@ -253,6 +253,43 @@ static void TestCopyTiles(void)
     }
 }
 
+/* Two pictures that differ only in the tiles set are the same after it, and
+ * nothing past the last column's extra byte is touched. */
+static void TestShowTiles(void)
+{
+    enum { COLS = 10, HIGH = 3 * SE_TILE };
+    static unsigned int to[SE_ROW * HIGH / 4], from[SE_ROW * HIGH / 4];
+    unsigned char *got = (unsigned char *)to;
+    unsigned char *src = (unsigned char *)from;
+    TileBits grid[2];
+    int n, i, x, y, bad;
+
+    for (i = 0; i < SE_ROW * HIGH; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (n = 0; n < (1 << COLS); n++) {
+        grid[0] = (TileBits)n;
+        grid[1] = (TileBits)(n * 37 & ((1 << COLS) - 1));
+        for (y = 0; y < HIGH; y++) {
+            for (x = 0; x < SE_ROW; x++) {
+                int on = y < 2 * SE_TILE && (grid[y / SE_TILE] >> (x / 3)) & 1;
+                int far = x > 3 * COLS || y >= 2 * SE_TILE;
+
+                got[y * SE_ROW + x] = (unsigned char)(src[y * SE_ROW + x]
+                                                      ^ (on || far ? 0xA5 : 0));
+            }
+        }
+        Show_Tiles(got, src, grid, 2);
+        for (y = bad = 0; y < HIGH; y++) {
+            for (x = 0; x < SE_ROW; x++) {
+                int far = x > 3 * COLS || y >= 2 * SE_TILE;
+
+                bad += got[y * SE_ROW + x]
+                    != (unsigned char)(src[y * SE_ROW + x] ^ (far ? 0xA5 : 0));
+            }
+        }
+        CHECK(bad == 0);
+    }
+}
+
 static void TestIris(void)
 {
     int radius, dy;
@@ -467,6 +504,7 @@ int main(void)
     TestPacked();
     TestCopyTiles();
     TestCopyRect();
+    TestShowTiles();
     TestIris();
     TestRuns();
     TestBlocks();

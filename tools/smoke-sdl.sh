@@ -4,7 +4,7 @@
 # its menu and quit.  Fails if it does not, if its data is not found, or if it
 # logs an error.  CI runs it on the Linux package and the macOS app.
 #
-#   tools/smoke-sdl.sh build-linux/FuseBots-2.0-linux-x86_64/FuseBots
+#   tools/smoke-sdl.sh build-linux/FuseBots-VERSION-linux-x86_64/FuseBots
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "usage: $0 PROGRAM" >&2; exit 2; }

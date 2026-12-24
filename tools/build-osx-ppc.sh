@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # build-osx-ppc.sh -- FuseBots.app and its disk image for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
-# cross-built on Linux with the home-server powerpc-apple-darwin container
-# (it holds Apple's SDK: keep that image local).
+# cross-built on Linux in a container with a powerpc-apple-darwin toolchain
+# (it holds Apple's SDK, so no such image is public: PPC_DARWIN_IMG names yours).
 #
 # env:
 #   SDL_SRC       your own copy of the SDL source (read only, never built in).
@@ -68,7 +68,7 @@ if [ "${1:-}" != --inside ]; then
     -v "$CLOG_DIR:/clog:ro" -v "$OUT:/out" \
     "${PPC_DARWIN_IMG:-home-server/ppc-darwin-cross:1}" \
     bash /bt/tools/build-osx-ppc.sh --inside
-  bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-2.0-osx-ppc.dmg"
+  bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-$(cat "$ROOT/VERSION")-osx-ppc.dmg"
   exit 0
 fi
 
@@ -100,7 +100,7 @@ for src in $SOURCES /peertalk/src/core/pt_core.c /peertalk/src/core/pt_memory.c 
   case "$src" in /*) path="$src" ;; *) path="/bt/$src" ;; esac
   obj="/out/obj/$(basename "${src%.c}").o"
   # shellcheck disable=SC2086
-  $CC $FLAGS -Wall -Wextra -Wno-unused-parameter $INCS $DEFS -c "$path" -o "$obj"
+  $CC $FLAGS -Wall -Wextra $INCS $DEFS -c "$path" -o "$obj"
   OBJS="$OBJS $obj"
 done
 

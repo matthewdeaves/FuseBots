@@ -12,7 +12,7 @@
 #ifdef __APPLE__
 #include <sys/stat.h>
 #endif
-#include "game.h"
+#include "app.h"
 #include "screens.h"
 #include "renderer.h"
 #include "tilemap.h"

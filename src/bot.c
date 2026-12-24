@@ -135,16 +135,17 @@ static void MarkBlast(unsigned char *d, int cell, const unsigned char *arm,
 }
 
 /* Where the blasts reach changes only with the bombs and the tiles, their
- * timing every frame: the first is kept. */
-static void KeepArms(void)
+ * timing every frame: the first is kept. Returns how many bombs are live. */
+static short KeepArms(void)
 {
-    int k, n = Round_LiveBombs();
+    short k, n = Round_LiveBombs();
 
-    if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return;
+    if (gC->armBombs == gC->bombSeq && gC->armTiles == gC->tileSeq) return n;
     for (k = 0; k < n; k++)
         Arms(&gC->bombs[gC->live[k]], gC->arm[gC->live[k]]);
     gC->armBombs = gC->bombSeq;
     gC->armTiles = gC->tileSeq;
+    return n;
 }
 
 /* Flames already there. */
@@ -171,13 +172,13 @@ typedef struct {
     short cell, t;
 } Fused;
 
-/* Every bomb at its own fuse. */
-static void MarkBombs(unsigned char *d, Fused *f)
+/* Each of the n live bombs at its own fuse. */
+static void MarkBombs(unsigned char *d, Fused *f, short n)
 {
     const unsigned char *live = gC->live;
     short k;
 
-    for (k = gC->nLive; k > 0; k--, f++) {
+    for (k = n; k > 0; k--, f++) {
         short i = *live++;
         const CBomb *b = &gC->bombs[i];
 
@@ -189,14 +190,14 @@ static void MarkBombs(unsigned char *d, Fused *f)
 }
 
 /* Chains: a bomb in a sooner blast goes off with it. */
-static void MarkChains(unsigned char *d, const Fused *all)
+static void MarkChains(unsigned char *d, const Fused *all, short n)
 {
     const Fused *f;
     short k, pass, changed = 1;
 
     for (pass = 3; changed && pass > 0; pass--) {
         changed = 0;
-        for (k = gC->nLive, f = all; k > 0; k--, f++) {
+        for (k = n, f = all; k > 0; k--, f++) {
             if (d[f->cell] >= f->t) continue;
             MarkBlast(d, f->cell, f->arm, d[f->cell]);
             changed = 1;
@@ -222,13 +223,14 @@ static const unsigned char *Danger(void)
 {
     unsigned char *all = gC->danger;
     Fused fused[MAX_BOMBS];
+    short n;
 
     if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
         memset(all, 0, MAP_CELLS);
-        KeepArms();
+        n = KeepArms();
         MarkFlames(all);
-        MarkBombs(all, fused);
-        if (Level() > 0) MarkChains(all, fused);      /* easy bots forget */
+        MarkBombs(all, fused, n);
+        if (Level() > 0) MarkChains(all, fused, n);   /* easy bots forget */
         if (gC->closed) MarkClosing(all);
         gC->dangerOk = 1;
         gC->dangerSeq = gC->bombSeq;

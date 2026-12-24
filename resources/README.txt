@@ -1,0 +1,38 @@
+FuseBots @VERSION@
+
+Blow up the crates, grab the power-ups and be the last robot standing: up to
+four players on one network, old Macs and new computers together. Bots fill
+the empty places.
+
+STARTING IT
+
+Mac OS X and macOS: drag FuseBots to Applications and open it. It runs on
+PowerPC Macs with Mac OS X 10.3.9 or later, Intel Macs with 10.6 or later and
+every Apple Silicon Mac. A new macOS asks whether FuseBots may find devices on
+your network: say yes, or it cannot see the other players.
+
+Linux: unpack the folder anywhere and run ./FuseBots in it. Keep the resources
+folder beside the program. It needs SDL2, which most desktops have. If it says
+"libSDL2-2.0.so.0: cannot open shared object file", install it:
+
+    Debian, Ubuntu, Mint    sudo apt install libsdl2-2.0-0
+    Fedora                  sudo dnf install SDL2
+    Arch                    sudo pacman -S sdl2
+
+If it says that a version of GLIBC is not found, your system is older than the
+one it was built on; build it yourself, as docs/building.md in the source says.
+
+PLAYING
+
+                One player           Two at one computer
+  Move          arrow keys or WASD   first: arrow keys, second: WASD
+  Drop a bomb   Space                first: Space, second: Tab
+
+Return is ready, Esc leaves, M mutes, - and + change the volume, F switches
+full screen. Game controllers work too.
+
+If the computers do not find each other, check that they are on the same
+network and that firewalls allow UDP ports 7353 and 7355 and TCP port 7354.
+
+Source, more downloads and help: https://github.com/matthewdeaves/FuseBots
+FuseBots is free under the licence in LICENSE.txt; the font has its own.

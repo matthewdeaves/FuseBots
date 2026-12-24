@@ -12,6 +12,7 @@
 #include "screens.h"
 #include "renderer.h"
 #include "input.h"
+#include "anim.h"
 #include "core.h"
 #include <clog.h>
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #endif
 
 #define BENCH_DT        4       /* ticks a frame stands for */
+#define BENCH_START     100000L /* the scene's clock when the match is set up */
 #define BENCH_FRAMES    200     /* measured, per scene */
 #define BENCH_WINDOW    16      /* frames in "the worst stretch" */
 #define SCENES          2
@@ -41,6 +43,8 @@ typedef struct {
     long          ticks;            /* the whole scene */
     long          worstFrame;       /* ticks */
     long          worstWindow;      /* ticks, BENCH_WINDOW frames */
+    unsigned long check;            /* two runs that differ in it did not
+                                     * play the same match */
 } Scene;
 
 static unsigned long gStart[PROF_PHASES];
@@ -153,10 +157,25 @@ static void KeepBusy(long frame)
     if (frame % BOMB_EVERY == 0) DropBomb();
 }
 
+/* The same match, and the same moment of every animation, however long the
+ * program took to get here: a few ticks more or less at launch used to change
+ * the map's items and the robots' choices, by 4% of the busy scene. */
+static void Pin(void)
+{
+#ifndef BT_CARBON
+    qd.randSeed = BENCH_SEED;
+#endif
+    gClock = gC->now = BENCH_START;
+    gC->rng = BENCH_SEED;
+    gGame.deltaTicks = BENCH_DT;
+    Anim_Init(gGame.isMacSE ? ANIM_TIER_SE : ANIM_TIER_COLOUR);
+}
+
 /* Into the lobby with three robots, and ready. */
 static void Enter(void)
 {
     StackFill();
+    Pin();
     Renderer_ReleaseSplash();
     gC->bots = MAX_PLAYERS - 1;
     gC->nlocal = 1;
@@ -191,6 +210,21 @@ static void StartScene(void)
     gBegan = gLast = (long)TickCount();
 }
 
+/* What the scene came to: everyone's place and the map. */
+static unsigned long Check(void)
+{
+    const unsigned char *t = &gC->map.tiles[0][0];
+    unsigned long sum = gC->seed;
+    unsigned short i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        sum = sum * 31UL + (unsigned long)gC->a[i].x;
+        sum = sum * 31UL + (unsigned long)gC->a[i].y;
+    }
+    for (i = 0; i < sizeof(gC->map.tiles); i++) sum = sum * 31UL + t[i];
+    return sum & 0xFFFFFFFFUL;
+}
+
 /* One frame of a measured scene. True when the scene has them all. */
 static int Keep(Scene *s)
 {
@@ -206,6 +240,7 @@ static int Keep(Scene *s)
         s->worstWindow = gSum;
     if (++gFrame < BENCH_FRAMES) return 0;
     s->ticks = now - gBegan;
+    s->check = Check();
     for (i = 0; i < PROF_PHASES; i++) s->us[i] = gTotal[i] / BENCH_FRAMES;
     return 1;
 }
@@ -364,6 +399,8 @@ static void BuildReport(const Scene *s)
     SceneLine("busy", &s[1]);
     sprintf(text, "ticks for the %d frames: %ld / %ld", BENCH_FRAMES,
             gScene[0].ticks, gScene[1].ticks);
+    AddLine(text);
+    sprintf(text, "the matches played: %08lx / %08lx", s[0].check, s[1].check);
     AddLine(text);
     AddLine("ms a frame, normal / busy");
     PhaseLine("events", PROF_EVENTS, s);

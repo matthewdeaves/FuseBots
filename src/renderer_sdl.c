@@ -10,7 +10,7 @@
  *
  * Only SDL 2.0.3 calls (the OS X PowerPC build links that version).
  */
-#include "game.h"
+#include "app.h"
 #include "renderer.h"
 #include "tilemap.h"
 #include "artdefs.h"
@@ -90,8 +90,6 @@ static SDL_Rect     gGlyph[SDL_FONT_SIZES][SDL_FONT_GLYPHS];
 static SDL_Texture *gShadowTex, *gGlowTex;
 static SDL_Texture *gSpotTex;
 
-static SDL_Surface *gOverlay;       /* QuickDraw shim drawing on screens */
-static SDL_Texture *gOverlayTex;
 
 static short       gTheme;
 static HudState    gHud;
@@ -662,13 +660,11 @@ void Renderer_Shutdown(void)
     if (gGlowTex) SDL_DestroyTexture(gGlowTex);
     if (gBgTexture) SDL_DestroyTexture(gBgTexture);
     if (gBgSurface) SDL_FreeSurface(gBgSurface);
-    if (gOverlayTex) SDL_DestroyTexture(gOverlayTex);
-    if (gOverlay) SDL_FreeSurface(gOverlay);
     if (gSDL) SDL_DestroyRenderer(gSDL);
     if (gWindow) SDL_DestroyWindow(gWindow);
     gSpotTex = NULL;
-    gFontTex = gShadowTex = gGlowTex = gBgTexture = gOverlayTex = NULL;
-    gFontSrc = gBgSurface = gOverlay = NULL;
+    gFontTex = gShadowTex = gGlowTex = gBgTexture = NULL;
+    gFontSrc = gBgSurface = NULL;
     gSDL = NULL;
     gWindow = NULL;
     gOutW = gOutH = gS = 0;
@@ -978,7 +974,6 @@ void Renderer_BeginFrame(void)
     gQueued = 0;
 }
 
-/* A round little character that still shows what it is doing. */
 /* What a pose looks like: offsets in pixels, eyes 0 shut, 1 one side,
  * 2 both. */
 typedef struct {
@@ -1037,6 +1032,7 @@ static Shape PoseShape(int pose, int ts)
     return s;
 }
 
+/* A round little character that still shows what it is doing. */
 static void ShapeActor(int x, int y, int pose, const SDL_Color *body,
                        const SDL_Color *dark, const SDL_Color *skin)
 {
@@ -1174,8 +1170,6 @@ static void QueueActor(short colour, short pixelX, short pixelY, short pose,
     else PaintActor(&a);
 }
 
-/* Goes with the actor just queued, so that it sorts with it; a player who
- * is blinking has none, and the bubble queues on its own. */
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 {
     QueueActor(colour, pixelX, pixelY, pose, 0);
@@ -1187,6 +1181,8 @@ void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
     QueueActor(colour, pixelX, pixelY, pose, 1);
 }
 
+/* Goes with the actor just queued, so that it sorts with it; a player who
+ * is blinking has none, and the bubble queues on its own. */
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
 {
     QueuedActor a;
@@ -1887,14 +1883,6 @@ void Renderer_BeginScreenDraw(void)
     gShakeX = gShakeY = 0;
     gQueued = 0;
     Clear();
-    if (gOverlay == NULL) {
-        gOverlay = NewSurface(gGame.playWidth, gGame.playHeight);
-    }
-    if (gOverlay != NULL) {
-        SDL_FillRect(gOverlay, NULL, 0);
-        MacShim_SetTarget(gOverlay);
-        MacShim_TakeDirty();
-    }
 }
 
 /* the whole screen costs little here */
@@ -1907,18 +1895,6 @@ int Renderer_BeginScreenPatch(const UiRect *rects, short count)
 void Renderer_EndScreenDraw(void)
 {
     if (gSDL == NULL) return;
-    MacShim_SetTarget(NULL);
     FlushActors();
-    /* Screens that still use the QuickDraw calls: centre their drawing. */
-    if (MacShim_TakeDirty()) {
-        if (gOverlayTex == NULL) gOverlayTex = Upload(gOverlay, 1);
-        else SDL_UpdateTexture(gOverlayTex, NULL, gOverlay->pixels,
-                               gOverlay->pitch);
-        if (gOverlayTex != NULL) {
-            SDL_Rect r = MapRect((gGame.winWidth - gGame.playWidth) / 2, 0,
-                                 gGame.playWidth, gGame.playHeight);
-            SDL_RenderCopy(gSDL, gOverlayTex, NULL, &r);
-        }
-    }
     Present();
 }

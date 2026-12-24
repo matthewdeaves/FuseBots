@@ -90,6 +90,14 @@ void Copy_Tiles(unsigned char *dst, short dstRowBytes,
                 const unsigned char *src, short srcRowBytes,
                 const TileBits *grid, short rows);
 
+#define SE_ROW 64           /* bytes from a row to the next on its screen */
+
+/* The same onto the screen, SE_ROW bytes a row on both sides, where the two
+ * already agree on the tiles beside those set: a tile alone goes as longs,
+ * with 8 pixels of the one next to it. Bytes 0 to 3 * columns are touched. */
+void Show_Tiles(unsigned char *dst, const unsigned char *src,
+                const TileBits *grid, short rows);
+
 /* Half the width of a circle of this radius, dy rows from its centre;
  * 0 outside it. radius up to 2000. */
 short Iris_Half(short radius, short dy);

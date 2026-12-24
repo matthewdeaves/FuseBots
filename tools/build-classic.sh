@@ -8,8 +8,10 @@
 #   PEERTALK_DIR, CLOG_DIR   dependency checkouts (default ../peertalk, ../clog)
 #   PEERTALK_REF, CLOG_REF   build that commit of them instead of the files
 #                            as they are
-#   IMG                      toolchain image (default home-server/retro68:1;
-#                            not used when RETRO68_TOOLCHAIN is already set)
+#   IMG                      toolchain image (default home-server/retro68:1, a
+#                            local build of Retro68; the public one is named in
+#                            .github/workflows/ci.yml). Not used when
+#                            RETRO68_TOOLCHAIN is already set
 #   OUT                      output folder (default dist)
 #   PREFIX                   put before each target's folder name
 #   CMAKE_ARGS               extra arguments, e.g. -DFUSEBOTS_DEBUG=OFF

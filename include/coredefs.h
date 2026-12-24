@@ -51,9 +51,6 @@ typedef struct {
     short cols;
     short rows;
     unsigned char tiles[MAX_GRID_ROWS][MAX_GRID_COLS];
-    short spawnCols[MAX_PLAYERS];
-    short spawnRows[MAX_PLAYERS];
-    short spawnCount;
 } TileMap;
 
 #endif /* COREDEFS_H */

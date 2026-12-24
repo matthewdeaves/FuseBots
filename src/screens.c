@@ -161,6 +161,7 @@ static void LogPowers(void)
         "PICKUP kick",
         "SHIELD_BREAK" };
     static unsigned char had[MAX_PLAYERS][7];
+    static short sum[MAX_PLAYERS];  /* of had: none of them falls in a round */
     static unsigned short round;
     unsigned char v[7];
     int slot, i;
@@ -168,7 +169,13 @@ static void LogPowers(void)
 
     round = gC->round;
     for (slot = 0; slot < MAX_PLAYERS; slot++) {
-        Powers(&gC->a[slot], v);
+        const Actor *a = &gC->a[slot];
+        short now = (short)(a->range + a->bombsMax + a->speed + a->shields +
+                            a->pierce + a->kick + a->broken);
+
+        if (!fresh && now == sum[slot]) continue;       /* nearly always */
+        sum[slot] = now;
+        Powers(a, v);
         for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
                 CLOG_INFO("%s round=%u slot=%d", kPower[i],
@@ -278,10 +285,12 @@ static void Sounds(void)
 {
     short i, track;
 
-    for (i = 0; i < EV_COUNT; i++) {
-        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
+    if (gC->events) {   /* in few frames */
+        for (i = 0; i < EV_COUNT; i++) {
+            if (gC->events & (1 << i)) Sound_Post(kSound[i]);
+        }
+        gC->events = 0;
     }
-    gC->events = 0;
     track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
                     gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
                         ? MUS_GAME : MUS_TITLE);
