@@ -23,6 +23,15 @@ endif()
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
+# clog 1.7.0 fills in a GAMEKIT_DIR of its own, for a test of its: ours is
+# settled first, and what clog leaves is taken away again below.
+if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
+    set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
+endif()
+if(NOT DEFINED GAMEKIT_DIR)
+    set(BT_FETCH_GAMEKIT ON)
+endif()
+
 # --- clog dependency ---
 # Use local dir if provided, otherwise fetch from GitHub
 if(NOT DEFINED CLOG_DIR AND DEFINED ENV{CLOG_DIR})
@@ -42,6 +51,9 @@ else()
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(clog)
+endif()
+if(BT_FETCH_GAMEKIT)
+    unset(GAMEKIT_DIR CACHE)
 endif()
 
 # --- peertalk dependency ---
@@ -67,9 +79,6 @@ endif()
 
 # --- GameKit ---
 # What our games share: cells and copies, the font, clock, files, whole screen.
-if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
-    set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}")
-endif()
 # its SDL part only where the SDL game is built: cmake/host.cmake
 find_package(PkgConfig)
 if(PKG_CONFIG_FOUND AND BT_PLATFORM STREQUAL "HOST")
