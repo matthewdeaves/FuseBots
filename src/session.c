@@ -1319,9 +1319,12 @@ static void OnSync(const unsigned char *m, long len, int authority)
     ApplyDestroyed(m + 2, authority);
     for (i = 0; i < MASK_BYTES; i++) {
         unsigned char t = m[2 + MASK_BYTES + i];
-        gC->taken[i] = (unsigned char)(authority ? t : gC->taken[i] | t);
+
+        if (!authority) t |= gC->taken[i];
+        if (t == gC->taken[i]) continue;
+        gC->taken[i] = t;
+        gC->takenSeq++;
     }
-    gC->takenSeq++;
     p = m + SYNC_LANE + LANE_BYTES;
     dead = *p++;
     closed = *p++;

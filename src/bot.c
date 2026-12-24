@@ -12,6 +12,7 @@
  */
 #include "core.h"
 #include "tilemap.h"
+#include <stddef.h>
 #include <string.h>
 
 #define NODES_PER_SLICE 40
@@ -224,6 +225,29 @@ static void MarkClosing(unsigned char *d)
     }
 }
 
+/* Every cell set to v, the array at an even address. The library's memset
+ * loops for each long, which on a 68000 takes as long as the long does. */
+static void FillCells(unsigned char *cells, int v)
+{
+#ifdef __GNUC__
+    typedef unsigned int __attribute__((may_alias, aligned(2))) Four;
+    Four four = (unsigned int)v * 0x01010101U, *to = (Four *)cells;
+    short n;
+
+    for (n = MAP_CELLS / 32; n > 0; n--) {
+        *to++ = four; *to++ = four; *to++ = four; *to++ = four;
+        *to++ = four; *to++ = four; *to++ = four; *to++ = four;
+    }
+    for (cells = (unsigned char *)to, n = MAP_CELLS % 32; n > 0; n--)
+        *cells++ = (unsigned char)v;
+#else
+    memset(cells, v, MAP_CELLS);
+#endif
+}
+/* does not compile when these would start at an odd address */
+typedef char DistEven[offsetof(Planner, dist) % 2 == 0 ? 1 : -1];
+typedef char DangerEven[offsetof(Core, danger) % 2 == 0 ? 1 : -1];
+
 /* The blasts to come.  Nothing but a new bomb changes them while the actors
  * move, so they are worked out once a frame for everyone who asks
  * (Round_Tick clears dangerOk). */
@@ -234,7 +258,7 @@ static const unsigned char *Danger(void)
     short n;
 
     if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
-        memset(all, 0, MAP_CELLS);
+        FillCells(all, 0);
         n = KeepArms();
         MarkFlames(all);
         MarkBombs(all, fused, n);
@@ -275,9 +299,10 @@ static int Open(int cell)
 static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt,
                    int need)
 {
-    static unsigned short even[MAP_CELLS / 2 + 1];
-    static unsigned char dist[MAP_CELLS], queue[MAP_CELLS];
-    unsigned char *d = (unsigned char *)even;
+    static unsigned short even[2][MAP_CELLS / 2 + 1];
+    static unsigned char queue[MAP_CELLS];
+    unsigned char *d = (unsigned char *)even[0];
+    unsigned char *dist = (unsigned char *)even[1];
     int head = 0, tail = 1, dir, c, n;
     int speed = Round_SpeedTicks(a->speed);
     unsigned char arm[4];
@@ -291,7 +316,7 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt,
     /* dropped in the path of another blast, it goes off with that one */
     Arms(&mine, arm);
     MarkBlast(d, bombAt, arm, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
-    memset(dist, NO_CELL, MAP_CELLS);
+    FillCells(dist, NO_CELL);
     dist[from] = 0;
     queue[0] = (unsigned char)from;
     while (head < tail) {
@@ -557,7 +582,7 @@ static void StartPlan(int slot)
 
     p->slot = (short)slot;
     BuildDanger(p->danger);
-    memset(p->dist, NO_CELL, MAP_CELLS);
+    FillCells(p->dist, NO_CELL);
     p->dist[cell] = 0;
     p->prev[cell] = (unsigned char)cell;
     p->queue[0] = (unsigned char)cell;
