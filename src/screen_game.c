@@ -23,8 +23,9 @@ typedef struct {
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
     short round, over, matchOver, referee, trophy, iris, confetti, muted;
+    short watching, seatFree;
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
-    short pose[MAX_PLAYERS];
+    short pose[MAX_PLAYERS], left[MAX_PLAYERS];
 } Card;
 
 /* a cell of the floor with something to draw in it */
@@ -139,9 +140,14 @@ static void DrawEffects(int under)
 /* What the panel marks as held. */
 static short Marks(int slot)
 {
-    return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
-                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
-                   (Round_HasKick(slot) ? HUD_MARK_KICK : 0));
+    const Actor *a = &gC->a[slot];
+
+    /* read straight off the actor where that is all an asking would do: an
+     * SE has no time for the calls, four players a frame */
+    if (!(a->shields | a->pierce | a->kick)) return 0;
+    return (short)((ACTOR_SHIELDED(a) ? HUD_MARK_SHIELD : 0) |
+                   (a->pierce ? HUD_MARK_PIERCE : 0) |
+                   (a->kick ? HUD_MARK_KICK : 0));
 }
 
 /* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */
@@ -171,6 +177,57 @@ static void PanelName(int i, char *out)
     SlotName(i, out);
 }
 
+enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT };
+
+/* Nobody at this computer is still in the round. */
+static int OutHere(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (HereAs(&gC->a[i]) && gC->a[i].kind == KIND_HUMAN && gC->a[i].alive)
+            return 0;
+    }
+    return 1;
+}
+
+/* The header's lines, written again only when they would differ. */
+static void HeaderText(HudState *h)
+{
+    static long was = -1, next;
+    static int wasPhase = -1;
+    int state = NOTE_PLAY, who, muted;
+    long key;
+
+    /* looked at four times a second: an SE has no time to do it each frame */
+    if (gC->phase == wasPhase && gC->now - next < 0) return;
+    wasPhase = gC->phase;
+    next = gC->now + 15;
+    who = Session_Awaited();
+    if (gC->watching) state = NOTE_WATCH;
+    else if (who >= 0) state = NOTE_WAIT;
+    else if (gC->phase >= PHASE_PLAY && OutHere()) state = NOTE_OUT;
+    muted = !Sound_IsEnabled();
+    key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 4L *
+          (muted + 2L * (state == NOTE_WAIT ? gC->a[who].colour :
+                         state == NOTE_WATCH ? Session_SeatFree() : 0))));
+    if (key == was) return;
+    was = key;
+    h->textSeq++;
+    sprintf(h->title, "Round %d, first to %d", gC->matchRound,
+            gC->mBestOf / 2 + 1);
+    strcpy(h->note, muted ? "Esc: leave, muted" : "Esc: leave");
+    if (state == NOTE_OUT) strcpy(h->note, "Out.  Esc: leave");
+    if (state == NOTE_WAIT)
+        sprintf(h->note, "Waiting for %s",
+                Screens_RobotName(gC->a[who].colour));
+    if (state == NOTE_WATCH) {
+        strcpy(h->title, "Watching, Esc: leave");
+        strcpy(h->note, Session_SeatFree() ? "You play next round"
+                                           : "No free seat yet");
+    }
+}
+
 static void UpdateHud(void)
 {
     static HudState h;               /* keeps the names between frames */
@@ -183,6 +240,7 @@ static void UpdateHud(void)
         s->active = a->kind != KIND_NONE;
         if (!s->active) continue;
         s->alive = a->alive;
+        s->left = a->left;
         s->colour = a->colour;
         s->isBot = a->kind == KIND_BOT;
         s->score = gC->scores[i];
@@ -199,13 +257,16 @@ static void UpdateHud(void)
         }
         PanelName(i, s->name);
     }
-    h.round = gC->matchRound;
-    h.bestOf = gC->mBestOf;
-    h.muted = (short)!Sound_IsEnabled();
+    HeaderText(&h);
     if (gC->phase <= PHASE_PLAY) {   /* full time before play */
         left = SUDDEN_DEATH_TICKS;
         if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
-        gClock = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+        /* a 16-bit divide: the clock is short, a long one costs an SE dear */
+        left = left > 0 && !gC->closed
+                   ? (short)((unsigned short)(left + 59) / 60U) : -1;
+        /* taking the referee's clock never turns ours back: it waits */
+        if (gC->phase < PHASE_PLAY || gC->watching || left < gClock)
+            gClock = (short)left;
     }
     h.secondsLeft = gClock;
     /* the renderer works out what of it changed */
@@ -410,6 +471,33 @@ static void DrawPlayers(void)
     }
 }
 
+/* Until play starts, each player at this computer has a tag over their
+ * robot, or under it on the top row.  Nothing is drawn once play starts. */
+static void DrawTags(void)
+{
+    short ts, line;
+    int i;
+
+    if (gC->phase != PHASE_WAIT) return;    /* play pays nothing */
+    ts = gGame.tileSize;
+    line = Renderer_LineHeight(UI_NORMAL);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        short here = HereAs(a), x, y, w;
+        const char *tag;
+
+        if (!here || a->kind != KIND_HUMAN) continue;
+        y = (short)(Pixels(a->y) - ts / 2 - line);
+        if (y < 0) y = (short)(Pixels(a->y) + ts + 1);
+        tag = gC->nlocal < 2 ? "YOU" : here == 2 ? "2" : "1";
+        x = (short)(Pixels(a->x) + ts / 2);
+        w = (short)(Renderer_TextWidth(tag, UI_NORMAL) + 10);
+        Renderer_DrawPanelBox((short)(x - w / 2), (short)(y - 1), w,
+                              (short)(line + 2));
+        Renderer_DrawText(x, y, tag, UI_NORMAL, UI_CENTRE, UI_WHITE);
+    }
+}
+
 static void DrawField(void)
 {
     int banner;
@@ -431,6 +519,7 @@ static void DrawField(void)
     DrawEffects(FALSE);
     Renderer_EndSpriteDraw();
     DrawBanner(banner, lift);
+    DrawTags();
     UpdateHud();
     Screens_DrawIris();
     Renderer_EndFrame();
@@ -439,11 +528,38 @@ static void DrawField(void)
 
 /* ---- Score and match-over cards ---- */
 
+/* The match ended with nobody at the wins it takes, nor out of rounds: the
+ * others left. */
+static int WonByLeaving(void)
+{
+    int i;
+
+    if (!gC->matchOver || gC->matchRound >= gC->mBestOf + 4) return 0;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->scores[i] >= gC->mBestOf / 2 + 1) return 0;
+    }
+    return 1;
+}
+
+/* The only player still here, or -1. */
+static short TheOneLeft(void)
+{
+    short i, one = -1;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE || Session_SlotLeft(i)) continue;
+        if (one >= 0) return -1;
+        one = i;
+    }
+    return one;
+}
+
 /* How many play, and who the card calls the winner: of the round, or, once
  * the match is over, whoever alone has the most. */
 static short CardWinner(int over, short *players)
 {
     short i, n = 0, best = 0, leaders = 0, winner = gC->winner;
+    short stayed = over && WonByLeaving() ? TheOneLeft() : -1;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
@@ -457,6 +573,7 @@ static short CardWinner(int over, short *players)
         }
     }
     *players = n;
+    if (stayed >= 0) return stayed;
     return (short)(over && (leaders != 1 || !best) ? WINNER_DRAW : winner);
 }
 
@@ -473,8 +590,11 @@ static void CardNow(Card *now)
     now->muted = (short)!Sound_IsEnabled();
     now->referee = (short)Session_IsReferee();
     winner = CardWinner(over, &players);
+    now->watching = gC->watching;
+    now->seatFree = (short)Session_SeatFree();
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
+        now->left[i] = (short)Session_SlotLeft(i);
         now->pose[i] = (short)(winner == i
             ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
     }
@@ -506,7 +626,9 @@ static void CardTitle(int over, short winner)
                                   h / 26));
     Renderer_DrawText((short)(w / 2), (short)(h / 12), text, UI_BIG,
                       UI_CENTRE, UI_ACCENT);
-    sprintf(text, "Round %d, best of %d", gC->matchRound, gC->mBestOf);
+    if (WonByLeaving()) strcpy(text, "The others left");
+    else sprintf(text, "Round %d, first to %d", gC->matchRound,
+                 gC->mBestOf / 2 + 1);
     Renderer_DrawText((short)(w / 2),
                       (short)(h / 12 + Renderer_LineHeight(UI_BIG)), text,
                       UI_SMALL, UI_CENTRE, UI_DIM);
@@ -579,8 +701,9 @@ static void CardPlayer(int i, short cx, short top, int won, const Card *now)
     Renderer_DrawActorBig(gC->a[i].colour, cx, bottom, now->pose[i], times);
     Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
                       (short)(UI_P0 + (gC->a[i].colour & 3)));
-    if (gC->a[i].kind == KIND_BOT)
-        Renderer_DrawText(cx, (short)(text + small), "Bot", UI_SMALL,
+    if (gC->a[i].kind == KIND_BOT || now->left[i])
+        Renderer_DrawText(cx, (short)(text + small),
+                          now->left[i] ? "Left" : "Bot", UI_SMALL,
                           UI_CENTRE, UI_DIM);
     CardTrophies(i, cx, (short)(text + small * 2), now);
     if (won && now->over)       /* the match: a trophy drops in, clear of
@@ -633,15 +756,19 @@ static void CardFooter(int over)
     short small = Renderer_LineHeight(UI_SMALL);
     const char *next = "Next round in a moment";
 
-    if (over) next = "Return: back to the lobby";
+    if (over) next = "Return or Esc: to the lobby";
     else if (gC->matchOver) next = "Return: go on";
+    else if (gC->watching)
+        next = Session_SeatFree() ? "You play next round"
+                                  : "No free seat yet";
     else if (Session_IsReferee()) next = "Return: next round";
     Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
                           (short)(w * 2 / 3), (short)(small * 5 / 2));
     Renderer_DrawText((short)(w / 2), (short)(h - small * 3), next,
                       UI_SMALL, UI_CENTRE, UI_WHITE);
-    Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
-                      "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
+    if (!over)      /* at the end there is one way out, named above */
+        Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
+                          "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
 }
 
 /* Where the confetti is now; -1 if there is too much to track. */

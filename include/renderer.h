@@ -92,6 +92,7 @@ void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
 typedef struct {
     short active;       /* slot is in this match */
     short alive;
+    short left;         /* its machine has gone: not a death */
     short colour;
     short isBot;
     short score;        /* rounds won */
@@ -108,10 +109,10 @@ typedef struct {
 
 typedef struct {
     HudSlot slot[MAX_PLAYERS];
-    short   round;      /* 1-based */
-    short   bestOf;
-    short   secondsLeft; /* -1 = no clock */
-    short   muted;      /* say in the panel that sound is off */
+    char    title[24];  /* the header's two lines: the match, and what */
+    char    note[24];   /* the player should know (Esc, out, waiting) */
+    short   textSeq;    /* changes whenever either line does */
+    short   secondsLeft; /* -1 = sudden death */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);

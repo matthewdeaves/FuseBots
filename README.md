@@ -102,8 +102,8 @@ port 7354.
 2. Start FuseBots on each one and choose **Play**. They find each other.
 3. Everyone picks a robot and presses **Return** when ready.
 
-Someone missing? Bots fill the empty places. Classic Macs need MacTCP or Open
-Transport set up to play over the network.
+On your own? You get a bot to play against, and the **Bots** row adds more.
+Classic Macs need MacTCP or Open Transport set up to play over the network.
 
 ## Controls
 

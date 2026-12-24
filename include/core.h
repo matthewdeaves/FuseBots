@@ -51,6 +51,7 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
+#define RUSH_TICKS          10      /* between walls with no player left */
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
 #define POS_SEND_TICKS      12
@@ -265,6 +266,7 @@ typedef struct {
     long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
     unsigned char countShown;    /* the number last announced */
     long          closeAt;
+    long          rushLook;     /* when to next look for a player alive */
 
     /* local input for this tick */
     signed char   inDx[2], inDy[2];
@@ -308,6 +310,9 @@ void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
 int  Session_SlotIsMine(int slot);
+int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
+int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
+int  Session_SeatFree(void);      /* a watcher can sit down next round */
 int  Session_SlotSlow(int slot);
 void Session_SendPositions(void);
 int  Session_Leader(void);       /* lobby settings are mine */
@@ -315,6 +320,7 @@ int  Session_Leader(void);       /* lobby settings are mine */
 void Session_LobbySeats(Seat *seats);
 const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
+int  Session_AtCard(void);     /* a machine is still on the winner's card */
 int  Session_OtherVersion(void);
 /* Discovery may fail for a moment (MacTCP): the transport says how it went,
  * and asks when to try again.  netPending is for the lobby to show. */
@@ -342,6 +348,8 @@ void Round_ShieldBroke(int slot, int broken, int tell);
 /* for the screens */
 int  Round_HasShield(int slot);
 int  Round_SafeTicks(int slot);        /* blink while above 0 */
+/* Round_HasShield for a caller that has the actor and is asked each frame. */
+#define ACTOR_SHIELDED(a) ((a)->alive && (a)->shields > (a)->broken)
 int  Round_HasPierce(int slot);
 int  Round_HasKick(int slot);
 void Round_SlideBomb(int id, int col, int row);

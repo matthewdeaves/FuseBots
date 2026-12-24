@@ -257,7 +257,7 @@ int Round_HasShield(int slot)
 {
     const Actor *a = &gC->a[slot];
 
-    return a->alive && a->shields > a->broken;
+    return ACTOR_SHIELDED(a);
 }
 
 int Round_SafeTicks(int slot)
@@ -912,6 +912,8 @@ void Round_SetClosed(int n)
     int col, row, i;
 
     if (n > Map_CloseCount()) n = Map_CloseCount();
+    /* the alarm, for everyone who plays the round: a late joiner did not */
+    if (!gC->closed && n > 0 && !gC->watching) EVENT(EV_HURRY);
     while (gC->closed < n) {
         Map_CloseCell(gC->closed, &col, &row);
         gC->closed++;
@@ -996,12 +998,24 @@ void Round_Setup(void)
     Bot_Reset();
 }
 
+static int NobodyPlaying(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
+    }
+    return 1;
+}
+
 static void RefereeClose(void)
 {
+    long since = gC->now - gC->closeAt;
+
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
-        gC->closed >= Map_CloseCount() || gC->now - gC->closeAt < CLOSE_TICKS)
+        gC->closed >= Map_CloseCount() || since < RUSH_TICKS ||
+        (since < CLOSE_TICKS && !NobodyPlaying()))
         return;
-    if (gC->closed == 0) EVENT(EV_HURRY);
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);
     Session_SendSync(0);
@@ -1014,6 +1028,17 @@ static void RefereeResult(void)
 
     if (n > 1) {
         gC->settleAt = 0;
+        /* With no person left to play, sudden death comes at once and runs
+         * fast: the robots finish the round by the usual rules. */
+        /* looked at twice a second: an SE has no time for every frame */
+        if (gC->now - gC->rushLook < 0) return;
+        gC->rushLook = gC->now + 30;
+        if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_TICKS &&
+            NobodyPlaying()) {
+            /* the first wall is still marked before it lands, everywhere */
+            gC->playStart = gC->now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS);
+            Session_SendSync(0);
+        }
         return;
     }
     /* wait for reports from everyone a last blast may have caught */

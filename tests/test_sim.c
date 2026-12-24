@@ -17,6 +17,7 @@
 #include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
+#include "input_order.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -1321,6 +1322,109 @@ static void TestNoBotsWhileWaiting(void)
     nq = 0;
 }
 
+static int Seated_(void)
+{
+    int k, n = 0;
+
+    for (k = 0; k < MAX_PLAYERS; k++) n += gC->a[k].kind == KIND_HUMAN;
+    return n;
+}
+
+static void Frames(long until, const int *dir);
+
+static int AllIn(int phase)
+{
+    int i;
+
+    for (i = 0; i < nm; i++) {
+        if (cores[i].phase != phase) return 0;
+    }
+    return 1;
+}
+
+static void ReadyUp(int i)
+{
+    Use(i);
+    gC->ready = 1;
+    Session_Changed();
+}
+
+/* A rematch asked for while one machine is still on the winner's card waits
+ * for it; the card times out, so the wait ends. */
+static void TestRematchWaits(void)
+{
+    int i;
+    long end;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    simRng = 77;
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "n", 2, 5);
+        gC->bots = 0;
+        gC->bestOf = 1;
+        gC->autopilot = 1;
+    }
+    Connect(0, 1);
+    Connect(0, 2);
+    Connect(1, 2);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+    }
+    Frames(t_now + 100, 0);
+    for (i = 0; i < nm; i++) ReadyUp(i);
+    for (end = t_now + MATCH_LIMIT; !AllIn(PHASE_MATCH) && t_now < end; )
+        Frames(t_now + 2, 0);
+    CHECK(AllIn(PHASE_MATCH), "all on the winner's card");
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_Continue();
+    }
+    Frames(t_now + 20, 0);
+    ReadyUp(0);
+    ReadyUp(1);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_MATCH, "the third is still on the card");
+    CHECK(cores[0].phase == PHASE_LOBBY && cores[1].phase == PHASE_LOBBY,
+          "no rematch without it");
+    Use(0);
+    CHECK(Session_AtCard(), "and they are told why");
+    Frames(t_now + MATCH_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_LOBBY, "the card times out");
+    Use(0);
+    CHECK(!Session_AtCard(), "nobody on a card now");
+    ReadyUp(2);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK(gC->phase >= PHASE_WAIT && Seated_() == 3,
+              "the rematch has everyone");
+    }
+    /* one walks out: the others are told it left, not that it died */
+    Use(2);
+    Session_LeaveMatch();
+    Frames(t_now + 40, 0);
+    Use(0);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        CHECK(Session_SlotLeft(i) ==
+              (gC->a[i].kind == KIND_HUMAN && gC->a[i].ip == Ip(2)),
+              "its robot is marked as gone");
+    }
+    CHECK(Session_SeatFree(), "and its seat is free");
+    nq = 0;
+}
+
 /* One machine at 3 frames a second (a Mac SE, busy) and two at 30, each
  * player holding a direction on a board without crates: all go as far, and
  * all agree where everyone is. */
@@ -1471,6 +1575,37 @@ static double Traffic(int from, int to, const char *what, long ticks)
 }
 
 /* `n` machines into a round: the first is the referee, the last a slow Mac. */
+static void StartRound(int n, int bots);
+
+/* A member's clock comes to the referee's, and every machine sounds the
+ * alarm, once. */
+static void TestSuddenDeath(void)
+{
+    int i;
+
+    StartRound(3, 0);
+    period[2] = 2;
+    cores[1].playStart += 300;
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    for (i = 1; i < nm; i++)
+        CHECK(labs((t_now - cores[i].playStart) -
+                   (t_now - cores[0].playStart)) <= 30,
+              "one clock for the round");
+    for (i = 0; i < nm; i++) {
+        cores[i].playStart = t_now - SUDDEN_DEATH_TICKS + 60;
+        cores[i].events = 0;
+    }
+    Frames(t_now + SYNC_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        CHECK(cores[i].events & (1 << EV_HURRY), "the alarm here too");
+        cores[i].events = 0;
+    }
+    Frames(t_now + CLOSE_TICKS * 3, 0);
+    for (i = 0; i < nm; i++)
+        CHECK(!(cores[i].events & (1 << EV_HURRY)), "once");
+    nq = 0;
+}
+
 static void StartRound(int n, int bots)
 {
     int i, s, playing;
@@ -1751,6 +1886,40 @@ static void Regressions(void)
     slowOnly = i;
 }
 
+/* With the people all out, the robots' round ends soon, the same for all. */
+static void TestNoHumanLeft(void)
+{
+    long end;
+    int i, s;
+
+    StartRound(2, 2);
+    period[1] = 2;
+    for (i = 0; i < nm; i++) {
+        for (s = 0; s < MAX_PLAYERS; s++) {
+            if (cores[i].a[s].kind == KIND_HUMAN) cores[i].a[s].alive = 0;
+        }
+    }
+    end = t_now + 2000;
+    while (cores[0].phase == PHASE_PLAY && t_now < end) Frames(t_now + 10, 0);
+    CHECK(cores[0].phase != PHASE_PLAY, "over in half a minute");
+    Frames(t_now + 20, 0);
+    CHECK_EQ(cores[1].winner, cores[0].winner, "one result");
+    nq = 0;
+}
+
+static void TestNewestKey(void)
+{
+    KeyOrder o = { 0, 0 };
+
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "one key");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "the newer");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "still");
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "back to the one held");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_DOWN), HELD_DOWN, "newer again");
+    CHECK_EQ(NewestDir(&o, HELD_LEFT | HELD_DOWN), HELD_LEFT, "rolled over");
+    CHECK_EQ(NewestDir(&o, 0), 0, "none");
+}
+
 int main(void)
 {
     const char *e;
@@ -1768,9 +1937,13 @@ int main(void)
     TestIdenticalSync();
     TestLobbySeats();
     TestNoBotsWhileWaiting();
+    TestRematchWaits();
     TestSlowMachine();
     TestCutOff();
     TestOtherVersion();
+    TestSuddenDeath();
+    TestNewestKey();
+    TestNoHumanLeft();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
