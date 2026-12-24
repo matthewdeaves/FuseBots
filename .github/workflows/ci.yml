@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-68k:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -25,7 +25,7 @@ jobs:
           cmake --build build-68k
 
   build-ppc-ot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -39,7 +39,7 @@ jobs:
           cmake --build build-ppc-ot
 
   build-ppc-mactcp:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -53,7 +53,7 @@ jobs:
           cmake --build build-ppc-mactcp
 
   static-analysis:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -72,7 +72,7 @@ jobs:
   host-tests:
     # Unit tests for the portable core, built with native gcc (no Retro68).
     # The build jobs above prove it still cross-compiles for the Classic Macs.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -92,7 +92,7 @@ jobs:
     # mac_shim/platform_posix) compile and link on a little-endian host against
     # PeerTalk's POSIX backend. Runtime play is validated on hardware; this job
     # guards the build.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -100,9 +100,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libx11-dev pkg-config xvfb
 
       - name: Checkout peertalk + clog
-        run: |
-          git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
-          git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Build the SDL2 target and drive its window, pads and keyboard
         env:
@@ -117,9 +115,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Checkout peertalk + clog
-        run: |
-          git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
-          git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Build the app
         env:

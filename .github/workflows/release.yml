@@ -8,18 +8,14 @@ on:
 
 jobs:
   classic:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Fetch the pinned clog and PeerTalk
-        run: |
-          pin() { grep -A3 "matthewdeaves/$1.git" CMakeLists.txt | sed -n 's/.*GIT_TAG *\([^ ]*\).*/\1/p' | head -1; }
-          for lib in clog peertalk; do
-            git clone -q --depth 1 --branch "$(pin $lib)" "https://github.com/matthewdeaves/$lib.git" "/tmp/$lib"
-          done
+        run: sh tools/fetch-deps.sh /tmp
 
       - name: Build the four classic versions
         env:
@@ -36,7 +32,7 @@ jobs:
 
   release:
     needs: classic
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
