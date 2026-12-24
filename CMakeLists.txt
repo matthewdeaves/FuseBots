@@ -59,8 +59,8 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        GIT_TAG        v1.14.1
-        GIT_SHALLOW    TRUE
+        # 2.0's server needs PT_SetAppID: a release tag goes here
+        GIT_TAG        c10d26af339284d2902f67f0caed15bd4e0e49be
     )
     FetchContent_MakeAvailable(peertalk)
 endif()
