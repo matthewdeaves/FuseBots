@@ -1773,7 +1773,7 @@ static void PaintPanel(void)
                           UI_CENTRE, UI_WARN);
     }
 
-    if (gHud.muted) MutedSign(x + 16, 56, 4);
+    if (gHud.muted) MutedSign(x + 9, 60, 3);
 
     Renderer_DrawText((short)(x + w / 2), 118, gHud.note, UI_SMALL,
                       UI_CENTRE, UI_DIM);
