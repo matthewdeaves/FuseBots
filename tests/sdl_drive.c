@@ -9,6 +9,7 @@
 #include "../src/main_posix.c"
 #undef main
 
+#include "artdefs.h"
 #include "core.h"
 #include <SDL2/SDL_syswm.h>
 #include <X11/Xlib.h>

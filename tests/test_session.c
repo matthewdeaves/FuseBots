@@ -896,8 +896,68 @@ static void TestLeaving(void)
           Last(MSG_LOBBY)->data[5] == PHASE_OFF, "all see me go");
 }
 
+/* A taunt: seen on every machine once, as often as every two seconds, and
+ * nothing else about the round changes. */
+static void TestTaunt(void)
+{
+    unsigned char m[8];
+    const Sent *s;
+    int i;
+
+    Begin(1);
+    gC->events = 0;
+    Session_Taunt(1);
+    CHECK(!gC->events, "no second player here");
+    Session_Taunt(0);
+    CHECK(Session_Taunting(SLOT_ME) && !Session_Taunting(SLOT_HER), "I do");
+    CHECK_EQ(gC->events, 1 << EV_TAUNT, "heard");
+    nSent = 0;
+    Tick(1);
+    Tick(POS_TURN_TICKS);
+    s = Last(MSG_POS);
+    CHECK(s && s->data[2] == SLOT_ME && (s->data[3] & POS_TAUNT), "told soon");
+    gC->events = 0;
+    for (i = POS_TURN_TICKS + 1; i < TAUNT_TICKS; i++) Tick(1);
+    CHECK(!Session_Taunting(SLOT_ME), "over");
+    Session_Taunt(0);
+    CHECK(!Session_Taunting(SLOT_ME) && !(gC->events & 1 << EV_TAUNT),
+          "not yet again");
+    nSent = 0;
+    Tick(POS_BEAT_TICKS);
+    CHECK(!(Last(MSG_POS)->data[3] & POS_TAUNT), "nor told");
+    Tick(TAUNT_WAIT);
+    Session_Taunt(0);
+    CHECK(Session_Taunting(SLOT_ME), "again");
+
+    NetWire_PutU16(m, ROUND);
+    m[2] = SLOT_HER;
+    m[3] = DIR_LEFT | POS_WALKS | POS_TAUNT;
+    NetWire_PutU16(m + 4, (unsigned short)gC->a[SLOT_HER].x);
+    NetWire_PutU16(m + 6, (unsigned short)gC->a[SLOT_HER].y);
+    gC->events = 0;
+    Hear(HER, MSG_POS, m, 8);
+    CHECK(Session_Taunting(SLOT_HER) && gC->events == 1 << EV_TAUNT, "hers");
+    CHECK(gC->a[SLOT_HER].facing == DIR_LEFT && gC->a[SLOT_HER].walks, "and more");
+    gC->events = 0;
+    Hear(HER, MSG_POS, m, 8);
+    CHECK(!gC->events, "one, however often it is told");
+    Round_Kill(SLOT_HIM);
+    m[2] = SLOT_HIM;
+    m[3] = POS_SPARK | POS_TAUNT;
+    NetWire_PutU16(m + 4, 7 * UNIT);
+    Hear(HIM, MSG_POS, m, 8);
+    CHECK(Session_Taunting(SLOT_HIM) && gC->spark[SLOT_HIM].to == 7 * UNIT,
+          "a spark too");
+    gC->phase = PHASE_LOBBY;
+    gC->a[SLOT_ME].tauntAt = 0;
+    Session_Taunt(0);
+    gC->phase = PHASE_PLAY;
+    CHECK(!Session_Taunting(SLOT_ME), "in a round only");
+}
+
 int main(void)
 {
+    TestTaunt();
     TestTeamSeats();
     TestLobbySent();
     TestPeers();

@@ -348,14 +348,8 @@ void Round_Knock(int slot, int by, int chain)
 
 static void Die(int slot, int by, int chain)
 {
-    unsigned char m[5];
-
     Round_Knock(slot, by, chain);
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)by;
-    m[4] = (unsigned char)chain;
-    Session_Send(0, MSG_KILLED, m, 5);
+    Session_Tell(0, MSG_KILLED, slot, by, chain);
 }
 
 /* The flame that has my actor, as its cell: another's if any reaches it, else
@@ -531,7 +525,6 @@ static int MayKick(int slot, int dir)
  * as it gets before it blows up. */
 void Round_RefKick(int slot, int col, int row, int dir)
 {
-    unsigned char m[5];
     int id = BombAt(col, row), dc, dr, c = col, r = row, far;
 
     if (id < 0 || !MayKick(slot, dir)) return;
@@ -544,11 +537,7 @@ void Round_RefKick(int slot, int col, int row, int dir)
     }
     if (c == col && r == row) return;
     Round_SlideBomb(id, c, r);
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)id;
-    m[3] = (unsigned char)c;
-    m[4] = (unsigned char)r;
-    Session_Send(0, MSG_SLIDE, m, 5);
+    Session_Tell(0, MSG_SLIDE, id, c, r);
 }
 
 static void TryPlaceBomb(int slot)
@@ -942,7 +931,6 @@ static void Claim(int slot)
     int col = (a->x + UNIT / 2) / UNIT;
     int row = (a->y + UNIT / 2) / UNIT;
     short cell = (short)(row * MAP_COLS + col);
-    unsigned char m[5];
 
     if (Round_Powerup(col, row) == PW_NONE) return;
     if (Session_IsReferee()) {
@@ -953,11 +941,7 @@ static void Claim(int slot)
         return;
     a->claimCell = cell;
     a->claimAt = gC->now;
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)col;
-    m[4] = (unsigned char)row;
-    Session_Send(gC->order[gC->refIdx], MSG_CLAIM, m, 5);
+    Session_Tell(gC->order[gC->refIdx], MSG_CLAIM, slot, col, row);
 }
 
 /* The last two or more in, a bit a slot: taken as each wall falls, which is
@@ -1172,6 +1156,7 @@ void Round_Setup(void)
         a->sentY = -1;
         a->sentFacing = 0;
         a->walks = 0;
+        a->tauntAt = 0;
     }
     Bot_Reset();
 }

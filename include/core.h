@@ -68,6 +68,10 @@
 #define POS_TURN_TICKS      2
 #define POS_BEAT_TICKS      30
 #define POS_WALKS           8       /* flag beside the facing */
+#define POS_SPARK           16      /* ... it is a spark's place on the rim */
+#define POS_TAUNT           32      /* ... it taunts */
+#define TAUNT_TICKS         45      /* so long, and */
+#define TAUNT_WAIT          120     /* so long from one to the next */
 #define STAND_TICKS         3       /* this long on a spot is standing */
 /* A slow Mac pays milliseconds for every datagram, in or out, whatever its
  * size. To or from one, positions go this often, and only by way of the
@@ -113,6 +117,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_KICK,         /* a bomb was sent sliding */
        EV_SHOVE,        /* a spark pushes a crate: gC->shove, marked */
        EV_LAND,         /* ... and it stands */
+       EV_TAUNT,        /* somebody taunts: Session_Taunting */
        EV_COUNT };      /* how many there are */
 
 /* Protocol 9 message types. LOBBY and POS are fast (UDP), the rest
@@ -190,6 +195,7 @@ typedef struct {
      * news of it, so that it is shown where it is and not where it was */
     unsigned char walks;
     short         unheard;      /* ticks since that news */
+    long          tauntAt;      /* when it last taunted, 0: never */
 } Actor;
 
 typedef struct {
@@ -376,6 +382,10 @@ void Session_Mine(unsigned char *mine);     /* for each slot: do I play it? */
 int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
 int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
 int  Session_SeatFree(void);      /* a watcher can sit down next round */
+/* Local player k's taunt, in play or as a spark: everyone sees it, and it does
+ * nothing else.  Nothing happens while the last one is fresh. */
+void Session_Taunt(int k);
+int  Session_Taunting(int slot);
 void Session_SendPositions(const unsigned char *mine);
 int  Session_Leader(void);       /* lobby settings are mine */
 /* MAX_PLAYERS seats as the leader's START will fill them. */
@@ -391,6 +401,7 @@ void Session_NetStarted(int ok, long now);
 int  Session_NetRetryDue(long now);
 void Session_Send(unsigned long ip, unsigned char type,
                   const unsigned char *data, int len);
+void Session_Tell(unsigned long ip, unsigned char type, int a, int b, int c);
 void Session_SendSync(unsigned long ip);
 void Session_EndRound(int winner);
 
