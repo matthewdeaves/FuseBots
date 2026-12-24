@@ -16,8 +16,142 @@
 static short gMusic = -1;
 static unsigned short gLoggedRound = 0;
 
+#define HITS_MAX 12
+
+typedef struct {
+    UiRect r;
+    short id;
+} Hit;
+
+static Hit gHit[HITS_MAX];
+static short gHits;
+static short gClickX, gClickY;
+int gScreensClicked;
+
+void Screens_Click(short x, short y)
+{
+    gClickX = x;
+    gClickY = y;
+    gScreensClicked = TRUE;
+}
+
+void Screens_ClearHits(void)
+{
+    gHits = 0;
+}
+
+void Screens_AddHit(short id, short x, short y, short w, short h)
+{
+    Hit *t;
+
+    if (gHits >= HITS_MAX) return;
+    t = &gHit[gHits++];
+    t->id = id;
+    t->r.left = x;
+    t->r.top = y;
+    t->r.right = (short)(x + w);
+    t->r.bottom = (short)(y + h);
+}
+
+int Screens_ClickAt(short *x, short *y)
+{
+    if (!gScreensClicked) return 0;
+    gScreensClicked = FALSE;
+    *x = gClickX;
+    *y = gClickY;
+    return 1;
+}
+
+short Screens_Clicked(short *part)
+{
+    short x, y, i;
+
+    if (!Screens_ClickAt(&x, &y)) return HIT_NONE;
+    for (i = 0; i < gHits; i++) {
+        const UiRect *r = &gHit[i].r;
+
+        if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
+            continue;
+        if (gHit[i].id == HIT_SOUND) {
+            Sound_SetEnabled(TRUE);
+            return HIT_NONE;
+        }
+        *part = (short)((long)(x - r->left) * 3 / (r->right - r->left));
+        return gHit[i].id;
+    }
+    return HIT_NONE;
+}
+
+int Screens_WantsPointer(void)
+{
+    return gGame.currentScreen != SCREEN_GAME ||
+           (gC->phase > PHASE_PLAY && Game_CardUp());
+}
+
+/* What is kept: a mark and a version, then one byte a choice. */
+#define CHOICES_LEN 11
+static unsigned char gKept[CHOICES_LEN];
+
+static void PackChoices(unsigned char *b)
+{
+    b[0] = 'F';
+    b[1] = 'B';
+    b[2] = 1;
+    b[3] = (unsigned char)Sound_IsEnabled();
+    b[4] = (unsigned char)Sound_Volume();
+    b[5] = gC->colour;
+    b[6] = gC->nlocal;
+    b[7] = gC->mapId;
+    b[8] = gC->bestOf;
+    b[9] = gC->bots;
+    b[10] = gC->botLevel;
+}
+
+/* Unattended and timed runs start the same every time: nothing is read or
+ * written for them. */
+static int Unattended(void)
+{
+#ifdef BT_PROFILE
+    return 1;
+#else
+    return App_Autoplay() != NULL;
+#endif
+}
+
+static void LoadChoices(void)
+{
+    unsigned char b[CHOICES_LEN];
+
+    if (Unattended()) return;
+    PackChoices(gKept);
+    if (App_ReadChoices(b, CHOICES_LEN) != CHOICES_LEN || b[0] != 'F' ||
+        b[1] != 'B' || b[2] != 1)
+        return;
+    Sound_SetVolume(b[4]);
+    Sound_SetEnabled(b[3] != 0);
+    gC->colour = (unsigned char)(b[5] & 3);
+    gC->nlocal = (unsigned char)(b[6] == 2 ? 2 : 1);
+    gC->mapId = (unsigned char)(b[7] % MAP_COUNT);
+    gC->bestOf = (unsigned char)(b[8] == 1 || b[8] == 5 ? b[8] : 3);
+    gC->bots = (unsigned char)(b[9] & 3);
+    gC->botLevel = (unsigned char)(b[10] > 2 ? 2 : b[10]);
+    PackChoices(gKept);
+}
+
+void Screens_KeepChoices(void)
+{
+    unsigned char b[CHOICES_LEN];
+
+    if (Unattended()) return;
+    PackChoices(b);
+    if (memcmp(b, gKept, CHOICES_LEN) == 0) return;
+    memcpy(gKept, b, CHOICES_LEN);
+    App_WriteChoices(b, CHOICES_LEN);
+}
+
 void Screens_Init(void)
 {
+    LoadChoices();
     Anim_Init(gGame.isMacSE ? ANIM_TIER_SE
               : gGame.tileSize >= 64 ? ANIM_TIER_FULL : ANIM_TIER_COLOUR);
     gGame.currentScreen = SCREEN_LOADING;
@@ -36,6 +170,10 @@ static void Enter(ScreenState newScreen)
 
     /* Flush stale key presses so the new screen starts clean. */
     Input_ConsumeFrame();
+    gScreensClicked = FALSE;
+    Screens_ClearHits();
+    /* a menu is left: what was chosen there is worth keeping */
+    if (newScreen != SCREEN_GAME) Screens_KeepChoices();
 
     switch (newScreen) {
     case SCREEN_LOADING: Loading_Init(); break;
@@ -98,6 +236,7 @@ void Screens_SoundOff(void)
     w = (short)(Renderer_TextWidth(kText, UI_SMALL) + 8);
     x = (short)(gGame.winWidth - w - 2);
     h = (short)(Renderer_LineHeight(UI_SMALL) + 2);
+    Screens_AddHit(HIT_SOUND, x, 2, w, h);
     Renderer_DrawPanelBox(x, 2, w, h);
     Renderer_DrawText((short)(x + w / 2), 3, kText, UI_SMALL, UI_CENTRE,
                       UI_DIM);
@@ -323,6 +462,7 @@ void Screens_Update(void)
     case SCREEN_GAME:    Game_Update();    break;
     }
 
+    gScreensClicked = FALSE;           /* a click nothing took is gone */
     Autoplay();
     PROF_SCENE();
     Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);

@@ -262,8 +262,10 @@ static void Counting(int i)
         }
         for (k = 0; k < MAX_PLAYERS; k++) {
             if (gC->a[k].kind == KIND_NONE || !Session_SlotIsMine(k)) continue;
-            CHECK(gC->a[k].x == TileMap_GetSpawnCol((short)k) * UNIT &&
-                  gC->a[k].y == TileMap_GetSpawnRow((short)k) * UNIT,
+            short at = (short)Round_Place(k);
+
+            CHECK(gC->a[k].x == TileMap_GetSpawnCol(at) * UNIT &&
+                  gC->a[k].y == TileMap_GetSpawnRow(at) * UNIT,
                   "nobody moves during the count");
             for (n = 0; n < MAX_BOMBS; n++)
                 CHECK(!gC->bombs[n].on || n / 8 != k,
@@ -1907,6 +1909,162 @@ static void TestNoHumanLeft(void)
     nq = 0;
 }
 
+/* The clock as every machine has it, the furthest behind and ahead. */
+static void Elapsed(long *low, long *high)
+{
+    int i;
+
+    *low = *high = t_now - cores[0].playStart;
+    for (i = 1; i < nm; i++) {
+        long e = t_now - cores[i].playStart;
+
+        if (e < *low) *low = e;
+        if (e > *high) *high = e;
+    }
+}
+
+/* The next player of a kind goes out, on every machine. */
+static void PutOut(int kind)
+{
+    int i, s;
+
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        if (cores[0].a[s].kind == kind && cores[0].a[s].alive) break;
+    }
+    CHECK(s < MAX_PLAYERS, "one to put out");
+    for (i = 0; i < nm && s < MAX_PLAYERS; i++) cores[i].a[s].alive = 0;
+}
+
+/* A person out brings sudden death near for those still sitting, a second
+ * nearer still, and its walls come faster; a bot out changes nothing. */
+static void TestOutBringsDeath(void)
+{
+    long low, high;
+    int closed;
+
+    StartRound(2, 2);
+    period[1] = 2;
+    PutOut(KIND_BOT);
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    Elapsed(&low, &high);
+    CHECK(high < 4 * SYNC_TICKS + 600, "a bot is not waiting");
+    nq = 0;
+
+    StartRound(3, 1);             /* three people and a bot */
+    period[2] = 2;
+    PutOut(KIND_HUMAN);
+    Frames(t_now + 100, 0);
+    Elapsed(&low, &high);
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_FIRST_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS - OUT_MORE_TICKS,
+          "one out: sudden death is near, on every machine");
+    PutOut(KIND_HUMAN);
+    Frames(t_now + 100, 0);
+    Elapsed(&low, &high);
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_MORE_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS, "two out: nearer");
+    Frames(t_now + OUT_MORE_TICKS, 0);
+    closed = cores[0].closed;
+    CHECK(closed > 0, "and then the walls close");
+    Frames(t_now + 4 * OUT_CLOSE_TICKS, 0);
+    CHECK(cores[0].closed - closed >= 3, "faster than with everybody in");
+    nq = 0;
+}
+
+/* Two at the first corner as sudden death begins, with these counts.  The
+ * winner, the same on both machines and said the same way. */
+static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
+{
+    int i, winner;
+
+    StartRound(2, 0);
+    period[1] = 2;
+    for (i = 0; i < nm; i++) {
+        Actor *a = &cores[i].a[i];    /* both to the first corner */
+        a->x = a->tx = UNIT;
+        a->y = a->ty = UNIT;
+        cores[i].seed = seed;
+        cores[i].knocks[1] = (unsigned char)knocks1;
+        cores[i].crates[0] = (unsigned char)crates0;
+    }
+    Frames(t_now + 30, 0);
+    for (i = 0; i < nm; i++)
+        cores[i].playStart = t_now - SUDDEN_DEATH_TICKS;
+    Frames(t_now + ROUND_SETTLE_TICKS + 60, 0);
+    CHECK(!cores[0].a[0].alive && !cores[0].a[1].alive, "both walled in");
+    winner = cores[0].winner;
+    CHECK_EQ(cores[1].winner, winner, "the same on both");
+    Use(0);
+    *why = Round_Why(winner);
+    Use(1);
+    CHECK_EQ(Round_Why(winner), *why, "and for the same reason");
+    nq = 0;
+    return winner;
+}
+
+/* A wall that takes the last two together: more knocked out wins, then more
+ * crates, then lots. */
+static void TestWalledTogether(void)
+{
+    int round, why, winner, won[2] = { 0, 0 };
+
+    CHECK_EQ(WallBoth(1UL << 16, 1, 5, &why), 1, "more knocked out wins");
+    CHECK_EQ(why, WHY_KNOCKS, "and says so");
+    CHECK_EQ(WallBoth(1UL << 16, 0, 5, &why), 0, "then more crates");
+    CHECK_EQ(why, WHY_CRATES, "and says so");
+    for (round = 0; round < 16; round++) {
+        winner = WallBoth((unsigned long)(round + 1) << 16, 0, 0, &why);
+        CHECK(winner < 2, "else one of them wins");
+        CHECK_EQ(why, WHY_LOT, "by lot");
+        if (winner < 2) won[winner]++;
+    }
+    CHECK(won[0] && won[1], "by lot, not by seat");
+}
+
+/* A knockout is credited to whose flame it was, on every machine. */
+static void TestKnockCredit(void)
+{
+    int i, col, row;
+
+    StartRound(3, 0);
+    period[2] = 2;
+    col = cores[1].a[1].x / UNIT;
+    row = cores[1].a[1].y / UNIT;
+    cores[1].flameT[row][col] = FLAME_TICKS;
+    cores[1].flameBy[row][col] = 0;
+    cores[1].lit |= (unsigned short)(1 << row);
+    Frames(t_now + 30, 0);
+    for (i = 0; i < nm; i++) {
+        CHECK(!cores[i].a[1].alive, "burnt");
+        CHECK_EQ(cores[i].knocks[0], 1, "one to the one who lit it");
+        CHECK_EQ(cores[i].knocks[1], 0, "none to the burnt");
+    }
+    nq = 0;
+}
+
+/* Three draw their places each round; two and four keep theirs. */
+static void TestPlaces(void)
+{
+    int round, people, seen[2] = { 0, 0 };
+
+    for (people = 3; people <= 4; people++) {
+        StartRound(people, 0);
+        Use(0);
+        for (round = 1; round <= 64; round++) {
+            const Actor *a = &gC->a[0], *b = &gC->a[1];
+
+            gC->round = (unsigned short)round;
+            Round_Setup();
+            seen[people - 3] |= 1 << ((a->x > MAP_COLS * UNIT / 2) +
+                                      2 * (a->y > MAP_ROWS * UNIT / 2));
+            CHECK(a->x != b->x || a->y != b->y, "each a corner of their own");
+        }
+        nq = 0;
+    }
+    CHECK_EQ(seen[0], 15, "three: every corner in turn");
+    CHECK_EQ(seen[1], 1, "four: as ever");
+}
+
 static void TestNewestKey(void)
 {
     KeyOrder o = { 0, 0 };
@@ -1944,6 +2102,10 @@ int main(void)
     TestSuddenDeath();
     TestNewestKey();
     TestNoHumanLeft();
+    TestOutBringsDeath();
+    TestWalledTogether();
+    TestKnockCredit();
+    TestPlaces();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

@@ -401,9 +401,14 @@ static void Keyboard(void)
     gC->phase = PHASE_WAIT;
     CHECK(Capture("clock-before"), "a picture before play");
     CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
-    Tap(XK_m);
+    Sound_SetEnabled(FALSE);             /* M, which main's loop reads */
+    gC->now += 30;                       /* the header is looked at again */
     CHECK(Capture("muted-play"), "the panel with sound off");
-    Tap(XK_m);
+    Sound_SetEnabled(TRUE);
+    gC->now += 30;
+    CHECK(Capture("unmuted-play"), "the panel with sound back on");
+    CHECK(!SameClock("muted-play", "unmuted-play"),
+          "a sign beside the clock says sound is off");
 
     /* sudden death: the tile the next wall takes is marked */
     gC->phase = PHASE_PLAY;

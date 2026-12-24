@@ -63,5 +63,9 @@ void Game_RequestQuit(void);
 long App_Ticks(void);               /* 60ths of a second */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
 const char *App_Autoplay(void);
+/* The choices kept between launches, as the game packs them.  Read returns
+ * how much it got, 0 if there is nothing kept. */
+int  App_ReadChoices(unsigned char *bytes, int len);
+void App_WriteChoices(const unsigned char *bytes, int len);
 
 #endif /* APP_H */

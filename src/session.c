@@ -1310,7 +1310,7 @@ static void OnHit(unsigned long ip, const unsigned char *m)
 static void OnKilled(unsigned long ip, const unsigned char *m)
 {
     if (m[2] >= MAX_PLAYERS || SlotOwner(m[2]) != ip) return;
-    Round_Kill(m[2]);
+    Round_Knock(m[2], m[3]);
 }
 
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */

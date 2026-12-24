@@ -1647,6 +1647,38 @@ void Renderer_DrawPanelBox(short x, short y, short w, short h)
     Fill(x + 3, y + 3, w - 6, h - 6, 16, 22, 40, 225);
 }
 
+void Renderer_DrawButton(short x, short y, short w, short h, short state)
+{
+    if (gSDL == NULL) return;
+    if (state == UI_BTN_CHOSEN) {
+        Fill(x, y, w, h, 255, 204, 64, 255);
+        Fill(x + 5, y + 5, w - 10, h - 10, 34, 44, 72, 255);
+        return;
+    }
+    Renderer_DrawPanelBox(x, y, w, h);
+    if (state == UI_BTN_PRESSED)
+        Fill(x + 6, y + 6, w - 12, h - 12, 52, 66, 108, 255);
+    else if (state == UI_BTN_OFF)
+        Fill(x, y, w, h, 16, 22, 40, 150);
+}
+
+void Renderer_ToGame(int *x, int *y)
+{
+    int ww = 0, wh = 0, ow = 0, oh = 0;
+    int full = Scale(gGame.winWidth);
+
+    if (gSDL == NULL || full <= 0) return;
+    /* a dense display has more pixels than the window has points */
+    SDL_GetWindowSize(SDL_RenderGetWindow(gSDL), &ww, &wh);
+    SDL_GetRendererOutputSize(gSDL, &ow, &oh);
+    if (ww > 0 && wh > 0) {
+        *x = *x * ow / ww;
+        *y = *y * oh / wh;
+    }
+    *x = (*x - gOX) * gGame.winWidth / full;
+    *y = (*y - gOY) * gGame.winWidth / full;
+}
+
 void Renderer_DrawPicture(short pic)
 {
     SDL_Rect r;
@@ -1726,6 +1758,22 @@ static void Portrait(int x, int y, short colour)
         IconAt(x + 6, y + 16, 64, colour);
 }
 
+/* Sound off: the classic panels' sign, a speaker and an x, 7 x 7. */
+static void MutedSign(int x, int y, int unit)
+{
+    static const unsigned char kRow[7] = { 0x08, 0x18, 0x7D, 0x7A, 0x7D,
+                                           0x18, 0x08 };
+    int r, c;
+
+    for (r = 0; r < 7; r++) {
+        for (c = 0; c < 7; c++) {
+            if (kRow[r] & (0x40 >> c))
+                Fill(x + c * unit, y + r * unit, unit, unit,
+                     255, 153, 51, 255);
+        }
+    }
+}
+
 static void PaintPanel(void)
 {
     int x = gGame.playWidth, w = gGame.winWidth - gGame.playWidth;
@@ -1756,6 +1804,8 @@ static void PaintPanel(void)
         Renderer_DrawText((short)(x + w / 2), 56, "SUDDEN DEATH", UI_NORMAL,
                           UI_CENTRE, UI_WARN);
     }
+
+    if (gHud.muted) MutedSign(x + 9, 60, 3);
 
     Renderer_DrawText((short)(x + w / 2), 118, gHud.note, UI_SMALL,
                       UI_CENTRE, UI_DIM);

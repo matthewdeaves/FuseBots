@@ -592,11 +592,13 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
     ShapeArm(piece, x, y, u, (short)(half - U(3)));
 }
 
-/* 7 x 7, a bit per pixel: shield, pierce, kick. */
-static const unsigned char kGlyph[HUD_MARKS][7] = {
+/* 7 x 7, a bit per pixel: shield, pierce, kick, and sound off. */
+#define GLYPH_MUTED HUD_MARKS
+static const unsigned char kGlyph[HUD_MARKS + 1][7] = {
     { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
     { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
-    { 0x38, 0x38, 0x38, 0x3C, 0x3F, 0x3F, 0x36 }     /* a boot */
+    { 0x38, 0x38, 0x38, 0x3C, 0x3F, 0x3F, 0x36 },    /* a boot */
+    { 0x08, 0x18, 0x7D, 0x7A, 0x7D, 0x18, 0x08 }     /* a speaker, an x */
 };
 
 static void DrawGlyph(short which, short x, short y, short unit)
@@ -1944,17 +1946,23 @@ static void CountRect(short i, short top, short height, Rect *rc)
             (short)(top + height));
 }
 
-/* A dot of the marks under a player's name. */
-#define MARK_UNIT ((short)(gGame.tileSize >= 32 ? 3 : 2))
+/* Across the top of a slot, on this machine's panel. */
+static void SlotTopLayout(HudTop *t)
+{
+    Hud_SlotTop(gGame.tileSize, (short)(gGame.winWidth - gGame.playWidth), t);
+}
 
 /* All that the shield's mark can cover on a Mac SE: between the portrait and
  * the next mark, under the name. */
 static void ShieldRect(short top, Rect *rc)
 {
-    short unit = MARK_UNIT;
-    short x = (short)(gGame.playWidth + gGame.tileSize + 4);
+    HudTop t;
+    short unit, x;
     short y = (short)(top + 5 + Renderer_LineHeight(UI_SMALL));
 
+    SlotTopLayout(&t);
+    unit = t.markUnit;
+    x = (short)(gGame.playWidth + t.markX);
     SetRect(rc, (short)(x - unit), (short)(y - unit), (short)(x + 8 * unit),
             (short)(y + 8 * unit));
 }
@@ -2286,6 +2294,27 @@ void Renderer_DrawPanelBox(short x, short y, short w, short h)
     RestorePort(&save);
 }
 
+/* Chosen is framed twice, pressed filled, off framed faintly. */
+void Renderer_DrawButton(short x, short y, short w, short h, short state)
+{
+    PortSave save;
+
+    if (!gReady) return;
+    EnterBuffer(&save, FALSE);
+    if (state == UI_BTN_PRESSED) Ink(0x333377UL, 1);
+    else Ink(0x111144UL, 1);
+    FillBox(x, y, (short)(x + w), (short)(y + h));
+    if (state == UI_BTN_CHOSEN) Ink(0xFFCC40UL, 0);
+    else if (state == UI_BTN_OFF) Ink(0x333355UL, 1);
+    else Ink(0x6666CCUL, 0);
+    FrameBox(x, y, (short)(x + w), (short)(y + h));
+    if (state == UI_BTN_CHOSEN || state == UI_BTN_PRESSED)
+        FrameBox((short)(x + 2), (short)(y + 2), (short)(x + w - 2),
+                 (short)(y + h - 2));
+    NormalColours();
+    RestorePort(&save);
+}
+
 void Renderer_DrawIcon(short x, short y, short icon)
 {
     PortSave save;
@@ -2482,6 +2511,12 @@ static void DrawHudHeader(const HudState *hud, int parts, short headerH)
         PanelClear(rc);
     }
     DrawClock(hud->secondsLeft);
+    if (hud->muted) {       /* beside the clock: there in every state */
+        Ink(0xFF9933UL, 0);
+        DrawGlyph(GLYPH_MUTED, (short)(x + 6),
+                  (short)(3 + 2 * Renderer_LineHeight(UI_SMALL)), 2);
+        NormalColours();
+    }
 }
 
 /* Rounds won: the count near the panel's edge, a trophy before it. */
@@ -2490,23 +2525,26 @@ static void DrawWins(short score, short top)
     char num[8];
     short t = gGame.tileSize;
     short small = Renderer_LineHeight(UI_SMALL);
-    short edge = (short)(gGame.winWidth - t / 4 - 2);
+    HudTop lay;
+    short edge;
 
+    SlotTopLayout(&lay);
+    edge = (short)(gGame.playWidth + lay.countX);
     NumberText(score, num);
     TextInPort(edge, (short)(top + 2 + (t - small) / 2), num, UI_SMALL,
                UI_RIGHT, UI_ACCENT);
     DrawCell(SHEET_ICONS, ART_ICON_TROPHY, 0,
-             (short)(edge - Renderer_TextWidth(num, UI_SMALL) - t - 2),
+             (short)(gGame.playWidth +
+                     HUD_TROPHY_X(&lay, t, Renderer_TextWidth(num, UI_SMALL))),
              (short)(top + 2), INTO_WINDOW);
 }
 
 /* What the player holds, under the name: lit is the glyph, unlit a dot. */
-static void DrawMark(short i, int lit, int inverted, short x, short y)
+static void DrawMark(short i, int lit, int inverted, short x, short y,
+                     short unit)
 {
     static const unsigned long kInk[HUD_MARKS] = { 0x66CCFFUL, 0xFF9933UL,
                                                    0xFF66AAUL };
-    short unit = MARK_UNIT;
-
     if (inverted) {
         Ink(kInk[i], 0);
         FillBox((short)(x - unit), (short)(y - unit),
@@ -2523,13 +2561,18 @@ static void DrawMark(short i, int lit, int inverted, short x, short y)
 }
 
 /* pop: the shield was just won or lost, so its mark is shown inverted. */
-static void DrawMarks(short marks, int pop, short x, short y)
+static void DrawMarks(short marks, int pop, short top)
 {
+    HudTop t;
+    short x, y = (short)(top + 5 + Renderer_LineHeight(UI_SMALL));
     short i;
+
+    SlotTopLayout(&t);
+    x = (short)(gGame.playWidth + t.markX);
 
     for (i = 0; i < HUD_MARKS; i++)
         DrawMark(i, marks & (HUD_MARK_SHIELD << i), pop && i == 0,
-                 (short)(x + i * 10 * MARK_UNIT), y);
+                 (short)(x + i * t.markStep), y, t.markUnit);
     NormalColours();
 }
 
@@ -2537,14 +2580,17 @@ static void DrawMarks(short marks, int pop, short x, short y)
  * name, trophy and portrait, which take much longer. */
 static void DrawShield(const HudSlot *slot, short top)
 {
-    short unit = MARK_UNIT;
+    HudTop t;
+    short unit;
     Rect rc;
 
+    SlotTopLayout(&t);
+    unit = t.markUnit;
     ShieldRect(top, &rc);
     PanelInk();
     PaintRect(&rc);
     DrawMark(0, slot->marks & HUD_MARK_SHIELD, slot->pop > 0,
-             (short)(rc.left + unit), (short)(rc.top + unit));
+             (short)(rc.left + unit), (short)(rc.top + unit), unit);
     NormalColours();
 }
 
@@ -2554,6 +2600,7 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     short x = gGame.playWidth;
     short right = gGame.winWidth;
     short t = gGame.tileSize;
+    HudTop lay;
 
     if (gGame.isMacSE) {    /* no card to set the players apart */
         Ink(0x444477UL, 0);
@@ -2581,10 +2628,10 @@ static void DrawSlotTop(const HudSlot *slot, short top)
                    (short)(top + 2 + Renderer_LineHeight(UI_SMALL)), "Left",
                    UI_SMALL, UI_LEFT, UI_WARN);
     else
-        DrawMarks(slot->marks, slot->pop > 0, (short)(x + t + 4),
-                  (short)(top + 5 + Renderer_LineHeight(UI_SMALL)));
+        DrawMarks(slot->marks, slot->pop > 0, top);
+    SlotTopLayout(&lay);
     if (slot->isBot)    /* left of the trophy, past the name and marks */
-        DrawCell(SHEET_ICONS, ART_ICON_BOT, 0, (short)(right - 3 * t),
+        DrawCell(SHEET_ICONS, ART_ICON_BOT, 0, (short)(x + lay.botX),
                  (short)(top + 2), INTO_WINDOW);
 }
 
@@ -2687,7 +2734,8 @@ static int SlotParts(const HudSlot *a, const HudSlot *b)
 static int HeaderParts(const HudState *a, const HudState *b)
 {
     if (a->textSeq != b->textSeq) return PANEL_ALL;
-    return a->secondsLeft != b->secondsLeft ? PANEL_CLOCK : 0;
+    return a->secondsLeft != b->secondsLeft || a->muted != b->muted
+               ? PANEL_CLOCK : 0;
 }
 
 void Renderer_DrawHud(const HudState *hud)

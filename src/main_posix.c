@@ -54,6 +54,27 @@ static void InitGameState(void)
     gGame.window = NULL; /* SDL renderer owns the real window */
 }
 
+static void Click(const SDL_MouseButtonEvent *b)
+{
+    int x = b->x, y = b->y;
+
+    if (b->button != SDL_BUTTON_LEFT) return;
+    Renderer_ToGame(&x, &y);
+    Screens_Click((short)x, (short)y);
+}
+
+static void Key(const SDL_Keysym *k)
+{
+    if (k->sym == SDLK_q && (k->mod & (KMOD_GUI | KMOD_CTRL))) {
+        gQuitting = TRUE;
+    } else if (k->sym == SDLK_f ||
+               (k->sym == SDLK_RETURN && (k->mod & (KMOD_GUI | KMOD_ALT)))) {
+        Renderer_ToggleFullscreen();
+    } else if (k->sym == SDLK_F3) {
+        gGame.showFPS = !gGame.showFPS;
+    }
+}
+
 /*
  * PumpEvents -- Drain the SDL event queue: quit, the window shortcuts
  * (F or Alt/Cmd-Return fullscreen, F3 frame counter), focus and controllers.
@@ -75,23 +96,32 @@ static void PumpEvents(void)
                 e.window.event == SDL_WINDOWEVENT_RESTORED)
                 Screens_Redraw();
             break;
+        case SDL_MOUSEBUTTONDOWN:
+            Click(&e.button);
+            break;
         case SDL_KEYDOWN:
-            if (e.key.repeat) break;
-            if (e.key.keysym.sym == SDLK_q &&
-                (e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {
-                gQuitting = TRUE;
-            } else if (e.key.keysym.sym == SDLK_f ||
-                       (e.key.keysym.sym == SDLK_RETURN &&
-                        (e.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))) {
-                Renderer_ToggleFullscreen();
-            } else if (e.key.keysym.sym == SDLK_F3) {
-                gGame.showFPS = !gGame.showFPS;
-            }
+            if (!e.key.repeat) Key(&e.key.keysym);
             break;
         default:
             break;
         }
     }
+}
+
+/* The arrow goes where it can click something, full screen too. */
+static void UpdatePointer(void)
+{
+    static int shown = -1;
+    static ScreenState where;
+    int want = Screens_WantsPointer();
+
+    /* the renderer hides it when it goes full screen: say again then */
+    if (want == shown && gGame.currentScreen == where &&
+        SDL_ShowCursor(SDL_QUERY) == want)
+        return;
+    shown = want;
+    where = gGame.currentScreen;
+    SDL_ShowCursor(want ? SDL_ENABLE : SDL_DISABLE);
 }
 
 static void MainLoop(void)
@@ -129,6 +159,7 @@ static void MainLoop(void)
                 PROF_FRAME();
             }
             if (shotDone) gQuitting = TRUE;
+            UpdatePointer();
 
             gFPSFrameCount++;
             if (currentTick - gFPSLastTick >= 60) {
@@ -197,6 +228,38 @@ const char *App_Autoplay(void)
     return getenv("BT_AUTOPLAY");
 }
 
+/* Under the player's own preferences, as SDL finds them. */
+static SDL_RWops *ChoicesFile(const char *mode)
+{
+    char path[1024];
+    char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");
+
+    if (dir == NULL) return NULL;
+    SDL_snprintf(path, sizeof(path), "%schoices", dir);
+    SDL_free(dir);
+    return SDL_RWFromFile(path, mode);
+}
+
+int App_ReadChoices(unsigned char *bytes, int len)
+{
+    SDL_RWops *f = ChoicesFile("rb");
+    int got;
+
+    if (f == NULL) return 0;
+    got = (int)SDL_RWread(f, bytes, 1, (size_t)len);
+    SDL_RWclose(f);
+    return got;
+}
+
+void App_WriteChoices(const unsigned char *bytes, int len)
+{
+    SDL_RWops *f = ChoicesFile("wb");
+
+    if (f == NULL) return;
+    SDL_RWwrite(f, bytes, 1, (size_t)len);
+    SDL_RWclose(f);
+}
+
 int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
@@ -228,6 +291,7 @@ int main(int argc, char *argv[])
     CLOG_INFO("Entering main loop");
     MainLoop();
 
+    Screens_KeepChoices();
     CLOG_INFO("Shutting down");
     Net_Shutdown();
     Sound_Shutdown();
