@@ -1013,10 +1013,7 @@ static void LoadSheetColour(short which)
 
     s->gw = NewColourWorld(w, h);
     s->maskBM.baseAddr = NewPtrClear((long)maskRow * h);
-    if (s->gw == NULL || s->maskBM.baseAddr == NULL) {
-        CLOG_ERR("No memory for sheet %d", (int)which);
-        return;
-    }
+    if (s->gw == NULL || s->maskBM.baseAddr == NULL) return;
     s->maskBM.rowBytes = maskRow;
     SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
@@ -2791,6 +2788,21 @@ static void Fatal(const char *what)
     ExitToShell();
 }
 
+/* A sheet that could not be allocated would draw nothing at all, so bombers
+ * or flames would be invisible: better not to start.  The big sheet is
+ * loaded later and the game does without it. */
+static void RequireSheets(void)
+{
+    short i;
+
+    for (i = 0; i < SHEET_BASE; i++) {
+        if (!gSheet[i].ok) {
+            CLOG_ERR("No memory for sheet %d", (int)i);
+            Fatal("no memory for art");
+        }
+    }
+}
+
 static void InitColour(void)
 {
     short i;
@@ -2877,6 +2889,7 @@ void Renderer_Init(void *window)
     {
         InitColour();
     }
+    RequireSheets();
     SetPort(savePort);
     CLOG_WARN("Renderer: buffers and art use %ld bytes, %ld free",
               freeBefore - FreeMem(), (long)FreeMem());
