@@ -2049,6 +2049,10 @@ static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
     *why = Round_Why(winner);
     Use(1);
     CHECK_EQ(Round_Why(winner), *why, "and for the same reason");
+    CHECK(memcmp(&cores[0].tally, &cores[1].tally, sizeof(Tally)) == 0,
+          "both show the same tally");
+    CHECK_EQ(cores[0].tally.why, *why, "the card says it");
+    CHECK_EQ(cores[0].tally.matchCrates[0], crates0, "and counts the match");
     nq = 0;
     return winner;
 }

@@ -33,12 +33,14 @@
 #include "core.h"
 #include "tilemap.h"
 #include "net_wire.h"
+#include "tally.h"
 #include <string.h>
 
 #define LOBBY_LEN   16
 #define POS_ENTRY   6
 #define START_LEN   50
-#define END_LEN     35
+#define END_BASE    35              /* then the tally (tally.h) */
+#define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
 #define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
 #define NO_ELAPSED  0xFFFF
@@ -572,6 +574,7 @@ static void SendEnd(unsigned long ip)
     m[8] = gC->matchOver;
     DestroyedMask(m + 9);
     m[9 + MASK_BYTES] = DeadMask();
+    Tally_Put(m + END_BASE);
     Session_Send(ip, MSG_END, m, END_LEN);
 }
 
@@ -606,6 +609,7 @@ void Session_EndRound(int winner)
           gC->scores[gC->winner] >= gC->mBestOf / 2 + 1) ||
          gC->matchRound >= gC->mBestOf + 4 || ActorsStaying() < 2);
     gC->resultRef = gC->refIdx;
+    Tally_Close(gC->winner);
     EnterResult();
     /* A machine that had not yet seen the last referee go ignored what I
      * gave since: settle the powers before the round closes. */
@@ -633,6 +637,7 @@ static void ApplyStart(const unsigned char *m)
 
     gC->round = NetWire_GetU16(m + 1);
     gC->matchRound = m[3];
+    if (gC->matchRound == 1) Tally_New();
     gC->mBestOf = m[4];
     gC->mMap = m[5];
     gC->seed = NetWire_GetU32(m + 8);
@@ -1203,6 +1208,7 @@ static void OnEnd(const unsigned char *m, int authority)
     gC->matchOver = (unsigned char)(m[8] != 0);
     ApplyDestroyed(m + 9, authority);
     ApplyDead(m[9 + MASK_BYTES]);
+    Tally_Get(m + END_BASE);
     if (fresh) EnterResult();
 }
 
