@@ -834,3 +834,100 @@ unsigned long Band_Sum(const void *p, long bytes)
     }
     return sum;
 }
+
+/* One row of a part laid out on the surface's words. */
+typedef struct {
+    short words;                /* of the surface, touched */
+    short at;                   /* the picture's word of the first; -1 too */
+    short shift;                /* 0 to 15 */
+    short rowWords;             /* of the picture */
+    unsigned short first, last; /* the part's pixels of the end words */
+} PartRow;
+
+/* The picture's 16 pixels that fall on each word in turn.  Nothing outside
+ * its row is read. */
+static void PartLine(const PartRow *r, const unsigned short *s,
+                     unsigned short *out)
+{
+    short i, at = r->at;
+    unsigned short now = at >= 0 ? s[at] : 0, next;
+
+    for (i = 0; i < r->words; i++) {
+        at++;
+        next = at < r->rowWords ? s[at] : 0;
+        out[i] = r->shift == 0 ? now
+                 : (unsigned short)((now << r->shift) |
+                                    (next >> (16 - r->shift)));
+        now = next;
+    }
+    out[0] &= r->first;
+    out[r->words - 1] &= r->last;
+}
+
+#define PART_WORDS 65           /* 1024 pixels and a shifted end */
+
+static void PartPut(unsigned short *d, const unsigned short *v,
+                    const unsigned short *m, const PartRow *r, int how)
+{
+    short i, n = r->words;
+
+    switch (how) {
+    case BLIT1_COPY:
+        d[0] = (unsigned short)((d[0] & ~r->first) | v[0]);
+        for (i = 1; i < n - 1; i++) d[i] = v[i];
+        if (n > 1)
+            d[n - 1] = (unsigned short)((d[n - 1] & ~r->last) | v[n - 1]);
+        break;
+    case BLIT1_MASKED:
+        for (i = 0; i < n; i++)
+            d[i] = (unsigned short)((d[i] & ~m[i]) | v[i]);
+        break;
+    case BLIT1_OR:
+        for (i = 0; i < n; i++) d[i] |= v[i];
+        break;
+    default:
+        for (i = 0; i < n; i++) d[i] &= (unsigned short)~v[i];
+        break;
+    }
+}
+
+void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
+                short sx, short sy, short w, short h, int how)
+{
+    unsigned short v[PART_WORDS], m[PART_WORDS];
+    const unsigned short *bits, *mask;
+    unsigned short *d;
+    PartRow r;
+    short word, from;
+
+    if (x < 0) { sx = (short)(sx - x); w = (short)(w + x); x = 0; }
+    if (y < 0) { sy = (short)(sy - y); h = (short)(h + y); y = 0; }
+    if (x + w > dst->width) w = (short)(dst->width - x);
+    if (y + h > dst->height) h = (short)(dst->height - y);
+    if (w <= 0 || h <= 0) return;
+
+    word = (short)(x >> 4);
+    r.words = (short)(((x + w - 1) >> 4) - word + 1);
+    if (r.words > PART_WORDS) return;
+    from = (short)(sx - (x & 15));  /* the picture's pixel on the first word */
+    r.at = (short)(from < 0 ? -1 : from >> 4);
+    r.shift = (short)(from & 15);
+    r.rowWords = src->rowWords;
+    r.first = (unsigned short)(0xFFFFU >> (x & 15));
+    r.last = (unsigned short)(0xFFFFU << (15 - ((x + w - 1) & 15)));
+    if (r.words == 1) r.first = r.last = (unsigned short)(r.first & r.last);
+
+    d = dst->base + (long)y * dst->rowWords + word;
+    bits = src->bits + (long)sy * src->rowWords;
+    mask = how == BLIT1_MASKED ? src->mask + (long)sy * src->rowWords : NULL;
+    for (; h > 0; h--) {
+        PartLine(&r, bits, v);
+        if (mask != NULL) {
+            PartLine(&r, mask, m);
+            mask += src->rowWords;
+        }
+        PartPut(d, v, m, &r, how);
+        bits += src->rowWords;
+        d += dst->rowWords;
+    }
+}

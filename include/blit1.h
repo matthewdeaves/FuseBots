@@ -76,6 +76,23 @@ typedef struct {
 short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
                      const FramePlan *plan, short from);
 
+/* How a part goes on: CopyBits' srcCopy, its srcBic with a mask and then
+ * srcOr, its srcOr, its srcBic. */
+enum { BLIT1_COPY, BLIT1_MASKED, BLIT1_OR, BLIT1_BIC };
+
+/* A 1-bit picture: rows rowWords apart. mask is used by BLIT1_MASKED only. */
+typedef struct {
+    const unsigned short *bits, *mask;
+    short rowWords;
+} Blit1Image;
+
+/* The w x h part of the picture at sx, sy goes to x, y, at any pixel on
+ * both sides, clipped to the surface.  The part itself lies in the picture.
+ * For the menus' many small pieces, where CopyBits spends its time getting
+ * ready. */
+void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
+                short sx, short sy, short w, short h, int how);
+
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its
  * frame), each a multiple of 4, and both start on even addresses; words and

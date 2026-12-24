@@ -2217,22 +2217,45 @@ static void FreeScreenPieces(void)
         if (kPiece[i].screens) FreePiece(i);
 }
 
-/* The work port is current, so that a patch's clip holds. */
+/* Straight into the work buffer: a menu is hundreds of small pieces, and
+ * CopyBits took seconds over them.  While patching, only inside the rects. */
 static void PieceMono(const Piece *p, short how, const Rect *from,
                       const Rect *to, short ink)
 {
-    BitMap *out = &gWorkPort.portBits;
+    Blit1Surf out;
+    Blit1Image in;
+    Rect r;
+    short i, op;
 
-    ForeColor(blackColor);
-    BackColor(whiteColor);
-    if (how == HOW_P) {
-        CopyBits(&p->bits, out, from, to, srcCopy, NULL);
-        return;
+    out.base = (unsigned short *)gWorkBits.baseAddr;
+    out.rowWords = (short)(gWorkBits.rowBytes / 2);
+    out.width = gGame.winWidth;
+    out.height = gGame.winHeight;
+    in.bits = (const unsigned short *)p->bits.baseAddr;
+    in.mask = (const unsigned short *)p->mask.baseAddr;
+    in.rowWords = (short)(p->bits.rowBytes / 2);
+    op = (short)(how == HOW_P ? BLIT1_COPY
+                 : how == HOW_M ? BLIT1_MASKED
+                 : how == HOW_D && ink == UI_INK_WHITE ? BLIT1_BIC
+                 : BLIT1_OR);
+    for (i = 0; i < (gPatchCount ? gPatchCount : 1); i++) {
+        if (!gPatchCount) r = *to;
+        else if (!SectRect(&gPatch[i], to, &r)) continue;
+        Blit1_Part(&out, r.left, r.top, &in,
+                   (short)(from->left + r.left - to->left),
+                   (short)(from->top + r.top - to->top),
+                   (short)(r.right - r.left), (short)(r.bottom - r.top), op);
     }
-    if (how == HOW_M) CopyBits(&p->mask, out, from, to, srcBic, NULL);
-    CopyBits(&p->bits, out, from, to,
-             (short)(how == HOW_D && ink == UI_INK_WHITE ? srcBic : srcOr),
-             NULL);
+}
+
+/* While patching, what lies outside every rect need not be drawn. */
+static int Unseen(const Rect *to)
+{
+    short i;
+
+    for (i = 0; i < gPatchCount; i++)
+        if (Meets(to, &gPatch[i])) return FALSE;
+    return gPatchCount > 0;
 }
 
 static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
@@ -2258,14 +2281,18 @@ int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
     if (p == NULL) return FALSE;
     SetRect(&from, sx, sy, (short)(sx + w), (short)(sy + h));
     SetRect(&to, x, y, (short)(x + w), (short)(y + h));
+    if (Unseen(&to)) return TRUE;
     if (!gScreenInWork) {       /* over the field */
         FinishSprites();
         Plan_MarkArea(gPlan, to.left, to.top, to.right, to.bottom);
     }
-    EnterBuffer(&save, FALSE);
-    if (gGame.isMacSE) PieceMono(p, kPiece[sheet].how, &from, &to, ink);
-    else PieceColour(p, &from, &to);
-    RestorePort(&save);
+    if (gGame.isMacSE) {
+        PieceMono(p, kPiece[sheet].how, &from, &to, ink);
+    } else {
+        EnterBuffer(&save, FALSE);
+        PieceColour(p, &from, &to);
+        RestorePort(&save);
+    }
     return TRUE;
 }
 
