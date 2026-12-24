@@ -101,7 +101,8 @@ function(bt_test_options NAME)
 endfunction()
 
 # The rules are compiled once for all the tests that need the whole of them
-set(RULES session.c round.c tally.c bot.c tilemap.c raycast.c movement.c net_wire.c)
+set(RULES session.c round.c tally.c spark.c bot.c tilemap.c raycast.c movement.c
+    net_wire.c)
 list(TRANSFORM RULES PREPEND src/ OUTPUT_VARIABLE files)
 add_library(tested_rules OBJECT ${files})
 bt_test_options(tested_rules)
@@ -182,11 +183,15 @@ add_test(NAME layers_no_platform
             sh ${shared} ${files}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
-# Run by hand (tests/Makefile): how rounds between bots go, and how late each
-# machine shows the others' players.
+# Run by hand (tests/Makefile): how rounds between bots go, between alike and
+# unlike, and how late each machine shows the others' players.
 bt_program(balance RULES)
 bt_program(lag RULES)
-set_target_properties(balance lag PROPERTIES EXCLUDE_FROM_ALL ON)
+# skill.c includes bot.c itself, to give each robot a level of its own
+set(others ${RULES})
+list(REMOVE_ITEM others bot.c)
+bt_program(skill ${others})
+set_target_properties(balance lag skill PROPERTIES EXCLUDE_FROM_ALL ON)
 
 # The Mac file formats our packages need, and a test of it
 add_executable(macfile tools/macfile.c)

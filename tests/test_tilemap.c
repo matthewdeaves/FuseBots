@@ -29,7 +29,7 @@ static void TestFair(void)
             for (c = 0; c < MAP_COLS; c++)
                 CHECK(row[c] == row[MAP_COLS - 1 - c], "and from both sides");
         }
-        TileMap_Load(map);
+        TileMap_Load(map, 0);
         for (k = 0; k < MAX_PLAYERS; k++) {
             short sc = TileMap_GetSpawnCol((short)k), sr = TileMap_GetSpawnRow((short)k);
 
@@ -51,7 +51,7 @@ static void TestLoad(void)
     int map, r, c, blocks, seq = gC->tileSeq;
 
     for (map = 0; map < MAP_COUNT; map++) {
-        TileMap_Load(map);
+        TileMap_Load(map, 0);
         CHECK_EQ(gC->tileSeq, ++seq, "a loaded map is told of");
         for (r = -1, blocks = 0; r <= MAP_ROWS; r++) {
             for (c = -1; c <= MAP_COLS; c++) {
@@ -59,13 +59,13 @@ static void TestLoad(void)
                 char want;
 
                 if (!in) {
-                    CHECK(!Map_HasBlock(map, c, r), "no crate outside");
+                    CHECK(!Map_HasBlock(c, r), "no crate outside");
                     CHECK(Round_Solid(c, r), "outside is solid");
                     continue;
                 }
                 want = Map_Row(map, r)[c] == 'S' ? '.' : Map_Row(map, r)[c];
                 CHECK(kText[TileMap_Get()->tiles[r][c]] == want, "the tile");
-                CHECK_EQ(Map_HasBlock(map, c, r), want == '+', "a crate");
+                CHECK_EQ(Map_HasBlock(c, r), want == '+', "a crate");
                 blocks += want == '+';
             }
         }
@@ -84,17 +84,16 @@ static void TestNoSuchMap(void)
     int i, r, c;
 
     for (i = 0; i < 4; i++) {
-        CHECK(!Map_HasBlock(kBad[i], 4, 1), "no crates");
         CHECK(Map_Row(kBad[i], 1) == Map_Row(0, 1), "the first map's text");
         CHECK(kBad[i] == MAP_ALL ? strcmp(Map_Name(MAP_ALL), "All in turn") == 0
                                  : Map_Name(kBad[i]) == Map_Name(0), "and name");
         CHECK_EQ(Map_Theme(kBad[i]), 0, "and look");
         CHECK_EQ(Map_Crc(kBad[i]), 0, "but not its sum");
-        TileMap_Load(1);
-        TileMap_Load(kBad[i]);
+        TileMap_Load(1, 0);
+        TileMap_Load(kBad[i], 0);
         for (r = 0; r < MAP_ROWS; r++)
             for (c = 0; c < MAP_COLS; c++)
-                CHECK_EQ(gC->map.tiles[r][c] == TILE_BLOCK, Map_HasBlock(0, c, r),
+                CHECK_EQ(gC->map.tiles[r][c] == TILE_BLOCK, Map_Row(0, r)[c] == '+',
                          "the first map is loaded");
     }
 }
@@ -106,7 +105,82 @@ static void TestSums(void)
     int map;
 
     for (map = 0; map < MAP_COUNT; map++)
-        CHECK_EQ(Map_Crc(map), kSum[map], "a map as protocol 7 knows it");
+        CHECK_EQ(Map_Crc(map), kSum[map], "a map as protocol 9 knows it");
+}
+
+/* Is there a way from one corner to every place that is no wall?  Crates break,
+ * so they are no bar. */
+static int AllJoined(int map)
+{
+    unsigned char seen[MAP_CELLS], queue[MAP_CELLS];
+    static const int kStep[4] = { -MAP_COLS, MAP_COLS, -1, 1 };
+    int head = 0, tail = 1, i, n, left = 0;
+
+    memset(seen, 0, sizeof(seen));
+    queue[0] = MAP_COLS + 1;
+    seen[queue[0]] = 1;
+    while (head < tail) {
+        for (i = 0; i < 4; i++) {
+            n = queue[head] + kStep[i];
+            if (seen[n] || Map_Row(map, n / MAP_COLS)[n % MAP_COLS] == '#')
+                continue;
+            seen[n] = 1;
+            queue[tail++] = (unsigned char)n;
+        }
+        head++;
+    }
+    for (i = 0; i < MAP_CELLS; i++)
+        left += !seen[i] && Map_Row(map, i / MAP_COLS)[i % MAP_COLS] != '#';
+    return !left;
+}
+
+/* Crates only where the text allows them, the same in all four quarters,
+ * enough of them, and not as they lay the round before. */
+static void TestDrawn(void)
+{
+    TileBits was[MAP_ROWS];
+    int map, seed, r, c, n, least, most, same;
+
+    for (map = 0; map < MAP_COUNT; map++) {
+        CHECK(AllJoined(map), "a way to everybody");
+        memset(was, 0, sizeof(was));
+        for (seed = 1, least = 999, most = same = 0; seed <= 2000; seed++) {
+            TileMap_Load(map, (unsigned long)seed * 2654435761UL);
+            for (r = n = 0; r < MAP_ROWS; r++) {
+                for (c = 0; c < MAP_COLS; c++) {
+                    if (!Map_HasBlock(c, r)) continue;
+                    n++;
+                    CHECK(Map_Row(map, r)[c] == '+', "a place for one");
+                    CHECK(Map_HasBlock(MAP_COLS - 1 - c, r) &&
+                          Map_HasBlock(c, MAP_ROWS - 1 - r), "in each quarter");
+                }
+            }
+            if (n < least) least = n;
+            if (n > most) most = n;
+            same += !memcmp(was, gC->laid, sizeof(was));
+            memcpy(was, gC->laid, sizeof(was));
+        }
+        printf("  %s: %d to %d crates\n", Map_Name(map), least, most);
+        CHECK(least >= 20, "crates to open");
+        CHECK(most > least + 10, "now more, now fewer");
+        CHECK(same < 20, "laid anew");
+    }
+}
+
+/* Every machine lays the same: these are what protocol 9 lays. */
+static void TestLaid(void)
+{
+    static const unsigned long kSum[MAP_COUNT] = { 2360514058UL, 531267992UL,
+                                                    4199640768UL };
+    unsigned long sum;
+    int map, r;
+
+    for (map = 0; map < MAP_COUNT; map++) {
+        TileMap_Load(map, 0x89ABCDEFUL);
+        for (r = 0, sum = 0; r < MAP_ROWS; r++)
+            sum = (sum * 31 + gC->laid[r]) & 0xFFFFFFFFUL;
+        CHECK_EQ(sum, kSum[map], "the crates of this seed");
+    }
 }
 
 /* The walls of sudden death: every tile inside the border once, each beside
@@ -149,6 +223,8 @@ int main(void)
     TestLoad();
     TestNoSuchMap();
     TestSums();
+    TestDrawn();
+    TestLaid();
     TestSpiral();
     return TEST_RESULT();
 }

@@ -17,7 +17,7 @@ static void Open(int refereeMe)
     Begin(refereeMe);
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(0, c, r)) gC->map.tiles[r][c] = TILE_FLOOR;
+            if (Map_HasBlock(c, r)) gC->map.tiles[r][c] = TILE_FLOOR;
         }
     }
     gC->tileSeq++;
@@ -657,9 +657,9 @@ static void TestShieldCrates(void)
             Round_PlaceShields();
             at[0] = gC->shieldAt[0];
             at[1] = gC->shieldAt[1];
-            CHECK(Map_HasBlock(0, at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");
+            CHECK(Map_HasBlock(at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");
             if (!i) CHECK_EQ(at[1], -1, "one for a duel");
-            else CHECK(at[1] != at[0] && Map_HasBlock(0, at[1] % MAP_COLS,
+            else CHECK(at[1] != at[0] && Map_HasBlock(at[1] % MAP_COLS,
                        at[1] / MAP_COLS), "and another");
         }
     }
@@ -749,12 +749,13 @@ static void TestMiddle(void)
         if (bots) gC->a[SLOT_ME].kind = gC->a[SLOT_HER].kind =
                   gC->a[SLOT_HIM].kind = KIND_BOT;
         /* the first of the middle is a pillar */
+        Tick(1);
         CHECK_EQ(Round_ClosingAt(1, &c, &r), bots, "marked at once, or later");
         if (bots) {
-            CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "straight on");
+            CHECK_EQ(NextWall(100), CLOSE_WARN, "a second later");
             continue;
         }
-        CHECK_EQ(NextWall(CLOSE_REST - CLOSE_WARN - 1), -1, "a rest");
+        CHECK_EQ(NextWall(CLOSE_REST - CLOSE_WARN - 2), -1, "a rest");
         CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "not marked yet");
         Tick(1);
         CHECK(Round_ClosingAt(1, &c, &r) && c == 5 && r == 4, "marked");

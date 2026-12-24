@@ -19,6 +19,7 @@ rules     both     tilemap.c
 rules     both     session.c
 rules     both     round.c
 rules     both     tally.c
+rules     both     spark.c
 rules     both     bot.c
 rules     both     raycast.c
 backends  classic  renderer.c

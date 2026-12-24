@@ -148,7 +148,7 @@ static int Item(int want, int *col, int *row)
         Round_PlaceShields();
         for (r = 1; r < MAP_ROWS - 1; r++) {
             for (c = 1; c < MAP_COLS - 1; c++) {
-                if (!Map_HasBlock(gC->mMap, c, r) || MASK_GET(gC->taken,
+                if (!Map_HasBlock(c, r) || MASK_GET(gC->taken,
                     r * MAP_COLS + c) || Round_Powerup(c, r) != want)
                     continue;
                 for (i = 0; i < 2; i++) {
@@ -214,7 +214,7 @@ static void test_drop_rates(void)
         shields = 0;
         for (r = 0; r < MAP_ROWS; r++) {
             for (c = 0; c < MAP_COLS; c++) {
-                if (!Map_HasBlock(gC->mMap, c, r)) continue;
+                if (!Map_HasBlock(c, r)) continue;
                 k = Round_Powerup(c, r);
                 if (k == PW_SHIELD) {
                     shields++;
@@ -983,7 +983,7 @@ static void test_same_everywhere(void)
         for (cell = 0, seen = 0, wrong = 0; cell < MAP_CELLS; cell++) {
             int c = cell % MAP_COLS, r = cell / MAP_COLS;
 
-            if (!Map_HasBlock(gC->mMap, c, r)) continue;
+            if (!Map_HasBlock(c, r)) continue;
             seen++;
             wrong += Round_Powerup(c, r) != want[n].item[cell] - '0';
         }

@@ -8,13 +8,14 @@
  *
  * Layouts (u16/u32 big-endian; every in-round message starts with round):
  *   LOBBY  ver, ready, colour, nlocal, class, phase|0x80 watching, map (3: all in turn),
- *          bestOf, bots, level, yourIp32, round16                       16
+ *          bestOf, bots, level, yourIp32, round16, teams                17
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
  *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class},
- *          map chosen (3: all in turn)                                  51
+ *          map chosen (3: all in turn), teams                           52
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, then for each actor told of {slot, facing (+ 8: walking), x16, y16} 2+6n
- *          (a machine tells of its own; the referee of anyone's)
+ *          (a machine tells of its own; the referee of anyone's; of one who is
+ *          out {slot, 16, where its spark is on the rim, 0})
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
  *   BLAST  round16, id, col, row, whose bomb began the chain, len[4]  (blocks under it break),
  *          n, n x cell whose pickup it destroys (row * MAP_COLS + col) 11+n
@@ -24,27 +25,34 @@
  *   KILLED round16, slot, whose flame, who began its chain (CAUGHT_*)    5
  *   KICK   round16, slot, col, row, facing (to the referee)              6
  *   SLIDE  round16, bomb id, col, row it ends on                         5
+ *   SHOVE  round16, slot, cell, SHOVE_* (spark.h; ASK to the referee)     5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
- *   SYNC   round16, destroyed[25], taken[25], dead, walls closed, where
+ *   SYNC   round16, destroyed[25], taken[25], crates ever in the lanes
+ *          beside the rim[6], dead, walls closed, where
  *          they began (0xFF: not drawn yet),
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
- *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
+ *          n x {id,col,row,range|pierce<<7,fuse}                 up to 246
  */
 #include "core.h"
 #include "tilemap.h"
 #include "net_wire.h"
 #include "tally.h"
+#include "spark.h"
 #include <string.h>
 
-#define LOBBY_LEN   16
+#define LOBBY_LEN   17
 #define POS_ENTRY   6
-#define START_LEN   51
+#define START_LEN   52
 #define END_BASE    35              /* then the tally (tally.h) */
 #define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
-#define SYNC_HEAD   (2 + MASK_BYTES * 2 + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
+#define LANE_BYTES  6
+#define SYNC_LANE   (2 + MASK_BYTES * 2)
+#define SYNC_HEAD   \
+    (SYNC_LANE + LANE_BYTES + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
+#define POS_SPARK   16      /* beside the facing: a spark's place */
 #define NO_ELAPSED  0xFFFF
 #define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
@@ -205,11 +213,11 @@ static void DestroyedMask(unsigned char *mask)
 
     memset(mask, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
-        const char *was = Map_Row(gC->mMap, r);
+        TileBits was = gC->laid[r];
         const unsigned char *is = gC->map.tiles[r];
 
-        for (c = 0; c < MAP_COLS; c++, cell++) {
-            if (was[c] == MAP_CRATE && is[c] != TILE_BLOCK)
+        for (c = 0; c < MAP_COLS; c++, cell++, was >>= 1) {
+            if ((was & 1) && is[c] != TILE_BLOCK)
                 MASK_SET(mask, cell);
         }
     }
@@ -227,13 +235,37 @@ static void ApplyDestroyed(const unsigned char *mask, int authority)
         for (c = 0; c < MAP_COLS; c++) {
             if (MASK_GET(mask, r * MAP_COLS + c)) {
                 Round_Destroy(c, r);
-            } else if (authority && Map_HasBlock(gC->mMap, c, r) &&
-                       gC->map.tiles[r][c] == TILE_FLOOR) {
-                gC->map.tiles[r][c] = TILE_BLOCK;
-                gC->tileSeq++;
-                gC->crumbleT[r][c] = 0;
-                gC->bombSeq++;
+            } else if (authority && Map_HasBlock(c, r)) {
+                Round_Lay(c, r);
             }
+        }
+    }
+}
+
+/* The lanes beside the rim, where sparks put crates the round did not begin
+ * with: a bit a tile that has one or had, in reading order. */
+static void LaneMask(unsigned char *mask)
+{
+    int c, r, bit = 0;
+
+    memset(mask, 0, LANE_BYTES);
+    for (r = 1; r <= MAP_ROWS - 2; r++) {
+        for (c = 1; c <= MAP_COLS - 2;
+             c += r == 1 || r == MAP_ROWS - 2 ? 1 : MAP_COLS - 3, bit++) {
+            if (Map_HasBlock(c, r)) MASK_SET(mask, bit);
+        }
+    }
+}
+
+/* The referee's crates that I had not heard of. */
+static void ApplyLane(const unsigned char *mask)
+{
+    int c, r, bit = 0;
+
+    for (r = 1; r <= MAP_ROWS - 2; r++) {
+        for (c = 1; c <= MAP_COLS - 2;
+             c += r == 1 || r == MAP_ROWS - 2 ? 1 : MAP_COLS - 3, bit++) {
+            if (MASK_GET(mask, bit) && !Map_HasBlock(c, r)) Round_Lay(c, r);
         }
     }
 }
@@ -285,6 +317,7 @@ static void PutLobby(unsigned char *m, unsigned long yourIp)
     m[9] = gC->botLevel;
     NetWire_PutU32(m + 10, yourIp);
     NetWire_PutU16(m + 14, HighRound());
+    m[16] = gC->teams;
 }
 
 static void SendLobbyTo(Peer *p)
@@ -342,7 +375,7 @@ static int Reports(int slot, const Peer *p)
 {
     unsigned long owner;
 
-    if (gC->a[slot].kind == KIND_NONE || !gC->a[slot].alive) return 0;
+    if (!gC->a[slot].alive && !Spark_On(slot)) return 0;
     owner = SlotOwner(slot);
     if (owner == gC->myIp) return !LeftToReferee(p);
     return Session_IsReferee() && owner != p->ip &&
@@ -356,15 +389,20 @@ static void NoteMoves(void)
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         Actor *a = &gC->a[i];
-        int mine = SlotOwner(i) == gC->myIp;
+        int mine = SlotOwner(i) == gC->myIp, spark = !a->alive && Spark_On(i);
         short x = mine ? a->x : a->tx, y = mine ? a->y : a->ty;
         unsigned char told;
 
+        if (spark) {
+            x = mine ? gC->spark[i].at : gC->spark[i].to;
+            y = 0;
+        }
         if (x != a->sentX || y != a->sentY) a->movedAt = gC->now;
         /* a robot stands still for a moment on every tile */
         if (mine) a->walks = (unsigned char)(a->moving ||
                                   gC->now - a->movedAt < STAND_TICKS);
         told = (unsigned char)(a->facing | (a->walks ? POS_WALKS : 0));
+        if (spark) told = POS_SPARK;
         if (told != a->sentFacing) a->turnedAt = gC->now;
         a->sentX = x;
         a->sentY = y;
@@ -459,7 +497,7 @@ void Session_Changed(void)
 /* What a START says besides the seats and the scores. */
 typedef struct {
     unsigned short round;
-    int matchRound, bestOf, mapSet, mapId, level;
+    int matchRound, bestOf, mapSet, mapId, level, teams;
     unsigned long seed;
 } RoundInfo;
 
@@ -487,6 +525,7 @@ static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
         p[7] = s[i].cls;
     }
     m[50] = (unsigned char)r->mapSet;
+    m[51] = (unsigned char)r->teams;
 }
 
 /* The map of a match's round, from what was chosen for the match. */
@@ -546,7 +585,8 @@ void Session_SendSync(unsigned long ip)
     NetWire_PutU16(m, gC->round);
     DestroyedMask(m + 2);
     memcpy(m + 2 + MASK_BYTES, gC->taken, MASK_BYTES);
-    p = m + 2 + MASK_BYTES * 2;
+    LaneMask(m + SYNC_LANE);
+    p = m + SYNC_LANE + LANE_BYTES;
     *p++ = DeadMask();
     *p++ = (unsigned char)gC->closed;
     *p++ = gC->closeFrom;
@@ -594,26 +634,39 @@ static void EnterResult(void)
     EVENT(gC->winner == WINNER_DRAW ? EV_DRAW : EV_ROUND_WIN);
 }
 
-static int ActorsStaying(void)
+/* Are there two to play against each other in a next round? */
+static int SidesStaying(void)
 {
-    int i, n = 0;
+    int i, seen = 0;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && !gC->a[i].left) n++;
+        if (gC->a[i].kind != KIND_NONE && !gC->a[i].left)
+            seen |= 1 << Round_Team(i);
     }
-    return n;
+    return (seen & (seen - 1)) != 0;
+}
+
+/* A point for the winner, and for whoever is on its side. */
+static void Score(int winner)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_NONE && Round_Team(i) == Round_Team(winner))
+            gC->scores[i]++;
+    }
 }
 
 void Session_EndRound(int winner)
 {
     if (gC->phase != PHASE_PLAY) return;
     gC->winner = (unsigned char)winner;
-    if (winner >= 0 && winner < MAX_PLAYERS) gC->scores[winner]++;
+    if (winner >= 0 && winner < MAX_PLAYERS) Score(winner);
     else gC->winner = WINNER_DRAW;
     gC->matchOver = (unsigned char)
         ((gC->winner != WINNER_DRAW &&
           gC->scores[gC->winner] >= gC->mBestOf / 2 + 1) ||
-         gC->matchRound >= gC->mBestOf + 4 || ActorsStaying() < 2);
+         gC->matchRound >= gC->mBestOf + 4 || !SidesStaying());
     gC->resultRef = gC->refIdx;
     Tally_Close(gC->winner);
     EnterResult();
@@ -649,6 +702,7 @@ static void ApplyStart(const unsigned char *m)
     gC->mMapSet = m[50];
     gC->seed = NetWire_GetU32(m + 8);
     gC->mBotLevel = m[12];
+    gC->mTeams = m[51];
     memcpy(gC->scores, m + 14, MAX_PLAYERS);
     gC->nOrder = 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -773,7 +827,7 @@ static unsigned short NextRound(void)
 
 /* Tell everyone about a new round, then take it over myself. */
 static void SendStart(const Seat *s, int matchRound, int bestOf, int mapSet,
-                      int level)
+                      int level, int teams)
 {
     unsigned char m[START_LEN];
     RoundInfo r;
@@ -784,6 +838,7 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapSet,
     r.mapSet = mapSet;
     r.mapId = MapFor(mapSet, matchRound);
     r.level = level;
+    r.teams = teams;
     r.seed = Random() ^ ((unsigned long)gC->now << 12);
     PutStart(m, s, &r);
     Session_Send(0, MSG_START, m, START_LEN);
@@ -869,9 +924,10 @@ static void StartMatch(void)
 
     memset(s, 0, sizeof(s));
     SeatLobby(s, 1);
-    SeatBots(s, gC->bots);
+    SeatBots(s, gC->teams ? MAX_PLAYERS : gC->bots);
     memset(gC->scores, 0, sizeof(gC->scores));
-    SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel);
+    SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel,
+              gC->teams);
 }
 
 /* Referee: the next round of this match. */
@@ -893,12 +949,15 @@ static void StartNextRound(void)
             !HasSeat(s, p->ip))
             SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
     }
+    /* two against two, whoever has gone */
+    if (gC->mTeams && Seated(s, 1 << KIND_HUMAN)) SeatBots(s, MAX_PLAYERS);
     if (Seated(s, (1 << KIND_HUMAN) | (1 << KIND_BOT)) < 2) {
         gC->matchOver = 1;
         SendEnd(0);
         return;
     }
-    SendStart(s, gC->matchRound + 1, gC->mBestOf, gC->mMapSet, gC->mBotLevel);
+    SendStart(s, gC->matchRound + 1, gC->mBestOf, gC->mMapSet, gC->mBotLevel,
+              gC->mTeams);
 }
 
 /* ---- Members and the referee ---- */
@@ -1013,6 +1072,7 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
     p->bots = (unsigned char)(m[8] > 3 ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
+    p->teams = (unsigned char)(m[16] != 0);
     LearnMyIp(p, NetWire_GetU32(m + 10));
     /* Remember the highest round number heard, so new rounds are new. Not
      * in gC->round: this datagram can overtake the START of that very round,
@@ -1033,7 +1093,7 @@ static int ValidStart(const unsigned char *m)
     int i, humans = 0, seated = 0;
 
     if (m[0] != BT_PROTOCOL_VERSION || !ValidMap(m) || m[12] > 2 ||
-        m[13] >= MAX_PLAYERS ||
+        m[13] >= MAX_PLAYERS || m[51] > 1 ||
         (m[4] != 1 && m[4] != 3 && m[4] != 5))
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -1187,12 +1247,13 @@ static void OnSync(const unsigned char *m, long len, int authority)
     unsigned char dead, closed;
 
     if (!ValidSync(m, len)) return;
+    if (authority) ApplyLane(m + SYNC_LANE);
     ApplyDestroyed(m + 2, authority);
     for (i = 0; i < MASK_BYTES; i++) {
         unsigned char t = m[2 + MASK_BYTES + i];
         gC->taken[i] = (unsigned char)(authority ? t : gC->taken[i] | t);
     }
-    p = m + 2 + MASK_BYTES * 2;
+    p = m + SYNC_LANE + LANE_BYTES;
     dead = *p++;
     closed = *p++;
     if (!gC->closed && *p < CLOSE_WAYS) {
@@ -1243,13 +1304,18 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
     unsigned long owner;
     Actor *a;
 
-    if (slot >= MAX_PLAYERS || !gC->a[slot].alive) return;
+    if (slot >= MAX_PLAYERS) return;
     owner = SlotOwner(slot);
     if (owner != ip &&
         (owner == gC->myIp || OrderIndex(ip) != gC->refIdx))
         return;
     x = NetWire_GetU16(m + 2);
     y = NetWire_GetU16(m + 4);
+    if (m[1] == POS_SPARK) {
+        if (Spark_On(slot) && x < RIM_CELLS * UNIT) gC->spark[slot].to = (short)x;
+        return;
+    }
+    if (!gC->a[slot].alive) return;
     if (x > (MAP_COLS - 1) * UNIT || y > (MAP_ROWS - 1) * UNIT) return;
     a = &gC->a[slot];
     a->tx = (short)x;
@@ -1322,6 +1388,16 @@ static void OnSlide(unsigned long ip, const unsigned char *m)
     Round_SlideBomb(m[2], m[3], m[4]);
 }
 
+static void OnShove(unsigned long ip, const unsigned char *m)
+{
+    if (m[4] == SHOVE_ASK) {
+        if (MayAsk(ip, m)) Spark_RefShove(m[2], m[3]);
+    } else if (FromReferee(ip) && m[2] < MAX_PLAYERS && m[4] <= SHOVE_LOST &&
+               gC->phase <= PHASE_PLAY) {
+        Spark_Shove(m[2], m[3], m[4]);
+    }
+}
+
 static void OnGrant(unsigned long ip, const unsigned char *m)
 {
     if (m[2] >= MAX_PLAYERS || m[3] >= MAP_COLS || m[4] >= MAP_ROWS ||
@@ -1347,7 +1423,7 @@ static void OnKilled(unsigned long ip, const unsigned char *m)
 /* Shortest body of each type, from MSG_FIRST (SYNC checks itself). */
 static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
     LOBBY_LEN, START_LEN, 2, 8, 8, BLAST_HEAD, 5, 6, 5, END_LEN, 2, 2, 4,
-    6, 5
+    6, 5, 5
 };
 
 /* A message of the round in progress, from a machine in the match. */
@@ -1369,6 +1445,7 @@ static void OnRound(unsigned long ip, unsigned char type,
     case MSG_HIT:    OnHit(ip, m);            break;
     case MSG_KICK:   OnKick(ip, m);           break;
     case MSG_SLIDE:  OnSlide(ip, m);          break;
+    case MSG_SHOVE:  OnShove(ip, m);          break;
     case MSG_END:    OnEnd(m, fromRef);       break;
     case MSG_SYNC:   OnSync(m, len, fromRef); break;
     default:         break;
@@ -1627,7 +1704,7 @@ void Session_Init(unsigned long myIp, const char *name, int speedClass,
     gC->rng = seed ^ myIp ^ 0x5A5A5A5AUL;
     gC->winner = WINNER_DRAW;
     gC->plan.slot = -1;
-    TileMap_Load(0);
+    TileMap_Load(0, 0);
 }
 
 void Session_EnterLobby(void)
@@ -1748,6 +1825,7 @@ static void AdmitLateJoiners(void)
         r.mapId = gC->mMap;
         r.mapSet = gC->mMapSet;
         r.level = gC->mBotLevel;
+        r.teams = gC->mTeams;
         r.seed = gC->seed;
         PutStart(m, s, &r);
         Session_Send(p->ip, MSG_START, m, START_LEN);

@@ -26,7 +26,7 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* ---- A SYNC as the layout in session.c has it ---- */
 
 #define TAKEN_AT  (2 + MASK_BYTES)
-#define DEAD_AT   (2 + 2 * MASK_BYTES)
+#define DEAD_AT   (2 + 2 * MASK_BYTES + 6)
 #define POWERS_AT (DEAD_AT + 5)
 #define COUNT_AT  (POWERS_AT + 4 * 6)
 #define BOMBS_AT  (COUNT_AT + 1)
@@ -105,7 +105,7 @@ static void Make(const Said *s, unsigned char *m)
     if (s->type != MSG_CLAIM) return;
     for (r = 1; r < MAP_ROWS; r++) {
         for (c = 1; c < MAP_COLS; c++) {
-            if (!Map_HasBlock(0, c, r)) continue;
+            if (!Map_HasBlock(c, r)) continue;
             Round_Destroy(c, r);
             if (Round_Powerup(c, r) == PW_NONE) continue;
             m[3] = (unsigned char)c;
@@ -456,7 +456,7 @@ static void TestLobby(void)
         { 7, 1, 1 }, { 7, 3, 3 }, { 7, 5, 5 }, { 7, 0, 3 }, { 7, 4, 3 },
         { 8, 3, 3 }, { 8, 4, 3 }, { 9, 2, 2 }, { 9, 3, 2 }      /* bots */
     };
-    unsigned char m[16];
+    unsigned char m[17];
     int i;
 
     for (i = 0; i < (int)(sizeof(kField) / sizeof(kField[0])); i++) {
@@ -469,7 +469,7 @@ static void TestLobby(void)
         m[kField[i].at] = kField[i].sent;
         Hear(HER, MSG_LOBBY, m, 15);
         CHECK_EQ(p->lobbyAt, 0, "one byte short");
-        Hear(HER, MSG_LOBBY, m, 16);
+        Hear(HER, MSG_LOBBY, m, 17);
         CHECK_EQ(p->lobbyAt, now, "heard");
         switch (kField[i].at) {
         case 1:  kept = p->ready;    break;
@@ -487,17 +487,17 @@ static void TestLobby(void)
     Wait();
     m[0] = BT_PROTOCOL_VERSION + 1;
     m[1] = 1;
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK(Session_OtherVersion(), "another version is told of");
     CHECK_EQ(gC->peers[0].ready, 0, "and nothing else taken from it");
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU16(m + 14, 40000U);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK_EQ(gC->highRound, 0, "a number half way round is an old one");
     NetWire_PutU16(m + 14, 700);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     NetWire_PutU16(m + 14, 699);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK_EQ(gC->highRound, 700, "the highest round heard of");
     Hear(HIM, 1, 0, 0);
     CHECK(gC->peers[1].lobbyAt == now && gC->peers[1].version == 0,
@@ -507,7 +507,7 @@ static void TestLobby(void)
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU32(m + 10, STRANGER);
-    Hear(HER, MSG_LOBBY, m, 16);
+    Hear(HER, MSG_LOBBY, m, 17);
     CHECK(gC->myIp == ME, "mine");
 }
 

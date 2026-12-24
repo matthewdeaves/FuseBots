@@ -9,15 +9,16 @@
 #include "coredefs.h"
 
 void TileMap_Init(void);              /* load map 0 (startup) */
-void TileMap_Load(int mapId);
+/* A map with the crates of this round's seed. */
+void TileMap_Load(int mapId, unsigned long seed);
 short TileMap_GetCols(void);
 short TileMap_GetRows(void);
 short TileMap_GetSpawnCol(short idx);
 short TileMap_GetSpawnRow(short idx);
 TileMap *TileMap_Get(void);
 
-int  Map_HasBlock(int mapId, int col, int row);  /* block at round start */
-/* A row of the map's text, for a look at all of it. */
+int  Map_HasBlock(int col, int row);  /* a crate stood here as the round began */
+/* A row of the map's text: where its walls are and where crates may be. */
 const char *Map_Row(int mapId, int row);
 #define MAP_CRATE '+'
 unsigned short Map_Crc(int mapId);

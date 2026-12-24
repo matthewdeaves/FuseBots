@@ -8,7 +8,7 @@
 /* A LOBBY as `from` would send it */
 static void HearLobby(unsigned long from, int ready, int phase, int cls)
 {
-    unsigned char m[16];
+    unsigned char m[17];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -18,7 +18,7 @@ static void HearLobby(unsigned long from, int ready, int phase, int cls)
     m[4] = (unsigned char)cls;
     m[5] = (unsigned char)phase;
     m[7] = 3;
-    Hear(from, MSG_LOBBY, m, 16);
+    Hear(from, MSG_LOBBY, m, 17);
 }
 
 static int Count(int type, unsigned long to)
@@ -44,12 +44,13 @@ static void TestLobbySent(void)
     gC->bestOf = 5;
     gC->bots = 1;
     gC->botLevel = 2;
+    gC->teams = 1;
     gC->highRound = 0x1234;
     nSent = 0;
     Session_Changed();
     CHECK(Count(MSG_LOBBY, HER) == 1 && Count(MSG_LOBBY, HIM) == 1, "to each");
     s = Last(MSG_LOBBY);
-    CHECK(s->len == 16 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
+    CHECK(s->len == 17 && s->data[16] == 1 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
           s->data[2] == 3 && s->data[3] == 2 && s->data[4] == 1 &&
           s->data[5] == PHASE_LOBBY && s->data[6] == 2 && s->data[7] == 5 &&
           s->data[8] == 1 && s->data[9] == 2, "my choices");
@@ -341,7 +342,7 @@ static void TestLateJoiner(void)
     CHECK(NetWire_GetU16(m) == ROUND, "round");
     CHECK(MASK_GET(m + 2, MAP_COLS + 4) && !MASK_GET(m + 2, MAP_COLS + 5), "crates broken");
     CHECK(MASK_GET(m + 2 + MASK_BYTES, 33), "pickups taken");
-    m += 2 + 2 * MASK_BYTES;
+    m += 2 + 2 * MASK_BYTES + 6;
     CHECK_EQ(m[0], 1 << SLOT_HIM, "who is out");
     CHECK(m[1] == 1 && m[2] == 0, "walls, and where they began");
     CHECK_EQ(NetWire_GetU16(m + 3), now - gC->playStart, "the clock");
@@ -677,7 +678,7 @@ static void TestNextRound(void)
         for (c = 0; c < MAP_COLS; c++)
             CHECK(!gC->bombGrid[r][c] && !gC->flameT[r][c] && !gC->crumbleT[r][c] &&
                   !MASK_GET(gC->taken, r * MAP_COLS + c) &&
-                  Map_HasBlock(0, c, r) == (gC->map.tiles[r][c] == TILE_BLOCK),
+                  Map_HasBlock(c, r) == (gC->map.tiles[r][c] == TILE_BLOCK),
                   "the map is new");
     for (i = 0; i < 4; i++) {
         const Actor *a = &gC->a[i];

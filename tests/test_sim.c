@@ -351,7 +351,7 @@ static void Record(int i)
     memset(s->destroyed, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) &&
+            if (Map_HasBlock(c, r) &&
                 gC->map.tiles[r][c] != TILE_BLOCK)
                 MASK_SET(s->destroyed, r * MAP_COLS + c);
         }
@@ -1186,7 +1186,7 @@ static void TestDiscoveryRetry(void)
 
 static void Lobby(unsigned long from, unsigned long you)
 {
-    unsigned char m[16];
+    unsigned char m[17];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -2066,7 +2066,7 @@ static void PutOut(int kind)
 static void TestOutBringsDeath(void)
 {
     long low, high;
-    int closed;
+    int closed, i;
 
     StartRound(2, 2);
     period[1] = 2;
@@ -2089,6 +2089,12 @@ static void TestOutBringsDeath(void)
     Elapsed(&low, &high);
     CHECK(low >= SUDDEN_DEATH_TICKS - OUT_MORE_TICKS - 30 &&
           high < SUDDEN_DEATH_TICKS, "two out: nearer");
+    for (i = 0; i < nm * MAX_PLAYERS; i++) {    /* where nothing comes yet */
+        Actor *a = &cores[i / MAX_PLAYERS].a[i % MAX_PLAYERS];
+
+        a->x = a->tx = a->y = a->ty = 7 * UNIT;
+        a->safeT = 30000;
+    }
     Frames(t_now + OUT_MORE_TICKS, 0);
     closed = cores[0].closed;
     CHECK(closed > 0, "and then the walls close");
@@ -2116,6 +2122,7 @@ static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
     Frames(t_now + 30, 0);
     for (i = 0; i < nm; i++)
         cores[i].playStart = t_now - SUDDEN_DEATH_TICKS;
+    for (i = 0; i < nm; i++) cores[i].closeFrom = 0;
     Frames(t_now + ROUND_SETTLE_TICKS + 60, 0);
     CHECK(!cores[0].a[0].alive && !cores[0].a[1].alive, "both walled in");
     winner = cores[0].winner;

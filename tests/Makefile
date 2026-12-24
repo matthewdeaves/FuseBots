@@ -6,6 +6,7 @@
 #   make check JOBS=8   # with as many processes; 2 if not said
 #   make soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
 #   make balance # how rounds between bots go, per level, map and player count
+#   make skill   # rounds between bots of different skill and habit
 #   make lag     # how late each machine shows the others' players
 #
 # CLOG_DIR, PEERTALK_DIR and GAMEKIT_DIR as in tools/build-sdl.sh.
@@ -46,7 +47,7 @@ soak: $(BUILD)/built
 	cmake --build $(BUILD) -j $(JOBS) --target test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 $(BUILD)/test_sim
 
-balance lag: $(BUILD)/built
+balance skill lag: $(BUILD)/built
 	cmake --build $(BUILD) -j $(JOBS) --target $@
 	$(BUILD)/$@
 
@@ -54,4 +55,4 @@ clean:
 	cmake -E rm -rf $(BUILD)
 
 FORCE:
-.PHONY: all check soak balance lag clean FORCE
+.PHONY: all check soak balance skill lag clean FORCE

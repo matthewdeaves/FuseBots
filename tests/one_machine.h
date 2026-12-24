@@ -19,7 +19,7 @@
 #define HIM     0x0A000004UL
 #define STRANGER 0x0A000009UL
 #define ROUND   500
-#define START_BYTES 51
+#define START_BYTES 52
 #define END_BYTES 65
 #define TALLY_AT 35
 #define SEATS_AT 18
@@ -113,6 +113,7 @@ static void Tick(int dt)
 static void Begin(int refereeMe)
 {
     unsigned char m[START_BYTES];
+    int i;
 
     Wait();
     PutStartOf(m, ROUND, refereeMe);
@@ -125,6 +126,9 @@ static void Begin(int refereeMe)
     Hear(HIM, MSG_READY, m, 2);
     while (gC->phase == PHASE_WAIT && now < 11000) Tick(1);
     CHECK_EQ(gC->phase, PHASE_PLAY, "the round is played");
+    TileMap_Load(0, 0);         /* a crate in every place, as in the text */
+    Round_PlaceShields();
+    for (i = 0; i < MAP_CELLS; i++) (void)Round_Powerup(i % MAP_COLS, i / MAP_COLS);
     nSent = 0;
     gC->events = 0;
 }
