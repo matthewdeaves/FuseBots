@@ -269,18 +269,31 @@ static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
     SND_COUNTDOWN, SND_SHIELD,
     SND_EXPLODE /* a burnt pickup goes with the bang */,
-    SND_PLACE /* a kick */ };
+    SND_KICK };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
 
+/* The sounds heard most have other takes, played in turn. */
+static const short kPlaceTake[] = { SND_PLACE, SND_PLACE_B, SND_PLACE_C };
+
 static void Sounds(void)
 {
-    short i, track;
+    static unsigned short placed, blasts;
+    short i, id, track, blast, bang = FALSE;
 
+    blast = (short)((blasts & 1) ? SND_EXPLODE_B : SND_EXPLODE);
     for (i = 0; i < EV_COUNT; i++) {
-        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
+        if (!(gC->events & (1 << i))) continue;
+        id = kSound[i];
+        if (id == SND_PLACE) id = kPlaceTake[placed++ % 3];
+        if (id == SND_EXPLODE) {        /* one take for all of one tick */
+            id = blast;
+            bang = TRUE;
+        }
+        Sound_Post(id);
     }
+    if (bang) blasts++;
     gC->events = 0;
     track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
                     gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY

@@ -155,3 +155,13 @@ lists what else was done.
 ## count
 
 Not a recording: one A5 note synthesised by tools/art/sound.py (ours).
+
+## kick
+
+Not a recording: a thud and a rising note synthesised by tools/art/sound.py
+(ours).
+
+## place2, place3, explode2
+
+Other takes of place and explode: the same two recordings, played back at 0.89,
+1.12 and 0.86 of their speed.
