@@ -106,7 +106,6 @@ static void Push(int slot)
 {
     Spark *s = &gC->spark[slot];
     int cell = Beside(Place(s));
-    unsigned char m[5];
 
     if (s->cool > 0 || cell < 0 || !Free(cell)) return;
     if (Session_IsReferee()) {
@@ -114,11 +113,7 @@ static void Push(int slot)
         return;
     }
     s->cool = SHOVE_ASK_TICKS;
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)cell;
-    m[4] = SHOVE_ASK;
-    Session_Send(gC->order[gC->refIdx], MSG_SHOVE, m, 5);
+    Session_Tell(gC->order[gC->refIdx], MSG_SHOVE, slot, cell, SHOVE_ASK);
 }
 
 static short Less(short v, short dt)
@@ -174,14 +169,8 @@ void Spark_Follow(int slot, short dt)
 
 static void Tell(int slot, int cell, int what)
 {
-    unsigned char m[5];
-
     Spark_Shove(slot, cell, what);
-    NetWire_PutU16(m, gC->round);
-    m[2] = (unsigned char)slot;
-    m[3] = (unsigned char)cell;
-    m[4] = (unsigned char)what;
-    Session_Send(0, MSG_SHOVE, m, 5);
+    Session_Tell(0, MSG_SHOVE, slot, cell, what);
 }
 
 /* A tile of the lanes beside the rim? */

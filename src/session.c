@@ -13,7 +13,7 @@
  *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class},
  *          map chosen (3: all in turn), teams                           52
  *   READY  round16                 LEAVE  round16                        2
- *   POS    round16, then for each actor told of {slot, facing (+ 8: walking), x16, y16} 2+6n
+ *   POS    round16, then for each actor told of {slot, facing (+ 8: walks, 32: taunts), x16, y16} 2+6n
  *          (a machine tells of its own; the referee of anyone's; of one who is
  *          out {slot, 16, where its spark is on the rim, 0})
  *   BOMB   round16, id, slot, col, row, range, pierce                    8
@@ -52,7 +52,6 @@
 #define SYNC_LANE   (2 + MASK_BYTES * 2)
 #define SYNC_HEAD   \
     (SYNC_LANE + LANE_BYTES + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
-#define POS_SPARK   16      /* beside the facing: a spark's place */
 #define NO_ELAPSED  0xFFFF
 #define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
@@ -201,6 +200,18 @@ void Session_Send(unsigned long ip, unsigned char type,
             gC->peers[i].sentAt = gC->now;
     }
     Net_Out(ip, type, data, len);
+}
+
+/* The round and three bytes: what most of its messages are. */
+void Session_Tell(unsigned long ip, unsigned char type, int a, int b, int c)
+{
+    unsigned char m[5];
+
+    NetWire_PutU16(m, gC->round);
+    m[2] = (unsigned char)a;
+    m[3] = (unsigned char)b;
+    m[4] = (unsigned char)c;
+    Session_Send(ip, type, m, 5);
 }
 
 static void SendRound(unsigned char type, unsigned short round)
@@ -391,11 +402,43 @@ static int Reports(int slot, const Peer *p)
            (p->cls == 0 || SlotSlow(slot));
 }
 
+int Session_Taunting(int slot)
+{
+    const Actor *a = &gC->a[slot];
+
+    return a->tauntAt && gC->now - a->tauntAt < TAUNT_TICKS;
+}
+
+static void Taunt(int slot)
+{
+    Actor *a = &gC->a[slot];
+
+    if ((!a->alive && !Spark_On(slot)) ||
+        (a->tauntAt && gC->now - a->tauntAt < TAUNT_WAIT))
+        return;
+    a->tauntAt = gC->now ? gC->now : 1;
+    EVENT(EV_TAUNT);
+}
+
+void Session_Taunt(int k)
+{
+    int i;
+
+    if (gC->watching || gC->phase < PHASE_PLAY || gC->phase > PHASE_SCORE) return;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+
+        if (a->kind == KIND_HUMAN && a->ip == gC->myIp && a->localIdx == k)
+            Taunt(i);
+    }
+}
+
 /* Notes when what I would tell of each player last changed.  Every frame, for
  * all four: `mine` is Round_Tick's. */
 static void NoteMoves(const unsigned char *mine)
 {
-    Actor *a = gC->a, *end = a + MAX_PLAYERS;
+    const Actor *end = gC->a + MAX_PLAYERS;
+    Actor *a = gC->a;
     short x, y;
     unsigned char told;
 
@@ -420,6 +463,7 @@ static void NoteMoves(const unsigned char *mine)
         if (*mine) a->walks = (unsigned char)(a->moving ||
                                    gC->now - a->movedAt < STAND_TICKS);
         if (a->walks && told != POS_SPARK) told |= POS_WALKS;
+        if (a->tauntAt && gC->now - a->tauntAt < TAUNT_TICKS) told |= POS_TAUNT;
         if (told != a->sentFacing) {
             a->turnedAt = gC->now;
             a->sentFacing = told;
@@ -1328,7 +1372,8 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
         return;
     x = NetWire_GetU16(m + 2);
     y = NetWire_GetU16(m + 4);
-    if (m[1] == POS_SPARK) {
+    if (m[1] & POS_TAUNT) Taunt(slot);
+    if (m[1] & POS_SPARK) {
         if (Spark_On(slot) && x < RIM_CELLS * UNIT) gC->spark[slot].to = (short)x;
         return;
     }
@@ -1337,7 +1382,7 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
     a = &gC->a[slot];
     a->tx = (short)x;
     a->ty = (short)y;
-    dir = m[1] & ~POS_WALKS;
+    dir = m[1] & ~(POS_WALKS | POS_TAUNT);
     if (dir >= DIR_UP && dir <= DIR_RIGHT) a->facing = (unsigned char)dir;
     a->walks = (unsigned char)((m[1] & POS_WALKS) != 0);
     a->unheard = 0;

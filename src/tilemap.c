@@ -140,7 +140,7 @@ void TileMap_Load(int mapId, unsigned long seed)
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
             m->tiles[r][c] = (unsigned char)
-                (kMaps[mapId].rows[r][c] == '#' ? TILE_WALL :
+                (Map_Row(mapId, r)[c] == '#' ? TILE_WALL :
                  Map_HasBlock(c, r) ? TILE_BLOCK : TILE_FLOOR);
         }
     }

@@ -824,13 +824,23 @@ static int Rash(const Actor *a, int cell)
     return at != cell && (!d[at] || d[cell] < d[at]);
 }
 
+/* Left and right before up and down?  Off the line, into it first: what is
+ * left to go is the longer of the two, and a robot a third of a tile off a
+ * corridor would wait at its mouth. */
+static int Across(int ex, int ey, int tol)
+{
+    if (ex >= -tol && ex <= tol) return 0;
+    if (ey >= -tol && ey <= tol) return 1;
+    return (ex < 0 ? -ex : ex) < (ey < 0 ? -ey : ey);
+}
+
 /* Follow the path: the cheap half of thinking. */
 void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
     const Actor *a = &gC->a[slot];
-    int cell, ex, ey, tol, across;
+    int cell, ex, ey, tol;
 
     *dx = *dy = 0;
     *bomb = 0;
@@ -850,12 +860,7 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
         Arrive(slot, cell, bomb);
         return;
     }
-    /* off line, into line first: what is left to go is the longer of the two,
-     * and a robot a third of a tile off a corridor would wait at its mouth */
-    if (ex >= -tol && ex <= tol) across = 0;
-    else if (ey >= -tol && ey <= tol) across = 1;
-    else across = (ex < 0 ? -ex : ex) < (ey < 0 ? -ey : ey);
-    if (across) *dx = (signed char)(ex > 0 ? 1 : -1);
+    if (Across(ex, ey, tol)) *dx = (signed char)(ex > 0 ? 1 : -1);
     else *dy = (signed char)(ey > 0 ? 1 : -1);
     /* stuck behind something: give the path up */
     b->wait = (short)(b->wait + dt);
