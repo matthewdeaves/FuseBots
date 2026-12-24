@@ -39,11 +39,14 @@ CI cannot start a classic build: that needs Apple's ROMs and system disks, which
 it may not have. With your own, the maxivmac emulator and hfsutils:
 
 ```bash
-tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-68k-se/FuseBots.bin out
+CMAKE_ARGS=-DFUSEBOTS_AUTOPLAY=machines=1,bots=3,bestof=1,net=0 \
+  OUT=build-auto tools/build-classic.sh 68k-se
+tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-auto/68k-se/FuseBots.bin out
 ```
 
-It takes pictures of the start and leaves you to look at them. The script
-explains its settings at the top.
+The game plays a round of bots and quits; the script fails if its log does not
+say so, or holds an error. It also takes pictures. It explains its settings at
+the top.
 
 ## Making a release
 
