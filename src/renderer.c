@@ -2268,7 +2268,7 @@ static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
 int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                     short ink)
 {
-    Piece *p;
+    const Piece *p;
     PortSave save;
     Rect from, to;
 
@@ -2312,7 +2312,7 @@ static int PieceDot(const Piece *p, short x, short y)
 
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
 {
-    Piece *p;
+    const Piece *p;
     short x, y;
 
     if (!gReady || (p = UiSheet(sheet)) == NULL) return 0;

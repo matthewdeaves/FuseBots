@@ -86,7 +86,8 @@ static void TestNoSuchMap(void)
     for (i = 0; i < 4; i++) {
         CHECK(!Map_HasBlock(kBad[i], 4, 1), "no crates");
         CHECK(Map_Row(kBad[i], 1) == Map_Row(0, 1), "the first map's text");
-        CHECK(Map_Name(kBad[i]) == Map_Name(0), "and name");
+        CHECK(kBad[i] == MAP_ALL ? strcmp(Map_Name(MAP_ALL), "All in turn") == 0
+                                 : Map_Name(kBad[i]) == Map_Name(0), "and name");
         CHECK_EQ(Map_Theme(kBad[i]), 0, "and look");
         CHECK_EQ(Map_Crc(kBad[i]), 0, "but not its sum");
         TileMap_Load(1);
