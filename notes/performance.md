@@ -246,3 +246,44 @@ floor, in place of restoring and then drawing. By counting cycles it would save
 Nothing stands out any more. The largest parts of a busy frame are drawing
 sprites (13%), copying tiles (12%), the ROM (11%) and the frame plan (7%); the
 rest is a long tail with nothing in the rules above 3%.
+
+## Mac SE, third round, 24 December 2026 (emulated)
+
+**Measured on the emulator only.** The real SE's last figures are still those of
+22 December, 12.0 quiet and 6.6 busy, with much older code. The emulator does
+not model the wait states of screen memory, so a gain here need not be the same
+gain there.
+
+Ticks for the 200 frames, quiet / busy, in the same match as the round before:
+
+| Step | After it |
+|---|---|
+| Where this round began | 534 / 834 |
+| The game's state at a fixed address, not behind a pointer variable | 526 / 824 |
+| Sound: a shorter wait in `Fill()`, 5/16 ms for 7/16 | 523 / 819 |
+| Frame plan: a sprite that moved is paired without a search | 521 / 817 |
+| Frame plan: most sprites stand on one row of tiles | 521 / 815 |
+| Sprites: less to do before the first row, rows written out | 517 / 804 |
+| Tile copies written out, row by row | 514 / 798 |
+
+That is 23.3 and 15.0 frames a second on the emulator. The aim was 806 ticks or
+fewer in the busy scene, about 14.8 a second, since at the two machines' ratio
+in the past (about 1.45) that would be 10 on a real SE. That is a sum, not a
+measurement: whether a real SE reaches 10 has to be seen on one.
+
+The matches played were the same in every step. No tables were added; the code
+grew by about 0.8 K.
+
+`Fill()` runs just behind the sound hardware. It now writes its first word about
+1,190 cycles after the interrupt and stays about 900 cycles ahead of what is
+being played, on the emulator. Listen for clicks on a real SE.
+
+Tried and dropped:
+
+- Sprites that cover a tile drawn straight from the clean floor, without
+  restoring it first: 535 / 833 against 534 / 834, for 18.7 K more memory.
+- Looking through the sprites in order before chaining them: 520 / 817 against
+  521 / 817.
+- Other compiler flags (no ivopts, no PRE or GCSE, register renaming, region
+  allocation): none gained. Link-time optimisation stops the compiler with an
+  internal error.
