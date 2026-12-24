@@ -1399,6 +1399,50 @@ static void TestSlowMachine(void)
     nq = 0;
 }
 
+/* A member that stops hearing the referee ends up in the lobby and knows
+ * why. */
+static void TestCutOff(void)
+{
+    int i, j;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    memset(alive, 0, sizeof(alive));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 2;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "c", 2 - i, 99UL);
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) Connect(i, j);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    while (cores[2].phase != PHASE_PLAY && t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[2].phase, PHASE_PLAY, "in play before the cut");
+    /* nothing from the referee for as long as a match waits for it */
+    Use(2);
+    gC->refHeard = gC->now - STALL_TICKS;
+    Session_Tick(gC->now, 1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "the cut-off machine gave up");
+    CHECK_EQ(gC->dropped, 1, "and knows why it is in the lobby");
+    CHECK(!cores[0].dropped && !cores[1].dropped, "nobody else says so");
+    nq = 0;
+}
+
 /* Messages and bytes to and from a slow Mac in a round. */
 static double Traffic(int from, int to, const char *what, long ticks)
 {
@@ -1646,6 +1690,7 @@ int main(void)
     TestLobbySeats();
     TestNoBotsWhileWaiting();
     TestSlowMachine();
+    TestCutOff();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

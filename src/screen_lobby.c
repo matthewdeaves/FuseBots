@@ -87,6 +87,16 @@ static void Change(int step)
 
 void Lobby_Update(void)
 {
+    static const unsigned char kKeys[] = {
+        KEY_ESCAPE, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW,
+        KEY_RIGHT_ARROW, KEY_RETURN, KEY_SPACE
+    };
+    short k;
+
+    /* why they are back here: said until they do something */
+    for (k = 0; k < (short)sizeof(kKeys); k++)
+        if (Input_WasKeyPressed(kKeys[k])) gC->dropped = 0;
+
     if (Input_WasKeyPressed(KEY_ESCAPE)) {
         Session_Quit();
         Screens_TransitionTo(SCREEN_MENU);
@@ -188,6 +198,8 @@ static int Others(View *v)
     }
     if (!others)
         strcpy(v->note, "Start FuseBots on another computer to play them");
+    if (gC->dropped)
+        strcpy(v->note, "You lost contact with the match");
     return others;
 }
 

@@ -234,6 +234,7 @@ typedef struct {
     unsigned char winner, matchOver, haveResult, resultRef;
     unsigned char goneMask;    /* members (order index) lost this round */
     unsigned short leftRound;  /* round I walked out of */
+    unsigned char dropped;     /* lost touch with a match: the lobby says */
 
     /* round */
     Actor         a[MAX_PLAYERS];

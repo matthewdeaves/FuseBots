@@ -620,6 +620,7 @@ static void ApplyStart(const unsigned char *m)
     gone = (unsigned char)((1 << gC->refIdx) - 1);
     gC->haveResult = 0;
     gC->matchOver = 0;
+    gC->dropped = 0;
     gC->winner = WINNER_DRAW;
     gC->settleAt = 0;
     gC->startAt = 0;
@@ -1677,7 +1678,10 @@ void Session_Tick(long now, short dt)
 {
     gC->now = now;
     Liveness();
-    if (Stalled()) Session_LeaveMatch();
+    if (Stalled()) {
+        Session_LeaveMatch();
+        gC->dropped = 1;
+    }
 
     switch (gC->phase) {
     case PHASE_LOBBY:

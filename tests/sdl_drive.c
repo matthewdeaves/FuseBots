@@ -402,6 +402,15 @@ static void Keyboard(void)
     CHECK(Capture("lastcard"), "the last score card");
     Tap(XK_Return);
     CHECK(gC->phase == PHASE_MATCH, "Return goes on to the winner");
+
+    /* cut off from a match: the lobby says so until a key */
+    Session_LeaveMatch();
+    gC->dropped = 1;
+    Frames(40);
+    Screens_Redraw();
+    CHECK(Capture("cutoff"), "the lobby after a lost match");
+    Tap(XK_Down);
+    CHECK(!gC->dropped, "a key clears it");
 }
 
 int main(int argc, char *argv[])
