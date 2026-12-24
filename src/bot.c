@@ -367,24 +367,17 @@ static int Hunts(int slot, int i)
  * none).  Before pressing, every rival draws a bot. */
 static int NearestRival(int slot, int col, int row, int hunted)
 {
-    const Actor *t = gC->a, *me = &gC->a[slot], *pal = &gC->a[Partner(slot)];
-    const Actor *end = t + MAX_PLAYERS;
-    short x = (short)(col * UNIT - UNIT / 2), y = (short)(row * UNIT - UNIT / 2);
-    short dc, dr, near = 30;
+    int i, dc, dr, near = 30, pal = Partner(slot);
 
-    /* once for every tile a robot looks at: 16 bits, and no divide of a
-     * number that may be negative */
-    for (; t < end; t++) {
-        if (t == me || t == pal || t->kind == KIND_NONE || !t->alive ||
-            (hunted && !Hunts(slot, (int)(t - gC->a))))
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (i == slot || i == pal || gC->a[i].kind == KIND_NONE ||
+            !gC->a[i].alive || (hunted && !Hunts(slot, i)))
             continue;
-        dc = (short)(t->x - x);
-        dc = dc < 0 ? (short)((unsigned short)(UNIT - 1 - dc) / UNIT)
-                    : (short)((unsigned short)dc / UNIT);
-        dr = (short)(t->y - y);
-        dr = dr < 0 ? (short)((unsigned short)(UNIT - 1 - dr) / UNIT)
-                    : (short)((unsigned short)dr / UNIT);
-        if (dc + dr < near) near = (short)(dc + dr);
+        dc = col - (gC->a[i].x + UNIT / 2) / UNIT;
+        if (dc < 0) dc = -dc;
+        dr = row - (gC->a[i].y + UNIT / 2) / UNIT;
+        if (dr < 0) dr = -dr;
+        if (dc + dr < near) near = dc + dr;
     }
     return near;
 }
