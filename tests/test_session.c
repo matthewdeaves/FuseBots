@@ -384,7 +384,7 @@ static void TestTakeOver(void)
 
     for (left = 0; left <= 1; left++) {
         Begin(0);
-        CHECK(!Session_SlotIsMine(SLOT_BOT), "the bot is hers");
+        CHECK(!Mine(SLOT_BOT), "the bot is hers");
         CHECK_EQ(Session_SeatFree(), 0, "all seats taken");
         if (left) {
             NetWire_PutU16(m, ROUND - 1);
@@ -401,7 +401,7 @@ static void TestTakeOver(void)
             Session_Tick(++now, 1);
         }
         CHECK(Session_IsReferee(), "I am next");
-        CHECK(Session_SlotIsMine(SLOT_BOT) && !Session_SlotIsMine(SLOT_HER),
+        CHECK(Mine(SLOT_BOT) && !Mine(SLOT_HER),
               "the bot is mine now");
         CHECK(Session_SlotLeft(SLOT_HER) && !gC->a[SLOT_HER].alive, "she has left");
         CHECK(!Session_SlotLeft(SLOT_HIM) && !Session_SlotLeft(SLOT_BOT), "nobody else");
@@ -856,7 +856,7 @@ static void TestNoReferee(void)
 {
     Begin(1);
     Session_LeaveMatch();
-    CHECK(!Session_IsReferee() && !Session_SlotIsMine(SLOT_BOT), "nothing is mine");
+    CHECK(!Session_IsReferee() && !Mine(SLOT_BOT), "nothing is mine");
 }
 
 /* A START names me: I leave for the menu, and then say that I am gone. */
@@ -868,7 +868,7 @@ static void TestLeaving(void)
     nSent = 0;
     Session_LeaveMatch();
     CHECK(Count(MSG_LEAVE, 0) == 1 && gC->phase == PHASE_LOBBY && !gC->ready, "out");
-    CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine in the lobby");
+    CHECK(!Mine(SLOT_ME), "no seat is mine in the lobby");
     PutStartOf(m, ROUND + 1, 0);
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_LOBBY, "she had not heard it yet");

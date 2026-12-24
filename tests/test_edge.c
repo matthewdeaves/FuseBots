@@ -387,7 +387,7 @@ static void TestAnySeat(void)
         PutSeat(m, SLOT_ME, STRANGER, KIND_HUMAN, 1);
         PutSeat(m, seat, ME, KIND_HUMAN, 1);
         Hear(HER, MSG_START, m, START_BYTES);
-        CHECK(gC->phase == PHASE_WAIT && Session_SlotIsMine(seat), "mine");
+        CHECK(gC->phase == PHASE_WAIT && Mine(seat), "mine");
     }
 }
 
@@ -404,7 +404,7 @@ static void TestStartWithoutMe(void)
     Hear(HER, MSG_START, m, START_BYTES);
     CHECK_EQ(gC->phase, PHASE_PLAY, "I see it played");
     CHECK_EQ(gC->watching, 1, "and only watch");
-    CHECK(!Session_SlotIsMine(SLOT_ME), "no seat is mine");
+    CHECK(!Mine(SLOT_ME), "no seat is mine");
     CHECK_EQ(now - gC->playStart, SUDDEN_DEATH_TICKS, "the clock is unknown");
     PutSync(m);
     m[POWERS_AT + 6 + 4] = m[POWERS_AT + 6 + 5] = 1;

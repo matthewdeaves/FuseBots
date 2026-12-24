@@ -98,8 +98,12 @@ void Bot_Replan(int slot, short dt)
 void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
 {
+    unsigned char was = gC->pressing;
+
     As(slot);
+    if (Of(slot) == RUSH) gC->pressing = 1;
     Real_Think(slot, dt, dx, dy, bomb);
+    if (Of(slot) == RUSH) gC->pressing = was;
     Habit(slot, dx, dy, bomb);
 }
 

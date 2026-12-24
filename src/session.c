@@ -140,10 +140,16 @@ static unsigned long SlotOwner(int slot)
     return gC->a[slot].kind == KIND_HUMAN ? gC->a[slot].ip : 0;
 }
 
-int Session_SlotIsMine(int slot)
+void Session_Mine(unsigned char *mine)
 {
-    return InMatch() && !gC->watching && slot >= 0 && slot < MAX_PLAYERS &&
-           SlotOwner(slot) == gC->myIp;
+    const Actor *a = gC->a;
+    int i, on = InMatch() && !gC->watching;
+    int bots = on && gC->refIdx < gC->nOrder &&
+               gC->order[gC->refIdx] == gC->myIp;
+
+    for (i = 0; i < MAX_PLAYERS; i++, a++)
+        mine[i] = (unsigned char)(a->kind == KIND_BOT ? bots :
+                  on && a->kind == KIND_HUMAN && a->ip == gC->myIp);
 }
 
 int Session_SlotLeft(int slot)
@@ -385,31 +391,39 @@ static int Reports(int slot, const Peer *p)
            (p->cls == 0 || SlotSlow(slot));
 }
 
-/* Notes when what I would tell of each player last changed. */
-static void NoteMoves(void)
+/* Notes when what I would tell of each player last changed.  Every frame, for
+ * all four: `mine` is Round_Tick's. */
+static void NoteMoves(const unsigned char *mine)
 {
-    int i;
+    Actor *a = gC->a, *end = a + MAX_PLAYERS;
+    short x, y;
+    unsigned char told;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        Actor *a = &gC->a[i];
-        int mine = SlotOwner(i) == gC->myIp, spark = !a->alive && Spark_On(i);
-        short x = mine ? a->x : a->tx, y = mine ? a->y : a->ty;
-        unsigned char told;
+    for (; a < end; a++, mine++) {
+        x = *mine ? a->x : a->tx;
+        y = *mine ? a->y : a->ty;
+        if (!a->alive && Spark_On((int)(a - gC->a))) {
+            const Spark *s = &gC->spark[a - gC->a];
 
-        if (spark) {
-            x = mine ? gC->spark[i].at : gC->spark[i].to;
+            x = *mine ? s->at : s->to;
             y = 0;
+            told = POS_SPARK;
+        } else {
+            told = a->facing;
         }
-        if (x != a->sentX || y != a->sentY) a->movedAt = gC->now;
+        if (x != a->sentX || y != a->sentY) {
+            a->movedAt = gC->now;
+            a->sentX = x;
+            a->sentY = y;
+        }
         /* a robot stands still for a moment on every tile */
-        if (mine) a->walks = (unsigned char)(a->moving ||
-                                  gC->now - a->movedAt < STAND_TICKS);
-        told = (unsigned char)(a->facing | (a->walks ? POS_WALKS : 0));
-        if (spark) told = POS_SPARK;
-        if (told != a->sentFacing) a->turnedAt = gC->now;
-        a->sentX = x;
-        a->sentY = y;
-        a->sentFacing = told;
+        if (*mine) a->walks = (unsigned char)(a->moving ||
+                                   gC->now - a->movedAt < STAND_TICKS);
+        if (a->walks && told != POS_SPARK) told |= POS_WALKS;
+        if (told != a->sentFacing) {
+            a->turnedAt = gC->now;
+            a->sentFacing = told;
+        }
     }
 }
 
@@ -454,12 +468,12 @@ static int Follows(const Peer *p)
            (p->phase & ~WATCH_FLAG) >= PHASE_WAIT;
 }
 
-void Session_SendPositions(void)
+void Session_SendPositions(const unsigned char *mine)
 {
     int i;
 
     if (gC->watching) return;
-    NoteMoves();
+    NoteMoves(mine);
     for (i = 0; i < MAX_PEERS; i++) {
         if (gC->peers[i].used && Follows(&gC->peers[i]))
             PositionsTo(&gC->peers[i]);

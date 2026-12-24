@@ -248,6 +248,15 @@ static void Join(int i)
     readyAt[i] = t_now + 150 + Rnd(100);
 }
 
+/* Do I play this slot? */
+static int Mine(int slot)
+{
+    unsigned char mine[MAX_PLAYERS];
+
+    Session_Mine(mine);
+    return mine[slot];
+}
+
 /* While the count runs nobody of mine moves or drops a bomb, the numbers go
  * 3, 2, 1, and play starts after exactly the time they take. */
 static void Counting(int i)
@@ -267,7 +276,7 @@ static void Counting(int i)
             countFrom[i] = t_now;
         }
         for (k = 0; k < MAX_PLAYERS; k++) {
-            if (gC->a[k].kind == KIND_NONE || !Session_SlotIsMine(k)) continue;
+            if (gC->a[k].kind == KIND_NONE || !Mine(k)) continue;
             short at = (short)Round_Place(k);
 
             CHECK(gC->a[k].x == TileMap_GetSpawnCol(at) * UNIT &&

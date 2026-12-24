@@ -1535,10 +1535,9 @@ void Round_Tick(short dt)
 
     if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
-    for (i = 0; i < MAX_PLAYERS; i++)
-        mine[i] = (unsigned char)Session_SlotIsMine(i);
+    Session_Mine(mine);
     for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing, mine[i]);
-    Session_SendPositions();
+    Session_SendPositions(mine);
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
     if (playing) Bot_Plan();

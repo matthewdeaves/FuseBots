@@ -61,6 +61,15 @@ static void Hear(unsigned long from, int type, const unsigned char *m, int len)
     Session_Message(from, (unsigned char)type, m, len, now);
 }
 
+/* Do I play this slot? */
+static int Mine(int slot)
+{
+    unsigned char mine[MAX_PLAYERS];
+
+    Session_Mine(mine);
+    return mine[slot];
+}
+
 static void PutSeat(unsigned char *m, int slot, unsigned long ip, int kind,
                     int cls)
 {

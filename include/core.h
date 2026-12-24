@@ -372,11 +372,11 @@ void Session_Continue(void);     /* Enter on the score / match screens */
 void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);
 short Session_Countdown(void);   /* 3, 2, 1 before a round, else 0 */
-int  Session_SlotIsMine(int slot);
+void Session_Mine(unsigned char *mine);     /* for each slot: do I play it? */
 int  Session_SlotLeft(int slot);  /* its machine has gone, not died */
 int  Session_Awaited(void);       /* before the count: a slot not ready, or -1 */
 int  Session_SeatFree(void);      /* a watcher can sit down next round */
-void Session_SendPositions(void);
+void Session_SendPositions(const unsigned char *mine);
 int  Session_Leader(void);       /* lobby settings are mine */
 /* MAX_PLAYERS seats as the leader's START will fill them. */
 void Session_LobbySeats(Seat *seats);
