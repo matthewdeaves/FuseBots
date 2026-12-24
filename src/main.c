@@ -543,35 +543,21 @@ const char *App_Autoplay(void)
 #define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
 
 /* Beside the application, where the log goes. */
-static OSErr OpenChoices(short *ref)
-{
-    OSErr err = Create(CHOICES_NAME, 0, 'FBot', 'pref');
-
-    if (err != noErr && err != dupFNErr) return err;
-    return FSOpen(CHOICES_NAME, 0, ref);
-}
-
-int App_ReadChoices(unsigned char *bytes, int len)
+int App_ReadOldChoices(unsigned char *bytes, int len)
 {
     short ref;
     long n = len;
     OSErr err;
 
-    if (OpenChoices(&ref) != noErr) return 0;
+    if (FSOpen(CHOICES_NAME, 0, &ref) != noErr) return 0;
     err = FSRead(ref, &n, bytes);
     FSClose(ref);
     return err == noErr || err == eofErr ? (int)n : 0;
 }
 
-void App_WriteChoices(const unsigned char *bytes, int len)
+void App_DropOldChoices(void)
 {
-    short ref;
-    long n = len;
-
-    if (OpenChoices(&ref) != noErr) return;
-    FSWrite(ref, &n, bytes);
-    FSClose(ref);
-    FlushVol(NULL, 0);
+    (void)FSDelete(CHOICES_NAME, 0);
 }
 
 /* ---- Leaving ---- */

@@ -46,7 +46,8 @@ if(SDL2_FOUND)
     # would have nothing to show it on.
     find_library(X11_LIB X11)
     if(X11_LIB)
-        add_executable(sdl_drive EXCLUDE_FROM_ALL tests/sdl_drive.c ${objects})
+        add_executable(sdl_drive EXCLUDE_FROM_ALL tests/sdl_drive.c
+                       src/choices.c ${objects})
         target_include_directories(sdl_drive PRIVATE include)
         target_compile_options(sdl_drive PRIVATE -std=gnu89 -Wall -Wextra)
         target_compile_definitions(sdl_drive PRIVATE BT_POSIX PT_PLATFORM_POSIX)
@@ -160,6 +161,9 @@ foreach(part ${parts})
     set_tests_properties(${name} PROPERTIES COST 10)
 endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
+bt_test(test_choices choices.c)
+target_include_directories(test_choices PRIVATE
+                           ${gamekit_SOURCE_DIR}/src/platform)
 bt_test(test_input input.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 

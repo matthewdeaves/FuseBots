@@ -67,5 +67,8 @@ const char *App_Autoplay(void);
  * how much it got, 0 if there is nothing kept. */
 int  App_ReadChoices(unsigned char *bytes, int len);
 void App_WriteChoices(const unsigned char *bytes, int len);
+/* Those of version 2.0.0, which had another place for them. */
+int  App_ReadOldChoices(unsigned char *bytes, int len);
+void App_DropOldChoices(void);
 
 #endif /* APP_H */

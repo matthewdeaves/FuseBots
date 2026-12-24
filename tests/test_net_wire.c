@@ -1,5 +1,5 @@
 /*
- * test_net_wire.c -- Wire byte order and address parsing (net_wire.c).
+ * test_net_wire.c -- Wire byte order (net_wire.c).
  * Run on a little-endian host, so high-byte-first proves host independence.
  */
 #include "net_wire.h"

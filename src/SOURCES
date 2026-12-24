@@ -6,6 +6,7 @@
 # builds: classic, sdl, or both; timing and match only with FUSEBOTS_PROFILE
 
 main      classic  main.c
+main      both     choices.c
 screens   both     screens.c
 screens   both     screen_loading.c
 screens   both     screen_menu.c
