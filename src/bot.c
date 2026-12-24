@@ -107,7 +107,8 @@ static void Arms(const CBomb *b, unsigned char *arm)
         if ((unsigned char)(*(at) - 1) >= (t)) *(at) = (t); \
     } while (0)
 
-/* arm: from Arms(). */
+/* arm: from Arms(). Four arms written out: it runs for every bomb.
+ * NOLINTNEXTLINE(readability-function-cognitive-complexity) */
 static void MarkBlast(unsigned char *d, int cell, const unsigned char *arm,
                       int t)
 {
@@ -645,7 +646,7 @@ void Bot_Plan(void)
             FinishPlan();
             return;
         }
-        else if (gC->drop[c] > 1) Snatch(p, c, speed);
+        if (gC->drop[c] > 1) Snatch(p, c, speed);
         Expand(p, c, speed);
     }
     if (Settled(p)) FinishPlan();
@@ -782,7 +783,7 @@ void Bot_Steer(int slot, short dt, signed char *dx, signed char *dy,
                unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     int cell, ex, ey, tol;
 
     *dx = *dy = 0;

@@ -246,7 +246,7 @@ static void test_shield_takes_one_hit(void)
     CHECK(cores[1].a[1].alive && !Holds(1, 1), "broken, not dead");
     CHECK(cores[1].events & (1 << EV_SHIELD_HIT), "heard at home");
     Use(1);
-    CHECK(Round_SafeTicks(1) > 80, "safe for a while");
+    CHECK(gC->a[1].safeT > 80, "safe for a while");
     Use(0);
     gC->events = 0;
     DeliverFrom(1);

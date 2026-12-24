@@ -306,7 +306,7 @@ static void SendLobby(void)
 /* ---- Who tells whom ---- */
 
 /* Is the player in this slot moved by a slow Mac? Bots are the referee's. */
-int Session_SlotSlow(int slot)
+static int SlotSlow(int slot)
 {
     unsigned long ip = SlotOwner(slot);
     int i;
@@ -344,7 +344,7 @@ static int Reports(int slot, const Peer *p)
     owner = SlotOwner(slot);
     if (owner == gC->myIp) return !LeftToReferee(p);
     return Session_IsReferee() && owner != p->ip &&
-           (p->cls == 0 || Session_SlotSlow(slot));
+           (p->cls == 0 || SlotSlow(slot));
 }
 
 /* Notes when what I would tell of each player last changed. */
@@ -628,7 +628,7 @@ static void FreshenMembers(void)
 /* Take over a round: from a START, mine or the referee's. */
 static void ApplyStart(const unsigned char *m)
 {
-    int i, j, mine = 0;
+    int i, j, members = 0, mine = 0;
     unsigned char seatClass[MAX_PLAYERS];
 
     gC->round = NetWire_GetU16(m + 1);
@@ -652,13 +652,13 @@ static void ApplyStart(const unsigned char *m)
         if (a->ip == gC->myIp) mine = 1;
         if (OrderIndex(a->ip) >= 0) continue;
         /* insert: fastest class first, ties in roster order */
-        for (j = gC->nOrder; j > 0 && seatClass[j - 1] < a->cls; j--) {
+        for (j = members; j > 0 && seatClass[j - 1] < a->cls; j--) {
             gC->order[j] = gC->order[j - 1];
             seatClass[j] = seatClass[j - 1];
         }
         gC->order[j] = a->ip;
         seatClass[j] = a->cls;
-        gC->nOrder++;
+        gC->nOrder = (unsigned char)++members;     /* OrderIndex looks */
     }
     gC->refIdx = (unsigned char)(m[13] < gC->nOrder ? m[13] : 0);
     gone = (unsigned char)((1 << gC->refIdx) - 1);
@@ -809,7 +809,7 @@ int Session_AtCard(void)
 static void SeatLobby(Seat *s, int readyOnly)
 {
     unsigned long last = 0, best;
-    Peer *p;
+    const Peer *p;
     int i;
 
     for (;;) {
@@ -817,7 +817,7 @@ static void SeatLobby(Seat *s, int readyOnly)
         p = 0;
         if (gC->myIp > last) best = gC->myIp;
         for (i = 0; i < MAX_PEERS; i++) {
-            Peer *q = &gC->peers[i];
+            const Peer *q = &gC->peers[i];
             if (LobbyPeer(q) && (q->ready || !readyOnly) && q->ip > last &&
                 (best == 0 || q->ip < best)) {
                 best = q->ip;
@@ -1273,20 +1273,21 @@ static void OnBlast(unsigned long ip, const unsigned char *m, long len)
     }
 }
 
+/* A player's own machine asks me, the referee, for something. */
+static int MayAsk(unsigned long ip, const unsigned char *m)
+{
+    return m[2] < MAX_PLAYERS && Session_IsReferee() &&
+           gC->phase == PHASE_PLAY && SlotOwner(m[2]) == ip;
+}
+
 static void OnClaim(unsigned long ip, const unsigned char *m)
 {
-    if (m[2] >= MAX_PLAYERS || !Session_IsReferee() ||
-        gC->phase != PHASE_PLAY || SlotOwner(m[2]) != ip)
-        return;
-    Round_RefGrant(m[2], m[3], m[4]);
+    if (MayAsk(ip, m)) Round_RefGrant(m[2], m[3], m[4]);
 }
 
 static void OnKick(unsigned long ip, const unsigned char *m)
 {
-    if (m[2] >= MAX_PLAYERS || !Session_IsReferee() ||
-        gC->phase != PHASE_PLAY || SlotOwner(m[2]) != ip)
-        return;
-    Round_RefKick(m[2], m[3], m[4], m[5]);
+    if (MayAsk(ip, m)) Round_RefKick(m[2], m[3], m[4], m[5]);
 }
 
 static void OnSlide(unsigned long ip, const unsigned char *m)
@@ -1460,18 +1461,33 @@ void Session_LobbySeats(Seat *seats)
         SeatBots(seats, lead ? lead->bots : gC->bots);
 }
 
-int Session_MatchElsewhere(void)
+/* Whether that is true of a machine that has told of itself. */
+static int AnyPeer(int (*is)(const Peer *))
 {
     int i;
 
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
-        if (p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
-            (p->phase & ~WATCH_FLAG) >= PHASE_WAIT &&
-            (p->phase & ~WATCH_FLAG) != PHASE_MATCH)
-            return 1;
+        if (p->used && p->lobbyAt && is(p)) return 1;
     }
     return 0;
+}
+
+static int OldOrNew(const Peer *p)
+{
+    return p->version != BT_PROTOCOL_VERSION;
+}
+
+static int InRound(const Peer *p)
+{
+    int phase = p->phase & ~WATCH_FLAG;
+
+    return !OldOrNew(p) && phase >= PHASE_WAIT && phase != PHASE_MATCH;
+}
+
+int Session_MatchElsewhere(void)
+{
+    return AnyPeer(InRound);
 }
 
 void Session_NetStarted(int ok, long now)
@@ -1497,14 +1513,7 @@ int Session_NetRetryDue(long now)
 
 int Session_OtherVersion(void)
 {
-    int i;
-
-    for (i = 0; i < MAX_PEERS; i++) {
-        const Peer *p = &gC->peers[i];
-        if (p->used && p->lobbyAt && p->version != BT_PROTOCOL_VERSION)
-            return 1;
-    }
-    return 0;
+    return AnyPeer(OldOrNew);
 }
 
 static int AllReady(void);

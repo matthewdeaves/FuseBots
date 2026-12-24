@@ -242,8 +242,8 @@ static void Interpolate(Actor *a, short dt, short pace)
         a->y = a->ty;
     } else {
         /* at most 2 * UNIT * 30: 16 bits, one hardware divide on a 68000 */
-        sx = (short)(dx * dt) / (short)pace;
-        sy = (short)(dy * dt) / (short)pace;
+        sx = (short)(dx * dt) / pace;
+        sy = (short)(dy * dt) / pace;
         if (!sx && dx) sx = dx > 0 ? 1 : -1;
         if (!sy && dy) sy = dy > 0 ? 1 : -1;
         a->x = (short)(a->x + sx);
@@ -258,11 +258,6 @@ int Round_HasShield(int slot)
     const Actor *a = &gC->a[slot];
 
     return ACTOR_SHIELDED(a);
-}
-
-int Round_SafeTicks(int slot)
-{
-    return gC->a[slot].alive ? gC->a[slot].safeT : 0;
 }
 
 int Round_HasPierce(int slot)
@@ -310,7 +305,7 @@ void Round_SlotGone(int slot)
     a->broken = a->shields;
 }
 
-int Round_AliveCount(int *lastAlive)
+static int AliveCount(int *lastAlive)
 {
     int i, n = 0;
 
@@ -365,10 +360,10 @@ static int Lighter(int slot)
 /* Flame has reached one of my actors: the shield takes it, or it dies. */
 static void Burn(int slot)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     unsigned char m[4];
 
-    if (Round_SafeTicks(slot) > 0) return;
+    if (a->safeT > 0) return;
     if (a->shields <= a->broken) {
         Die(slot, Lighter(slot));
         return;
@@ -398,7 +393,7 @@ static int InFlame(const Actor *a, int after)
 
 static void CheckDeath(int slot)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
     int col, row;
 
     if (!a->alive) return;
@@ -765,7 +760,7 @@ static void RefereeBlasts(void)
     for (head = 0; head < tail; head++)
         PlanBlast(queue[head], msg[head], queue, queued, &tail);
     for (head = 0; head < tail; head++) {
-        unsigned char *m = msg[head];
+        const unsigned char *m = msg[head];
         Round_Blast(m[2], m[3], m[4], m[5], m + 6);
         for (i = 0; i < m[10]; i++)
             Round_Burn(m[BLAST_HEAD + i] % MAP_COLS,
@@ -1175,7 +1170,7 @@ int Round_Why(int winner)
 static void RefereeResult(void)
 {
     int last = WINNER_DRAW;
-    int n = Round_AliveCount(&last);
+    int n = AliveCount(&last);
     long from;
 
     if (n > 1) {
@@ -1270,7 +1265,7 @@ static void BotControl(int slot, short dt)
 /* An actor of this machine during play: ask its brain, then act. */
 static void Control(int slot, short dt)
 {
-    Actor *a = &gC->a[slot];
+    const Actor *a = &gC->a[slot];
 
     if (a->kind == KIND_BOT || gC->autopilot) {
         BotControl(slot, dt);

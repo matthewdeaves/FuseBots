@@ -69,10 +69,37 @@ typedef struct {
     unsigned int wide;                  /* the w leftmost bits of the cell */
 } Rows;
 
+/* cppcheck does not see what the assembler writes through its pointers.
+ * cppcheck-suppress-begin [constParameterPointer, constVariablePointer] */
+
 #if defined(__GNUC__) && defined(__mc68000__)
 /* RowsLong for a masked cell, as the loop a 68000 can run best: GCC keeps the
  * row steps on the stack and tests the mask pointer every row. The row is the
  * same as the C's below. h > 0; shift 0 to 15. */
+#define ROW_IN \
+        "1: move.l (%[mask]),%[m]\n\t" \
+        "and.l %[wide],%[m]\n\t" \
+        "move.l (%[bits]),%[s]\n\t" \
+        "and.l %[m],%[s]\n\t"
+#define ROW_SHIFT \
+        "lsr.l %[shift],%[m]\n\t" \
+        "lsr.l %[shift],%[s]\n\t"
+#define ROW_OUT \
+        "not.l %[m]\n\t" \
+        "and.l (%[d]),%[m]\n\t" \
+        "or.l %[s],%[m]\n\t" \
+        "move.l %[m],(%[d])\n\t" \
+        "adda.l %[srcStep],%[mask]\n\t" \
+        "adda.l %[srcStep],%[bits]\n\t" \
+        "adda.l %[dstStep],%[d]\n\t" \
+        "dbra %[n],1b"
+#define ROWS(body) \
+    __asm__ volatile(body \
+        : [mask] "+a" (mask), [bits] "+a" (bits), [d] "+a" (d), \
+          [n] "+d" (n), [m] "=&d" (m), [s] "=&d" (s) \
+        : [wide] "d" (wide), [shift] "d" (shift), [srcStep] "r" (srcStep), \
+          [dstStep] "r" (dstStep) \
+        : "cc", "memory")
 static void MaskedLong(const Rows *r)
 {
     const unsigned short *bits = r->bits, *mask = r->mask;
@@ -82,49 +109,17 @@ static void MaskedLong(const Rows *r)
     unsigned int shift = (unsigned int)r->shift;
     short n = (short)(r->h - 1);            /* dbra counts down to -1 */
 
-    if (shift == 0) {                       /* tiles in even columns */
-        __asm__ volatile(
-            "1: move.l (%[mask]),%[m]\n\t"
-            "and.l %[wide],%[m]\n\t"
-            "move.l (%[bits]),%[s]\n\t"
-            "and.l %[m],%[s]\n\t"
-            "not.l %[m]\n\t"
-            "and.l (%[d]),%[m]\n\t"
-            "or.l %[s],%[m]\n\t"
-            "move.l %[m],(%[d])\n\t"
-            "adda.l %[srcStep],%[mask]\n\t"
-            "adda.l %[srcStep],%[bits]\n\t"
-            "adda.l %[dstStep],%[d]\n\t"
-            "dbra %[n],1b"
-            : [mask] "+a" (mask), [bits] "+a" (bits), [d] "+a" (d),
-              [n] "+d" (n), [m] "=&d" (m), [s] "=&d" (s)
-            : [wide] "d" (wide), [srcStep] "r" (srcStep),
-              [dstStep] "r" (dstStep)
-            : "cc", "memory");
-        return;
-    }
-    __asm__ volatile(
-        "1: move.l (%[mask]),%[m]\n\t"
-        "and.l %[wide],%[m]\n\t"
-        "move.l (%[bits]),%[s]\n\t"
-        "and.l %[m],%[s]\n\t"
-        "lsr.l %[shift],%[m]\n\t"
-        "lsr.l %[shift],%[s]\n\t"
-        "not.l %[m]\n\t"
-        "and.l (%[d]),%[m]\n\t"
-        "or.l %[s],%[m]\n\t"
-        "move.l %[m],(%[d])\n\t"
-        "adda.l %[srcStep],%[mask]\n\t"
-        "adda.l %[srcStep],%[bits]\n\t"
-        "adda.l %[dstStep],%[d]\n\t"
-        "dbra %[n],1b"
-        : [mask] "+a" (mask), [bits] "+a" (bits), [d] "+a" (d),
-          [n] "+d" (n), [m] "=&d" (m), [s] "=&d" (s)
-        : [wide] "d" (wide), [shift] "d" (shift), [srcStep] "r" (srcStep),
-          [dstStep] "r" (dstStep)
-        : "cc", "memory");
+    if (shift == 0) ROWS(ROW_IN ROW_OUT);   /* tiles in even columns */
+    else ROWS(ROW_IN ROW_SHIFT ROW_OUT);
 }
+#undef ROW_IN
+#undef ROW_SHIFT
+#undef ROW_OUT
+#undef ROWS
 #endif
+
+/* The three loops over rows begin alike: the mask is asked for in each, and a
+ * call a row would cost more than the row. */
 
 /* The cell ends within 32 pixels of the first word, as every cell on a tile
  * boundary does: one long a row, two shifts. */
@@ -854,3 +849,4 @@ unsigned long Band_Sum(const void *p, long bytes)
     }
     return sum;
 }
+/* cppcheck-suppress-end [constParameterPointer, constVariablePointer] */
