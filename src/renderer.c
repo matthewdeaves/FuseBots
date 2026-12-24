@@ -2301,6 +2301,10 @@ void Renderer_DrawPicture(short pic)
     PortSave save;
     Rect r;
     PicHandle p;
+#ifndef BT_CARBON
+    Rect part;
+    short i;
+#endif
 
     if (!gReady || pic < 0 || pic >= ART_PICS) return;
     SetRect(&r, 0, 0, gGame.winWidth, gGame.winHeight);
@@ -2315,7 +2319,11 @@ void Renderer_DrawPicture(short pic)
         }
         if (gPatchCount > 0) {      /* clipped to the patch */
             EnterBuffer(&save, FALSE);
-            CopyBits(&gPicBits[pic], &gWorkBits, &r, &r, srcCopy, NULL);
+            for (i = 0; i < gPatchCount; i++) { /* not the screen, clipped */
+                if (SectRect(&gPatch[i], &r, &part))
+                    CopyBits(&gPicBits[pic], &gWorkBits, &part, &part,
+                             srcCopy, NULL);
+            }
             RestorePort(&save);
         } else {
             BlockMove(gPicBits[pic].baseAddr, gWorkBits.baseAddr,

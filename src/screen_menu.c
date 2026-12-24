@@ -155,7 +155,7 @@ void Menu_Draw(void)
     short iris = Screens_Iris();
 
     UiRect fuses[FUSES];
-    short i, fx, fy, only;
+    short i, fx, fy, only, patch;
 
     only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
     if (only && gSpark == gSparkShown) return;
@@ -175,11 +175,16 @@ void Menu_Draw(void)
     cx = (short)(x + w / 2);
     boxW = (short)(w * 5 / 8);
 
-    if (!only || !Renderer_BeginScreenPatch(fuses, FUSES))
-        Renderer_BeginScreenDraw();
+    patch = only && Renderer_BeginScreenPatch(fuses, FUSES);
+    if (!patch) Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
     DrawSparks();
+    if (patch) {                /* no fuse reaches the rows below */
+        Screens_DrawIris();
+        Renderer_EndScreenDraw();
+        return;
+    }
     y = (short)(y + h - big * 3 - normal * 2);
     Choice(cx, y, boxW, gSelection == ROW_PLAY ? "> Play <" : "Play",
            gSelection == ROW_PLAY);
