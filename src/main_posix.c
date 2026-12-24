@@ -211,10 +211,11 @@ static void OpenLog(void)
 #ifdef BT_PROFILE
 unsigned long Prof_Clock(void)
 {
-    static Uint64 rate = 0;
+    Uint64 rate = SDL_GetPerformanceFrequency();
+    Uint64 now = SDL_GetPerformanceCounter();
 
-    if (rate == 0) rate = SDL_GetPerformanceFrequency();
-    return (unsigned long)(SDL_GetPerformanceCounter() * 1000000 / rate);
+    /* whole seconds apart: counter * 1000000 does not fit after five hours */
+    return (unsigned long)(now / rate * 1000000 + now % rate * 1000000 / rate);
 }
 #endif
 
