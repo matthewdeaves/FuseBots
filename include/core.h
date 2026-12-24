@@ -104,6 +104,13 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
        PW_KICK };
 
 #define WINNER_DRAW 0xFF
+/* The speed class of fusebots-server: it referees with no seat */
+#define CLASS_SERVER 255
+/* START, beside the referee's index: the sender referees with no seat */
+#define START_NOSEAT 0x80
+#define LOBBY_LEN    17
+/* LOBBY's ready byte, from a server to one Mac more than it has room for */
+#define LOBBY_FULL   2
 /* Tally.by and Tally.chain, where it is no slot */
 #define CAUGHT_WALL 0xFE    /* crushed by sudden death */
 #define CAUGHT_NONE 0xFF    /* still in, or gone with its machine */
@@ -162,6 +169,8 @@ typedef struct {
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
     unsigned char teams;
+    unsigned char full;          /* a server that has no room for me */
+    long          waitFrom;      /* the server seats who has waited longest */
     unsigned short joinSent;     /* round number a late join was sent for */
     unsigned short readyRound;   /* last MSG_READY */
     char          name[NAME_LEN];
@@ -266,6 +275,8 @@ typedef struct {
     unsigned long myIp;
     unsigned char myClass;
     char          myName[NAME_LEN];
+    /* a server is on the network, and it says it has no room for me */
+    unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
 
     /* my lobby choices */
@@ -279,8 +290,10 @@ typedef struct {
     unsigned short round;        /* unique per round, on every message */
     unsigned short highRound;    /* highest heard of; new rounds go above */
     unsigned long seed;
-    unsigned long order[MAX_PLAYERS];  /* member machines, referee order */
+    /* member machines, referee order; a server is one more than the seats */
+    unsigned long order[MAX_PLAYERS + 1];
     unsigned char nOrder, refIdx;
+    unsigned char noSeatRef;     /* order[0] is a server */
     unsigned char scores[MAX_PLAYERS];
     unsigned char winner, matchOver, haveResult, resultRef;
     unsigned char goneMask;    /* members (order index) lost this round */
@@ -394,6 +407,9 @@ const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_AtCard(void);     /* a machine is still on the winner's card */
 int  Session_OtherVersion(void);
+/* A server only: the LOBBY that tells a Mac there is no room, LOBBY_LEN bytes
+ * into m. */
+void Session_PutFull(unsigned char *m);
 /* Discovery may fail for a moment (MacTCP): the transport says how it went,
  * and asks when to try again.  netPending is for the lobby to show. */
 #define NET_RETRY_TICKS     120
