@@ -712,7 +712,11 @@ static int Opportunity(int slot, int cell)
 }
 
 /* Within less than half a tile of `cell`, so in it already: the last of the way
- * is no step that a wall or a bomb could stop. */
+ * is no step that a wall or a bomb could stop.  Once a tile only: inside
+ * Bot_Steer it makes the other calls slower. */
+#ifdef __GNUC__
+__attribute__((noinline))
+#endif
 static void Arrive(int slot, int cell, unsigned char *bomb)
 {
     Bot *b = &gC->bot[slot];
