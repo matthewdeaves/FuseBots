@@ -653,9 +653,9 @@ static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
         memcpy(d, s, (size_t)n);
 }
 #define TileOne(d, dstSkip, s, srcSkip, odd) \
-    TileBytes(d, (dstSkip) + 3, s, (srcSkip) + 3, 3)
+    ((void)(odd), TileBytes(d, (dstSkip) + 3, s, (srcSkip) + 3, 3))
 #define TileTwo(d, dstSkip, s, srcSkip, odd) \
-    TileBytes(d, (dstSkip) + 6, s, (srcSkip) + 6, 6)
+    ((void)(odd), TileBytes(d, (dstSkip) + 6, s, (srcSkip) + 6, 6))
 #endif
 
 void Copy_Tiles(unsigned char *dst, short dstRowBytes,

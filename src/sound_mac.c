@@ -142,6 +142,7 @@ static void Silence(SndChannelPtr chan)
 }
 
 #ifndef BT_CARBON
+#ifdef __m68k__
 /* A fixed address, which the compiler would take for a mistake. */
 static Ptr LowMem(long address)
 {
@@ -262,6 +263,13 @@ static void UnhookFill(void)
 {
     if (DRV_TASK_ADDR == (Ptr)Fill) DRV_TASK_ADDR = gDriverFill;
 }
+#else
+/* A PowerPC never meets the Mac SE's driver. */
+#define gDriverFill     ((Ptr)NULL)
+#define FindDriverFill()    ((void)0)
+#define HookFill()          ((void)0)
+#define UnhookFill()        ((void)0)
+#endif
 
 /* The record at the hardware's rate, with a silent tick at the end. Without
  * the memory for it the driver plays the original. */
