@@ -658,6 +658,15 @@ def trim(img, ceiling):
     return Image.fromarray(a, "RGBA")
 
 
+def floor_row(img):
+    """The last row of a cell is mostly white halo under the feet, on the SE's
+    white floor: nothing to see and a row to draw. Left out."""
+    a = np.array(img)
+    if not ((a[-1, :, 3] > 0) & (a[-1, :, 0] == 0)).any():
+        a[-1] = 0
+    return Image.fromarray(a, "RGBA")
+
+
 def players():
     s = blank_sheet("players", W)
     for c in range(A["ART_COLOURS"]):
@@ -665,6 +674,7 @@ def players():
             img = pose_image(c, p)
             if (c, p) in CEILING:
                 img = trim(img, CEILING[(c, p)])
+            img = floor_row(img)
             put(s, "players", W, p % A["ART_POSE_COLS"], c * A["ART_POSE_ROWS"] + p // A["ART_POSE_COLS"],
                 img)
     return s

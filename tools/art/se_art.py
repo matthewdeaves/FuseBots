@@ -241,7 +241,7 @@ def crumble(theme, f):
     spread = [0, 1.0, 2.2, 3.4, 4.2, 4.6][f]
     scale = [1, 0.80, 0.62, 0.46, 0.30, 0.16][f]
     for n, (poly, (dx, dy)) in enumerate(SHARDS):
-        if f >= 4 and n % 2:
+        if f >= 4:                     # thrown clear: only the dust is left
             continue
         cx = sum(p[0] for p in poly) / float(len(poly))
         cy = sum(p[1] for p in poly) / float(len(poly))
