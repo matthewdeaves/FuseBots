@@ -10,6 +10,10 @@
  *
  * The second part feeds random and damaged messages to every handler.
  *
+ *   test_sim                    all of it
+ *   test_sim cases | known      small situations; seeds that failed once
+ *   test_sim matches FIRST N    N matches from that seed on
+ *   test_sim fuzz SEED N        N messages
  *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
  */
@@ -991,13 +995,13 @@ static void Invariants(void)
     CHECK_EQ(grid, live, "bomb grid matches bombs");
 }
 
-static void Fuzz(long count)
+static void Fuzz(long count, unsigned long seed)
 {
     static Packet seen[64];
     int nseen = 0, i, k;
     long n;
 
-    simRng = 99;
+    simRng = seed;
     nm = 3;
     for (n = 0; n < count; n++) {
         unsigned char *buf;
@@ -1013,7 +1017,7 @@ static void Fuzz(long count)
             nq = 0;
             t_now = 1000;
             latency = 1;
-    jitter = lossPct = 0;
+            jitter = lossPct = 0;
             for (i = 0; i < nm; i++) {
                 alive[i] = 1;
                 offset[i] = 0;
@@ -1081,6 +1085,7 @@ static void Fuzz(long count)
         if (n % 16 == 0 || Rnd(8) == 0) Invariants();
         if (g_fails > 20) return;
     }
+    printf("  %ld fuzzed messages\n", count);
 }
 
 /* The retry rule net.c follows. */
@@ -2129,17 +2134,10 @@ static void TestNewestKey(void)
     CHECK_EQ(NewestDir(&o, 0), 0, "none");
 }
 
-int main(void)
-{
-    const char *e;
-    long seeds = 800, fuzz = 200000, first = 1, i;
+/* ---- The parts, which ctest runs side by side ---- */
 
-    if ((e = getenv("SIM_SEEDS")) != 0) seeds = atol(e);
-    if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
-    if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
-    tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
-    slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
-    longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+static void Cases(void)
+{
     TestDiscoveryRetry();
     TestOwnAddress();
     TestQuietAtStart();
@@ -2158,22 +2156,36 @@ int main(void)
     TestWalledTogether();
     TestKnockCredit();
     TestPlaces();
-    printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
     TestRelayFailover();
-    if (!getenv("SIM_SEED")) {
-        Regressions();
-        /* and a share of matches with a very slow machine in them */
-        longFrames = 1;
-        for (i = 0; i < 100 && g_fails < 20; i++)
-            RunMatch((unsigned long)(5000 + i));
-        longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
-    }
-    for (i = 0; i < seeds && g_fails < 20; i++)
+}
+
+static void Matches(long first, long count)
+{
+    long i;
+
+    for (i = 0; i < count && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
+}
+
+/* The seeds that went wrong once, and a share of matches with a machine at
+ * 2 to 3 frames a second in them. */
+static void Known(void)
+{
+    int was = longFrames;
+
+    Regressions();
+    longFrames = 1;
+    Matches(5000, 100);
+    longFrames = was;
+}
+
+/* What the matches held: a scenario that never happens tests nothing. */
+static void Totals(void)
+{
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
            "%ld machine comparisons, %ld power-ups\n",
            tMatches, tRounds, tDraw, tSudden, tCompared, tPickups);
@@ -2186,15 +2198,49 @@ int main(void)
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
     printf("  %ld walls of sudden death marked before they landed\n", tWarned);
-    CHECK(tWarned > 0 || getenv("SIM_SEED"), "sudden death was marked");
     printf("  %ld final score cards skipped\n", tSkipped);
-    CHECK(tSkipped > 0 || getenv("SIM_SEED"), "the last card can be skipped");
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
-    Fuzz(fuzz);
-    printf("  %ld fuzzed messages\n", fuzz);
+    if (tMatches < 100) return;
+    CHECK(tWarned > 0, "sudden death was marked");
+    CHECK(tSkipped > 0, "the last card can be skipped");
+    CHECK(tCompared > 0 && tTakeover > 0 && tLeave > 0 && tLatePlayed > 0,
+          "machines came, went and were compared");
+}
+
+static long Setting(const char *name, long usual)
+{
+    const char *e = getenv(name);
+
+    return e != 0 ? atol(e) : usual;
+}
+
+int main(int argc, char **argv)
+{
+    const char *part = argc > 1 ? argv[1] : "";
+    int all = !*part;
+
+    tracing = Setting("SIM_TRACE", 0) > 1;
+    slowOnly = Setting("SIM_SLOW", 0) != 0;
+    longFrames = Setting("SIM_LONG", 0) != 0;
+    printf("test_sim %s\n", part);
+    if (all || !strcmp(part, "cases")) Cases();
+    if ((all && !getenv("SIM_SEED")) || !strcmp(part, "known")) Known();
+    if (!strcmp(part, "matches") && argc == 4)
+        Matches(atol(argv[2]), atol(argv[3]));
+    if (all)
+        Matches(Setting("SIM_SEED", 1), Setting("SIM_SEEDS", 800));
+    if (all || tMatches) Totals();
+    if (!strcmp(part, "fuzz") && argc == 4)
+        Fuzz(atol(argv[3]), (unsigned long)atol(argv[2]));
+    if (all)
+        Fuzz(Setting("SIM_FUZZ", 200000), 99);
+    if (g_checks == 0) {
+        printf("no part of that name\n");
+        return 2;
+    }
     return TEST_RESULT();
 }

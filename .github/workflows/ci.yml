@@ -150,16 +150,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc-powerpc-linux-gnu qemu-user
 
       - name: Build the tests and run them
-        env:
-          SIM_SEEDS: 50
-          SIM_FUZZ: 20000
         run: |
           cmake -B build -DCMAKE_SYSTEM_NAME=Linux \
+            -DBT_SIM_SEEDS=48 -DBT_SIM_FUZZ=20000 \
             -DCMAKE_C_COMPILER=powerpc-linux-gnu-gcc \
             -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
             "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-ppc;-L;/usr/powerpc-linux-gnu"
-          cmake --build build -j2
-          ctest --test-dir build --output-on-failure
+          cmake --build build -j4
+          ctest --test-dir build --output-on-failure -j4
 
   build-macos:
     # The Mac app with its own SDL built in, on both kinds of Mac GitHub has.

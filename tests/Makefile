@@ -3,6 +3,7 @@
 #
 #   make check   # the tests, then the health checks if their tools are here
 #   make check SAN="-fsanitize=address,undefined -g"   # under sanitizers
+#   make check JOBS=8   # with as many processes; 2 if not said
 #   make soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
 #   make balance # how rounds between bots go, per level, map and player count
 #   make lag     # how late each machine shows the others' players
@@ -18,6 +19,7 @@ endif
 ifneq ($(wildcard $(ROOT)/../peertalk/CMakeLists.txt),)
 export PEERTALK_DIR ?= $(ROOT)/../peertalk
 endif
+JOBS ?= 2
 TOOLS = lizard cppcheck jscpd shellcheck
 
 all: check
@@ -27,8 +29,8 @@ $(BUILD)/built: FORCE
 
 # With CI or REQUIRE_ALL set, a missing tool is a failure.
 check: $(BUILD)/built
-	cmake --build $(BUILD) -j2
-	ctest --test-dir $(BUILD) --output-on-failure
+	cmake --build $(BUILD) -j $(JOBS)
+	ctest --test-dir $(BUILD) --output-on-failure -j $(JOBS)
 	@missing=; for t in $(TOOLS); do \
 	  command -v $$t > /dev/null || missing="$$missing $$t"; done; \
 	if [ -z "$$missing" ] || [ -n "$$CI$(REQUIRE_ALL)" ]; then \
@@ -38,11 +40,11 @@ check: $(BUILD)/built
 	fi
 
 soak: $(BUILD)/built
-	cmake --build $(BUILD) -j2 --target test_sim
+	cmake --build $(BUILD) -j $(JOBS) --target test_sim
 	SIM_SEEDS=20000 SIM_FUZZ=3000000 $(BUILD)/test_sim
 
 balance lag: $(BUILD)/built
-	cmake --build $(BUILD) -j2 --target $@
+	cmake --build $(BUILD) -j $(JOBS) --target $@
 	$(BUILD)/$@
 
 clean:
