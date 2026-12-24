@@ -22,7 +22,8 @@
 #define SND_PLACE_B     13
 #define SND_PLACE_C     14
 #define SND_EXPLODE_B   15      /* not loaded by a one voice Mac: its memory */
-#define SND_COUNT       16      /* how many there are */
+#define SND_WHISTLE     16      /* a blast only just missed */
+#define SND_COUNT       17      /* how many there are */
 
 #define MUS_NONE        0
 #define MUS_TITLE       1
@@ -44,6 +45,8 @@ void Sound_Post(short id);          /* louder/more important ids may interrupt *
 void Sound_Music(short track);      /* no-op where music is not supported */
 void Sound_SetEnabled(int on);
 int  Sound_IsEnabled(void);
+/* Quiet while the game is in the background; what the player chose stays. */
+void Sound_Suspend(int away);
 void Sound_SetVolume(short level);  /* 0..SND_VOLUME_MAX, clamped */
 short Sound_Volume(void);
 

@@ -112,6 +112,28 @@ static void Tiled(short sheet, const LaySheet *s, short top, short x, short y,
     Renderer_UiRepeat(cx, cy, mw, mh, across, down);
 }
 
+short Ui_Ink(short state)
+{
+    if (state == UI_BTN_PRESSED ||
+        (state == UI_BTN_OFF && Ui_Size() == LAY_SE))
+        return UI_WHITE | UI_PLAIN;
+    return UI_INK;
+}
+
+/* Without its picture a piece is an outline on black: where black words go on
+ * it, the face is painted white so they can still be read. */
+static void PlainFrame(short sheet, short row, short x, short y, short w,
+                       short h)
+{
+    int light = sheet == UIS_BUTTON || sheet == UIS_DRAWER ||
+                sheet == UIS_PLATE || sheet == UIS_KEY || sheet == UIS_VALUE;
+
+    Renderer_DrawBox(UI_BOX_FRAME, x, y, w, h, row);
+    if (light && Ui_Ink(row) == UI_INK)
+        Renderer_DrawPaper((short)(x + 3), (short)(y + 3), (short)(w - 6),
+                           (short)(h - 6), UI_WHITE);
+}
+
 void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
 {
     LaySheet s;
@@ -122,7 +144,7 @@ void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
     mid = (short)(s.ch - 2 * c);
     top = (short)(row * s.ch);
     if (!Renderer_UiPart(sheet, Cut(0, top, c, c), x, y, UI_INK_BLACK)) {
-        Renderer_DrawBox(UI_BOX_FRAME, x, y, w, h, row);
+        PlainFrame(sheet, row, x, y, w, h);
         return;
     }
     if (w > 2 * c && h > 2 * c && Renderer_UiRepeats(sheet)) {
@@ -152,14 +174,6 @@ void Ui_Button(short hit, short id, short dx, short dy, short state)
     Ui_Place(id, dx, dy, &p);
     Screens_AddHit(hit, p.x, p.y, p.w, p.h);
     Ui_Frame(UIS_BUTTON, state, p.x, p.y, p.w, p.h);
-}
-
-short Ui_Ink(short state)
-{
-    if (state == UI_BTN_PRESSED ||
-        (state == UI_BTN_OFF && Ui_Size() == LAY_SE))
-        return UI_WHITE | UI_PLAIN;
-    return UI_INK;
 }
 
 void Ui_Spark(const LayPlace *chosen)

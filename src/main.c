@@ -30,7 +30,6 @@ GameState gGame;
 /* ---- Local state ---- */
 static int      gQuitting = FALSE;
 static int      gSuspended = FALSE;     /* another application is in front */
-static int      gSoundBeforeSuspend = TRUE;
 static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
 
 /*
@@ -278,12 +277,7 @@ static void SetSuspended(int suspended)
     gSuspended = suspended;
     Fullscreen_ShowMenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
-    if (suspended) {
-        gSoundBeforeSuspend = Sound_IsEnabled();
-        Sound_SetEnabled(FALSE);
-    } else {
-        Sound_SetEnabled(gSoundBeforeSuspend);
-    }
+    Sound_Suspend(suspended);
 }
 
 /* Zone size and use. */

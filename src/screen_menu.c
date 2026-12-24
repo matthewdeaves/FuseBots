@@ -1,5 +1,5 @@
 /*
- * screen_menu.c -- Main menu: Play, Volume or Quit. Redrawn when it changes;
+ * screen_menu.c -- Main menu: Play, Volume, Blast marks or Quit. Redrawn when it changes;
  * the sparks on the title's fuses redraw only their own small squares.
  */
 #include "screens.h"
@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { MENU_PLAY, MENU_VOLUME, MENU_QUIT, MENU_ROWS };
+enum { MENU_PLAY, MENU_VOLUME, MENU_MARKS, MENU_QUIT, MENU_ROWS };
 
 static short gSelection = MENU_PLAY;
 static int gDirty = TRUE;
@@ -89,6 +89,9 @@ static void Activate(void)
     if (gSelection == MENU_PLAY) {
         Session_EnterLobby();
         Screens_TransitionTo(SCREEN_LOBBY);
+    } else if (gSelection == MENU_MARKS) {
+        Screens_ToggleBlastMarks();
+        gDirty = TRUE;
     } else if (gSelection == MENU_QUIT) {
         Game_RequestQuit();
     }
@@ -133,10 +136,10 @@ void Menu_Update(void)
 static void Button(short row, const char *words)
 {
     static const short kBox[MENU_ROWS] = {
-        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_QUIT
+        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_MARKS, UI_TITLE_QUIT
     };
     static const short kWords[MENU_ROWS] = {
-        UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_QUIT_T
+        UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_MARKS_T, UI_TITLE_QUIT_T
     };
     short state = UI_BTN_REST;
 
@@ -169,6 +172,8 @@ static void Buttons(void)
     Button(MENU_VOLUME, volume);
     if (Sound_IsEnabled())
         Ui_Piece(UI_TITLE_SIGN, 0, 0, UIS_SIGN, 0, 2, UI_INK_BLACK);
+    Button(MENU_MARKS,
+           Screens_BlastMarks() ? "Blast marks: on" : "Blast marks: off");
     Button(MENU_QUIT, "Quit");
     Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
     if (keys.w)                 /* none on the SE: its picture is calm there */

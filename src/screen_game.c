@@ -209,7 +209,7 @@ static void SetSprite(int i)
     s->colour = a->colour;
     s->pose = (short)pose;
     s->px = Pixels(a->x);
-    s->py = Pixels(a->y);
+    s->py = (short)(Pixels(a->y) - Pixels((short)Anim_Hop(i)));
 }
 
 /* The item blinks over the flames that destroy it, then only pieces fly. */
@@ -476,6 +476,66 @@ static void MarkAll(void)
     }
 }
 
+#define SCORCH_TICKS 60         /* the last second of a fuse */
+
+/* How far each arm of a bomb goes, kept: the rules walk the field for it. */
+typedef struct {
+    unsigned short tiles, bombs;    /* gC->tileSeq, bombSeq: then it holds */
+    unsigned char  col, row, range, arm[4];
+} Reach;
+
+static const unsigned char *ArmsOf(int id)
+{
+    static Reach kept[MAX_BOMBS];
+    const CBomb *b = &gC->bombs[id];
+    Reach *k = &kept[id];
+
+    if (k->tiles != gC->tileSeq || k->bombs != gC->bombSeq ||
+        k->col != b->col || k->row != b->row || k->range != b->range) {
+        k->tiles = gC->tileSeq;
+        k->bombs = gC->bombSeq;
+        k->col = b->col;
+        k->row = b->row;
+        k->range = b->range;
+        Round_Arms(b->col, b->row, b->range, b->pierce, k->arm);
+    }
+    return k->arm;
+}
+
+/* Where the fire will end of each bomb a player at this computer laid. */
+static void Scorch(int id)
+{
+    static const signed char kStep[4][2] = {
+        { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }
+    };
+    const CBomb *b = &gC->bombs[id];
+    const unsigned char *arm = ArmsOf(id);
+    short ts = gGame.tileSize, d;
+
+    for (d = 0; d < 4; d++) {
+        if (arm[d])
+            Renderer_DrawMarks((short)((b->col + kStep[d][0] * arm[d]) * ts),
+                               (short)((b->row + kStep[d][1] * arm[d]) * ts),
+                               ART_MARK_SCORCH, 0);
+    }
+}
+
+static void DrawScorches(void)
+{
+    int slot, n;
+
+    if (!Screens_BlastMarks()) return;
+    for (slot = 0; slot < MAX_PLAYERS; slot++) {
+        if (!HereAs(&gC->a[slot]) || gC->a[slot].kind != KIND_HUMAN) continue;
+        for (n = 0; n < BOMBS_PER_SLOT; n++) {
+            int id = slot * BOMBS_PER_SLOT + n;
+            const CBomb *b = &gC->bombs[id];
+
+            if (b->on && b->fuse > 0 && b->fuse <= SCORCH_TICKS) Scorch(id);
+        }
+    }
+}
+
 /* What is set into the floor: power-ups, crumbling blocks and the mark of
  * the next wall. */
 static void DrawFloor(void)
@@ -493,12 +553,14 @@ static void DrawFloor(void)
     }
     if (Round_Closing(&col, &row))
         Renderer_DrawFalling(col, row);
+    DrawScorches();
 }
 
 /* This frame's bombs, listed once: they are drawn, and then every player is
  * held against them. */
 typedef struct {
     short px, py, frame;
+    short look, colour;         /* ART_MARK_*, and whose it is */
 } BombSeen;
 
 static BombSeen gBomb[MAX_BOMBS];
@@ -520,7 +582,9 @@ static void DrawBombs(void)
             s->py = (short)(s->py - b->slideR * back);
         }
         s->frame = (short)Anim_BombFrame(b);
-        Renderer_DrawBombFrame(s->px, s->py, s->frame);
+        s->look = (short)Anim_BombLook(b);
+        s->colour = gC->a[(MAX_BOMBS - i) / BOMBS_PER_SLOT].colour;
+        Renderer_DrawBombFrame(s->px, s->py, s->frame, s->look, s->colour);
         s++;
     }
     gBombCount = (short)(s - gBomb);
@@ -555,7 +619,7 @@ static void DrawBombUnder(const Sprite *s)
         if (d >= half || d <= -half) continue;
         d = (short)(s->py - b->py);
         if (d >= half || d <= -half) continue;
-        Renderer_DrawBombOver(b->px, b->py, b->frame);
+        Renderer_DrawBombOver(b->px, b->py, b->frame, b->look, b->colour);
     }
 }
 
@@ -613,6 +677,14 @@ static void DrawTags(void)
     }
 }
 
+static void DrawPuff(void)
+{
+    short x, y;
+
+    if (Anim_Puff(&x, &y))
+        Renderer_DrawMarks(Pixels(x), Pixels(y), ART_MARK_PUFF, 0);
+}
+
 static void DrawField(void)
 {
     int banner;
@@ -632,6 +704,7 @@ static void DrawField(void)
     DrawThings();
     DrawPlayers();
     DrawEffects(FALSE);
+    DrawPuff();
     Renderer_EndSpriteDraw();
     DrawBanner(banner, lift);
     DrawTags();
@@ -1200,5 +1273,8 @@ void Game_Draw(void)
     } else if (gC->phase >= PHASE_WAIT) {
         gCardShown = 0;
         DrawField();
+        /* the card's art comes in under the winner's pose, not in the black
+         * before the card (a colour Mac lets it go for a round) */
+        if (gC->phase > PHASE_PLAY) Renderer_Prepare();
     }
 }

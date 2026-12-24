@@ -8,6 +8,7 @@
 #include "anim.h"
 #include "renderer.h"
 #include "artdefs.h"
+#include "nearmiss.h"
 #include <string.h>
 
 #define STRIDE          320     /* units walked in one six frame cycle */
@@ -38,6 +39,8 @@
 #define GO_TICKS        40
 #define COUNT_AT        40      /* card: the score ticks up */
 #define TROPHY_TICKS    48
+#define HOP_TICKS       18      /* a player who only just got away */
+#define PUFF_TICKS      16
 #define TICKS_MAX       16000   /* every one-shot clock stops here */
 
 typedef struct {
@@ -66,6 +69,9 @@ static struct {
     unsigned char  inRound, phase, card;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
     short          count, countT;       /* the start count and its age */
+    short          hopT, hopSlot;       /* who only just got away, and when */
+    short          puffX, puffY;        /* where, units */
+    unsigned char  missed;              /* not yet asked about */
     short          ix, iy;              /* iris centre */
     short          closeLeft;           /* ticks until the card */
     Fx             fx[ANIM_FX_MAX];
@@ -223,6 +229,8 @@ void Anim_Init(int tier)
     g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
                       tier == ANIM_TIER_COLOUR ? 16 : ANIM_FX_MAX);
     g.irisT = g.openT = g.goT = g.shakeT = g.cardT = g.trophyT = TICKS_MAX;
+    g.hopT = TICKS_MAX;
+    Near_Reset();
 }
 
 void Anim_OpenScreen(void)
@@ -274,6 +282,9 @@ static void NewRound(const Core *c)
     g.goT = TICKS_MAX;
     g.shakeT = TICKS_MAX;
     g.cardT = g.trophyT = TICKS_MAX;
+    g.hopT = TICKS_MAX;
+    g.missed = 0;
+    Near_Reset();
     g.card = 0;
     g.count = 0;
     g.ix = (short)(MAP_COLS * UNIT / 2);
@@ -524,6 +535,19 @@ static void CloseRound(const Core *c)
     }
 }
 
+static void TrackMiss(const Core *c, short dt)
+{
+    int slot = Near_Tick(c, dt);
+
+    if (g.hopT < TICKS_MAX) Advance(&g.hopT, dt);
+    if (slot < 0) return;
+    g.hopSlot = (short)slot;
+    g.hopT = 0;
+    g.missed = 1;
+    g.puffX = c->a[slot].x;
+    g.puffY = c->a[slot].y;
+}
+
 void Anim_Tick(const Core *c, short dt)
 {
     int i;
@@ -548,6 +572,8 @@ void Anim_Tick(const Core *c, short dt)
     g.phase = c->phase;
     for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
     TrackField(c);
+    if (c->phase == PHASE_PLAY) TrackMiss(c, dt);
+    else g.hopT = TICKS_MAX;
     CloseRound(c);
 }
 
@@ -633,6 +659,34 @@ int Anim_BombFrame(const CBomb *b)
               ? DIV16(age, 8)
               : BOMB_SLOW_END / 8 + DIV16(age - BOMB_SLOW_END, 5);
     return ART_BOMB_TICK + MOD16(age, ART_BOMB_TICK_FRAMES);
+}
+
+int Anim_BombLook(const CBomb *b)
+{
+    int size = b->range <= 2 ? 0 : b->range <= 4 ? 1 : 2;
+
+    return b->pierce ? size + ART_MARK_SIZES : size;
+}
+
+int Anim_NearMiss(void)
+{
+    int missed = g.missed;
+
+    g.missed = 0;
+    return missed;
+}
+
+int Anim_Hop(int slot)
+{
+    return slot == g.hopSlot ? Anim_Arc(g.hopT, HOP_TICKS, UNIT / 4) : 0;
+}
+
+int Anim_Puff(short *x, short *y)
+{
+    if (g.hopT >= PUFF_TICKS) return 0;
+    *x = g.puffX;
+    *y = g.puffY;
+    return 1;
 }
 
 int Anim_FlameFrame(int left)

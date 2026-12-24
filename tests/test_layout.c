@@ -27,8 +27,10 @@ static void Inside(const LayPlace *p, short size, const char *what)
 static void Fixed(short size)
 {
     static const short kId[] = {
-        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_QUIT, UI_TITLE_SIGN,
-        UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_QUIT_T, UI_TITLE_HINT,
+        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_MARKS, UI_TITLE_QUIT,
+        UI_TITLE_SIGN,
+        UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_MARKS_T,
+        UI_TITLE_QUIT_T, UI_TITLE_HINT,
         UI_LOBBY_SIGN, UI_LOBBY_SIGN_T, UI_LOBBY_MAP, UI_MAP_SIGN,
         UI_MAP_LABEL, UI_MAP_VALUE_T, UI_MAP_FRAME, UI_MAP_PICTURE,
         UI_LOBBY_READY, UI_LOBBY_READY_T, UI_LOBBY_NOTE, UI_LOBBY_STATUS,
@@ -102,7 +104,8 @@ static void Clicks(short size)
         }
     }
     Pair(size, UI_TITLE_PLAY, UI_TITLE_VOLUME);
-    Pair(size, UI_TITLE_VOLUME, UI_TITLE_QUIT);
+    Pair(size, UI_TITLE_VOLUME, UI_TITLE_MARKS);
+    Pair(size, UI_TITLE_MARKS, UI_TITLE_QUIT);
     Pair(size, UI_CARD_GO, UI_CARD_LEAVE);
     Pair(size, UI_ASK_LEAVE, UI_ASK_STAY);
 }

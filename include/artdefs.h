@@ -108,6 +108,12 @@
 #define ART_SHIELD_BREAK_FRAMES  5
 #define ART_SHIELD_FRAMES       11
 
+/* ---- Marks: drawn over a bomb and on the floor, one row a colour ---- */
+#define ART_MARK_SIZES      3       /* reach 1 and 2, 3 and 4, 5 and more */
+#define ART_MARK_SCORCH     (ART_MARK_SIZES * 2)    /* after the piercing 3 */
+#define ART_MARK_PUFF       (ART_MARK_SCORCH + 1)
+#define ART_MARK_COLS       (ART_MARK_PUFF + 1)
+
 /* fx: columns are frames, cells T x T, masked. Played once,
  * for show only: an effect never looks like flame and never hides a bomb. */
 #define ART_FX_DUST         0   /* feet, and a bomb being put down */

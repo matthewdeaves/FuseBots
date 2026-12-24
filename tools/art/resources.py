@@ -46,7 +46,8 @@ def ui_sheets():
 PICS += ui_sheets()
 SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
           "round_start", "round_win", "draw", "hurry", "count", "shield",
-          "kick", "place2", "place3", "explode2"]
+          "kick", "place2", "place3", "explode2",
+          "whistle"]
 SE_LEFT_OUT = ["explode2"]      # a one voice Mac plays the first take only
 
 

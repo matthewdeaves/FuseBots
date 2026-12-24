@@ -140,7 +140,7 @@ bt_test(test_frameplan frameplan.c)
 bt_test(test_powerups RULES)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
 bt_test(test_digest RULES)    # five of its matches, as numbers
-bt_test(test_anim anim.c poses.c)
+bt_test(test_anim anim.c nearmiss.c poses.c)
 # in parts that run side by side; the longest are started first
 bt_program(test_sim RULES)
 set(BT_SIM_SEEDS 800 CACHE STRING "Matches test_sim plays, in four parts")
@@ -205,7 +205,7 @@ file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
      build-all.sh tools/*.sh tools/art/*.sh tests/*.sh)
 # One file a run: clang-tidy 18 invents a va_list finding in the second.
 set(tidy)
-foreach(file ${RULES} anim.c poses.c blit1.c blit8.c frameplan.c sndres.c)
+foreach(file ${RULES} anim.c nearmiss.c poses.c blit1.c blit8.c frameplan.c sndres.c)
     list(APPEND tidy COMMAND clang-tidy --quiet src/${file} -- -std=c89
          -DBT_HOST_TEST -Itests -Iinclude)
 endforeach()

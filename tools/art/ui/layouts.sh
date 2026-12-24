@@ -106,6 +106,7 @@ title() {
     begin title
     box BUTTON 1 TITLE_PLAY; spark TITLE_PLAY 0; word TITLE_PLAY_T $K Play
     box BUTTON 0 TITLE_VOLUME; at TITLE_SIGN; cell SIGN 0 2 $X $Y; word TITLE_VOLUME_T $K "Volume 100%"
+    box BUTTON 0 TITLE_MARKS; word TITLE_MARKS_T $K "Blast marks: on"
     box BUTTON 0 TITLE_QUIT; word TITLE_QUIT_T $K Quit
     se || box STEEL 0 TITLE_KEYS
     hint TITLE_HINT $W "[Arrows]" choose "[Return]" "go on"

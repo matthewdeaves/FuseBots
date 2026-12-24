@@ -37,7 +37,8 @@ typedef struct {
 static const char *const kNames[SND_COUNT] = {
     "place", "explode", "death", "pickup", "menu_move", "menu_ok",
     "round_start", "round_win", "draw", "hurry", "count", "shield",
-    "kick", "place2", "place3", "explode2"
+    "kick", "place2", "place3", "explode2",
+    "whistle"
 };
 /* Indexed by SND_*: which effect may take another's voice. */
 static const short kPriority[SND_COUNT] = { 3, 6, 8, 4, 1, 2, 7, 9, 9, 7, 7, 8,
@@ -48,6 +49,7 @@ static Clip  gClip[SND_COUNT];
 static Clip  gMusicClip[3];         /* indexed by MUS_* */
 static Voice gVoice[VOICES];
 static int   gEnabled = 1;
+static int   gAway;                  /* in the background: quiet, choice kept */
 static short gVolume = SND_VOLUME_DEFAULT;
 
 /* Owned by the callback; changed only with the device locked. */
@@ -121,7 +123,7 @@ static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
     Sint16 *out = (Sint16 *)stream;
     int n = bytes / 2;
     int i;
-    int target = gEnabled ? UNITY * gVolume / SND_VOLUME_MAX : 0;
+    int target = gEnabled && !gAway ? UNITY * gVolume / SND_VOLUME_MAX : 0;
 
     (void)userdata;
     for (i = 0; i < n; i++) {
@@ -272,7 +274,7 @@ static void Start(short id)
 
 void Sound_Post(short id)
 {
-    if (gDevice == 0 || !gEnabled || id < 0 || id >= SND_COUNT ||
+    if (gDevice == 0 || !gEnabled || gAway || id < 0 || id >= SND_COUNT ||
         gClip[id].data == NULL) return;
     SDL_LockAudioDevice(gDevice);
     Start(id);
@@ -296,6 +298,13 @@ void Sound_SetEnabled(int on)
 }
 
 int Sound_IsEnabled(void) { return gEnabled; }
+
+void Sound_Suspend(int away)
+{
+    if (gDevice != 0) SDL_LockAudioDevice(gDevice);
+    gAway = away != 0;
+    if (gDevice != 0) SDL_UnlockAudioDevice(gDevice);
+}
 
 void Sound_SetVolume(short level)
 {

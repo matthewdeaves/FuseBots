@@ -1232,12 +1232,96 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
 }
 
 /* not done on this tier: the bomb stays under the player */
-void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
+/* A rivet for each place of the owner's colour. */
+static void PaintRivets(int x, int y, int ts, int colour)
 {
-    (void)pixelX; (void)pixelY; (void)frame;
+    int n = colour + 1, step = ts * 3 / 16, i;
+    int left = x + (ts - n * step) / 2;
+    const SDL_Color *c = &kBodyColour[colour];
+
+    Fill(left, y + ts - step, n * step, step, 16, 16, 24, 255);
+    for (i = 0; i < n; i++)
+        Fill(left + i * step + ts / 32, y + ts - step + ts / 32,
+             step - ts / 16, step - ts / 16, c->r, c->g, c->b, 255);
 }
 
-void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
+/* White edged in black: a spike, or the end of a scorch's stroke. */
+static void Stud(int x, int y, int size)
+{
+    SDL_Color black = { 16, 16, 24, 255 };
+    SDL_Color white = { 255, 255, 255, 255 };
+
+    Disc(x, y, size, &black);
+    Disc(x, y, size / 2, &white);
+}
+
+static void PaintBombMarks(int x, int y, int look, int colour)
+{
+    static const signed char kBand[ART_MARK_SIZES][2] = {
+        { -1, -1 }, { 9, -1 }, { 8, 11 }
+    };
+    /* sixteenths of a tile */
+    static const signed char kSpike[4][2] = {
+        { 2, 4 }, { 14, 4 }, { 1, 9 }, { 15, 9 }
+    };
+    int ts = gGame.tileSize, i;
+
+    for (i = 0; look >= ART_MARK_SIZES && i < 4; i++)
+        Stud(x + kSpike[i][0] * ts / 16, y + kSpike[i][1] * ts / 16, ts / 10);
+    for (i = 0; i < 2; i++) {
+        int at = kBand[look % ART_MARK_SIZES][i];
+
+        if (at < 0) continue;
+        Fill(x + ts / 4, y + at * ts / 16 - ts / 32, ts / 2, ts / 8,
+             16, 16, 24, 255);
+        Fill(x + ts / 4 + ts / 32, y + at * ts / 16, ts / 2 - ts / 16,
+             ts / 16, 255, 221, 0, 255);
+    }
+    PaintRivets(x, y, ts, colour);
+}
+
+/* A cross burnt into the floor. */
+static void PaintScorch(int x, int y, int ts)
+{
+    int w = ts / 16, i;
+
+    for (i = ts * 5 / 16; i <= ts * 11 / 16; i++) {
+        Fill(x + i - w, y + i - w, w * 2, w * 2, 16, 16, 24, 255);
+        Fill(x + ts - i - w, y + i - w, w * 2, w * 2, 16, 16, 24, 255);
+    }
+    for (i = ts * 5 / 16; i <= ts * 11 / 16; i++) {
+        Fill(x + i - w / 2, y + i - w / 2, w, w,
+             255, 255, 255, 255);
+        Fill(x + ts - i - w / 2, y + i - w / 2, w, w,
+             255, 255, 255, 255);
+    }
+}
+
+void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
+{
+    int ts = gGame.tileSize;
+
+    if (gSDL == NULL || look < 0 || look >= ART_MARK_COLS) return;
+    if (look == ART_MARK_SCORCH) {
+        PaintScorch(pixelX, pixelY, ts);
+    } else if (look == ART_MARK_PUFF) {
+        SDL_Color white = { 235, 235, 240, 255 };
+
+        Disc(pixelX + ts / 5, pixelY + ts * 3 / 4, ts / 5, &white);
+        Disc(pixelX + ts * 4 / 5, pixelY + ts * 13 / 16, ts / 5, &white);
+        Disc(pixelX + ts / 2, pixelY + ts * 7 / 8, ts / 8, &white);
+    } else {
+        PaintBombMarks(pixelX, pixelY, look, colour & 3);
+    }
+}
+
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
+                           short look, short colour)
+{
+    (void)pixelX; (void)pixelY; (void)frame; (void)look; (void)colour;
+}
+
+static void PaintBomb(short pixelX, short pixelY, short frame)
 {
     int ts = gGame.tileSize;
     int x = pixelX, y = pixelY;
@@ -1265,6 +1349,14 @@ void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
         Disc(x + ts * 3 / 4, y + ts / 5,
              ts / 16 + (frame % 3) * ts / 48, &spark);
     }
+}
+
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame,
+                            short look, short colour)
+{
+    if (gSDL == NULL) return;
+    PaintBomb(pixelX, pixelY, frame);
+    Renderer_DrawMarks(pixelX, pixelY, look, colour);
 }
 
 /* One arm of a drawn flame: across or down, `in` pixels in from the sides,
@@ -1699,6 +1791,10 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
 
 /* SDL loads nothing slowly. */
 /* drawing a whole screen costs nothing here */
+void Renderer_ShowSoFar(void)
+{
+}
+
 void Renderer_KeepScreen(void)
 {
 }
@@ -1794,7 +1890,7 @@ void Renderer_ToGame(int *x, int *y)
 
     if (gSDL == NULL || full <= 0) return;
     /* a dense display has more pixels than the window has points */
-    SDL_GetWindowSize(SDL_RenderGetWindow(gSDL), &ww, &wh);
+    SDL_GetWindowSize(gWindow, &ww, &wh);    /* (SDL 2.0.3 has no SDL_RenderGetWindow) */
     SDL_GetRendererOutputSize(gSDL, &ow, &oh);
     if (ww > 0 && wh > 0) {
         *x = *x * ow / ww;

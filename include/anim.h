@@ -35,6 +35,8 @@ void Anim_Tick(const Core *c, short dt);
 int Anim_PlayerPose(const Core *c, int slot);
 /* 0 .. ART_BOMB_FRAMES - 1 */
 int Anim_BombFrame(const CBomb *b);
+/* ART_MARK_* look of a bomb: how far it reaches, and whether it pierces. */
+int Anim_BombLook(const CBomb *b);
 /* For a tile with so many ticks of flame left: 0 .. ART_FLAME_FRAMES - 1, or
  * -1: -1 exactly when the tile cannot kill. */
 int Anim_FlameFrame(int left);
@@ -78,6 +80,15 @@ enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO,
        ANIM_BANNER_ONE, ANIM_BANNER_TWO, ANIM_BANNER_THREE };
 void Anim_Count(int count);
 int Anim_Banner(short *lift);
+
+/* ---- A blast only just missed (nearmiss.h) ---- */
+
+/* 1 once, on the frame somebody got away. */
+int Anim_NearMiss(void);
+/* How high a slot's player hops for it, units: 0 as nearly always. */
+int Anim_Hop(int slot);
+/* 1 while the puff of it shows, with the top left of its tile, units. */
+int Anim_Puff(short *x, short *y);
 
 /* ---- Shields ---- */
 

@@ -45,7 +45,9 @@
 #define SHEET_FX        6
 #define SHEET_SHIELD    7
 #define SHEET_BIG       8       /* loaded only while a screen wants it */
-#define SHEET_COUNT     9
+#define SHEET_MARKS     9       /* drawn as shapes: it has no picture */
+#define SHEET_ARMED     10      /* 1-bit: the bombs with their marks on, */
+#define SHEET_COUNT     11      /* each cell made when first drawn */
 #define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
 
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
@@ -57,7 +59,7 @@
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309, 310
+    300, 301, 302, 303, 304, 305, 308, 309, 310, 340, 341
 };
 
 #define SCREEN_BANDS    16
@@ -65,11 +67,12 @@ static const short kColourSheetId[SHEET_COUNT] = {
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
     ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES,
-    ART_BIG_COLS * 2
+    ART_BIG_COLS * 2, ART_MARK_COLS, ART_BOMB_FRAMES
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
-    ART_POWER_FRAMES, 1, ART_FX_ROWS, 1, ART_COLOURS
+    ART_POWER_FRAMES, 1, ART_FX_ROWS, 1, ART_COLOURS, ART_COLOURS,
+    ART_COLOURS * ART_MARK_SCORCH       /* a row a colour and a bomb's look */
 };
 
 typedef struct {
@@ -524,6 +527,123 @@ static void ShapePlayer(short pose, short colour, short x, short y, short u,
 }
 
 /* 0..5 pulse with a moving spark; 6 and 7 swap black and white. */
+/* ---- Marks ---- */
+
+/* A plate under the bomb with a rivet for each place of its owner's colour:
+ * one to four, the same in every round. */
+static void ShapeRivets(short colour, short x, short y, short u, int maskPass)
+{
+    short n = (short)(colour + 1), i;
+    short left = (short)(x + (u - n * U(4)) / 2);
+    short top = (short)(y + u - U(4));
+
+    ForeColor(blackColor);
+    FillBox(left, top, (short)(left + n * U(4)), (short)(y + u));
+    if (maskPass) return;
+    Ink(kPlayerRGB[colour], 0);
+    for (i = 0; i < n; i++, left = (short)(left + U(4)))
+        FillBox((short)(left + 1), (short)(top + 1),
+                (short)(left + U(4) - 1), (short)(y + u - 1));
+}
+
+/* No band reaches 1 and 2 tiles, one 3 and 4, two 5 and more. */
+static void ShapeBands(short size, short x, short y, short u, int maskPass)
+{
+    static const signed char kAt[ART_MARK_SIZES - 1][2] = {
+        { 8, -1 }, { 6, 10 }
+    };
+    short i, top;
+
+    for (i = 0; size > 0 && i < 2; i++) {
+        if (kAt[size - 1][i] < 0) continue;
+        top = (short)(y + U(kAt[size - 1][i]));
+        ForeColor(blackColor);
+        FillBox((short)(x + U(2)), (short)(top - 1),
+                (short)(x + u - U(2)), (short)(top + U(2) + 1));
+        if (maskPass) continue;
+        Ink(0xFFDD00UL, 0);
+        FillBox((short)(x + U(2) + 1), top,
+                (short)(x + u - U(2) - 1), (short)(top + U(2)));
+    }
+}
+
+/* White strokes edged in black, so that they read on any floor.  Each is
+ * four numbers in sixteenths: from, to. */
+static void Strokes(const signed char *at, short n, short x, short y, short u,
+                    int maskPass)
+{
+    short pass, i;
+
+    for (pass = 0; pass < (maskPass ? 1 : 2); pass++) {
+        short wide = (short)(pass ? U(1) : U(3));
+        short in = (short)(pass ? U(1) : 0);
+
+        if (pass) Ink(0xFFFFFFUL, 0);
+        else ForeColor(blackColor);
+        PenSize(wide, wide);
+        for (i = 0; i < n; i++) {
+            const signed char *s = at + i * 4;
+
+            MoveTo((short)(x + U(s[0]) + in), (short)(y + U(s[1]) + in));
+            LineTo((short)(x + U(s[2]) + in), (short)(y + U(s[3]) + in));
+        }
+    }
+    PenNormal();
+}
+
+/* A piercing bomb has spikes all round it. */
+static void ShapeSpikes(short x, short y, short u, int maskPass)
+{
+    static const signed char kSpike[] = {
+        0, 3, 3, 6,   13, 3, 10, 6,   0, 9, 2, 9,   13, 9, 11, 9
+    };
+
+    Strokes(kSpike, 4, x, y, u, maskPass);
+}
+
+/* Where the fire of your own bomb will end. */
+static void ShapeScorch(short x, short y, short u, int maskPass)
+{
+    static const signed char kCross[] = { 4, 4, 9, 9,   9, 4, 4, 9 };
+
+    Strokes(kCross, 2, x, y, u, maskPass);
+}
+
+/* Dust kicked up by one who only just got away. */
+static void ShapePuff(short x, short y, short u, int maskPass)
+{
+    static const signed char kAt[3][3] = {
+        { 0, 9, 6 }, { 10, 10, 6 }, { 5, 12, 4 }
+    };
+    short i;
+
+    for (i = 0; i < 3; i++) {
+        short l = (short)(x + U(kAt[i][0])), t = (short)(y + U(kAt[i][1]));
+        short d = (short)U(kAt[i][2]);
+
+        ForeColor(blackColor);
+        FillDot(l, t, (short)(l + d), (short)(t + d));
+        if (maskPass) continue;
+        Ink(0xFFFFFFUL, 0);
+        FillDot((short)(l + 1), (short)(t + 1), (short)(l + d - 1),
+                (short)(t + d - 1));
+    }
+}
+
+static void ShapeMark(short col, short colour, short x, short y, short u,
+                      int maskPass)
+{
+    if (col == ART_MARK_SCORCH) {
+        ShapeScorch(x, y, u, maskPass);
+    } else if (col == ART_MARK_PUFF) {
+        ShapePuff(x, y, u, maskPass);
+    } else {
+        if (col >= ART_MARK_SIZES) ShapeSpikes(x, y, u, maskPass);
+        ShapeBands((short)(col % ART_MARK_SIZES), x, y, u, maskPass);
+        ShapeRivets(colour, x, y, u, maskPass);
+    }
+}
+
 static void ShapeBomb(short frame, short x, short y, short u, int maskPass)
 {
     static const signed char kIn[ART_BOMB_FRAMES] = { 3, 2, 2, 1, 2, 2, 1, 1 };
@@ -805,6 +925,7 @@ static void DrawShapes(short which, int maskPass)
                 break;
             case SHEET_POWER:   ShapePower(c, r, x, y, u, maskPass); break;
             case SHEET_SHIELD:  ShapeShield(c, x, y, u, maskPass); break;
+            case SHEET_MARKS:   ShapeMark(c, r, x, y, u, maskPass); break;
             default:            ShapeIcon(c, x, y, u, maskPass); break;
             }
         }
@@ -1013,6 +1134,106 @@ static void LoadSheetMono(short which)
     SetLoaded(which, TRUE);
     PackSheet(which);
     CLOG_INFO("Sheet %d: %s", (int)which, art ? "PICT" : "shapes");
+}
+
+/* What the game still needs once its art is in: sound, the network and the
+ * Toolbox's own. */
+#define ART_SPARE   (96L * 1024)
+
+/* Is there room for art the game can do without? */
+static int Room(long bytes)
+{
+    return FreeMem() >= bytes + ART_SPARE;
+}
+
+/* ---- Bombs with their marks on (1-bit) ----
+ * Drawn as two sprites, a mark costs the field as much again as its bomb; laid
+ * on the bomb once, it costs nothing. */
+
+#define ARMED_CELLS     (ART_COLOURS * ART_MARK_SCORCH * ART_BOMB_FRAMES)
+
+static unsigned char gArmed[ARMED_CELLS];   /* 1: the cell is made */
+
+/* Takes the room for the sheet; without it the marks stay sprites. */
+static void AllocArmed(void)
+{
+    Sheet *s = &gSheet[SHEET_ARMED];
+    short rows = SheetRows(SHEET_ARMED);
+    short rowWords = (short)(ART_BOMB_FRAMES * BLIT1_PITCH / 16);
+    long words = (long)rows * s->cellH * rowWords;
+    long pairs = (long)ARMED_CELLS * s->cellH * 2;
+    long packed = (long)ARMED_CELLS * sizeof(Blit1Packed)
+                  + pairs * 2 * sizeof(unsigned int);
+
+    memset(gArmed, 0, sizeof(gArmed));
+    if (!gSheet[SHEET_BOMBS].ok || !gSheet[SHEET_MARKS].ok
+        || !Room(words * 4 + packed)) return;
+    s->bits = (unsigned short *)NewPtr(words * 2);
+    s->mask = (unsigned short *)NewPtr(words * 2);
+    if (s->bits == NULL || s->mask == NULL) {
+        if (s->bits != NULL) DisposePtr((Ptr)s->bits);
+        if (s->mask != NULL) DisposePtr((Ptr)s->mask);
+        return;
+    }
+    s->rowWords = rowWords;
+    s->packed = (Blit1Packed *)NewPtr(packed);
+    gPacked[SHEET_ARMED].cells = s->packed;
+    gPacked[SHEET_ARMED].half = pairs;
+    gPacked[SHEET_ARMED].h = s->cellH;
+    gPacked[SHEET_ARMED].rows = (unsigned char)rows;
+    gPacked[SHEET_ARMED].cols =
+        (unsigned char)(s->packed != NULL ? ART_BOMB_FRAMES : 0);
+    SetLoaded(SHEET_ARMED, TRUE);
+}
+
+/* The bomb's frame with the mark of this row (colour, look) on it. */
+static void ArmCell(short frame, short row)
+{
+    const Sheet *bomb = &gSheet[SHEET_BOMBS], *mark = &gSheet[SHEET_MARKS];
+    Sheet *s = &gSheet[SHEET_ARMED];
+    short i = (short)(row * ART_BOMB_FRAMES + frame), y, w;
+    short col = (short)(frame * (BLIT1_PITCH / 16));
+    long to = (long)row * s->cellH * s->rowWords + col;
+    long from = col;
+    long by = (long)(row / ART_MARK_SCORCH) * mark->cellH * mark->rowWords
+              + (row % ART_MARK_SCORCH) * (BLIT1_PITCH / 16);
+    Blit1Src cell;
+
+    gArmed[i] = 1;
+    cell.bits = s->bits + to;
+    cell.mask = s->mask + to;
+    cell.rowWords = s->rowWords;
+    cell.w = s->cellW;
+    cell.h = s->cellH;
+    for (y = 0; y < s->cellH; y++) {
+        for (w = 0; w < BLIT1_PITCH / 16; w++) {
+            unsigned short over = mark->mask[by + w];
+
+            s->mask[to + w] = (unsigned short)(bomb->mask[from + w] | over);
+            s->bits[to + w] = (unsigned short)((bomb->bits[from + w] & ~over)
+                                               | (mark->bits[by + w] & over));
+        }
+        to += s->rowWords;
+        from += bomb->rowWords;
+        by += mark->rowWords;
+    }
+    if (s->packed != NULL)
+        Blit1_Pack(&cell,
+                   (unsigned int *)(s->packed + ARMED_CELLS)
+                       + (long)i * s->cellH * 2,
+                   gPacked[SHEET_ARMED].half, &s->packed[i]);
+}
+
+/* The row of SHEET_ARMED to draw this bomb from, or -1: it has none. */
+static short Armed(short frame, short look, short colour)
+{
+    short row;
+
+    if (!gSheet[SHEET_ARMED].ok || frame < 0 || frame >= ART_BOMB_FRAMES)
+        return -1;
+    row = (short)((colour & 3) * ART_MARK_SCORCH + look);
+    if (!gArmed[row * ART_BOMB_FRAMES + frame]) ArmCell(frame, row);
+    return row;
 }
 
 static GWorldPtr NewColourWorld(short w, short h)
@@ -1598,16 +1819,36 @@ short Renderer_ActorScale(short times)
                    ? ART_BIG_SCALE_CLASSIC : 1);
 }
 
-void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
+static void DrawMarkedBomb(short low, short pixelX, short pixelY, short frame,
+                           short look, short colour)
 {
-    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
-    DrawSprite(SHEET_BOMBS, frame, 0, pixelX, pixelY);
+    short row = Armed(frame, look, colour);
+
+    if (row >= 0) {
+        DrawSprite((short)(SHEET_ARMED | low), frame, row, pixelX, pixelY);
+        return;
+    }
+    DrawSprite((short)(SHEET_BOMBS | low), frame, 0, pixelX, pixelY);
+    DrawSprite((short)(SHEET_MARKS | low), look, (short)(colour & 3), pixelX,
+               pixelY);
 }
 
-void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame,
+                            short look, short colour)
 {
-    if (frame < 0 || frame >= ART_BOMB_FRAMES) frame = 0;
-    DrawSprite(SHEET_BOMBS | SPRITE_LOW, frame, 0, pixelX, pixelY);
+    DrawMarkedBomb(0, pixelX, pixelY, frame, look, colour);
+}
+
+/* The lower part again, over the legs of a bomber standing behind it. */
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
+                           short look, short colour)
+{
+    DrawMarkedBomb(SPRITE_LOW, pixelX, pixelY, frame, look, colour);
+}
+
+void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
+{
+    DrawSprite(SHEET_MARKS, look, (short)(colour & 3), pixelX, pixelY);
 }
 
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
@@ -2200,8 +2441,10 @@ static Piece *UiSheet(short i)
     Piece *p = &gUiPiece[i];
 
     if (!p->tried) {
-        if (gGame.isMacSE) LoadPieceMono(i);
-        else LoadPieceColour(i);
+        /* picture and mask, a bit a pixel */
+        if (!gGame.isMacSE) LoadPieceColour(i);
+        else if (Room((long)kPiece[i].w[0] * kPiece[i].h[0] / 4))
+            LoadPieceMono(i);
         p->tried = TRUE;
         if (p->bits.baseAddr == NULL && p->gw == NULL)
             CLOG_WARN("No pieces %d", (int)i);
@@ -2318,7 +2561,6 @@ void Renderer_Prepare(void)
 
     if (!gReady) return;
     (void)LoadBig();
-    if (!gGame.isMacSE) return;     /* the colour ones go with a round */
     for (i = 0; i < UIS_SHEETS; i++) (void)UiSheet(i);
 }
 
@@ -2904,6 +3146,9 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     HudPlace(UI_HUD_FACE, 0, top, &face);
     DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, face.x, face.y,
              INTO_WINDOW);
+    if (gGame.isMacSE)          /* the rivets its bombs carry */
+        DrawCell(SHEET_MARKS, 0, (short)(slot->colour & 3), face.x, face.y,
+                 INTO_WINDOW);
     HudWords(UI_HUD_NAME, top, slot->name,
              (short)((gGame.isMacSE ? UI_WHITE
                       : slot->alive ? UI_P0 + (slot->colour & 3)
@@ -3073,7 +3318,7 @@ void Renderer_KeepScreen(void)
 
     if (!gReady || !gGame.isMacSE || gPatchCount || gDrawnCount > LOG_MAX)
         return;
-    if (gKept == NULL) gKept = NewPtr(size);
+    if (gKept == NULL && Room(size)) gKept = NewPtr(size);
     if (gKept == NULL) return;
     BlockMoveData(gWorkBits.baseAddr, gKept, size);
     BlockMoveData(gDrawn, gKeptDrawn, sizeof(gDrawn));
@@ -3262,6 +3507,13 @@ void Renderer_EndScreenDraw(void)
     PresentBands(window);
 }
 
+void Renderer_ShowSoFar(void)
+{
+    if (!gReady || !gGame.isMacSE || gGame.window == NULL) return;
+    PresentBands((WindowPtr)gGame.window);
+    SetPort(&gWorkPort);
+}
+
 /* ==== FPS overlay, straight onto the window ==== */
 
 void Renderer_DrawFPS(short fps)
@@ -3340,6 +3592,7 @@ static void InitColour(void)
     if (gWorkWorld == NULL || gBgWorld == NULL) Fatal("no memory for buffers");
 
     for (i = 0; i < SHEET_BASE; i++) LoadSheetColour(i);
+    LoadSheetColour(SHEET_MARKS);
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
     /* explicit as well as tolerant puts entry i at screen index i, so that
@@ -3361,18 +3614,22 @@ static void InitMono(void)
     OpenBitsPort(&gWorkPort, &gWorkBits);
 
     for (i = 0; i < SHEET_BASE; i++) LoadSheetMono(i);
+    LoadSheetMono(SHEET_MARKS);
 
     for (i = 0; i < ART_PICS; i++) {
         PicHandle pic = SheetPicture((short)(ID_SE_PIC + i), gGame.winWidth,
                                      gGame.winHeight);
         gPicHas[i] = FALSE;
         if (pic == NULL) continue;
-        if (AllocBits(&gPicBits[i], gGame.winWidth, gGame.winHeight)) {
+        /* without it the screen is drawn in plain shapes */
+        if (Room((long)gGame.winWidth / 8 * gGame.winHeight)
+            && AllocBits(&gPicBits[i], gGame.winWidth, gGame.winHeight)) {
             DrawIntoBits(&gPicBits[i], pic, 0, FALSE);
             gPicHas[i] = TRUE;
         }
         ReleaseResource((Handle)pic);
     }
+    AllocArmed();               /* last: the pictures come before it */
 }
 
 void Renderer_Init(void *window)

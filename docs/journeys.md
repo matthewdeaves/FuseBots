@@ -33,7 +33,9 @@ Wants: to be playing in seconds and to learn by doing.
 | Player does | Player sees and understands |
 |---|---|
 | Opens the game, Return, Return | A match against a bot; the keys were on the lobby screen |
-| Drops a first bomb | How far it reaches, and that it can kill him |
+| Drops a first bomb | How far it reaches (the bomb's bands: none 1-2 tiles, one 3-4, two 5 and more; spikes pierce), and that it can kill him: a scorch at the end of each arm in the last second |
+| Sees other bombs | Whose each is: as many rivets as on that robot's face in the panel, in its colour |
+| Gets away just in time | A puff, a whistle and a hop: that was close |
 | Dies | What killed him; the next round comes soon |
 | Wins often | Where to make the bots harder, or add more |
 
@@ -56,5 +58,5 @@ Never: a file that arrives broken with no hint.
 Open: steps not all tried on real Macs; the Linux package has no README.
 
 ## J6 "Enough for today"
-Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, and the question closes by itself after 3 seconds. Steering and bombs go on meanwhile and do not close it; the clock stays. On the round card's question Stay is chosen. Volume and the lobby's choices are there again at the next start.
+Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, and the question closes by itself after 3 seconds. Steering and bombs go on meanwhile and do not close it; the clock stays. On the round card's question Stay is chosen. Volume, Blast marks (the scorch; on unless switched off on the title) and the lobby's choices are there again at the next start.
 Never: a match lost to one stray key.

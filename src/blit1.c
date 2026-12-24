@@ -948,6 +948,7 @@ static void PartMarked(unsigned short *d, const unsigned short *bits,
     short end = (short)(r->words - 1);
 
     m[0] = m[end] = 0;          /* the ends' mask when there is none */
+    v[0] = 0;                   /* for the analyzer: PartLine writes it */
     for (; h > 0; h--) {
         pv = PartLine(r, bits, v);
         if (how == BLIT1_MASKED) {

@@ -72,7 +72,8 @@ static const unsigned char kPriority[SND_COUNT] = {
     3,  /* kick */
     3,  /* place, second take */
     3,  /* place, third take */
-    5   /* explode, second take */
+    5,  /* explode, second take */
+    4   /* a near miss */
 };
 
 static Sample gSample[SND_COUNT];
@@ -83,16 +84,26 @@ static SndChannelPtr gMusicChan = NULL;
 static unsigned long gMusicEnd = 0;
 static short  gTrack = MUS_NONE;
 static int    gEnabled = TRUE;
+static int    gAway = FALSE;    /* in the background: quiet, choice kept */
 static short  gVolume = SND_VOLUME_DEFAULT;
 static int    gDriver = FALSE;  /* play through the Sound Driver */
 static ParamBlockRec gWrite;    /* its one outstanding request */
+
+static int Audible(void)
+{
+    return gEnabled && !gAway;
+}
 static short  gMacLevel;        /* the speaker level the Mac was set to */
 static short  gOurLevel = -1;   /* the one in force, -1 = the Mac's own */
+
+/* left free for the game when a sound is read in: it plays without one */
+#define SOUND_SPARE (64L * 1024)
 
 static int LoadSample(Sample *s, short id)
 {
     long offset;
 
+    if (FreeMem() < SOUND_SPARE) return FALSE;
     s->res = GetResource('snd ', id);
     if (s->res == NULL) return FALSE;
     HNoPurge(s->res);           /* first: moving it up may purge others */
@@ -410,7 +421,7 @@ static void ApplyVolume(void)
     short i;
 
     if (gDriver) {
-        if (gVoices > 0 && gEnabled) DriverLevel();
+        if (gVoices > 0 && Audible()) DriverLevel();
         return;
     }
     for (i = 0; i < gVoices; i++) Command(gVoice[i].chan, volumeCmd, both);
@@ -596,14 +607,14 @@ void Sound_Shutdown(void)
 
 static void StartMusic(void)
 {
-    if (gMusicChan == NULL || !gEnabled || gTrack != MUS_TITLE) return;
+    if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
     Command(gMusicChan, bufferCmd, gTitle.header);
     gMusicEnd = TickCount() + (unsigned long)gTitle.ticks;
 }
 
 void Sound_Idle(void)
 {
-    if (gMusicChan == NULL || !gEnabled || gTrack != MUS_TITLE) return;
+    if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
     if (TickCount() >= gMusicEnd) StartMusic();
 }
 
@@ -647,7 +658,7 @@ void Sound_Post(short id)
     unsigned long now;
 
     if (id == SND_EXPLODE_B && gSample[id].header == NULL) id = SND_EXPLODE;
-    if (!gEnabled || gVoices == 0 || id < 0 || id >= SND_COUNT
+    if (!Audible() || gVoices == 0 || id < 0 || id >= SND_COUNT
         || gSample[id].header == NULL) return;
 
     now = TickCount();
@@ -671,14 +682,13 @@ void Sound_Music(short track)
     StartMusic();
 }
 
-void Sound_SetEnabled(int on)
+/* Brings the sound up or cuts it off, if Audible() is no longer was. */
+static void Follow(int was)
 {
     short i;
 
-    on = (on != 0);
-    if (on == gEnabled) return;
-    gEnabled = on;
-    if (on) {
+    if (Audible() == was) return;
+    if (!was) {
         ApplyVolume();
         StartMusic();
         return;
@@ -689,6 +699,22 @@ void Sound_SetEnabled(int on)
     }
     if (gMusicChan != NULL) Silence(gMusicChan);
     if (gDriver) DriverLevelBack();
+}
+
+void Sound_SetEnabled(int on)
+{
+    int was = Audible();
+
+    gEnabled = (on != 0);
+    Follow(was);
+}
+
+void Sound_Suspend(int away)
+{
+    int was = Audible();
+
+    gAway = (away != 0);
+    Follow(was);
 }
 
 int Sound_IsEnabled(void)

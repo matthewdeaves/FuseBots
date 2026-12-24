@@ -713,6 +713,7 @@ static void DrawAll(const View *v)
 
     Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
+    if (gDirty) Renderer_ShowSoFar();   /* coming in: the SE takes a second */
     Screens_ClearHits();
     DrawSign();
     for (i = 0; i < SEATS; i++) DrawSeat(v, i);

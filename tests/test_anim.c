@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <string.h>
 #include "anim.h"
+#include "nearmiss.h"
 #include "artdefs.h"
 #include "renderer.h"
 #include "test_util.h"
@@ -480,10 +481,82 @@ static void TestFlameShapes(void)
     CHECK_EQ(FLAME_END_RIGHT, ART_FLAME_END_R, "end right");
 }
 
+/* The flame's tiles, as the round keeps them: fire (col, row) or put it out. */
+static void Fire(int col, int row, int ticks)
+{
+    c.flameT[row][col] = (unsigned char)ticks;
+    c.lit |= (unsigned short)(1 << row);
+    c.bombSeq++;                        /* the bomb that lit it is gone */
+}
+
+static void Stand(int slot, int col, int row)
+{
+    c.a[slot].x = (short)(col * UNIT);
+    c.a[slot].y = (short)(row * UNIT);
+}
+
+static void Ticks(int n)
+{
+    while (n-- > 0) Anim_Tick(&c, 1);
+}
+
+/* Robot 0 stands on (5, 1) for a while, leaves it for (col, 1) and only
+ * `after` ticks later does the fire take (5, 1). */
+static void Escape(int col, int after)
+{
+    Setup(ANIM_TIER_FULL);
+    Stand(0, 5, 1);
+    Ticks(30);
+    Stand(0, col, 1);
+    Ticks(after);
+    Fire(5, 1, 20);
+    Ticks(1);
+}
+
+static void TestNearMiss(void)
+{
+    short x, y;
+
+    Escape(6, 3);
+    CHECK(Anim_NearMiss(), "a blast just missed is told");
+    CHECK(!Anim_NearMiss(), "and told once");
+    CHECK(Anim_Puff(&x, &y), "with a puff");
+    Ticks(5);
+    CHECK(Anim_Hop(0) > 0 && Anim_Hop(0) <= UNIT / 4, "and a hop");
+    CHECK_EQ(Anim_Hop(1), 0, "of that robot alone");
+    Ticks(40);
+    CHECK_EQ(Anim_Hop(0), 0, "the hop ends");
+    CHECK(!Anim_Puff(&x, &y), "and the puff");
+
+    Escape(9, 3);
+    CHECK(!Anim_NearMiss(), "far from the fire is no near miss");
+    Escape(6, 40);
+    CHECK(!Anim_NearMiss(), "nor having left long ago");
+}
+
+/* The looks a bomb can have: three reaches, and each again with spikes. */
+static void TestBombLook(void)
+{
+    static const unsigned char kRange[] = { 1, 2, 3, 4, 5, 8 };
+    CBomb b;
+    int i;
+
+    memset(&b, 0, sizeof(b));
+    for (i = 0; i < 6; i++) {
+        b.range = kRange[i];
+        b.pierce = 0;
+        CHECK_EQ(Anim_BombLook(&b), i / 2, "look by reach");
+        b.pierce = 1;
+        CHECK_EQ(Anim_BombLook(&b), i / 2 + ART_MARK_SIZES, "spikes: pierces");
+    }
+}
+
 int main(void)
 {
     printf("test_anim\n");
     TestFlameShapes();
+    TestNearMiss();
+    TestBombLook();
     TestCount();
     TestWalk();
     TestIdle();

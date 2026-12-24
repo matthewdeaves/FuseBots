@@ -1,7 +1,7 @@
 """
 sound.py -- turn the downloaded CC0 sources in tools/art/sources/ (credits in
 resources/sfx/CREDITS.md) into the game's sounds. Only the countdown note and
-the kick are synthesised here.
+the kick and the whistle are synthesised here.
 
 Writes resources/sfx/sdl/*.wav (16-bit mono 22050 Hz) and, for the classic
 resources, resources/sfx/classic/{22k,11k}/*.wav (8-bit unsigned mono).
@@ -33,6 +33,7 @@ EFFECTS = {
     "count":       (None,                            0.12, -13, 0.60),
     "shield":      ("bfh1_glass_breaking_01.ogg",    0.32, -13, 0.80),
     "kick":        ("kick",                          0.13, -13, 0.75),
+    "whistle":     ("whistle",                       0.22, -19, 0.50),
     "place2":      ("drop_003.ogg",                  0.08, -14, 0.75, 0.89),
     "place3":      ("drop_003.ogg",                  0.08, -14, 0.75, 1.12),
     "explode2":    ("soundpack03_explosion04.wav",   0.70, -11, 0.95, 0.86),
@@ -141,13 +142,20 @@ def fx_kick():
     return np.concatenate([thud, slide])
 
 
+def fx_whistle():
+    """A soft slide down, as of something that has just gone past."""
+    n = len(t_of(0.22))
+    f = np.linspace(2100.0, 1100.0, n)
+    return sine(f, n) * env(n, attack=0.02, release=0.09)
+
+
 def speed(x, k):
     """x played k times as fast: higher and shorter, or lower and longer."""
     return x if k == 1.0 else np.interp(np.arange(0, len(x) - 1, k), np.arange(len(x)), x)
 
 
 # the sounds synthesised here; all others are recordings
-MADE = {None: fx_count, "kick": fx_kick}
+MADE = {None: fx_count, "kick": fx_kick, "whistle": fx_whistle}
 
 
 def decimate(x, rate, loop=False):

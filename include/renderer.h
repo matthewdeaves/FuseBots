@@ -66,14 +66,19 @@ void Renderer_DrawFPS(short fps);
  */
 void Renderer_SetTheme(short theme);
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose);
-void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame);
+/* look: ART_MARK_*, the reach the bomb shows; colour: its owner's. */
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame,
+                            short look, short colour);
 /* The lower part of a bomb, drawn over the player standing on it. */
-void Renderer_DrawBombOver(short pixelX, short pixelY, short frame);
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
+                           short look, short colour);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* The mark where sudden death's next wall comes down. */
 void Renderer_DrawFalling(short col, short row);
+/* An ART_MARK_* cell on its own: a scorch or a puff. */
+void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour);
 /* ART_FX_*; pixel position of the cell's top left. */
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 /* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
@@ -223,6 +228,9 @@ void Renderer_Prepare(void);
  * been drawn. The next EndScreenDraw shows all of it. FALSE: there is none. */
 void Renderer_KeepScreen(void);
 int  Renderer_RecallScreen(void);
+/* Mac SE, during a whole screen: put what is drawn so far on the window, so
+ * that a screen which takes a second shows at once that it is coming. */
+void Renderer_ShowSoFar(void);
 /* TRUE when a frame of this sheet may be made by repeating what was drawn:
  * opaque pieces, and the whole screen being drawn. */
 int Renderer_UiRepeats(short sheet);

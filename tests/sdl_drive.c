@@ -420,6 +420,13 @@ static void Keyboard(void)
     CHECK(Capture("unmuted-play"), "the panel with sound back on");
     CHECK(!SameClock("muted-play", "unmuted-play"),
           "a sign beside the clock says sound is off");
+    Sound_Suspend(TRUE);                 /* behind another application */
+    CHECK(Sound_IsEnabled(), "what was chosen stays chosen in the background");
+    gC->now += 30;
+    CHECK(Capture("behind-play"), "the panel in the background");
+    CHECK(SameClock("behind-play", "unmuted-play"),
+          "in the background nothing says sound is off");
+    Sound_Suspend(FALSE);
 
     /* sudden death: the tile the next wall takes is marked */
     gC->phase = PHASE_PLAY;

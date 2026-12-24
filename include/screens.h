@@ -55,6 +55,11 @@ void Screens_StepVolume(short step);
 /* "Sound off" in the top right corner while it is; nothing otherwise. */
 void Screens_SoundOff(void);
 
+/* Whether the end of your own blast is marked on the floor: a choice on the
+ * title, kept with the others. */
+int  Screens_BlastMarks(void);
+void Screens_ToggleBlastMarks(void);
+
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
 

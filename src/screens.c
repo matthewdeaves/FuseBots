@@ -114,8 +114,20 @@ int Screens_WantsPointer(void)
 }
 
 /* What is kept: a mark and a version, then one byte a choice. */
-#define CHOICES_LEN 11
+#define CHOICES_LEN 12
+#define CHOICES_OLD 11          /* as kept before there were blast marks */
 static unsigned char gKept[CHOICES_LEN];
+static unsigned char gMarks = 1;
+
+int Screens_BlastMarks(void)
+{
+    return gMarks;
+}
+
+void Screens_ToggleBlastMarks(void)
+{
+    gMarks = (unsigned char)!gMarks;
+}
 
 static void PackChoices(unsigned char *b)
 {
@@ -130,6 +142,7 @@ static void PackChoices(unsigned char *b)
     b[8] = gC->bestOf;
     b[9] = gC->bots;
     b[10] = gC->botLevel;
+    b[11] = gMarks;
 }
 
 /* Unattended and timed runs start the same every time: nothing is read or
@@ -146,13 +159,15 @@ static int Unattended(void)
 static void LoadChoices(void)
 {
     unsigned char b[CHOICES_LEN];
+    int n;
 
     /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
     if (Unattended()) return;
     PackChoices(gKept);
-    if (App_ReadChoices(b, CHOICES_LEN) != CHOICES_LEN || b[0] != 'F' ||
-        b[1] != 'B' || b[2] != 1)
+    n = App_ReadChoices(b, CHOICES_LEN);
+    if (n < CHOICES_OLD || b[0] != 'F' || b[1] != 'B' || b[2] != 1)
         return;
+    if (n == CHOICES_LEN) gMarks = (unsigned char)(b[11] != 0);
     Sound_SetVolume(b[4]);
     Sound_SetEnabled(b[3] != 0);
     gC->colour = (unsigned char)(b[5] & 3);
@@ -463,6 +478,7 @@ static void Sounds(void)
     short track;
 
     if (gC->events) EventSounds();      /* in few frames */
+    if (Anim_NearMiss()) Sound_Post(SND_WHISTLE);
     track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
                     gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
                         ? MUS_GAME : MUS_TITLE);

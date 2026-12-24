@@ -48,15 +48,17 @@ UI_SHEET(BUNTING, "ui-bunting", 1,  1, 512, 45,  0, P, 640, 64,  0, 1)
 /* ==== the places ==== */
 
 /* ---- title ---- */
-UI_BOX(TITLE_PLAY,        168,148,176, 38,   216,212,208, 48)
-UI_BOX(TITLE_VOLUME,      168,192,176, 30,   216,268,208, 40)
-UI_BOX(TITLE_QUIT,        168,228,176, 30,   216,316,208, 40)
-UI_BOX(TITLE_SIGN,        188,199, 16, 16,   242,276, 24, 24)   /* ui-sign volume */
-UI_TEXT(TITLE_PLAY_T, C, B,   256,151,140,   320,219,160)
-UI_TEXT(TITLE_VOLUME_T, L, N, 208,200,112,   272,278,126)
-UI_TEXT(TITLE_QUIT_T, C, N,   256,236,136,   320,326,150)
-UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   178,370,284, 36)   /* ui-steel; none on the SE */
-UI_TEXT(TITLE_HINT, C, S,     256,270,300,   320,379,256)       /* the caps' top */
+UI_BOX(TITLE_PLAY,        168,148,176, 38,   216,204,208, 44)
+UI_BOX(TITLE_VOLUME,      168,192,176, 30,   216,254,208, 36)
+UI_BOX(TITLE_MARKS,       168,228,176, 30,   216,296,208, 36)
+UI_BOX(TITLE_QUIT,        168,264,176, 30,   216,338,208, 36)
+UI_BOX(TITLE_SIGN,        188,199, 16, 16,   242,260, 24, 24)   /* ui-sign volume */
+UI_TEXT(TITLE_PLAY_T, C, B,   256,151,140,   320,209,160)
+UI_TEXT(TITLE_VOLUME_T, L, N, 208,200,112,   272,262,126)
+UI_TEXT(TITLE_MARKS_T, C, N,  256,236,160,   320,304,180)
+UI_TEXT(TITLE_QUIT_T, C, N,   256,272,136,   320,346,150)
+UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   178,378,284, 36)   /* ui-steel; none on the SE */
+UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top */
 
 /* ---- lobby: four seats ---- */
 UI_BOX(LOBBY_SIGN,        200,  0,112, 28,   254,  5,132, 44)   /* ui-board */
