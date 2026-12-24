@@ -1521,7 +1521,14 @@ void Round_Tick(short dt)
     if (!longStep) FadeTimers(dt);
     gC->botLooked = gC->dangerOk = 0;
     Session_Mine(mine);
-    for (i = 0; i < MAX_PLAYERS; i++) ActorTick(i, dt, playing, mine[i]);
+    /* who moves first has the better of a tie: each tick another seat, and
+     * half the time the other way round, so that any two are even */
+    gC->turns++;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        int slot = (gC->turns + (gC->turns & 4 ? -i : i)) & (MAX_PLAYERS - 1);
+
+        ActorTick(slot, dt, playing, mine[slot]);
+    }
     Session_SendPositions(mine);
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);

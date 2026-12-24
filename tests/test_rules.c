@@ -642,6 +642,29 @@ static void TestPickups(void)
     CHECK(Last(MSG_CLAIM) != 0, "and once more");
 }
 
+/* Two that step on one at the same moment have it by turns. */
+static void TestTie(void)
+{
+    const Actor *a = &gC->a[SLOT_ME], *bot = &gC->a[SLOT_BOT];
+    int i, mine = 0, its = 0;
+
+    Open(1);
+    memset(gC->drop, PW_FLAME + 1, sizeof(gC->drop));
+    gC->a[SLOT_BOT].alive = 1;
+    for (i = 0; i < 8; i++) {
+        int had = a->range, its_had = bot->range;
+
+        Put(SLOT_ME, (1 + i) * UNIT, 7 * UNIT);
+        Put(SLOT_BOT, (1 + i) * UNIT, 7 * UNIT);
+        Tick(1);
+        mine += a->range > had;
+        its += bot->range > its_had;
+        gC->a[SLOT_ME].range = gC->a[SLOT_BOT].range = 1;
+    }
+    CHECK_EQ(mine, 4, "half of them to the first seat");
+    CHECK_EQ(its, 4, "half to the other");
+}
+
 /* One shield for two players, two for more, each under a crate of its own. */
 static void TestShieldCrates(void)
 {
@@ -1039,6 +1062,7 @@ int main(void)
     TestMayKick();
     TestSlidAhead();
     TestPickups();
+    TestTie();
     TestBurns();
     TestShieldCrates();
     TestPlacesOfThree();

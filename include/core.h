@@ -337,6 +337,7 @@ typedef struct {
     short         shieldAt[2];   /* crates hiding this round's shields */
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
+    unsigned char turns;         /* whose turn it is to move first (round.c) */
     unsigned char pressing;      /* this round's bots have turned hunters */
     unsigned short farmSeq;      /* tileSeq at which crates were still plenty */
     unsigned char dangerOk;      /* danger is this frame's ... */
