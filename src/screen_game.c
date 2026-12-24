@@ -476,8 +476,6 @@ static void MarkAll(void)
     }
 }
 
-#define CLOSING_FRAME 3     /* of a breaking block: scattered pieces */
-
 /* What is set into the floor: power-ups, crumbling blocks and the mark of
  * the next wall. */
 static void DrawFloor(void)
@@ -493,9 +491,8 @@ static void DrawFloor(void)
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
-    /* grit where sudden death's next wall comes down */
     if (Round_Closing(&col, &row))
-        Renderer_DrawCrumble(col, row, CLOSING_FRAME);
+        Renderer_DrawFalling(col, row);
 }
 
 /* This frame's bombs, listed once: they are drawn, and then every player is

@@ -88,6 +88,7 @@ static void DrawStage(void)
     }
     Renderer_DrawCrumble(10, 3, 1);
     Renderer_DrawCrumble(12, 3, 4);
+    Renderer_DrawFalling(7, 3);
 
     /* a blast of range 2 */
     Renderer_DrawFlame(7, 5, ART_FLAME_CENTRE, 1);

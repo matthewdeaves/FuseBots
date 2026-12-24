@@ -1662,6 +1662,12 @@ void Renderer_DrawCrumble(short col, short row, short frame)
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
 }
 
+void Renderer_DrawFalling(short col, short row)
+{
+    DrawSprite(SHEET_TILES, ART_TILE_FALLING, gTheme,
+               (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
+
 /* ==== Presenting ==== */
 
 static short ScreenDepth(void)

@@ -20,8 +20,9 @@ Wants: everyone in one match, with nothing to set up.
 | Return | Ready!; who is still choosing |
 | Everyone is ready | A count; a mark over his own robot, so he knows which one he is before GO |
 | Plays | What is deadly, what each power-up does, time left, who is out |
-| Round ends | Who won and why, the score, how many wins are needed |
-| Match ends, again | The same people in the lobby, none left behind |
+| The walls close | The tile the next wall takes is marked half a second before: two steps at the start, three at top speed |
+| Round ends | Who won and why in words, beside each robot its player's name, the robots knocked out and crates broken with the deciding count lit, the wins so far and needed |
+| Match ends, again | The match's counts; Return plays again, Esc goes to the title; the same people stay, none left behind |
 
 Never: a round that cannot end; two machines with different winners; a rematch without a friend who is still reading the winner's card.
 Open: mark over the own robot (SE has none); name the robot really given; "first to 2" wording; the rematch waits for everyone; the sudden-death alarm on every machine, not the referee's alone.
@@ -55,5 +56,5 @@ Never: a file that arrives broken with no hint.
 Open: steps not all tried on real Macs; the Linux package has no README.
 
 ## J6 "Enough for today"
-Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were.
-Open: Esc is not shown during a round; on the match card two keys do the same thing.
+Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, and the question closes by itself after 3 seconds. Steering and bombs go on meanwhile and do not close it; the clock stays. On the round card's question Stay is chosen. Volume and the lobby's choices are there again at the next start.
+Never: a match lost to one stray key.

@@ -1442,6 +1442,17 @@ void Renderer_DrawCrumble(short col, short row, short frame)
     }
 }
 
+void Renderer_DrawFalling(short col, short row)
+{
+    int ts = gGame.tileSize;
+
+    if (gSDL == NULL) return;
+    if (Blit(SHEET_TILES, ART_TILE_FALLING, gTheme, col * ts, row * ts,
+             ts, ts)) return;
+    Fill(col * ts + ts / 4, row * ts + ts / 4, ts / 2, ts / 2,
+         255, 204, 34, 255);
+}
+
 /* Ground dust from the sheet, spread wide and flat and seen through: at cell
  * size its two tall puffs read as legs. */
 static int Puff(short x, short y, short frame)
