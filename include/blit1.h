@@ -86,12 +86,15 @@ typedef struct {
     short rowWords;
 } Blit1Image;
 
-/* The w x h part of the picture at sx, sy goes to x, y, at any pixel on
+/* A w x h part of a picture, its top left at sx, sy. */
+typedef struct { short sx, sy, w, h; } Blit1Cut;
+
+/* The cut of the picture goes to x, y, at any pixel on
  * both sides, clipped to the surface.  The part itself lies in the picture.
  * For the menus' many small pieces, where CopyBits spends its time getting
  * ready. */
 void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
-                short sx, short sy, short w, short h, int how);
+                const Blit1Cut *cut, int how);
 
 /* Copy bytes [first, end) of each of so many rows from the same places in src.
  * The two sides have their own row bytes (the SE's field is narrower than its

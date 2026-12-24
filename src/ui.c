@@ -33,13 +33,27 @@ static void Sheet(short sheet, LaySheet *s)
     s->corner = Ui_Scaled(s->corner);
 }
 
+/* A w x h piece of a sheet at (sx, sy), in black.  0: the sheet is not
+ * there. */
+static int Part(short sheet, short sx, short sy, short w, short h, short x,
+                short y, short ink)
+{
+    UiRect part;
+
+    part.left = sx;
+    part.top = sy;
+    part.right = (short)(sx + w);
+    part.bottom = (short)(sy + h);
+    return Renderer_UiPart(sheet, &part, x, y, ink);
+}
+
 void Ui_Cell(short sheet, short col, short row, short x, short y, short ink)
 {
     LaySheet s;
 
     Sheet(sheet, &s);
-    Renderer_UiPart(sheet, (short)(col * s.cw), (short)(row * s.ch), s.cw,
-                    s.ch, x, y, ink);
+    Part(sheet, (short)(col * s.cw), (short)(row * s.ch), s.cw, s.ch, x, y,
+         ink);
 }
 
 void Ui_Piece(short id, short dx, short dy, short sheet, short col,
@@ -59,13 +73,13 @@ static void Strip(short sheet, const LaySheet *s, short sy, short h, short x,
     short c = s->corner, mid = (short)(s->cw - 2 * c);
     short at, n;
 
-    Renderer_UiPart(sheet, 0, sy, c, h, x, y, UI_INK_BLACK);
+    Part(sheet, 0, sy, c, h, x, y, UI_INK_BLACK);
     for (at = c; at < w - c; at = (short)(at + n)) {
         n = (short)(w - c - at < mid ? w - c - at : mid);
-        Renderer_UiPart(sheet, c, sy, n, h, (short)(x + at), y, UI_INK_BLACK);
+        Part(sheet, c, sy, n, h, (short)(x + at), y, UI_INK_BLACK);
     }
-    Renderer_UiPart(sheet, (short)(s->cw - c), sy, c, h, (short)(x + w - c), y,
-                    UI_INK_BLACK);
+    Part(sheet, (short)(s->cw - c), sy, c, h, (short)(x + w - c), y,
+         UI_INK_BLACK);
 }
 
 void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
@@ -77,7 +91,7 @@ void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
     c = s.corner;
     mid = (short)(s.ch - 2 * c);
     top = (short)(row * s.ch);
-    if (!Renderer_UiPart(sheet, 0, top, c, c, x, y, UI_INK_BLACK)) {
+    if (!Part(sheet, 0, top, c, c, x, y, UI_INK_BLACK)) {
         Renderer_DrawBox(UI_BOX_FRAME, x, y, w, h, row);
         return;
     }

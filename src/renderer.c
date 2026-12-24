@@ -2224,6 +2224,7 @@ static void PieceMono(const Piece *p, short how, const Rect *from,
 {
     Blit1Surf out;
     Blit1Image in;
+    Blit1Cut cut;
     Rect r;
     short i, op;
 
@@ -2241,10 +2242,11 @@ static void PieceMono(const Piece *p, short how, const Rect *from,
     for (i = 0; i < (gPatchCount ? gPatchCount : 1); i++) {
         if (!gPatchCount) r = *to;
         else if (!SectRect(&gPatch[i], to, &r)) continue;
-        Blit1_Part(&out, r.left, r.top, &in,
-                   (short)(from->left + r.left - to->left),
-                   (short)(from->top + r.top - to->top),
-                   (short)(r.right - r.left), (short)(r.bottom - r.top), op);
+        cut.sx = (short)(from->left + r.left - to->left);
+        cut.sy = (short)(from->top + r.top - to->top);
+        cut.w = (short)(r.right - r.left);
+        cut.h = (short)(r.bottom - r.top);
+        Blit1_Part(&out, r.left, r.top, &in, &cut, op);
     }
 }
 
@@ -2269,8 +2271,8 @@ static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
     BackColor(whiteColor);
 }
 
-int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
-                    short x, short y, short ink)
+int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
+                    short ink)
 {
     Piece *p;
     PortSave save;
@@ -2279,8 +2281,9 @@ int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
     if (!gReady) return FALSE;
     p = UiSheet(sheet);
     if (p == NULL) return FALSE;
-    SetRect(&from, sx, sy, (short)(sx + w), (short)(sy + h));
-    SetRect(&to, x, y, (short)(x + w), (short)(y + h));
+    SetRect(&from, part->left, part->top, part->right, part->bottom);
+    SetRect(&to, x, y, (short)(x + from.right - from.left),
+            (short)(y + from.bottom - from.top));
     if (Unseen(&to)) return TRUE;
     if (!gScreenInWork) {       /* over the field */
         FinishSprites();

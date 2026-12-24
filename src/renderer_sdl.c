@@ -1604,6 +1604,20 @@ static void TextRun(int x, int y, const char *text, short size,
     }
 }
 
+/* Titles and counts stand on pictures and the field: outline them. */
+static void Outline(short x, short y, const char *text, short size)
+{
+    static const signed char kX[4] = { -1, 1, 0, 0 };
+    static const signed char kY[4] = { 0, 0, -1, 1 };
+    SDL_Color black = { 0, 0, 0, 255 };
+    int edge = TextPx(3) > 0 ? TextPx(3) : 1;
+    int i;
+
+    if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
+    for (i = 0; i < 4; i++)
+        TextRun(x + kX[i] * edge, y + kY[i] * edge, text, size, &black);
+}
+
 void Renderer_DrawText(short x, short y, const char *text, short size,
                        short align, short colour)
 {
@@ -1628,17 +1642,7 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
         SDL_SetTextureAlphaMod(gFontTex, 170);
     }
     if (!plain) TextRun(x + drop, y + drop, text, size, &black);
-    if (size == UI_BIG && !plain) {
-        /* titles and counts stand on pictures and the field: outline them */
-        static const signed char kX[4] = { -1, 1, 0, 0 };
-        static const signed char kY[4] = { 0, 0, -1, 1 };
-        int edge = TextPx(3) > 0 ? TextPx(3) : 1;
-        int i;
-
-        if (gFontTex != NULL) SDL_SetTextureAlphaMod(gFontTex, 255);
-        for (i = 0; i < 4; i++)
-            TextRun(x + kX[i] * edge, y + kY[i] * edge, text, size, &black);
-    }
+    if (size == UI_BIG && !plain) Outline(x, y, text, size);
     if (gFontTex != NULL) {
         SDL_SetTextureColorMod(gFontTex, c->r, c->g, c->b);
         SDL_SetTextureAlphaMod(gFontTex, 255);
@@ -1692,19 +1696,19 @@ static void FreePieces(void)
     }
 }
 
-int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
-                    short x, short y, short ink)
+int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
+                    short ink)
 {
     Piece *p;
     SDL_Rect from, to;
 
     (void)ink;          /* the colours are in the art */
     if (gSDL == NULL || (p = UiSheet(sheet)) == NULL) return 0;
-    from.x = sx;
-    from.y = sy;
-    from.w = w;
-    from.h = h;
-    to = MapRect(x, y, w, h);
+    from.x = part->left;
+    from.y = part->top;
+    from.w = part->right - part->left;
+    from.h = part->bottom - part->top;
+    to = MapRect(x, y, from.w, from.h);
     SDL_RenderCopy(gSDL, p->tex, &from, &to);
     return 1;
 }
@@ -1753,23 +1757,27 @@ static void PanelBox(short x, short y, short w, short h)
 }
 
 /* A frame of the given thickness, the middle left as it is. */
-static void Rim(short x, short y, short w, short h, int t, int r, int g, int b)
+static void Rim(short x, short y, short w, short h, int t,
+                const SDL_Color *c)
 {
-    Fill(x, y, w, t, r, g, b, 255);
-    Fill(x, y + h - t, w, t, r, g, b, 255);
-    Fill(x, y + t, t, h - 2 * t, r, g, b, 255);
-    Fill(x + w - t, y + t, t, h - 2 * t, r, g, b, 255);
+    Fill(x, y, w, t, c->r, c->g, c->b, 255);
+    Fill(x, y + h - t, w, t, c->r, c->g, c->b, 255);
+    Fill(x, y + t, t, h - 2 * t, c->r, c->g, c->b, 255);
+    Fill(x + w - t, y + t, t, h - 2 * t, c->r, c->g, c->b, 255);
 }
 
 void Renderer_DrawBox(short kind, short x, short y, short w, short h,
                       short state)
 {
+    static const SDL_Color hazard = { 255, 85, 51, 255 };
+    static const SDL_Color chosen = { 255, 204, 64, 255 };
+
     if (gSDL == NULL) return;
     PanelBox(x, y, w, h);
     if (kind == UI_BOX_HAZARD)
-        Rim(x, y, w, h, 6, 255, 85, 51);
+        Rim(x, y, w, h, 6, &hazard);
     else if (state == UI_BTN_CHOSEN)
-        Rim(x, y, w, h, 5, 255, 204, 64);
+        Rim(x, y, w, h, 5, &chosen);
     else if (state == UI_BTN_PRESSED)
         Fill(x + 6, y + 6, w - 12, h - 12, 52, 66, 108, 255);
     else if (state == UI_BTN_OFF)
@@ -1870,23 +1878,30 @@ static void HudWords(short id, short dy, const char *text, short colour)
 static void PanelFrame(short row, short top, short height)
 {
     LaySheet cell;
+    UiRect part;
 
     Layout_Sheet(LAY_COLOUR, UIS_PANEL, &cell);
-    Renderer_UiPart(UIS_PANEL, 0, (short)(row * cell.ch * 2),
-                    (short)(cell.cw * 2), height, gGame.playWidth, top,
-                    UI_INK_BLACK);
+    part.left = 0;
+    part.top = (short)(row * cell.ch * 2);
+    part.right = (short)(cell.cw * 2);
+    part.bottom = (short)(part.top + height);
+    Renderer_UiPart(UIS_PANEL, &part, gGame.playWidth, top, UI_INK_BLACK);
 }
 
 /* A cell of a sheet of one column. */
 static void PanelCell(short sheet, short row, short x, short y)
 {
     LaySheet cell;
-    short w, h;
+    UiRect part;
+    short h;
 
     Layout_Sheet(LAY_COLOUR, sheet, &cell);
-    w = (short)(cell.cw * 2);
     h = (short)(cell.ch * 2);
-    Renderer_UiPart(sheet, 0, (short)(row * h), w, h, x, y, UI_INK_WHITE);
+    part.left = 0;
+    part.top = (short)(row * h);
+    part.right = (short)(cell.cw * 2);
+    part.bottom = (short)(part.top + h);
+    Renderer_UiPart(sheet, &part, x, y, UI_INK_WHITE);
 }
 
 static void PanelHeader(void)

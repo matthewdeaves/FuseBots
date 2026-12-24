@@ -892,8 +892,9 @@ static void PartPut(unsigned short *d, const unsigned short *v,
 }
 
 void Blit1_Part(const Blit1Surf *dst, short x, short y, const Blit1Image *src,
-                short sx, short sy, short w, short h, int how)
+                const Blit1Cut *cut, int how)
 {
+    short sx = cut->sx, sy = cut->sy, w = cut->w, h = cut->h;
     unsigned short v[PART_WORDS], m[PART_WORDS];
     const unsigned short *bits, *mask;
     unsigned short *d;

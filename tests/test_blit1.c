@@ -197,6 +197,7 @@ static void TestPart(void)
     static unsigned short bits[PART_ROWS * PART_SRC];
     static unsigned short mask[PART_ROWS * PART_SRC];
     Blit1Surf s;
+    Blit1Cut cut;
     Blit1Image img;
     int n, i, j, k;
 
@@ -226,8 +227,11 @@ static void TestPart(void)
         img.bits = bits;
         img.mask = mask;
         img.rowWords = PART_SRC;
-        Blit1_Part(&s, (short)x, (short)y, &img, (short)sx, (short)sy,
-                   (short)w, (short)h, how);
+        cut.sx = (short)sx;
+        cut.sy = (short)sy;
+        cut.w = (short)w;
+        cut.h = (short)h;
+        Blit1_Part(&s, (short)x, (short)y, &img, &cut, how);
         for (j = 0; j < h; j++) {
             for (i = 0; i < w; i++) {
                 int dx = x + i, dy = y + j, v;

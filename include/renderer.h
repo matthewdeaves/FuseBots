@@ -218,8 +218,8 @@ enum {
 #undef UI_SHEET
 #define UI_INK_BLACK 0
 #define UI_INK_WHITE 1
-int   Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
-                      short x, short y, short ink);
+int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
+                      short ink);
 /* How far into its w x h cell at (sx, sy) the drawing reaches: 0 if clear. */
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 
