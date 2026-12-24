@@ -179,7 +179,8 @@ What we learned:
   `Fill()` in `sound_mac.c` now does that work, only with the driver found in
   the SE's ROM. The longer samples cost 62 K of heap. On the emulator the
   sound buffer held the driver's own samples in every tick compared. It has to
-  be heard on a real SE before a release; its commit reverts alone.
+  be heard on a real SE before a release. To go back to the driver's own, make
+  `FindDriverFill()` leave `gDriverFill` NULL: nothing is replaced then.
 - The rest was calls: getting to a 24-row copy cost as much as the copy.
 - The benchmark's own timers take about 6% of a busy frame, 8% of a quiet one.
   They are in all figures here, and not in a release build.
