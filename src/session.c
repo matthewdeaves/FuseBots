@@ -433,6 +433,17 @@ void Session_Taunt(int k)
     }
 }
 
+/* What goes beside the place: the facing and the POS_* flags. */
+static unsigned char Told(const Actor *a)
+{
+    unsigned char told = a->facing;
+
+    if (!a->alive) told = POS_SPARK;
+    else if (a->walks) told |= POS_WALKS;
+    if (a->tauntAt && gC->now - a->tauntAt < TAUNT_TICKS) told |= POS_TAUNT;
+    return told;
+}
+
 /* Notes when what I would tell of each player last changed.  Every frame, for
  * all four: `mine` is Round_Tick's. */
 static void NoteMoves(const unsigned char *mine)
@@ -450,9 +461,6 @@ static void NoteMoves(const unsigned char *mine)
 
             x = *mine ? s->at : s->to;
             y = 0;
-            told = POS_SPARK;
-        } else {
-            told = a->facing;
         }
         if (x != a->sentX || y != a->sentY) {
             a->movedAt = gC->now;
@@ -462,8 +470,7 @@ static void NoteMoves(const unsigned char *mine)
         /* a robot stands still for a moment on every tile */
         if (*mine) a->walks = (unsigned char)(a->moving ||
                                    gC->now - a->movedAt < STAND_TICKS);
-        if (a->walks && told != POS_SPARK) told |= POS_WALKS;
-        if (a->tauntAt && gC->now - a->tauntAt < TAUNT_TICKS) told |= POS_TAUNT;
+        told = Told(a);
         if (told != a->sentFacing) {
             a->turnedAt = gC->now;
             a->sentFacing = told;
