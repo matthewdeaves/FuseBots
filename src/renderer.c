@@ -1094,23 +1094,26 @@ static void LoadSheetColour(short which)
 #define FAINT_BYTES    4            /* a row of up to 32 pixels */
 
 /* Swap a 1-bit cell for a copy of it with a checkered mask. */
-static void FaintCell1(Blit1Src *cell)
+static void FaintCell1(GkCell1 *cell)
 {
     static unsigned short bits[FAINT_ROWS * 2], mask[FAINT_ROWS * 2];
+    const unsigned short *from = (const unsigned short *)cell->bits;
+    const unsigned short *through = (const unsigned short *)cell->mask;
     short words = (short)((cell->w + 15) / 16);
     short r, i;
 
     for (r = 0; r < cell->h; r++) {
         unsigned short odd = (unsigned short)((r & 1) ? 0x5555 : 0xAAAA);
+        long row = (long)r * (cell->step / 2);
+
         for (i = 0; i < words; i++) {
-            long at = (long)r * cell->rowWords + i;
-            bits[r * 2 + i] = cell->bits[at];
-            mask[r * 2 + i] = (unsigned short)(cell->mask[at] & odd);
+            bits[r * 2 + i] = from[row + i];
+            mask[r * 2 + i] = (unsigned short)(through[row + i] & odd);
         }
     }
-    cell->bits = bits;
-    cell->mask = mask;
-    cell->rowWords = 2;
+    cell->bits = (const unsigned char *)bits;
+    cell->mask = (const unsigned char *)mask;
+    cell->step = 4;
 }
 
 static int Meets(const Rect *a, const Rect *b)
@@ -1155,28 +1158,28 @@ static void DrawCell1(const CellPick *p, short x, short y)
 {
     const Sheet *s = p->s;
     int background = (p->into == INTO_BACKGROUND);
-    Blit1Surf surf;
-    Blit1Src cell;
+    GkPic to;
+    GkCell1 cell;
     BitMap *bm = background ? &gBgBits : &gWorkBits;
     long offset = (long)p->row * s->cellH * s->rowWords
                   + p->col * (BLIT1_PITCH / 16)
                   + (long)p->skip * s->rowWords;
 
-    surf.base = (unsigned short *)bm->baseAddr;
-    surf.rowWords = (short)(bm->rowBytes / 2);
-    surf.width = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
-    surf.height = (p->into == INTO_WINDOW) ? gGame.winHeight
-                                           : gGame.playHeight;
-    cell.bits = s->bits + offset;
-    cell.mask = background ? NULL : s->mask + offset;
-    cell.rowWords = s->rowWords;
+    to.bits = (unsigned char *)bm->baseAddr;
+    to.rowBytes = bm->rowBytes;
+    to.w = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
+    to.h = (p->into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
+    to.deep = 0;
+    cell.bits = (const unsigned char *)(s->bits + offset);
+    cell.mask = background ? NULL : (const unsigned char *)(s->mask + offset);
+    cell.step = (short)(s->rowWords * 2);
     cell.w = s->cellW;
     cell.h = p->h;
     if (p->faint && cell.mask != NULL && cell.w <= FAINT_BYTES * 8
         && cell.h <= FAINT_ROWS) {
         FaintCell1(&cell);
     }
-    Blit1_Cell(&surf, x, y, &cell);
+    GkBits1_Cell(&to, x, y, &cell);
 }
 
 /* Colour: straight from the sheet's world to the buffer. Every world has 8

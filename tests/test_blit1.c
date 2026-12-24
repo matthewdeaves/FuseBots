@@ -28,7 +28,7 @@ static void SetPixel(unsigned short *base, int rowWords, int x, int y, int v)
     else base[y * rowWords + x / 16] &= (unsigned short)~bit;
 }
 
-/* One pixel at a time: the meaning Blit1_Cell has to match. */
+/* One pixel at a time: what a cell has to look like. */
 static void Reference(unsigned short *dst, int width, int height,
                       int x, int y, const unsigned short *src,
                       const unsigned short *mask, int w, int h)
@@ -135,54 +135,6 @@ static void TestPacked(void)
     q->which = 0;
     CHECK(Blit1_DrawList(&s, sheets, &plan, 0) == 1);
     CHECK(Blit1_DrawList(&s, sheets, &plan, 2) == 2);
-}
-
-static void TestBlit(void)
-{
-    static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
-    static const short widths[4] = { 16, 24, 32, 7 };
-    Blit1Surf s;
-        Blit1Src cell;
-    int n, i;
-
-    srand(1);
-    for (n = 0; n < 40000; n++) {
-        int width = 1 + rand() % (W_WORDS * 16);
-        int height = 1 + rand() % ROWS;
-        int x = rand() % 150 - 40;
-        int y = rand() % 80 - 36;
-        int w = widths[rand() % 4];
-        int h = (rand() & 1) ? 24 : 36;
-        int masked = rand() % 4 != 0;
-
-        for (i = 0; i < 36 * SRC_ROW; i++) {
-            src[i] = (unsigned short)rand();
-            mask[i] = (unsigned short)(rand() % 5 == 0 ? 0 : rand());
-        }
-        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++) {
-            got[i] = want[i] = (unsigned short)rand();
-        }
-        s.base = got + GUARD * W_WORDS;
-        s.rowWords = W_WORDS;
-        s.width = (short)width;
-        s.height = (short)height;
-        cell.bits = src;
-        cell.mask = masked ? mask : NULL;
-        cell.rowWords = SRC_ROW;
-        cell.w = (short)w;
-        cell.h = (short)h;
-        Blit1_Cell(&s, (short)x, (short)y, &cell);
-        Reference(want + GUARD * W_WORDS, width, height, x, y, src,
-                  masked ? mask : NULL, w, h);
-        CHECK(memcmp(got, want, sizeof(got)) == 0);
-        if (memcmp(got, want, sizeof(got)) != 0) {
-            printf("  x=%d y=%d w=%d h=%d width=%d height=%d masked=%d\n",
-                   x, y, w, h, width, height, masked);
-            return;
-        }
-    }
 }
 
 #define PART_SRC 6              /* words a row of the part's picture */
@@ -523,7 +475,6 @@ static void TestSpread(void)
 
 int main(void)
 {
-    TestBlit();
     TestPart();
     TestPacked();
     TestCopyTiles();

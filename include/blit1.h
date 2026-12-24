@@ -23,18 +23,14 @@ typedef struct {
 
 #define BLIT1_PITCH 32      /* pixels from one sheet cell to the next */
 
-/* One cell of a sheet: w x h pixels (w <= 32), rows rowWords apart. A NULL
- * mask copies the cell opaque. */
+/* One cell of a sheet with its mask: w x h pixels (w <= 32), rows rowWords
+ * apart. */
 typedef struct {
     const unsigned short *bits;
     const unsigned short *mask;
     short rowWords;
     short w, h;
 } Blit1Src;
-
-/* dst = (dst & ~mask) | (src & mask) at any pixel x, y, clipped on all four
- * sides. */
-void Blit1_Cell(const Blit1Surf *dst, short x, short y, const Blit1Src *src);
 
 /*
  * A masked cell made ready for the field, where a 68000 draws most of its
