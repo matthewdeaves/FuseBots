@@ -12,6 +12,7 @@ if [ "$1" = libs ]; then
     done
     echo "${CLOG_DIR:?}/src/clog_posix.c"
     echo "${GAMEKIT_DIR:?}/src/core/font8x8_data.c"
+    echo "$GAMEKIT_DIR/src/platform/sdl/gk_time.c"
     exit 0
 fi
 awk -v build="$1" -v layer="${2:-}" '

@@ -17,13 +17,11 @@
 #include "bt_profile.h"
 #include "core.h"
 #include <gk_full.h>
+#include <gk_time.h>
 #include <clog.h>
 #include <Gestalt.h>
 #include <MixedMode.h>
 #include <Patches.h>
-#ifdef BT_PROFILE
-#include <Timer.h>
-#endif
 
 /* The single global game state */
 GameState gGame;
@@ -52,21 +50,7 @@ static short    gFPSFrameCount = 0;
 static long     gFPSLastTick = 0;
 
 #ifdef BT_PROFILE
-/* The timing build's clock (bt_profile.h): microseconds where the trap
- * exists, else ticks scaled to the same unit. */
-unsigned long Prof_Clock(void)
-{
-    UnsignedWide now;
-    static int checked = 0;
-
-    if (checked == 0) {
-        checked = NGetTrapAddress(0xA193, OSTrap)
-                  != NGetTrapAddress(0xA89F, ToolTrap) ? 1 : -1;
-    }
-    if (checked < 0) return (unsigned long)TickCount() * 16626UL;
-    Microseconds(&now);
-    return now.lo;
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif /* BT_PROFILE */
 
 /*

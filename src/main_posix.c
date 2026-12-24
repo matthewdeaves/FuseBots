@@ -22,6 +22,7 @@
 #include "artdefs.h"
 #include "sdl_backend.h"
 #include "bt_profile.h"
+#include <gk_time.h>
 #include <clog.h>
 #include <stdlib.h>
 #include <string.h>
@@ -209,14 +210,7 @@ static void OpenLog(void)
 #endif
 
 #ifdef BT_PROFILE
-unsigned long Prof_Clock(void)
-{
-    Uint64 rate = SDL_GetPerformanceFrequency();
-    Uint64 now = SDL_GetPerformanceCounter();
-
-    /* whole seconds apart: counter * 1000000 does not fit after five hours */
-    return (unsigned long)(now / rate * 1000000 + now % rate * 1000000 / rate);
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif
 
 long App_Ticks(void)
