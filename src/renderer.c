@@ -2294,6 +2294,27 @@ void Renderer_DrawPanelBox(short x, short y, short w, short h)
     RestorePort(&save);
 }
 
+/* Chosen is framed twice, pressed filled, off framed faintly. */
+void Renderer_DrawButton(short x, short y, short w, short h, short state)
+{
+    PortSave save;
+
+    if (!gReady) return;
+    EnterBuffer(&save, FALSE);
+    if (state == UI_BTN_PRESSED) Ink(0x333377UL, 1);
+    else Ink(0x111144UL, 1);
+    FillBox(x, y, (short)(x + w), (short)(y + h));
+    if (state == UI_BTN_CHOSEN) Ink(0xFFCC40UL, 0);
+    else if (state == UI_BTN_OFF) Ink(0x333355UL, 1);
+    else Ink(0x6666CCUL, 0);
+    FrameBox(x, y, (short)(x + w), (short)(y + h));
+    if (state == UI_BTN_CHOSEN || state == UI_BTN_PRESSED)
+        FrameBox((short)(x + 2), (short)(y + 2), (short)(x + w - 2),
+                 (short)(y + h - 2));
+    NormalColours();
+    RestorePort(&save);
+}
+
 void Renderer_DrawIcon(short x, short y, short icon)
 {
     PortSave save;

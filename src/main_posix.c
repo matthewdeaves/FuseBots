@@ -75,6 +75,14 @@ static void PumpEvents(void)
                 e.window.event == SDL_WINDOWEVENT_RESTORED)
                 Screens_Redraw();
             break;
+        case SDL_MOUSEBUTTONDOWN:
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                int x = e.button.x, y = e.button.y;
+
+                Renderer_ToGame(&x, &y);
+                Screens_Click((short)x, (short)y);
+            }
+            break;
         case SDL_KEYDOWN:
             if (e.key.repeat) break;
             if (e.key.keysym.sym == SDLK_q &&
@@ -92,6 +100,22 @@ static void PumpEvents(void)
             break;
         }
     }
+}
+
+/* The arrow goes where it can click something, full screen too. */
+static void UpdatePointer(void)
+{
+    static int shown = -1;
+    static ScreenState where;
+    int want = Screens_WantsPointer();
+
+    /* the renderer hides it when it goes full screen: say again then */
+    if (want == shown && gGame.currentScreen == where &&
+        SDL_ShowCursor(SDL_QUERY) == want)
+        return;
+    shown = want;
+    where = gGame.currentScreen;
+    SDL_ShowCursor(want ? SDL_ENABLE : SDL_DISABLE);
 }
 
 static void MainLoop(void)
@@ -129,6 +153,7 @@ static void MainLoop(void)
                 PROF_FRAME();
             }
             if (shotDone) gQuitting = TRUE;
+            UpdatePointer();
 
             gFPSFrameCount++;
             if (currentTick - gFPSLastTick >= 60) {
@@ -197,6 +222,38 @@ const char *App_Autoplay(void)
     return getenv("BT_AUTOPLAY");
 }
 
+/* Under the player's own preferences, as SDL finds them. */
+static SDL_RWops *ChoicesFile(const char *mode)
+{
+    char path[1024];
+    char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");
+
+    if (dir == NULL) return NULL;
+    SDL_snprintf(path, sizeof(path), "%schoices", dir);
+    SDL_free(dir);
+    return SDL_RWFromFile(path, mode);
+}
+
+int App_ReadChoices(unsigned char *bytes, int len)
+{
+    SDL_RWops *f = ChoicesFile("rb");
+    int got;
+
+    if (f == NULL) return 0;
+    got = (int)SDL_RWread(f, bytes, 1, (size_t)len);
+    SDL_RWclose(f);
+    return got;
+}
+
+void App_WriteChoices(const unsigned char *bytes, int len)
+{
+    SDL_RWops *f = ChoicesFile("wb");
+
+    if (f == NULL) return;
+    SDL_RWwrite(f, bytes, 1, (size_t)len);
+    SDL_RWclose(f);
+}
+
 int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
@@ -228,6 +285,7 @@ int main(int argc, char *argv[])
     CLOG_INFO("Entering main loop");
     MainLoop();
 
+    Screens_KeepChoices();
     CLOG_INFO("Shutting down");
     Net_Shutdown();
     Sound_Shutdown();

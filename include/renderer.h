@@ -203,4 +203,14 @@ short Renderer_TextWidth(const char *text, short size);
 short Renderer_LineHeight(short size);
 void  Renderer_DrawPanelBox(short x, short y, short w, short h);
 
+/* Menu boxes.  These two are where rendered art goes: DrawPanelBox is the
+ * frame (a sheet of 9 pieces: corners, edges, middle), DrawButton a sheet of
+ * four states in this order.  Text is drawn over their middle afterwards.
+ * Menus draw when they change, never each frame. */
+enum { UI_BTN_REST, UI_BTN_CHOSEN, UI_BTN_PRESSED, UI_BTN_OFF };
+void  Renderer_DrawButton(short x, short y, short w, short h, short state);
+
+/* SDL: a point in the window, in game pixels. */
+void  Renderer_ToGame(int *x, int *y);
+
 #endif /* RENDERER_H */

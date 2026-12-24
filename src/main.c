@@ -354,8 +354,7 @@ static void HandleMenuChoice(long menuChoice)
 static void UpdateCursor(void)
 {
     static int hidden = FALSE;
-    int hide = !gQuitting && !gSuspended
-               && gGame.currentScreen == SCREEN_GAME;
+    int hide = !gQuitting && !gSuspended && !Screens_WantsPointer();
 
     if (hide == hidden) return;
     hidden = hide;
@@ -408,6 +407,18 @@ static void HandleKey(const EventRecord *event)
     }
 }
 
+/* A click in the game's window, in its own pixels. */
+static void Click(Point where)
+{
+    GrafPtr old;
+
+    GetPort(&old);
+    BT_SetWindowPort(gGame.window);
+    GlobalToLocal(&where);
+    SetPort(old);
+    Screens_Click(where.h, where.v);
+}
+
 /*
  * HandleEvent -- Process Mac OS events
  *
@@ -441,6 +452,8 @@ static void HandleEvent(EventRecord *event)
 #endif
             if (whichWindow != FrontWindow())
                 SelectWindow(whichWindow);
+            else
+                Click(event->where);
             break;
         }
         break;
@@ -655,6 +668,47 @@ const char *App_Autoplay(void)
 #endif
 }
 
+#define CHOICES_NAME "\pFuseBots Prefs"
+
+/* Beside the application, where the log goes. */
+static OSErr OpenChoices(short *ref)
+{
+#ifdef BT_CARBON
+    OSErr err = HCreate(0, 0, CHOICES_NAME, 'FBot', 'pref');
+
+    if (err != noErr && err != dupFNErr) return err;
+    return HOpenDF(0, 0, CHOICES_NAME, fsRdWrPerm, ref);
+#else
+    OSErr err = Create(CHOICES_NAME, 0, 'FBot', 'pref');
+
+    if (err != noErr && err != dupFNErr) return err;
+    return FSOpen(CHOICES_NAME, 0, ref);
+#endif
+}
+
+int App_ReadChoices(unsigned char *bytes, int len)
+{
+    short ref;
+    long n = len;
+    OSErr err;
+
+    if (OpenChoices(&ref) != noErr) return 0;
+    err = FSRead(ref, &n, bytes);
+    FSClose(ref);
+    return err == noErr || err == eofErr ? (int)n : 0;
+}
+
+void App_WriteChoices(const unsigned char *bytes, int len)
+{
+    short ref;
+    long n = len;
+
+    if (OpenChoices(&ref) != noErr) return;
+    FSWrite(ref, &n, bytes);
+    FSClose(ref);
+    FlushVol(NULL, 0);
+}
+
 /* ---- Entry Point ---- */
 int main(void)
 {
@@ -738,6 +792,7 @@ int main(void)
      * No goodbye is sent to the peers first: PT_Shutdown drops the
      * connections abortively, so two machines quitting together cannot
      * wait on each other. */
+    Screens_KeepChoices();
     Net_Shutdown();
 
     Sound_Shutdown();

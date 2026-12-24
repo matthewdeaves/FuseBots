@@ -15,6 +15,7 @@
 
 enum { ROW_COLOUR = 0, ROW_PLAYERS, ROW_MAP, ROW_BESTOF, ROW_BOTS,
        ROW_LEVEL, ROW_READY, ROWS };
+#define HIT_BACK ROWS
 
 #define SEATS     MAX_PLAYERS
 #define NAME_ROOM 16
@@ -112,6 +113,35 @@ static void Change(int step)
     Session_Changed();
 }
 
+static void Back(void)
+{
+    Session_Quit();
+    Screens_TransitionTo(SCREEN_MENU);
+}
+
+static void ToggleReady(void)
+{
+    gC->ready = (unsigned char)!gC->ready;
+    Sound_Post(SND_MENU_OK);
+    Session_Changed();
+}
+
+/* A click on a choice takes it on one step, on its left third back one. */
+static void Clicks(void)
+{
+    short part, row = Screens_Clicked(&part);
+
+    if (row == HIT_NONE) return;
+    gC->dropped = 0;
+    if (row == HIT_BACK) {
+        Back();
+        return;
+    }
+    gRow = row;
+    if (row == ROW_READY) ToggleReady();
+    else Change(part == 0 ? -1 : 1);
+}
+
 void Lobby_Update(void)
 {
     static const unsigned char kKeys[] = {
@@ -125,8 +155,7 @@ void Lobby_Update(void)
         if (Input_WasKeyPressed(kKeys[k])) gC->dropped = 0;
 
     if (Input_WasKeyPressed(KEY_ESCAPE)) {
-        Session_Quit();
-        Screens_TransitionTo(SCREEN_MENU);
+        Back();
         return;
     }
     if (Input_WasKeyPressed(KEY_UP_ARROW)) {
@@ -139,11 +168,9 @@ void Lobby_Update(void)
     }
     if (Input_WasKeyPressed(KEY_LEFT_ARROW)) Change(-1);
     if (Input_WasKeyPressed(KEY_RIGHT_ARROW)) Change(1);
-    if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE)) {
-        gC->ready = (unsigned char)!gC->ready;
-        Sound_Post(SND_MENU_OK);
-        Session_Changed();
-    }
+    if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE))
+        ToggleReady();
+    Clicks();
 }
 
 /* The name they chose; most leave the game's own, which tells nothing. */
@@ -226,6 +253,8 @@ static int Others(View *v)
     }
     if (!others)
         strcpy(v->note, "Run FuseBots on another computer to join in");
+    else if (!v->leader && !v->note[0])
+        strcpy(v->note, "Grey choices: the leading computer makes them");
     if (gC->dropped)
         strcpy(v->note, "You lost contact with the match");
     return others;
@@ -306,7 +335,9 @@ static void Value(const View *v, int row, char *out)
     case ROW_MAP:     strcpy(out, Map_Name(v->mapId)); break;
     case ROW_BESTOF:  sprintf(out, "%d", v->bestOf / 2 + 1); break;
     case ROW_BOTS:    sprintf(out, "%d", v->bots); break;
-    case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
+    case ROW_LEVEL:
+        strcpy(out, v->bots ? kLevel[v->level % 3] : "no bots");
+        break;
     default:          strcpy(out, v->ready ? "Ready!" : "Ready?"); break;
     }
 }
@@ -324,12 +355,15 @@ static void DrawOption(const View *v, int row, short left, short right,
                        short y)
 {
     short pad = (short)(gGame.winWidth / 40);
+    int off = (!v->leader && row >= ROW_MAP && row <= ROW_LEVEL) ||
+              (row == ROW_LEVEL && !v->bots);
     short colour = (short)(row == v->row ? UI_ACCENT :
-                           !v->leader && row >= ROW_MAP && row <= ROW_LEVEL
-                               ? UI_DIM : UI_WHITE);
+                           off ? UI_DIM : UI_WHITE);
     char value[24];
 
     Value(v, row, value);
+    Screens_AddHit((short)row, left, y, (short)(right - left),
+                   Renderer_LineHeight(UI_NORMAL));
     if (row == v->row)
         Renderer_DrawText((short)(left + pad / 3), y, ">", UI_NORMAL,
                           UI_LEFT, colour);
@@ -337,6 +371,35 @@ static void DrawOption(const View *v, int row, short left, short right,
                       UI_LEFT, colour);
     Renderer_DrawText((short)(right - pad / 2), y, value, UI_NORMAL,
                       UI_RIGHT, colour);
+}
+
+/* Ready is a button: pressed once it has been. */
+static void DrawReady(const View *v, char *value, short y)
+{
+    short h = Renderer_LineHeight(UI_NORMAL);
+    short w = (short)(gGame.winWidth / 4), x = (short)(gGame.winWidth * 3 / 8);
+    int chosen = v->row == ROW_READY;
+
+    Value(v, ROW_READY, value);
+    Screens_AddHit(ROW_READY, x, (short)(y - 2), w, (short)(h + 4));
+    Renderer_DrawButton(x, (short)(y - 2), w, (short)(h + 4),
+                        (short)(chosen ? UI_BTN_CHOSEN :
+                                v->ready ? UI_BTN_PRESSED : UI_BTN_REST));
+    Renderer_DrawText((short)(gGame.winWidth / 2), y, value, UI_NORMAL,
+                      UI_CENTRE, chosen ? UI_ACCENT : UI_WHITE);
+}
+
+/* The way back to the menu, for the mouse. */
+static void DrawBack(void)
+{
+    static const char kText[] = "< Menu";
+    short w = (short)(Renderer_TextWidth(kText, UI_SMALL) + 12);
+    short h = (short)(Renderer_LineHeight(UI_SMALL) + 4);
+
+    Screens_AddHit(HIT_BACK, 2, 2, w, h);
+    Renderer_DrawButton(2, 2, w, h, UI_BTN_REST);
+    Renderer_DrawText((short)(2 + w / 2), 4, kText, UI_SMALL, UI_CENTRE,
+                      UI_WHITE);
 }
 
 /* The choices in two columns, read down then across, and Ready under them. */
@@ -355,17 +418,7 @@ static void DrawOptions(const View *v, short top, short line)
         DrawOption(v, i, left, (short)(left + half),
                    (short)(top + i % 3 * line));
     }
-    Value(v, ROW_READY, value);
-    if (v->row == ROW_READY) {
-        char marked[32];
-
-        sprintf(marked, "> %s <", value);
-        Renderer_DrawText((short)(w / 2), (short)(top + 3 * line), marked,
-                          UI_NORMAL, UI_CENTRE, UI_ACCENT);
-    } else {
-        Renderer_DrawText((short)(w / 2), (short)(top + 3 * line), value,
-                          UI_NORMAL, UI_CENTRE, UI_WHITE);
-    }
+    DrawReady(v, value, (short)(top + 3 * line));
 }
 
 /* A seat: the podium, and on it the player, their name and whether they are
@@ -486,6 +539,8 @@ void Lobby_Draw(void)
     if (!Renderer_BeginScreenPatch(seats, moved))
         Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
+    Screens_ClearHits();
+    DrawBack();
     Backing((short)(h / 104), Renderer_TextWidth("Lobby", UI_BIG),
             Renderer_LineHeight(UI_BIG));
     Renderer_DrawText((short)(w / 2), (short)(h / 104), "Lobby", UI_BIG,

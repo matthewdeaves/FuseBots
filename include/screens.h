@@ -18,6 +18,23 @@ void Screens_Draw(void);
  * draws itself whole at its next Screens_Draw. Nothing else changes. */
 void Screens_Redraw(void);
 
+/* The mouse.  The platform reports a click in game pixels; a screen that is
+ * drawing itself whole names what can be clicked, and asks in its Update
+ * what was: HIT_NONE, or the name with the third of its width in *part. */
+#define HIT_NONE  (-1)
+#define HIT_SOUND 100           /* the sound-off sign: turns it on */
+void Screens_Click(short x, short y);
+void Screens_ClearHits(void);
+void Screens_AddHit(short id, short x, short y, short w, short h);
+short Screens_Clicked(short *part);
+/* The raw click, for the field; 0 if there was none. */
+int  Screens_ClickAt(short *x, short *y);
+/* Is there anything to click: the arrow is hidden while a round is played. */
+int  Screens_WantsPointer(void);
+int  Game_CardUp(void);
+/* Keep the choices for the next launch, if they changed. */
+void Screens_KeepChoices(void);
+
 /* The iris transition as it stands: the step (RENDERER_IRIS_STEPS when
  * there is none). A screen redraws when this changes, and calls
  * Screens_DrawIris as the last thing it draws. */

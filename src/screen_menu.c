@@ -82,6 +82,31 @@ static void DrawSparks(void)
     }
 }
 
+static void Activate(void)
+{
+    Sound_Post(SND_MENU_OK);
+    if (gSelection == ROW_PLAY) {
+        Session_EnterLobby();
+        Screens_TransitionTo(SCREEN_LOBBY);
+    } else if (gSelection == ROW_QUIT) {
+        Game_RequestQuit();
+    }
+}
+
+/* A click chooses a row and does it; on the volume, its left third is
+ * quieter, its right third louder and its middle sound on or off. */
+static void Clicks(void)
+{
+    short part, row = Screens_Clicked(&part);
+
+    if (row == HIT_NONE) return;
+    gSelection = row;
+    gDirty = TRUE;
+    if (row != ROW_VOLUME) Activate();
+    else if (part == 1) Sound_SetEnabled(!Sound_IsEnabled());
+    else Screens_StepVolume((short)(part - 1));
+}
+
 void Menu_Update(void)
 {
     short step = gGame.isMacSE ? SPARK_TICKS_SE : SPARK_TICKS;
@@ -97,15 +122,9 @@ void Menu_Update(void)
         if (Input_WasKeyPressed(KEY_LEFT_ARROW)) Screens_StepVolume(-1);
         if (Input_WasKeyPressed(KEY_RIGHT_ARROW)) Screens_StepVolume(1);
     }
-    if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE)) {
-        Sound_Post(SND_MENU_OK);
-        if (gSelection == ROW_PLAY) {
-            Session_EnterLobby();
-            Screens_TransitionTo(SCREEN_LOBBY);
-        } else if (gSelection == ROW_QUIT) {
-            Game_RequestQuit();
-        }
-    }
+    if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE))
+        Activate();
+    Clicks();
 }
 
 /* The part of the title picture left clear for the menu, at this size. */
@@ -123,31 +142,43 @@ static void FreeArea(short *x, short *y, short *w, short *h)
     }
 }
 
-/* Play and Quit, with the volume between them. */
-static void Choice(short cx, short y, short w, const char *text, int chosen)
+/* A row's button, which a click finds. */
+static void Button(short row, short cx, short top, short w, short h,
+                   short state)
 {
-    short h = Renderer_LineHeight(UI_BIG);
-
-    Renderer_DrawPanelBox((short)(cx - w / 2), (short)(y - h / 8), w,
-                          (short)(h + h / 4));
-    Renderer_DrawText(cx, y, text, UI_BIG, UI_CENTRE,
-                      chosen ? UI_ACCENT : UI_DIM);
+    Screens_AddHit(row, (short)(cx - w / 2), top, w, h);
+    Renderer_DrawButton((short)(cx - w / 2), top, w, h, state);
 }
 
-static void VolumeRow(short cx, short y, short w, int chosen)
+/* Play and Quit, with the volume between them. */
+static void Choice(short cx, short y, short w, short row, const char *text)
+{
+    short h = Renderer_LineHeight(UI_BIG);
+    int chosen = gSelection == row;
+
+    Button(row, cx, (short)(y - h / 8), w, (short)(h + h / 4),
+           (short)(chosen ? UI_BTN_CHOSEN : UI_BTN_REST));
+    Renderer_DrawText(cx, y, text, UI_BIG, UI_CENTRE,
+                      chosen ? UI_ACCENT : UI_WHITE);
+}
+
+static void VolumeRow(short cx, short y, short w)
 {
     char text[32];
     short h = Renderer_LineHeight(UI_NORMAL);
+    int chosen = gSelection == ROW_VOLUME;
+    short state = (short)(Sound_IsEnabled() ? UI_BTN_REST : UI_BTN_OFF);
 
     if (Sound_IsEnabled())
-        sprintf(text, chosen ? "< Volume %d%% >" : "Volume %d%%",
+        sprintf(text, "< Volume %d%% >",
                 (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
         strcpy(text, "Sound off (M)");
-    Renderer_DrawPanelBox((short)(cx - w / 2), (short)(y - 2), w,
-                          (short)(h + 4));
+    Button(ROW_VOLUME, cx, (short)(y - 4), w, (short)(h + 8),
+           (short)(chosen ? UI_BTN_CHOSEN : state));
     Renderer_DrawText(cx, y, text, UI_NORMAL, UI_CENTRE,
-                      chosen ? UI_ACCENT : UI_DIM);
+                      chosen ? UI_ACCENT :
+                      Sound_IsEnabled() ? UI_WHITE : UI_DIM);
 }
 
 void Menu_Draw(void)
@@ -188,14 +219,13 @@ void Menu_Draw(void)
         Renderer_EndScreenDraw();
         return;
     }
+    Screens_ClearHits();
     y = (short)(y + h - big * 3 - normal * 2);
-    Choice(cx, y, boxW, gSelection == ROW_PLAY ? "> Play <" : "Play",
-           gSelection == ROW_PLAY);
+    Choice(cx, y, boxW, ROW_PLAY, "Play");
     y = (short)(y + big * 3 / 2);
-    VolumeRow(cx, y, boxW, gSelection == ROW_VOLUME);
+    VolumeRow(cx, y, boxW);
     y = (short)(y + normal + big / 2);
-    Choice(cx, y, boxW, gSelection == ROW_QUIT ? "> Quit <" : "Quit",
-           gSelection == ROW_QUIT);
+    Choice(cx, y, boxW, ROW_QUIT, "Quit");
     Screens_DrawIris();
     Renderer_EndScreenDraw();
 }
