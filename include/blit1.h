@@ -126,24 +126,6 @@ typedef struct {
  * when nothing is left. */
 int Clip_Cell(CellClip *c, short boundW, short boundH);
 
-/* Side panel: a header, then four equal player slots. */
-void Hud_Layout(short tile, short rows, short *headerH, short *slotH);
-
-/* The top of a slot on the classic panels, across: the portrait, the three
- * marks under the name, the bot's badge, then the trophy and its count. All
- * from the panel's left edge. */
-typedef struct {
-    short markX, markStep, markUnit;    /* a mark is 7 units square */
-    short botX;                         /* the badge, a tile wide */
-    short countX;                       /* the count ends here */
-} HudTop;
-
-/* The trophy, a tile wide, stands a pixel before a count `countW` wide. */
-#define HUD_TROPHY_X(top, tile, countW) \
-    ((short)((top)->countX - (countW) - (tile) - 1))
-
-void Hud_SlotTop(short tile, short panelW, HudTop *top);
-
 /* Change detector for a block of bytes (length rounded down to longs). */
 unsigned long Band_Sum(const void *p, long bytes);
 

@@ -55,7 +55,6 @@ static void StageHud(void)
         h.slot[i].active = TRUE;
         h.slot[i].alive = i != 3;
         h.slot[i].colour = i;
-        h.slot[i].isBot = i >= 2;
         h.slot[i].score = (short)(i == 1);
         h.slot[i].bombs = (short)(1 + i);
         h.slot[i].range = (short)(2 + i);

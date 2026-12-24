@@ -364,7 +364,6 @@ static void TestBlocks(void)
 static void TestClipAndLayout(void)
 {
     CellClip c = { -4, 10, 32, 0, 32, 48 };
-    short head, slot, tile;
 
     CHECK(Clip_Cell(&c, 480, 40));
     CHECK(c.dx == 0 && c.sx == 36 && c.w == 28 && c.dy == 10 && c.h == 30);
@@ -373,35 +372,6 @@ static void TestClipAndLayout(void)
     c.dx = 0; c.dy = -16; c.sx = 0; c.sy = 0; c.w = 32; c.h = 48;
     CHECK(Clip_Cell(&c, 480, 416));
     CHECK(c.dy == 0 && c.sy == 16 && c.h == 32);
-
-    for (tile = 16; tile <= 32; tile = (short)(tile + 8)) {
-        Hud_Layout(tile, 13, &head, &slot);
-        CHECK(head + 4 * slot == 13 * tile);
-        CHECK(head >= tile && slot >= 2 * tile + 4);
-    }
-}
-
-/* A bot holding all three marks, on both classic panels: nothing covers
- * anything.  A one-digit count is up to 8 pixels wide. */
-static void TestSlotTop(void)
-{
-    static const short kPanel[2][2] = { { 24, 152 }, { 32, 160 } };
-    int i;
-
-    for (i = 0; i < 2; i++) {
-        short tile = kPanel[i][0], w = kPanel[i][1];
-        HudTop t;
-        short pop, marksEnd;
-
-        Hud_SlotTop(tile, w, &t);
-        pop = t.markUnit;       /* the shield's inverted box reaches past */
-        marksEnd = (short)(t.markX + 2 * t.markStep + 7 * t.markUnit);
-        CHECK(t.markX - pop >= tile + 2);                 /* portrait */
-        CHECK(t.markX + 7 * t.markUnit + pop <= t.markX + t.markStep);
-        CHECK(marksEnd <= t.botX);
-        CHECK(t.botX + tile <= HUD_TROPHY_X(&t, tile, 8));
-        CHECK(t.countX <= w - 1);
-    }
 }
 
 static void TestSum(void)
@@ -533,7 +503,6 @@ int main(void)
     TestBlocks();
     TestClipAndLayout();
     TestSum();
-    TestSlotTop();
     TestSnd();
     TestStretch();
     TestSpread();

@@ -273,11 +273,14 @@ static void SlotName(int i, char *out)
 static void PanelName(int i, char *out)
 {
     static short was[MAX_PLAYERS];
-    short who = (short)(gC->a[i].colour * 3 + HereAs(&gC->a[i]) + 1);
+    int bot = gC->a[i].kind == KIND_BOT;        /* never one of those here */
+    short who = (short)(gC->a[i].colour * 4 + (bot ? 3 : HereAs(&gC->a[i]))
+                        + 1);
 
     if (who == was[i]) return;
     was[i] = who;
     SlotName(i, out);
+    if (bot) strcat(out, " (bot)");
 }
 
 enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK };
@@ -357,7 +360,6 @@ static void UpdateHud(void)
         s->alive = a->alive;
         s->left = a->left;
         s->colour = a->colour;
-        s->isBot = a->kind == KIND_BOT;
         s->score = gC->scores[i];
         s->bombs = a->bombsMax;
         s->range = a->range;

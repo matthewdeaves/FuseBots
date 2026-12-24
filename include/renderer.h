@@ -94,7 +94,6 @@ typedef struct {
     short alive;
     short left;         /* its machine has gone: not a death */
     short colour;
-    short isBot;
     short score;        /* rounds won */
     short bombs;
     short range;

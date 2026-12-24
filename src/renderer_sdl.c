@@ -14,6 +14,7 @@
 #include "renderer.h"
 #include "tilemap.h"
 #include "artdefs.h"
+#include "layout.h"
 #include "sdl_backend.h"
 #include "sdl_font.h"
 #include "font8x8.h"
@@ -1832,47 +1833,154 @@ static void Num(char *out, const char *prefix, int v)
 #define MARK_SIZE   40
 #define MARK_STEP   44
 
-/* Shield, pierce and kick beside the score: lit when held. The shield one
- * swells by `pop` as it comes and goes. */
-static void PanelMarks(int x, int y, short marks, short pop)
+#define MARK_MUTE 9             /* rows of the sheet of marks */
+#define SIGN_CUP  5             /* the rounds-won sign among the signs */
+
+/* The panel's places are uiplaces.def's for the colour window, doubled, from
+ * the panel's left edge; dy moves them into a player's share. */
+static void HudPlace(short id, short dx, short dy, LayPlace *p)
 {
-    static const short kBit[HUD_MARKS] = { HUD_MARK_SHIELD,
-        HUD_MARK_PIERCE, HUD_MARK_KICK };
-    int i;
+    Layout_At(LAY_COLOUR, id, dx, dy, p);
+    p->x = (short)(gGame.playWidth + p->x * 2);
+    p->y = (short)(p->y * 2);
+    p->w = (short)(p->w * 2);
+    p->h = (short)(p->h * 2);
+}
 
-    for (i = HUD_MARKS - 1; i >= 0; i--) {  /* the shield last: it swells over */
-        int grow = i == 0 ? pop : 0;
-        int mx = x + i * MARK_STEP - grow, size = MARK_SIZE + 2 * grow;
+static void HudWords(short id, short dy, const char *text, short colour)
+{
+    LayPlace p;
 
-        PowerupAt(mx, y - grow, size, (short)(ART_POWER_SHIELD + i), 0);
-        if (!(marks & kBit[i]))
-            Fill(mx, y - grow, size, size, 24, 30, 52, 205);
+    HudPlace(id, 0, dy, &p);
+    Renderer_DrawText(p.x, p.y, text, p.size, p.align, colour);
+}
+
+/* The header's or a slot's frame. */
+static void PanelFrame(short row, short top, short height)
+{
+    LaySheet cell;
+
+    Layout_Sheet(LAY_COLOUR, UIS_PANEL, &cell);
+    Renderer_UiPart(UIS_PANEL, 0, (short)(row * cell.ch * 2),
+                    (short)(cell.cw * 2), height, gGame.playWidth, top,
+                    UI_INK_BLACK);
+}
+
+/* A cell of a sheet of one column. */
+static void PanelCell(short sheet, short row, short x, short y)
+{
+    LaySheet cell;
+    short w, h;
+
+    Layout_Sheet(LAY_COLOUR, sheet, &cell);
+    w = (short)(cell.cw * 2);
+    h = (short)(cell.ch * 2);
+    Renderer_UiPart(sheet, 0, (short)(row * h), w, h, x, y, UI_INK_WHITE);
+}
+
+static void PanelHeader(void)
+{
+    char buf[24];
+    LayPlace at;
+    int asked = gHud.ask;
+
+    HudPlace(UI_HUD_HEADER, 0, 0, &at);
+    PanelFrame((short)(asked ? 1 : 0), at.y, at.h);
+    HudWords(UI_HUD_TITLE, 0, gHud.title,
+             (short)((asked ? UI_ACCENT : UI_WHITE) | UI_PLAIN));
+    HudWords(UI_HUD_NOTE, 0, gHud.note,
+             (short)((asked ? UI_WHITE : UI_DIM) | UI_PLAIN));
+    if (gHud.secondsLeft >= 0) {
+        SDL_snprintf(buf, sizeof(buf), "%d:%02d",
+                     gHud.secondsLeft / 60, gHud.secondsLeft % 60);
+        HudPlace(UI_HUD_CLOCK, 0, 0, &at);
+        Renderer_DrawText(at.x, at.y, buf, UI_BIG, at.align,
+                          gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
+    } else {
+        /* the clock has run out and the walls are closing */
+        HudWords(UI_HUD_SUDDEN, 0, "SUDDEN DEATH", UI_WARN);
+    }
+    if (gHud.muted && !asked) {
+        HudPlace(UI_HUD_MUTE, 0, 0, &at);
+        PanelCell(UIS_MARK, MARK_MUTE, at.x, at.y);
     }
 }
 
-/* The whole robot, fuse and all, from the field art (the icons crop it). */
-static void Portrait(int x, int y, short colour)
+/* Across the face of a player who is out. */
+static void CrossOut(const LayPlace *face)
 {
-    short pose = ART_POSE_STAND(DIR_DOWN);
+    int k;
 
-    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
-              ART_PLAYER_ROW(colour, pose), x, y, 64, 96))
-        IconAt(x + 6, y + 16, 64, colour);
+    for (k = 0; k < face->w - 6; k += 2) {
+        Fill(face->x + k, face->y + k, 4, 4, 255, 122, 102, 255);
+        Fill(face->x + face->w - 4 - k, face->y + k, 4, 4,
+             255, 122, 102, 255);
+    }
 }
 
-/* Sound off: the classic panels' sign, a speaker and an x, 7 x 7. */
-static void MutedSign(int x, int y, int unit)
+/* Held is its mark, not held a dot; lit behind while it is won or lost. */
+static void PanelMarks(const HudSlot *s, short top)
 {
-    static const unsigned char kRow[7] = { 0x08, 0x18, 0x7D, 0x7A, 0x7D,
-                                           0x18, 0x08 };
-    int r, c;
+    LayPlace at, step;
+    short i;
 
-    for (r = 0; r < 7; r++) {
-        for (c = 0; c < 7; c++) {
-            if (kRow[r] & (0x40 >> c))
-                Fill(x + c * unit, y + r * unit, unit, unit,
-                     255, 153, 51, 255);
-        }
+    Layout_Get(LAY_COLOUR, UI_HUD_MARK_STEP, &step);
+    for (i = 0; i < HUD_MARKS; i++) {
+        HudPlace(UI_HUD_MARK, (short)(i * step.x), top, &at);
+        if (i == 0 && s->pop > 0)
+            Fill(at.x, at.y, at.w, at.h, 85, 102, 170, 255);
+        if (s->marks & (HUD_MARK_SHIELD << i))
+            PanelCell(UIS_MARK, i, at.x, at.y);
+        else
+            Fill(at.x + at.w / 2 - 2, at.y + at.h / 2 - 2, 4, 4,
+                 170, 176, 204, 255);
+    }
+}
+
+static void PanelSlotTop(const HudSlot *s, short top)
+{
+    LayPlace face, cup;
+    char buf[24];
+
+    HudPlace(UI_HUD_FACE, 0, top, &face);
+    IconAt(face.x, face.y, face.w, s->colour & 3);
+    HudWords(UI_HUD_NAME, top, s->name,
+             (short)((s->alive ? UI_P0 + (s->colour & 3) : UI_DIM)
+                     | UI_PLAIN));
+    HudPlace(UI_HUD_CUP, 0, top, &cup);
+    PanelCell(UIS_SIGN, SIGN_CUP, cup.x, cup.y);
+    Num(buf, "", s->score);
+    HudWords(UI_HUD_WINS, top, buf, UI_ACCENT | UI_PLAIN);
+    if (s->alive) {
+        PanelMarks(s, top);
+        return;
+    }
+    if (!s->left) CrossOut(&face);      /* gone is not dead: no cross */
+    HudWords(UI_HUD_GONE, top, s->left ? "Left" : "Out", UI_WARN | UI_PLAIN);
+}
+
+static void PanelSlot(const HudSlot *s, short top, short height)
+{
+    /* flame, bomb, speed: the classic panels' order, the sheet's too */
+    static const short kLiftOf[ART_POWER_SPEED + 1] = { 1, 0, 2 };
+    LayPlace icon, count, step;
+    short i;
+
+    if (!s->active) return;
+    PanelFrame(2, (short)(top * 2), (short)(height * 2));
+    PanelSlotTop(s, top);
+    Layout_Get(LAY_COLOUR, UI_HUD_POWER_STEP, &step);
+    for (i = 0; i <= ART_POWER_SPEED; i++) {
+        char buf[24];
+        short dx = (short)(i * step.x);
+
+        HudPlace(UI_HUD_POWER, dx, top, &icon);
+        PowerupAt(icon.x, icon.y, icon.w, i, 0);
+        HudPlace(UI_HUD_COUNT, dx, top, &count);
+        Num(buf, "", i == ART_POWER_FLAME ? s->range
+                     : i == ART_POWER_BOMB ? s->bombs : s->speed);
+        Renderer_DrawText(count.x, (short)(count.y - s->lift[kLiftOf[i]]),
+                          buf, count.size, count.align, UI_WHITE | UI_PLAIN);
     }
 }
 
@@ -1880,82 +1988,22 @@ static void PaintPanel(void)
 {
     int x = gGame.playWidth, w = gGame.winWidth - gGame.playWidth;
     SDL_Rect clip;
-    char buf[24];
+    LayPlace slot;
     short i;
 
     if (w <= 0) return;
     clip = MapRect(x, 0, w, gGame.winHeight);
     SDL_RenderSetClipRect(gSDL, &clip);
-    Fill(x, 0, w, gGame.winHeight, 22, 28, 48, 255);
-    Fill(x, 0, 4, gGame.winHeight, 92, 108, 150, 255);
+    Fill(x, 0, w, gGame.winHeight, 0, 0, 0, 255);
     if (!gHudValid) {
         Renderer_DrawText((short)(x + w / 2), 24, "FuseBots", UI_NORMAL,
                           UI_CENTRE, UI_ACCENT);
         return;
     }
-
-    if (gHud.ask) Rim((short)(x + 4), 0, (short)(w - 4), 150, 6, 255, 85, 51);
-    Renderer_DrawText((short)(x + w / 2), 14, gHud.title, UI_SMALL,
-                      UI_CENTRE, gHud.ask ? UI_WHITE : UI_DIM);
-    if (gHud.secondsLeft >= 0) {
-        SDL_snprintf(buf, sizeof(buf), "%d:%02d",
-                     gHud.secondsLeft / 60, gHud.secondsLeft % 60);
-        Renderer_DrawText((short)(x + w / 2), 48, buf, UI_BIG, UI_CENTRE,
-                          gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
-    } else {
-        /* the clock has run out and the walls are closing */
-        Renderer_DrawText((short)(x + w / 2), 56, "SUDDEN DEATH", UI_NORMAL,
-                          UI_CENTRE, UI_WARN);
-    }
-
-    if (gHud.muted) MutedSign(x + 9, 60, 3);
-
-    Renderer_DrawText((short)(x + w / 2), 118, gHud.note, UI_SMALL,
-                      UI_CENTRE, UI_DIM);
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        const HudSlot *s = &gHud.slot[i];
-        int y = 144 + i * 170, cx = x + 16;
-        short colour = (short)(s->colour & 3);
-        char name[sizeof(s->name)];
-
-        if (!s->active) continue;
-        PanelBox((short)(x + 12), (short)y, (short)(w - 20), 158);
-        Portrait(cx + 6, y + 2, colour);
-        SDL_strlcpy(name, s->name, sizeof(name));
-        Renderer_DrawText((short)(cx + 80), (short)(y + 10), name,
-                          Renderer_TextWidth(name, UI_NORMAL) > w - 112 ?
-                          UI_SMALL : UI_NORMAL,
-                          UI_LEFT, (short)(UI_P0 + colour));
-        IconAt(cx + 80, y + 50, 36, ART_ICON_TROPHY);
-        Num(buf, "", s->score);
-        Renderer_DrawText((short)(cx + 122), (short)(y + 48), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        if (s->isBot) IconAt(x + w - 48, y + 10, 32, ART_ICON_BOT);
-        if (s->alive) {
-            PanelMarks(cx + 152, y + 50, s->marks, s->pop);
-        } else {
-            Renderer_DrawText((short)(x + w - 24), (short)(y + 52),
-                              s->left ? "LEFT" : "OUT",
-                              UI_NORMAL, UI_RIGHT, UI_WARN);
-        }
-        /* flame, bomb, speed: the classic panels' order, the sheet's too */
-        PowerupAt(cx + 4, y + 100, 44, ART_POWER_FLAME, 0);
-        Num(buf, "", s->range);
-        Renderer_DrawText((short)(cx + 52), (short)(y + 102 - s->lift[1]), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        PowerupAt(cx + 94, y + 100, 44, ART_POWER_BOMB, 0);
-        Num(buf, "", s->bombs);
-        Renderer_DrawText((short)(cx + 142), (short)(y + 102 - s->lift[0]), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        PowerupAt(cx + 184, y + 100, 44, ART_POWER_SPEED, 0);
-        Num(buf, "", s->speed);
-        Renderer_DrawText((short)(cx + 232), (short)(y + 102 - s->lift[2]), buf, UI_NORMAL,
-                          UI_LEFT, UI_WHITE);
-        if (!s->alive) {
-            Fill(x + 15, y + 3, w - 26, 152, 0, 0, 0, 90);
-        }
-    }
+    PanelHeader();
+    Layout_Get(LAY_COLOUR, UI_HUD_SLOT, &slot);
+    for (i = 0; i < MAX_PLAYERS; i++)   /* in the colour window's numbers */
+        PanelSlot(&gHud.slot[i], (short)(slot.y + i * slot.h), slot.h);
 }
 
 void Renderer_DrawHud(const HudState *hud)

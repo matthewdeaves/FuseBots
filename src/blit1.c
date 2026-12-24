@@ -823,26 +823,6 @@ int Clip_Cell(CellClip *c, short boundW, short boundH)
     return c->w > 0 && c->h > 0;
 }
 
-void Hud_Layout(short tile, short rows, short *headerH, short *slotH)
-{
-    short total = (short)(tile * rows);
-    short head = (short)((tile * 11) / 4);     /* three lines of text */
-
-    *slotH = (short)((total - head) / 4);
-    *headerH = (short)(total - *slotH * 4);
-}
-
-void Hud_SlotTop(short tile, short panelW, HudTop *top)
-{
-    short colour = tile >= 32;
-
-    top->markUnit = 2;      /* any larger and the badge has no room */
-    top->markX = (short)(tile + 4);
-    top->markStep = (short)(colour ? 16 : 20);
-    top->botX = (short)(colour ? 83 : 86);
-    top->countX = (short)(panelW - 2);
-}
-
 unsigned long Band_Sum(const void *p, long bytes)
 {
     const unsigned int *w = (const unsigned int *)p;
