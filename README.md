@@ -102,6 +102,10 @@ port 7354.
 2. Start FuseBots on each one and choose **Play**. They find each other.
 3. Everyone picks a robot and presses **Return** when ready.
 
+The **Bots** row also has 2 v 2: the two on the left against the two on the
+right. Knocked out? Your spark runs round the edge: the bomb key pushes a crate
+onto the board now and then. A taunt is a dance and a noise, and costs nothing.
+
 On your own? You get a bot to play against, and the **Bots** row adds more.
 Classic Macs need MacTCP or Open Transport set up to play over the network.
 
@@ -111,6 +115,7 @@ Classic Macs need MacTCP or Open Transport set up to play over the network.
 |---|---|---|
 | Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
+| Taunt | T or . | Player 1: . (full stop). Player 2: E |
 
 Return is ready, Esc leaves, M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.

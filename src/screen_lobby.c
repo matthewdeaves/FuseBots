@@ -298,7 +298,7 @@ static int Others(View *v)
         others++;
         if (!v->note[0]) Aside(v, p);
     }
-    if (!others)
+    if (!others && !v->teams)   /* two against two says who is with whom */
         strcpy(v->note, "Run FuseBots on another computer to join in");
     if (gC->dropped)
         strcpy(v->note, "You lost contact with the match");

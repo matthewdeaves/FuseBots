@@ -152,6 +152,10 @@ static int Commands(void)
         return !Asked();
     }
     if (gScreensClicked && Clicks()) return 1;
+    /* two at one keyboard: T and E are under the second player's hand */
+    if (Input_WasKeyPressed(KEY_PERIOD) ||
+        (Input_WasKeyPressed(KEY_T) && gC->nlocal < 2)) Session_Taunt(0);
+    if (Input_WasKeyPressed(KEY_E) && gC->nlocal > 1) Session_Taunt(1);
     if (Input_WasKeyPressed(KEY_RETURN)) {
         if (Asked() && Game_CardUp()) Stay();   /* Stay is what is chosen */
         else GoOn();
@@ -208,9 +212,14 @@ static void SetSprite(int i)
     s->on = pose >= 0;
     if (!s->on) return;
     s->colour = a->colour;
+    /* a taunt is the winner's dance, on the spot */
     s->pose = (short)pose;
+    if (a->tauntAt && a->alive && Session_Taunting(i))
+        s->pose = (short)Anim_DancePose();
     s->px = Pixels(a->x);
-    s->py = (short)(Pixels(a->y) - Pixels((short)Anim_Hop(i)));
+    s->py = Pixels(a->y);
+    pose = Anim_Hop(i);             /* a near miss: mostly 0, and Pixels */
+    if (pose) s->py = (short)(s->py - Pixels((short)pose));   /* is dear */
 }
 
 /* The item blinks over the flames that destroy it, then only pieces fly. */
@@ -558,16 +567,20 @@ static void DrawRim(void)
     short ts = gGame.tileSize, i;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        short c, r, nc, nr, part, at;
+        short c, r, nc, nr, part, at, hop;
 
-        if (!Spark_On(i)) continue;
+        if (gC->a[i].alive || !Spark_On(i)) continue;
         at = gC->spark[i].at;
         part = (short)((short)((at % UNIT) * ts) / UNIT);
         at = (short)(at / UNIT);
         Spark_RimCell(at, &c, &r);
         Spark_RimCell((at + 1) % RIM_CELLS, &nc, &nr);
+        /* a taunting spark jumps, on the top edge down: the board ends
+         * above it */
+        hop = (short)(Session_Taunting(i) && (gC->now & 8) ? ts / 4 : 0);
+        if (!r) hop = (short)-hop;
         Renderer_DrawMarks((short)(c * ts + (nc - c) * part),
-                           (short)(r * ts + (nr - r) * part),
+                           (short)(r * ts + (nr - r) * part - hop),
                            ART_MARK_SPARK, gC->a[i].colour);
     }
 }
@@ -587,10 +600,12 @@ static void DrawFloor(void)
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
-    for (n = 0; n < CLOSE_AHEAD; n++) {     /* the walls to come */
-        short wc, wr;
+    if (gC->closeFrom != CLOSE_UNSET) {
+        for (n = 0; n < CLOSE_AHEAD; n++) { /* the walls to come */
+            short wc, wr;
 
-        if (Round_ClosingAt(n, &wc, &wr)) Renderer_DrawFalling(wc, wr);
+            if (Round_ClosingAt(n, &wc, &wr)) Renderer_DrawFalling(wc, wr);
+        }
     }
     DrawComing();
     DrawScorches();

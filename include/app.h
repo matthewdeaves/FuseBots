@@ -30,6 +30,9 @@
 #define KEY_D           0x02
 #define KEY_TAB         0x30
 #define KEY_M           0x2E    /* sound on/off */
+#define KEY_T           0x11    /* taunt, alone at the keyboard */
+#define KEY_PERIOD      0x2F    /* taunt, player 1 */
+#define KEY_E           0x0E    /* taunt, player 2 */
 #define KEY_MINUS       0x1B    /* quieter */
 #define KEY_EQUAL       0x18    /* louder */
 

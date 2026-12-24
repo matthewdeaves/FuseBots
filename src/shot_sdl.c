@@ -256,6 +256,7 @@ static void Stage(const char *screen, int frame, int frames)
         Session_EndRound(0);
     } else if (strcmp(screen, "rim") == 0) {
         if (frame < 2) return;
+        gC->a[2].kind = gC->a[3].kind = KIND_HUMAN;    /* bots have none */
         Round_Kill(2);
         Round_Kill(3);
         Spark_Begin(2);
