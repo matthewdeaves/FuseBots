@@ -1743,7 +1743,8 @@ static unsigned char *ScreenDirect(WindowPtr window)
                          && version >= gestalt8BitQD);
     }
     if (colour || !gGame.isMacSE || window != FrontWindow()
-        || qd.screenBits.rowBytes != gWorkBits.rowBytes) return NULL;
+        || qd.screenBits.rowBytes != SE_ROW
+        || gWorkBits.rowBytes != SE_ROW) return NULL;
     if ((**vis).rgnSize != 10
         || !EqualRect(&(**vis).rgnBBox, &window->portRect)) return NULL;
     at.h = at.v = 0;
@@ -1855,9 +1856,8 @@ static void PresentTiles(const Present *p)
 
 #ifndef BT_CARBON
     if (p->screen != NULL) {
-        Copy_Tiles(p->screen, gWorkBits.rowBytes,
-                   (const unsigned char *)gWorkBits.baseAddr,
-                   gWorkBits.rowBytes, gPlan->dirty, gRows);
+        Show_Tiles(p->screen, (const unsigned char *)gWorkBits.baseAddr,
+                   gPlan->dirty, gRows);
         return;
     }
 #endif

@@ -639,6 +639,19 @@ static void TileTwo(unsigned char *d, long dstSkip, const unsigned char *s,
     if (odd) TILE(MOVE("b") MOVE("l") MOVE("b"));
     else TILE(MOVE("l") MOVE("w"));
 }
+
+/* 28 cycles a row, where TileOne takes 40. d and s are even. */
+static void TileLong(unsigned char *d, const unsigned char *s)
+{
+#define ROW(n)   "move.l " #n "*64(%[s]),"  #n "*64(%[d])\n\t"
+#define FOUR(a, b, c, e)  ROW(a) ROW(b) ROW(c) ROW(e)
+    __asm__ volatile(
+        FOUR(0, 1, 2, 3) FOUR(4, 5, 6, 7) FOUR(8, 9, 10, 11)
+        FOUR(12, 13, 14, 15) FOUR(16, 17, 18, 19) FOUR(20, 21, 22, 23)
+        : : [s] "a" (s), [d] "a" (d) : "cc", "memory");
+#undef FOUR
+#undef ROW
+}
 #undef SKIP
 #undef MOVE
 #undef EIGHT
@@ -656,6 +669,7 @@ static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
     ((void)(odd), TileBytes(d, (dstSkip) + 3, s, (srcSkip) + 3, 3))
 #define TileTwo(d, dstSkip, s, srcSkip, odd) \
     ((void)(odd), TileBytes(d, (dstSkip) + 6, s, (srcSkip) + 6, 6))
+#define TileLong(d, s)  TileBytes(d, SE_ROW, s, SE_ROW, 4)
 #endif
 
 void Copy_Tiles(unsigned char *dst, short dstRowBytes,
@@ -689,6 +703,33 @@ void Copy_Tiles(unsigned char *dst, short dstRowBytes,
                 left >>= 1;
                 odd ^= 1;
             }
+        }
+    }
+}
+
+void Show_Tiles(unsigned char *dst, const unsigned char *src,
+                const TileBits *grid, short rows)
+{
+    unsigned char *d;
+    const unsigned char *s;
+    TileBits left;
+    short odd;
+
+    for (; rows > 0; rows--, dst += SE_ROW * SE_TILE, src += SE_ROW * SE_TILE) {
+        for (left = *grid++, d = dst, s = src, odd = 0; left; ) {
+            if ((left & 3) == 3) {
+                TileTwo(d, SE_ROW - 6L, s, SE_ROW - 6L, odd);
+                d += 6;
+                s += 6;
+                left >>= 2;
+                continue;
+            }
+            /* an odd one starts on an odd byte: from the one before it */
+            if (left & 1) TileLong(d - odd, s - odd);
+            d += 3;
+            s += 3;
+            left >>= 1;
+            odd ^= 1;
         }
     }
 }
