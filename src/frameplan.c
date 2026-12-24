@@ -155,13 +155,6 @@ void Plan_Begin(FramePlan *p)
     if (p->high > PIXELS) p->high = 0;
 }
 
-void Plan_Added(FramePlan *p)
-{
-    if (p->count >= PLAN_SPRITES - 1) return;
-    p->next++;
-    p->count++;
-}
-
 /* Asked for every sprite in every frame. */
 #ifdef __GNUC__
 typedef unsigned int __attribute__((may_alias, aligned(2))) Four;

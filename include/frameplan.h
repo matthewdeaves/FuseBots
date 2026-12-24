@@ -54,7 +54,13 @@ void Plan_Cover(FramePlan *p);
 void Plan_Begin(FramePlan *p);
 /* To add a sprite, fill in *p->next (there is always room for one), then
  * call this. It is not copied: a frame has a hundred of them. */
-void Plan_Added(FramePlan *p);
+#define Plan_Added(p) \
+    do { \
+        if ((p)->count < PLAN_SPRITES - 1) { \
+            (p)->next++; \
+            (p)->count++; \
+        } \
+    } while (0)
 
 /* Sets dirty[] (tiles to restore, then show) and draw[] (sprites of this
  * frame to draw, in the order they were added). */

@@ -90,6 +90,17 @@ typedef struct {
 
 static Sheet gSheet[SHEET_COUNT];
 
+/* What the plan needs of a sheet, for each sprite over the field: Sheet is
+ * 54 bytes, which a 68000 has to multiply by. All 0 while it is not loaded. */
+typedef struct {
+    unsigned char w, h;
+    unsigned char lowTop, lowH;     /* the same for SPRITE_LOW */
+} CellSize;
+
+static CellSize gCell[SHEET_COUNT];
+
+#define LOW_SKIP(h)    ((h) * 3 / 8)    /* rows SPRITE_LOW leaves out */
+
 /* ---- Buffers ---- */
 static GWorldPtr gBgWorld = NULL;
 static GWorldPtr gWorkWorld = NULL;
@@ -796,6 +807,19 @@ static void DrawShapes(short which, int maskPass)
 
 /* ==== Sheet loading ==== */
 
+static void SetLoaded(short which, int ok)
+{
+    Sheet *s = &gSheet[which];
+    CellSize *c = &gCell[which];
+    short top = (short)(LOW_SKIP(s->cellH));
+
+    s->ok = ok;
+    c->w = (unsigned char)(ok ? s->cellW : 0);
+    c->h = (unsigned char)(ok ? s->cellH : 0);
+    c->lowTop = (unsigned char)(ok ? top : 0);
+    c->lowH = (unsigned char)(ok ? s->cellH - top : 0);
+}
+
 /* A sheet picture must be exactly the size of its grid: art made for another
  * layout is worse than the shapes. */
 static void FreeSheet(short which)
@@ -810,7 +834,7 @@ static void FreeSheet(short which)
             if (s->packed != NULL) DisposePtr((Ptr)s->packed);
         }
         s->packed = NULL;
-        s->ok = FALSE;
+        SetLoaded(which, FALSE);
         return;
     }
 #endif
@@ -818,7 +842,7 @@ static void FreeSheet(short which)
     if (s->maskBM.baseAddr != NULL) DisposePtr(s->maskBM.baseAddr);
     s->gw = NULL;
     s->maskBM.baseAddr = NULL;
-    s->ok = FALSE;
+    SetLoaded(which, FALSE);
 }
 
 static PicHandle SheetPicture(short id, short w, short h)
@@ -976,7 +1000,7 @@ static void LoadSheetMono(short which)
     s->bits = (unsigned short *)bits.baseAddr;
     s->mask = (unsigned short *)mask.baseAddr;
     s->rowWords = (short)(bits.rowBytes / 2);
-    s->ok = TRUE;
+    SetLoaded(which, TRUE);
     PackSheet(which);
     CLOG_INFO("Sheet %d: %s", (int)which, art ? "PICT" : "shapes");
 }
@@ -1048,7 +1072,7 @@ static void LoadSheetColour(short which)
         src += srcRow;
         dst += maskRow;
     }
-    s->ok = TRUE;
+    SetLoaded(which, TRUE);
     CLOG_INFO("Sheet %d: %s", (int)which, pic != NULL ? "PICT" : "shapes");
 }
 
@@ -1069,7 +1093,6 @@ static void LoadSheetColour(short which)
 #define SPRITE_FAINT   0x80
 #define SPRITE_LOW     0x40    /* only the lower part of the cell */
 #define SPRITE_FLAGS   (SPRITE_FAINT | SPRITE_LOW)
-#define LOW_SKIP(h)    ((h) * 3 / 8)    /* rows SPRITE_LOW leaves out */
 #define FAINT_ROWS     48           /* the tallest actor cell */
 #define FAINT_BYTES    4            /* a row of up to 32 pixels */
 
@@ -1232,36 +1255,45 @@ static void DrawCell(short which, short col, short row, short x, short y,
     DrawCellColour(&p, x, y);
 }
 
-/* A sprite over the field, collected until Plan_Resolve, or anywhere on a
- * screen, drawn at once. */
-static void DrawSprite(short which, short col, short row, short x, short y)
+/* A sprite anywhere on a screen, drawn at once. */
+static void DrawOnScreen(short which, short col, short row, short x, short y)
 {
+    const Sheet *s = &gSheet[which & ~SPRITE_FLAGS];
     PortSave save;
 
-    const Sheet *s = &gSheet[which & ~SPRITE_FLAGS];
-    short h;
-
     if (!gReady || !s->ok) return;
-    h = s->cellH;
-    if (which & SPRITE_LOW) {
-        h = (short)(h - LOW_SKIP(s->cellH));
-        y = (short)(y + LOW_SKIP(s->cellH));
-    }
-    if (!gScreenInWork) {
-        PlanSprite *q = gPlan->next;
-        q->x = x;
-        q->y = y;
-        q->w = (unsigned char)s->cellW;
-        q->h = (unsigned char)h;
-        q->which = (unsigned char)which;
-        q->col = (unsigned char)col;
-        q->row = (unsigned char)row;
-        Plan_Added(gPlan);
-        return;
-    }
+    if (which & SPRITE_LOW) y = (short)(y + LOW_SKIP(s->cellH));
     if (!gGame.isMacSE) EnterBuffer(&save, FALSE);
     DrawCell(which, col, row, x, y, INTO_WINDOW);
     if (!gGame.isMacSE) RestorePort(&save);
+}
+
+/* Or one over the field, collected until Plan_Resolve: up to a hundred a
+ * frame, so it goes into its callers, which all name their sheet. */
+#ifdef __GNUC__
+__attribute__((always_inline)) static __inline__
+#else
+static
+#endif
+void DrawSprite(short which, short col, short row, short x, short y)
+{
+    const CellSize *c = &gCell[which & ~SPRITE_FLAGS];
+    PlanSprite *q;
+
+    if (gScreenInWork) {
+        DrawOnScreen(which, col, row, x, y);
+        return;
+    }
+    if (c->w == 0) return;
+    q = gPlan->next;
+    q->x = x;
+    q->y = (which & SPRITE_LOW) ? (short)(y + c->lowTop) : y;
+    q->w = c->w;
+    q->h = (which & SPRITE_LOW) ? c->lowH : c->h;
+    q->which = (unsigned char)which;
+    q->col = (unsigned char)col;
+    q->row = (unsigned char)row;
+    Plan_Added(gPlan);
 }
 
 /* ==== Dirty tiles and background ==== */
