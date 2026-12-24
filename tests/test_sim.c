@@ -1807,6 +1807,27 @@ static void Regressions(void)
     slowOnly = i;
 }
 
+/* With the people all out, the robots' round ends soon, the same for all. */
+static void TestNoHumanLeft(void)
+{
+    long end;
+    int i, s;
+
+    StartRound(2, 2);
+    period[1] = 2;
+    for (i = 0; i < nm; i++) {
+        for (s = 0; s < MAX_PLAYERS; s++) {
+            if (cores[i].a[s].kind == KIND_HUMAN) cores[i].a[s].alive = 0;
+        }
+    }
+    end = t_now + 2000;
+    while (cores[0].phase == PHASE_PLAY && t_now < end) Frames(t_now + 10, 0);
+    CHECK(cores[0].phase != PHASE_PLAY, "over in half a minute");
+    Frames(t_now + 20, 0);
+    CHECK_EQ(cores[1].winner, cores[0].winner, "one result");
+    nq = 0;
+}
+
 static void TestNewestKey(void)
 {
     KeyOrder o = { 0, 0 };
@@ -1842,6 +1863,7 @@ int main(void)
     TestCutOff();
     TestSuddenDeath();
     TestNewestKey();
+    TestNoHumanLeft();
     printf("test_sim\n");
     TestTraffic();
     TestTrafficWatching();

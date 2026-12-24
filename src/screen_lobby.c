@@ -28,6 +28,7 @@ typedef struct {
     short row;
     unsigned char leader;
     unsigned char mapId, bestOf, bots, level, ready, colour, nlocal, muted;
+    unsigned char given;        /* the robot the seat really is */
     const char *status;
     char note[LINE_LEN];        /* who else is about but not seated */
     /* the characters on their podiums: who sits where and what they do */
@@ -173,6 +174,7 @@ static void Sit(View *v, int i, const Seat *s)
     else {
         v->seatReady[i] = (unsigned char)MachineReady(s->ip);
         if (s->ip == gC->myIp) who = s->localIdx ? " (you 2)" : " (you)";
+        if (s->ip == gC->myIp && !s->localIdx) v->given = s->colour;
     }
     v->seatUsed[i] = 1;
     v->seatColour[i] = s->colour;
@@ -266,7 +268,7 @@ static void Gather(View *v)
     v->row = gRow;
     Rules(v);
     v->ready = gC->ready;
-    v->colour = gC->colour;
+    v->colour = v->given = gC->colour;
     v->nlocal = gC->nlocal;
     others = Others(v);
     Seats(v);
@@ -292,7 +294,12 @@ static void Fit(char *name, short width)
 static void Value(const View *v, int row, char *out)
 {
     switch (row) {
-    case ROW_COLOUR:  strcpy(out, Screens_RobotName(v->colour)); break;
+    case ROW_COLOUR:
+        strcpy(out, Screens_RobotName(v->given));
+        if (v->given != v->colour)  /* someone else sat there first */
+            sprintf(out + strlen(out), " (%s taken)",
+                    Screens_RobotName(v->colour));
+        break;
     case ROW_PLAYERS:
         strcpy(out, v->nlocal == 2 ? "2 players" : "1 player");
         break;
@@ -400,8 +407,8 @@ static void DrawFooter(const View *v, short y)
     short mid = (short)(gGame.winWidth / 2);
     /* nothing else tells a new player how to play */
     const char *hint = v->nlocal == 2
-        ? "1: arrows, Space   2: WASD, Tab   Return: ready   Esc: leave"
-        : "Arrows: move   Space: bomb   Return: ready   Esc: leave";
+        ? "1: arrows, Space   2: WASD, Tab   Return: ready   Esc: menu"
+        : "Arrows: move   Space: bomb   Return: ready   Esc: menu";
     const char *line[3];
     short widest = 0, i, n = 0;
 

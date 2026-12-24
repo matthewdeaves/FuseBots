@@ -747,7 +747,7 @@ static void CardFooter(int over)
     short small = Renderer_LineHeight(UI_SMALL);
     const char *next = "Next round in a moment";
 
-    if (over) next = "Return: back to the lobby";
+    if (over) next = "Return or Esc: to the lobby";
     else if (gC->matchOver) next = "Return: go on";
     else if (gC->watching)
         next = Session_SeatFree() ? "You play next round"
@@ -757,8 +757,9 @@ static void CardFooter(int over)
                           (short)(w * 2 / 3), (short)(small * 5 / 2));
     Renderer_DrawText((short)(w / 2), (short)(h - small * 3), next,
                       UI_SMALL, UI_CENTRE, UI_WHITE);
-    Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
-                      "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
+    if (!over)      /* at the end there is one way out, named above */
+        Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
+                          "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
 }
 
 /* Where the confetti is now; -1 if there is too much to track. */

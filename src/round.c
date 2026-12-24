@@ -998,10 +998,30 @@ void Round_Setup(void)
     Bot_Reset();
 }
 
+static int NobodyPlaying(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
+    }
+    return 1;
+}
+
+/* With no person left to play, sudden death comes at once and runs fast: the
+ * robots finish the round by the usual rules instead of anyone waiting. */
 static void RefereeClose(void)
 {
+    int rush = NobodyPlaying();
+
+    if (rush && gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_TICKS) {
+        /* the first wall is still marked before it lands, everywhere */
+        gC->playStart = gC->now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS);
+        Session_SendSync(0);
+    }
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS ||
-        gC->closed >= Map_CloseCount() || gC->now - gC->closeAt < CLOSE_TICKS)
+        gC->closed >= Map_CloseCount() ||
+        gC->now - gC->closeAt < (rush ? RUSH_TICKS : CLOSE_TICKS))
         return;
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);

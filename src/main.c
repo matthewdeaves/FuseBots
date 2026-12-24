@@ -570,10 +570,12 @@ static void MainLoop(void)
             gGame.deltaTicks = (short)elapsed;
             gLastFrameTick = currentTick;
 
-            /* Toggle FPS display with F key */
+#ifndef CLOG_STRIP
+            /* development builds only: F is not a player's key */
             if (Input_WasKeyPressed(KEY_F)) {
                 gGame.showFPS = !gGame.showFPS;
             }
+#endif
 
             Screens_SoundKeys();
 

@@ -51,6 +51,7 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
+#define RUSH_TICKS          10      /* between walls with no player left */
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
 #define POS_SEND_TICKS      12
