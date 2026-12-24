@@ -1420,6 +1420,7 @@ static void RestoreTiles(void)
 #define BIG_SPARE   (96L * 1024)    /* left free once they are in */
 
 static int gBigTried;               /* and failed, on this screen */
+static void FreeScreenPieces(void);
 
 static void FreeBig(void)
 {
@@ -1476,6 +1477,7 @@ static void EnterGameFrame(void)
 
     if (!gScreenInWork) return;
     FreeBig();
+    FreeScreenPieces();
     gScreenShown = FALSE;
     gScreenInWork = FALSE;
     gBandsValid = FALSE;
@@ -2089,6 +2091,207 @@ void Renderer_Wipe(void)
     gBandsValid = FALSE;        /* the window is not the last screen now */
 }
 
+/* ==== The menus' and the panel's pieces (uiplaces.def) ==== */
+
+#define ID_UI_COLOUR    320     /* + UIS_* */
+#define ID_UI_SE        420
+#define ID_UI_SE_MASK   440
+
+/* how a piece is drawn on the Mac SE */
+#define HOW_P 0     /* copied whole */
+#define HOW_M 1     /* with a mask */
+#define HOW_D 2     /* its black dots alone */
+
+typedef struct {
+    short w[2], h[2];           /* the whole sheet: Mac SE, colour */
+    unsigned char how, screens; /* HOW_*; drawn on the screens only */
+} PieceInfo;
+
+static const PieceInfo kPiece[UIS_SHEETS] = {
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr) \
+    { { (c) * (sw), (c) * (cw) }, { (r) * (sh), (r) * (ch) }, HOW_##how, gr },
+#include "uiplaces.def"
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+};
+
+typedef struct {
+    BitMap    bits, mask;       /* Mac SE */
+    GWorldPtr gw;               /* colour */
+    char      tried;
+} Piece;
+
+static Piece gUiPiece[UIS_SHEETS];
+
+static int LoadPieceBits(BitMap *bm, short id, short w, short h)
+{
+    PicHandle pic = SheetPicture(id, w, h);
+
+    if (pic == NULL) return FALSE;
+    if (AllocBits(bm, w, h)) DrawIntoBits(bm, pic, 0, FALSE);
+    ReleaseResource((Handle)pic);
+    return bm->baseAddr != NULL;
+}
+
+static void FreePiece(short i)
+{
+    Piece *p = &gUiPiece[i];
+
+    if (p->bits.baseAddr != NULL) DisposePtr(p->bits.baseAddr);
+    if (p->mask.baseAddr != NULL) DisposePtr(p->mask.baseAddr);
+    if (p->gw != NULL) DisposeGWorld(p->gw);
+    memset(p, 0, sizeof(*p));
+}
+
+static void LoadPieceMono(short i)
+{
+    Piece *p = &gUiPiece[i];
+    const PieceInfo *in = &kPiece[i];
+
+    if (LoadPieceBits(&p->bits, (short)(ID_UI_SE + i), in->w[0], in->h[0])
+        && in->how == HOW_M
+        && !LoadPieceBits(&p->mask, (short)(ID_UI_SE_MASK + i), in->w[0],
+                          in->h[0])) {
+        FreePiece(i);
+    }
+}
+
+static void LoadPieceColour(short i)
+{
+    Piece *p = &gUiPiece[i];
+    const PieceInfo *in = &kPiece[i];
+    PicHandle pic = SheetPicture((short)(ID_UI_COLOUR + i), in->w[1],
+                                 in->h[1]);
+    PortSave save;
+    Rect r;
+
+    if (pic == NULL) return;
+    p->gw = NewColourWorld(in->w[1], in->h[1]);
+    if (p->gw != NULL) {
+        SetRect(&r, 0, 0, in->w[1], in->h[1]);
+        SaveCurrentPort(&save);
+        SetGWorld(p->gw, NULL);
+        SetColour(0xFF00FFUL);      /* magenta is clear */
+        PaintRect(&r);
+        NormalColours();
+        DrawPicture(pic, &r);
+        RestorePort(&save);
+    }
+    ReleaseResource((Handle)pic);
+}
+
+/* Loaded when first drawn; one that will not is not tried again until the
+ * screens' pieces are next let go. */
+static Piece *UiSheet(short i)
+{
+    Piece *p = &gUiPiece[i];
+
+    if (!p->tried) {
+        if (gGame.isMacSE) LoadPieceMono(i);
+        else LoadPieceColour(i);
+        p->tried = TRUE;
+        if (p->bits.baseAddr == NULL && p->gw == NULL)
+            CLOG_WARN("No pieces %d", (int)i);
+    }
+    return (p->bits.baseAddr != NULL || p->gw != NULL) ? p : NULL;
+}
+
+/* For a round: the colour tier's memory is wanted back.  The Mac SE's are a
+ * few thousand bytes and stay. */
+static void FreeScreenPieces(void)
+{
+    short i;
+
+    if (gGame.isMacSE) return;
+    for (i = 0; i < UIS_SHEETS; i++)
+        if (kPiece[i].screens) FreePiece(i);
+}
+
+/* The work port is current, so that a patch's clip holds. */
+static void PieceMono(const Piece *p, short how, const Rect *from,
+                      const Rect *to, short ink)
+{
+    BitMap *out = &gWorkPort.portBits;
+
+    ForeColor(blackColor);
+    BackColor(whiteColor);
+    if (how == HOW_P) {
+        CopyBits(&p->bits, out, from, to, srcCopy, NULL);
+        return;
+    }
+    if (how == HOW_M) CopyBits(&p->mask, out, from, to, srcBic, NULL);
+    CopyBits(&p->bits, out, from, to,
+             (short)(how == HOW_D && ink == UI_INK_WHITE ? srcBic : srcOr),
+             NULL);
+}
+
+static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
+{
+    static const RGBColor kClear = { 0xFFFF, 0, 0xFFFF };
+
+    ForeColor(blackColor);
+    RGBBackColor(&kClear);
+    CopyBits(WorldBits(p->gw), WorldBits(gWorkWorld), from, to, transparent,
+             NULL);
+    BackColor(whiteColor);
+}
+
+int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
+                    short x, short y, short ink)
+{
+    Piece *p;
+    PortSave save;
+    Rect from, to;
+
+    if (!gReady) return FALSE;
+    p = UiSheet(sheet);
+    if (p == NULL) return FALSE;
+    SetRect(&from, sx, sy, (short)(sx + w), (short)(sy + h));
+    SetRect(&to, x, y, (short)(x + w), (short)(y + h));
+    if (!gScreenInWork) {       /* over the field */
+        FinishSprites();
+        Plan_MarkArea(gPlan, to.left, to.top, to.right, to.bottom);
+    }
+    EnterBuffer(&save, FALSE);
+    if (gGame.isMacSE) PieceMono(p, kPiece[sheet].how, &from, &to, ink);
+    else PieceColour(p, &from, &to);
+    RestorePort(&save);
+    return TRUE;
+}
+
+static int PieceDot(const Piece *p, short x, short y)
+{
+    const unsigned char *base;
+
+    if (gGame.isMacSE) {
+        base = (const unsigned char *)p->bits.baseAddr
+               + (long)y * p->bits.rowBytes;
+        return (base[x >> 3] >> (7 - (x & 7))) & 1;
+    }
+    {
+        PixMapHandle pm = GetGWorldPixMap(p->gw);
+        base = (const unsigned char *)GetPixBaseAddr(pm);
+        /* the sheet's first pixel is clear */
+        return base[(long)y * ((**pm).rowBytes & 0x3FFF) + x] != base[0];
+    }
+}
+
+short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
+{
+    Piece *p;
+    short x, y;
+
+    if (!gReady || (p = UiSheet(sheet)) == NULL) return 0;
+    for (x = (short)(w - 1); x >= 0; x--)
+        for (y = 0; y < h; y++)
+            if (PieceDot(p, (short)(sx + x), (short)(sy + y)))
+                return (short)(x + 1);
+    return 0;
+}
+
 /* ==== Text ==== */
 
 static void UiFont(short size)
@@ -2164,8 +2367,8 @@ short Renderer_TextWidth(const char *text, short size)
 }
 
 static const unsigned long kTextRGB[] = {
-    0xFFFFFFUL, 0x999999UL, 0xFFCC00UL, 0xFF3333UL,
-    0xFFFFFFUL, 0xFF4444UL, 0x6699FFUL, 0xFFDD00UL
+    0xFFF6DCUL, 0xAAB0CCUL, 0xFFCC22UL, 0xFF7A66UL,
+    0xE9EBF2UL, 0xFF9080UL, 0x8CB8FFUL, 0xFFC61AUL, 0x000000UL
 };
 
 static void TextAt(short x, short y, ConstStr255Param s)
@@ -2179,7 +2382,7 @@ static void TextInPort(short x, short y, const char *text, short size,
                        short align, short colour)
 {
     Str255 s;
-    short w, base;
+    short w, base, plain;
 
     s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(text, s);
@@ -2188,20 +2391,27 @@ static void TextInPort(short x, short y, const char *text, short size,
     if (align == UI_CENTRE) x = (short)(x - w / 2);
     else if (align == UI_RIGHT) x = (short)(x - w);
     base = (short)(y + Baseline(size));
-    if (colour < 0 || colour > UI_P0 + 3) colour = UI_WHITE;
+    plain = (short)(colour & UI_PLAIN);
+    colour = (short)(colour & ~UI_PLAIN);
+    if (colour < 0 || colour > UI_INK) colour = UI_WHITE;
 
+    if (colour == UI_INK) {                 /* on a light piece */
+        ForeColor(blackColor);
+        TextAt(x, base, (ConstStr255Param)s);
+        return;
+    }
     if (gGame.isMacSE) {
         Rect box;
         SetRect(&box, (short)(x - 2), y, (short)(x + w + 2),
                 (short)(y + Renderer_LineHeight(size)));
         ForeColor(blackColor);
-        if (colour == UI_ACCENT) {          /* selected: black on white */
+        if (colour == UI_ACCENT && !plain) {    /* selected: black on white */
             EraseRect(&box);
             TextAt(x, base, (ConstStr255Param)s);
             return;
         }
         /* white with a black outline, readable over any picture */
-        if (!gOnBlack) {    /* on black it could not be seen */
+        if (!gOnBlack && !plain) {  /* on black it could not be seen */
             TextAt((short)(x - 1), base, (ConstStr255Param)s);
             TextAt((short)(x + 1), base, (ConstStr255Param)s);
             TextAt(x, (short)(base - 1), (ConstStr255Param)s);
@@ -2212,8 +2422,10 @@ static void TextInPort(short x, short y, const char *text, short size,
         TextMode(srcOr);
         return;
     }
-    ForeColor(blackColor);                  /* drop shadow */
-    TextAt((short)(x + 1), (short)(base + 1), (ConstStr255Param)s);
+    if (!plain) {
+        ForeColor(blackColor);              /* drop shadow */
+        TextAt((short)(x + 1), (short)(base + 1), (ConstStr255Param)s);
+    }
     SetColour(kTextRGB[colour]);
     TextAt(x, base, (ConstStr255Param)s);
     NormalColours();
@@ -2248,9 +2460,12 @@ void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
     };
     PortSave save;
 
-    if (!gReady || colour < UI_P0 || colour > UI_P0 + 3) return;
+    if (!gReady || colour < 0 || colour > UI_INK) return;
     EnterBuffer(&save, FALSE);
-    Ink(kPaper[colour - UI_P0], (colour - UI_P0) & 1);
+    /* the Mac SE has black for UI_INK and white for the rest */
+    Ink(colour >= UI_P0 && colour < UI_INK ? kPaper[colour - UI_P0]
+                                           : kTextRGB[colour],
+        colour == UI_INK);
     FillBox(x, y, (short)(x + w), (short)(y + h));
     NormalColours();
     RestorePort(&save);
@@ -3123,6 +3338,10 @@ void Renderer_Shutdown(void)
     gReady = FALSE;
     DisposePtr((Ptr)gPlan);
     gPlan = NULL;
+    {
+        short i;
+        for (i = 0; i < UIS_SHEETS; i++) FreePiece(i);
+    }
 
     /* Never dispose the current port: the Font Manager would keep pointers
      * into it and the next application crashes drawing text (Sex, Lies and

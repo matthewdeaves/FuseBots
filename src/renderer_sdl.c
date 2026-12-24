@@ -107,10 +107,9 @@ static short gIrisX, gIrisY, gIris = RENDERER_IRIS_STEPS;
 /* Text: every one at 4.5:1 or better on a panel box over any backdrop.
  * The players' colours are lighter tints than their characters wear. */
 static const SDL_Color kUiColour[] = {
-    { 255, 255, 255, 255 }, { 188, 200, 222, 255 },
-    { 255, 204, 64, 255 },  { 255, 156, 138, 255 },
-    { 242, 242, 242, 255 }, { 255, 160, 150, 255 },
-    { 150, 192, 255, 255 }, { 250, 212, 48, 255 }
+    { 255, 246, 220, 255 }, { 170, 176, 204, 255 }, { 255, 204, 34, 255 },
+    { 255, 122, 102, 255 }, { 233, 235, 242, 255 }, { 255, 144, 128, 255 },
+    { 140, 184, 255, 255 }, { 255, 198, 26, 255 }, { 0, 0, 0, 255 }
 };
 
 static const SDL_Color kBodyColour[4] = {
@@ -629,6 +628,8 @@ void Renderer_Init(void *window)
               gGame.winWidth, gGame.winHeight, gS);
 }
 
+static void FreePieces(void);
+
 static void FreeSheets(void)
 {
     int i;
@@ -647,6 +648,7 @@ void Renderer_Shutdown(void)
     int i;
 
     FreeSheets();
+    FreePieces();
     for (i = 0; i < ART_PICS; i++) {
         if (gPic[i].tex) SDL_DestroyTexture(gPic[i].tex);
         if (gPic[i].src) SDL_FreeSurface(gPic[i].src);
@@ -1595,10 +1597,12 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
 {
     SDL_Color black = { 0, 0, 0, 255 };
     const SDL_Color *c;
-    int w, drop;
+    int w, drop, plain;
 
     if (gSDL == NULL || text == NULL) return;
     size = SizeIndex(size);
+    plain = (colour & UI_PLAIN) != 0 || (colour & ~UI_PLAIN) == UI_INK;
+    colour = (short)(colour & ~UI_PLAIN);
     if (colour < 0 || colour >= (short)(sizeof(kUiColour) /
                                         sizeof(kUiColour[0]))) colour = 0;
     c = &kUiColour[colour];
@@ -1611,8 +1615,8 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
         SDL_SetTextureColorMod(gFontTex, 0, 0, 0);
         SDL_SetTextureAlphaMod(gFontTex, 170);
     }
-    TextRun(x + drop, y + drop, text, size, &black);
-    if (size == UI_BIG) {
+    if (!plain) TextRun(x + drop, y + drop, text, size, &black);
+    if (size == UI_BIG && !plain) {
         /* titles and counts stand on pictures and the field: outline them */
         static const signed char kX[4] = { -1, 1, 0, 0 };
         static const signed char kY[4] = { 0, 0, -1, 1 };
@@ -1630,13 +1634,93 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     TextRun(x, y, text, size, c);
 }
 
+/* ==== The menus' and the panel's pieces (uiplaces.def) ==== */
+
+typedef struct {
+    const char  *file;
+    SDL_Surface *src;
+    SDL_Texture *tex;
+    char         tried;
+} Piece;
+
+static Piece gUiPiece[UIS_SHEETS] = {
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr) \
+    { "gfx/sdl/" f ".bmp", NULL, NULL, 0 },
+#include "uiplaces.def"
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+};
+
+static Piece *UiSheet(short i)
+{
+    Piece *p = &gUiPiece[i];
+
+    if (!p->tried) {
+        p->tried = 1;
+        p->src = LoadBmp(p->file);
+        if (p->src != NULL) p->tex = Upload(p->src, 1);
+        if (p->tex == NULL) CLOG_WARN("No %s", p->file);
+    }
+    return p->tex != NULL ? p : NULL;
+}
+
+static void FreePieces(void)
+{
+    int i;
+
+    for (i = 0; i < UIS_SHEETS; i++) {
+        if (gUiPiece[i].tex) SDL_DestroyTexture(gUiPiece[i].tex);
+        if (gUiPiece[i].src) SDL_FreeSurface(gUiPiece[i].src);
+        gUiPiece[i].tex = NULL;
+        gUiPiece[i].src = NULL;
+        gUiPiece[i].tried = 0;
+    }
+}
+
+int Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
+                    short x, short y, short ink)
+{
+    Piece *p;
+    SDL_Rect from, to;
+
+    (void)ink;          /* the colours are in the art */
+    if (gSDL == NULL || (p = UiSheet(sheet)) == NULL) return 0;
+    from.x = sx;
+    from.y = sy;
+    from.w = w;
+    from.h = h;
+    to = MapRect(x, y, w, h);
+    SDL_RenderCopy(gSDL, p->tex, &from, &to);
+    return 1;
+}
+
+short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h)
+{
+    Piece *p;
+    int x, y;
+
+    if (gSDL == NULL || (p = UiSheet(sheet)) == NULL
+        || sx + w > p->src->w || sy + h > p->src->h) return 0;
+    for (x = w - 1; x >= 0; x--) {
+        for (y = 0; y < h; y++) {
+            const Uint32 *row = (const Uint32 *)
+                ((const Uint8 *)p->src->pixels + (sy + y) * p->src->pitch);
+            if (row[sx + x] >> 24) return (short)(x + 1);
+        }
+    }
+    return 0;
+}
+
 /* ==== Screen pieces ==== */
 
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
 {
     const SDL_Color *c;
 
-    if (gSDL == NULL || colour < UI_P0 || colour > UI_P0 + 3) return;
+    if (gSDL == NULL || colour < 0 || colour > UI_INK) return;
     c = &kUiColour[colour];
     Fill(x, y, w, h, c->r, c->g, c->b, 255);
 }

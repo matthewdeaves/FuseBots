@@ -235,8 +235,6 @@ static void Sit(View *v, int i, const Seat *s)
     v->seatUsed[i] = 1;
     v->seatColour[i] = s->colour;
     strcpy(v->seatName[i], Screens_RobotName((short)s->colour));
-    if (s->ip == gC->myIp && s->kind != KIND_BOT)
-        strcat(v->seatName[i], s->localIdx ? " (you 2)" : " (you)");
 }
 
 /* The seats and colours START will give. */
@@ -370,9 +368,7 @@ static void Value(const View *v, int row, char *out)
     case ROW_BOTS:    sprintf(out, "%d", v->bots); break;
     case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
     default:          /* First to: the wins it takes */
-        sprintf(out, gGame.isMacSE ? "%d" : v->bestOf > 1 ? "%d wins"
-                                                          : "%d win",
-                v->bestOf / 2 + 1);
+        sprintf(out, "%d", v->bestOf / 2 + 1);
         break;
     }
 }
@@ -388,67 +384,117 @@ static short RowState(const View *v, int row)
                    Off(v, row) ? UI_BTN_OFF : UI_BTN_REST);
 }
 
-static short RowColour(const View *v, int row)
+/* A drawer with its sign and label, its row of the sheet of signs; returns
+ * the colour of the words on it. */
+static short Drawer(const View *v, int row, short dx, short dy)
 {
-    return (short)(row == v->row ? UI_ACCENT :
-                   Off(v, row) ? UI_DIM : UI_WHITE);
+    static const signed char kSign[ROWS] = { 0, 1, 2, 6, 0, 3, 4, 5 };
+    short state = RowState(v, row);
+    short ink = Ui_Ink(state);
+    LayPlace d;
+
+    Layout_Row(Ui_Size(), (short)row, &d);
+    d.x = Ui_Scaled(d.x);
+    d.y = Ui_Scaled(d.y);
+    d.w = Ui_Scaled(d.w);
+    d.h = Ui_Scaled(d.h);
+    Screens_AddHit((short)row, d.x, d.y, d.w, d.h);
+    Ui_Frame(UIS_DRAWER, state, d.x, d.y, d.w, d.h);
+    if (state == UI_BTN_CHOSEN) Ui_Spark(&d);
+    Ui_Piece(row == ROW_MAP ? UI_MAP_SIGN : UI_DRAWER_SIGN, dx, dy, UIS_SIGN,
+             (short)(state == UI_BTN_OFF), kSign[row],
+             (short)(state == UI_BTN_OFF ? UI_INK_WHITE : UI_INK_BLACK));
+    Ui_Words(row == ROW_MAP ? UI_MAP_LABEL : UI_DRAWER_LABEL, dx, dy,
+             kLabel[row], ink);
+    return ink;
 }
 
 /* A choice: its drawer, label and value. */
 static void DrawDrawer(const View *v, int row)
 {
-    LayPlace d;
-    char value[24];
-    short size = Ui_Size(), dx, dy;
+    LayPlace d, value;
+    char text[24];
+    short dx, dy, ink;
 
-    Layout_Row(size, (short)row, &d);
+    Layout_Row(Ui_Size(), (short)row, &d);
     dx = d.x;
     dy = d.y;
-    Screens_AddHit((short)row, Ui_Scaled(d.x), Ui_Scaled(d.y), Ui_Scaled(d.w),
-                   Ui_Scaled(d.h));
-    Renderer_DrawBox(UI_BOX_DRAWER, Ui_Scaled(d.x), Ui_Scaled(d.y),
-                     Ui_Scaled(d.w), Ui_Scaled(d.h), RowState(v, row));
-    Ui_Words(UI_DRAWER_LABEL, dx, dy, kLabel[row], RowColour(v, row));
-    Ui_Box(UI_DRAWER_VALUE, dx, dy, UI_BOX_FRAME, UI_BTN_REST);
-    Value(v, row, value);
-    Ui_Words(UI_DRAWER_VALUE_T, dx, dy, value, RowColour(v, row));
+    ink = Drawer(v, row, dx, dy);
+    /* a line on the SE, a box for the value in colour */
+    Ui_Place(UI_DRAWER_VALUE, dx, dy, &value);
+    if (Ui_Size() == LAY_SE)
+        Renderer_DrawPaper(value.x, value.y, value.w, value.h,
+                           (short)(ink & ~UI_PLAIN));
+    else
+        Ui_Frame(UIS_VALUE, (short)Off(v, row), value.x, value.y, value.w,
+                 value.h);
+    Value(v, row, text);
+    Ui_Words(UI_DRAWER_VALUE_T, dx, dy, text, ink);
+}
+
+/* "All in turn": an arrow from each map to the next. */
+static void Arrow(short dx, short ink)
+{
+    LayPlace p;
+    short i, one = Ui_Scaled(1);
+
+    Ui_Place(UI_MAP_ARROW, dx, 0, &p);
+    if (Ui_Size() != LAY_SE) {
+        Ui_Cell(UIS_MARK, 0, 1, p.x, p.y, UI_INK_BLACK);
+        return;
+    }
+    for (i = 0; i < 3; i++)
+        Renderer_DrawPaper((short)(p.x + i * one), (short)(p.y + i * one), one,
+                           (short)((5 - 2 * i) * one),
+                           (short)(ink & ~UI_PLAIN));
 }
 
 /* The three maps in small: lit is played, all of them when in turn. */
-static void DrawMaps(const View *v)
+static void DrawMaps(const View *v, short ink)
 {
-    LayPlace step;
-    int m, lit;
+    LayPlace step, frame;
+    int m, lit, off = RowState(v, ROW_MAP) == UI_BTN_OFF;
 
     Layout_Get(Ui_Size(), UI_MAP_STEP, &step);
     for (m = 0; m < MAP_COUNT; m++) {
         short dx = (short)(m * step.x);
 
-        lit = v->mapId == MAP_ALL || v->mapId == m;
-        Ui_Box(UI_MAP_FRAME, dx, 0, UI_BOX_FRAME,
-               (short)(lit ? UI_BTN_PRESSED : UI_BTN_OFF));
+        lit = !off && (v->mapId == MAP_ALL || v->mapId == m);
+        Ui_Place(UI_MAP_FRAME, dx, 0, &frame);
+        Renderer_DrawPaper(frame.x, frame.y, frame.w, frame.h, UI_INK);
+        Ui_Piece(UI_MAP_PICTURE, dx, 0, UIS_MAP, (short)!lit, (short)m,
+                 UI_INK_BLACK);
     }
+    if (v->mapId != MAP_ALL) return;
+    for (m = 0; m < MAP_COUNT - 1; m++)
+        Arrow((short)(m * step.x), ink);
 }
 
 static void DrawMap(const View *v)
 {
     LayPlace p;
+    short ink = Drawer(v, ROW_MAP, 0, 0);
 
-    Ui_Button(ROW_MAP, UI_LOBBY_MAP, 0, 0, RowState(v, ROW_MAP));
-    Ui_Words(UI_MAP_LABEL, 0, 0, kLabel[ROW_MAP], RowColour(v, ROW_MAP));
     Ui_Place(UI_MAP_VALUE, 0, 0, &p);
-    if (p.w) Ui_Box(UI_MAP_VALUE, 0, 0, UI_BOX_FRAME, UI_BTN_REST);
-    Ui_Words(UI_MAP_VALUE_T, 0, 0, Map_Name(v->mapId), RowColour(v, ROW_MAP));
-    DrawMaps(v);
+    if (p.w) Ui_Frame(UIS_VALUE, (short)Off(v, ROW_MAP), p.x, p.y, p.w, p.h);
+    Ui_Words(UI_MAP_VALUE_T, 0, 0, Map_Name(v->mapId), ink);
+    DrawMaps(v, ink);
 }
 
 static void DrawReady(const View *v)
 {
-    Ui_Button(ROW_READY, UI_LOBBY_READY, 0, 0,
-              (short)(v->row == ROW_READY ? UI_BTN_CHOSEN :
-                      v->ready ? UI_BTN_PRESSED : UI_BTN_REST));
-    Ui_Words(UI_LOBBY_READY_T, 0, 0, v->ready ? "Ready!" : "Ready?",
-             (short)(v->row == ROW_READY ? UI_ACCENT : UI_WHITE));
+    short state = v->ready ? UI_BTN_PRESSED :
+                  v->row == ROW_READY ? UI_BTN_CHOSEN : UI_BTN_REST;
+    short down = (short)(state == UI_BTN_PRESSED);
+    LayPlace p;
+
+    Ui_Button(ROW_READY, UI_LOBBY_READY, 0, 0, state);
+    if (v->row == ROW_READY) {
+        Ui_Place(UI_LOBBY_READY, 0, 0, &p);
+        Ui_Spark(&p);
+    }
+    Ui_Words(UI_LOBBY_READY_T, down, down, v->ready ? "Ready!" : "Ready?",
+             Ui_Ink(state));
 }
 
 static void DrawChoices(const View *v)
@@ -470,49 +516,59 @@ static void DrawSeat(const View *v, int i)
 
     Layout_Get(Ui_Size(), UI_LOBBY_STEP, &step);
     dx = (short)(i * step.x);
-    Ui_Box(UI_LOBBY_CRATE, dx, 0, UI_BOX_FRAME, UI_BTN_REST);
-    Ui_Box(UI_LOBBY_PLATE, dx, 0, UI_BOX_PLATE, UI_BTN_REST);
+    Ui_Box(UI_LOBBY_CRATE, dx, 0, UIS_CRATE, 0);
+    if (v->seatPose[i] >= 0) {
+        Ui_Place(UI_LOBBY_ROBOT, dx, 0, &foot);
+        lift = (short)((long)v->seatLift[i] * gGame.tileSize * 3 / 2 / UNIT);
+        Renderer_DrawActorBig(v->seatColour[i], foot.x,
+                              (short)(foot.y - lift), v->seatPose[i], 2);
+    }
+    Ui_Box(UI_LOBBY_PLATE, dx, 0, UIS_PLATE, 0);
     if (v->seatPose[i] < 0) {
-        Ui_Words(UI_LOBBY_FREE, dx, 0, "Free seat", UI_DIM);
+        Ui_Words(UI_LOBBY_FREE, dx, 0, "Free seat", UI_INK);
         return;
     }
-    Ui_Place(UI_LOBBY_ROBOT, dx, 0, &foot);
-    lift = (short)((long)v->seatLift[i] * gGame.tileSize * 3 / 2 / UNIT);
-    Renderer_DrawActorBig(v->seatColour[i], foot.x, (short)(foot.y - lift),
-                          v->seatPose[i], 2);
-    Ui_Words(UI_LOBBY_NAME, dx, 0, v->seatName[i],
-             (short)(UI_P0 + v->seatColour[i]));
-    Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_DIM);
-    Ui_Box(UI_LOBBY_MARK, dx, 0, UI_BOX_FRAME,
-           (short)(v->seatReady[i] ? UI_BTN_CHOSEN : UI_BTN_OFF));
+    Ui_Words(UI_LOBBY_NAME, dx, 0, v->seatName[i], UI_INK);
+    Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
+    Ui_Piece(UI_LOBBY_MARK, dx, 0, UIS_MARK, 0,
+             (short)(v->seatReady[i] ? 7 : 8), UI_INK_BLACK);
 }
 
 /* What happens next, who else is about or why something is dim, the keys. */
 static void DrawFooter(const View *v)
 {
-    static const UiKey kOne[4] = {
+    static const UiKey kOne[] = {
         { "Arrows", "move", HIT_NONE },
         { "Space", "bomb", HIT_NONE },
         { "Return", "ready", ROW_READY },
         { "Esc", "menu", HIT_BACK }
     };
-    static const UiKey kTwo[4] = {
-        { "1: Arrows Space", "", HIT_NONE },
-        { "2: WASD Tab", "", HIT_NONE },
+    static const UiKey kTwo[] = {
+        { "", "1:", HIT_NONE },
+        { "Arrows", "", HIT_NONE },
+        { "Space", "", HIT_NONE },
+        { "", "2:", HIT_NONE },
+        { "WASD", "", HIT_NONE },
+        { "Tab", "", HIT_NONE },
         { "Return", "ready", ROW_READY },
         { "Esc", "menu", HIT_BACK }
     };
 
-    Ui_Box(UI_LOBBY_NOTE, 0, 0, UI_BOX_PLATE, UI_BTN_REST);
-    Ui_Words(UI_LOBBY_STATUS, 0, 0, v->status, UI_WHITE);
-    Ui_Words(UI_LOBBY_NOTE_T, 0, 0, v->note, UI_WHITE);
-    Ui_Keys(UI_LOBBY_HINT, v->nlocal == 2 ? kTwo : kOne, 4);
+    Ui_Box(UI_LOBBY_NOTE, 0, 0, UIS_STEEL, 0);
+    Ui_Words(UI_LOBBY_STATUS, 0, 0, v->status, UI_WHITE | UI_PLAIN);
+    Ui_Words(UI_LOBBY_NOTE_T, 0, 0, v->note, UI_WHITE | UI_PLAIN);
+    if (v->nlocal == 2)
+        Ui_Keys(UI_LOBBY_HINT, kTwo,
+                (short)(sizeof(kTwo) / sizeof(kTwo[0])));
+    else
+        Ui_Keys(UI_LOBBY_HINT, kOne,
+                (short)(sizeof(kOne) / sizeof(kOne[0])));
 }
 
 static void DrawSign(void)
 {
-    Ui_Box(UI_LOBBY_SIGN, 0, 0, UI_BOX_PLATE, UI_BTN_REST);
-    Ui_Words(UI_LOBBY_SIGN_T, 0, 0, "LOBBY", UI_ACCENT);
+    Ui_Box(UI_LOBBY_SIGN, 0, 0, UIS_BOARD, 0);
+    Ui_Words(UI_LOBBY_SIGN_T, 0, 0, "LOBBY", UI_WHITE);
 }
 
 /* If only the characters have moved, their seats; else 0. */
@@ -535,7 +591,7 @@ static short Moved(const View *v, UiRect *seats)
         Ui_Place(UI_LOBBY_ROBOT, 0, 0, &foot);
         seats[n].left = (short)(foot.x + step.x * i - half);
         seats[n].right = (short)(foot.x + step.x * i + half);
-        seats[n].top = (short)(foot.y - foot.h);    /* the hop included */
+        seats[n].top = 0;                           /* the hop included */
         seats[n].bottom = foot.y;
         n++;
     }

@@ -25,6 +25,8 @@ void Tally_Close(int winner)
             (unsigned short)(t->matchCrates[i] + gC->crates[i]);
     }
     t->why = (unsigned char)Round_Why(winner);
+    i = t->why ? Round_RivalSlot(winner) : -1;
+    t->rival = (unsigned char)(i < 0 ? 0 : i);
     t->than = (unsigned char)(t->why == WHY_KNOCKS ? rival >> 8
                                                    : rival & 0xFF);
 }
@@ -39,7 +41,7 @@ void Tally_Put(unsigned char *m)
     memcpy(m + MAX_PLAYERS * 2, t->matchKnocks, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++)
         NetWire_PutU16(m + MAX_PLAYERS * 3 + i * 2, t->matchCrates[i]);
-    m[MAX_PLAYERS * 5] = t->why;
+    m[MAX_PLAYERS * 5] = (unsigned char)(t->why | (t->rival << 4));
     m[MAX_PLAYERS * 5 + 1] = t->than;
 }
 
@@ -53,7 +55,8 @@ void Tally_Get(const unsigned char *m)
     memcpy(t->matchKnocks, m + MAX_PLAYERS * 2, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++)
         t->matchCrates[i] = NetWire_GetU16(m + MAX_PLAYERS * 3 + i * 2);
-    t->why = (unsigned char)(m[MAX_PLAYERS * 5] <= WHY_LOT
-                                 ? m[MAX_PLAYERS * 5] : WHY_NONE);
+    t->why = (unsigned char)(m[MAX_PLAYERS * 5] & 0x0F);
+    if (t->why > WHY_LOT) t->why = WHY_NONE;
+    t->rival = (unsigned char)((m[MAX_PLAYERS * 5] >> 4) % MAX_PLAYERS);
     t->than = m[MAX_PLAYERS * 5 + 1];
 }

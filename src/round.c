@@ -1165,6 +1165,18 @@ unsigned short Round_Rival(int winner)
     return top;
 }
 
+/* The slot the figure above is of, or -1. */
+int Round_RivalSlot(int winner)
+{
+    unsigned short top = Round_Rival(winner);
+    int i;
+
+    for (i = 0; top && i < MAX_PLAYERS; i++) {
+        if (i != winner && (Walled() & (1 << i)) && Merit(i) == top) return i;
+    }
+    return -1;
+}
+
 /* What put the winner of a round ahead of those walled in with it, for any
  * machine to say: the winner is told, the counts it has itself. */
 int Round_Why(int winner)

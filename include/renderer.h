@@ -163,8 +163,9 @@ short Renderer_BigColumn(short pose);
 /* The player sheet's pose that stands in for one only the big art has. */
 short Renderer_SmallPose(short pose);
 
-/* A piece of confetti, a filled w x h slip with its top left at (x, y), in
- * window pixels; colour UI_P0 + 0..3 (black or white on a 1-bit screen). */
+/* A piece of confetti or a small mark, a filled w x h slip with its top left
+ * at (x, y), in window pixels; colour UI_P0 + 0..3 or a UI_* text colour (on
+ * a 1-bit screen UI_INK is black, the rest white). */
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour);
 /* A soft pool of light in the w x h box centred on (cx, cy), drawn over the
  * backdrop and behind the winner. A renderer without one draws nothing. */
@@ -196,6 +197,30 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_ACCENT       2   /* highlight: selection, titles */
 #define UI_WARN         3
 #define UI_P0           4   /* UI_P0 + colour: a player's colour */
+#define UI_INK          8   /* black words, on a light piece */
+#define UI_PLAIN        16  /* added: no outline or shadow, on a piece */
+
+/* ---- the menus' and the panel's pieces: uiplaces.def's sheets ----
+ * A part of a sheet copied to the window, both in that window's pixels (SDL:
+ * its sheets and its window are both the colour ones doubled).  On the Mac SE
+ * only the black dots of a "D" sheet are drawn, in `ink`; elsewhere `ink`
+ * does nothing.  FALSE: there is no such sheet (no art, or no memory). */
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr)  UIS_##n,
+enum {
+#include "uiplaces.def"
+    UIS_SHEETS
+};
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+#define UI_INK_BLACK 0
+#define UI_INK_WHITE 1
+int   Renderer_UiPart(short sheet, short sx, short sy, short w, short h,
+                      short x, short y, short ink);
+/* How far into its w x h cell at (sx, sy) the drawing reaches: 0 if clear. */
+short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 
 void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
 void  Renderer_DrawIcon(short x, short y, short icon); /* top left */

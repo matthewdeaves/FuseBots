@@ -138,14 +138,18 @@ static void Button(short row, const char *words)
     static const short kWords[MENU_ROWS] = {
         UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_QUIT_T
     };
-    int chosen = gSelection == row;
-    int off = row == MENU_VOLUME && !Sound_IsEnabled();
+    short state = UI_BTN_REST;
 
-    Ui_Button(row, kBox[row], 0, 0,
-              (short)(chosen ? UI_BTN_CHOSEN : off ? UI_BTN_OFF
-                                                   : UI_BTN_REST));
-    Ui_Words(kWords[row], 0, 0, words,
-             (short)(chosen ? UI_ACCENT : off ? UI_DIM : UI_WHITE));
+    if (row == MENU_VOLUME && !Sound_IsEnabled()) state = UI_BTN_OFF;
+    if (gSelection == row) state = UI_BTN_CHOSEN;
+    Ui_Button(row, kBox[row], 0, 0, state);
+    if (gSelection == row) {
+        LayPlace at;
+
+        Ui_Place(kBox[row], 0, 0, &at);
+        Ui_Spark(&at);
+    }
+    Ui_Words(kWords[row], 0, 0, words, Ui_Ink(state));
 }
 
 static void Buttons(void)
@@ -161,12 +165,14 @@ static void Buttons(void)
                 (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
         strcpy(volume, "Sound off (M)");
-    Button(MENU_PLAY, "PLAY");
+    Button(MENU_PLAY, "Play");
     Button(MENU_VOLUME, volume);
+    if (Sound_IsEnabled())
+        Ui_Piece(UI_TITLE_SIGN, 0, 0, UIS_SIGN, 0, 2, UI_INK_BLACK);
     Button(MENU_QUIT, "Quit");
     Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
     if (keys.w)                 /* none on the SE: its picture is calm there */
-        Ui_Box(UI_TITLE_KEYS, 0, 0, UI_BOX_PLATE, UI_BTN_REST);
+        Ui_Box(UI_TITLE_KEYS, 0, 0, UIS_STEEL, 0);
     Ui_Keys(UI_TITLE_HINT, kKeys, 2);
 }
 

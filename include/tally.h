@@ -7,8 +7,8 @@
 #ifndef TALLY_H
 #define TALLY_H
 
-/* bytes in END: knocks, crates, match knocks, match crates (16 bits), why,
- * and the rival's figure */
+/* bytes in END: knocks, crates, match knocks, match crates (16 bits), why
+ * with the rival's slot in its high half, and the rival's figure */
 #define TALLY_LEN (MAX_PLAYERS * 5 + 2)
 
 void Tally_New(void);               /* a match begins */

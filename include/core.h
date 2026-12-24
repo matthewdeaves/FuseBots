@@ -223,7 +223,7 @@ typedef struct {
     unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS];
     unsigned char matchKnocks[MAX_PLAYERS];
     unsigned short matchCrates[MAX_PLAYERS];
-    unsigned char why, than;
+    unsigned char why, than, rival;     /* rival: the slot of `than` */
 } Tally;
 
 typedef struct {
@@ -394,6 +394,7 @@ enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };
 int  Round_Why(int winner);
 /* The best of the others walled in with the winner: knocks << 8 | crates. */
 unsigned short Round_Rival(int winner);
+int Round_RivalSlot(int winner);
 int  Round_Place(int slot);     /* which corner the slot starts from */
 void Round_SlotGone(int slot);
 int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */

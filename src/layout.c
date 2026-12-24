@@ -17,7 +17,7 @@ typedef struct {
 #define U UI_STRONG
 #define N UI_NORMAL
 #define B UI_BIG
-#define H UI_BIG            /* the heading letters, until they are drawn */
+#define H LAY_HEAD
 
 static const Entry kPlace[UI_PLACES] = {
 #define UI_BOX(n, a, b, c, d, e, f, g, h) \
@@ -30,6 +30,22 @@ static const Entry kPlace[UI_PLACES] = {
 #undef UI_TEXT
 #undef UI_SHEET
 };
+
+static const LaySheet kSheet[UIS_SHEETS][LAY_SIZES] = {
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr) \
+    { { sw, sh, sc, c, r }, { cw, ch, cc, c, r } },
+#include "uiplaces.def"
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+};
+
+void Layout_Sheet(short size, short sheet, LaySheet *out)
+{
+    *out = kSheet[sheet][size];
+}
 
 void Layout_At(short size, short id, short dx, short dy, LayPlace *out)
 {

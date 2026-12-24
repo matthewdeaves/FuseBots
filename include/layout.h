@@ -33,7 +33,17 @@ enum {
 enum { ROW_ROBOT, ROW_PLAYERS, ROW_VOLUME, ROW_MAP, ROW_READY, ROW_BOTS,
        ROW_LEVEL, ROW_BESTOF, ROWS };
 
-/* A place, and for words their side and size (UI_LEFT.., UI_SMALL..). */
+/* The size of words set in the sheet of heading letters (ui.h). */
+#define LAY_HEAD 4
+
+/* A sheet of uiplaces.def at one size: a cell, its frame's corner (0: a
+ * picture), and how many cells each way. */
+typedef struct {
+    short cw, ch, corner, cols, rows;
+} LaySheet;
+
+/* A place, and for words their side and size (UI_LEFT.., UI_SMALL.. or
+ * LAY_HEAD). */
 typedef struct {
     short x, y, w, h;       /* words: w is their room, h 0 */
     short align, size;
@@ -46,6 +56,7 @@ void Layout_Get(short size, short id, LayPlace *out);
 void Layout_At(short size, short id, short dx, short dy, LayPlace *out);
 /* What a lobby choice is clicked on and drawn as: its drawer, or Ready. */
 void Layout_Row(short size, short row, LayPlace *out);
+void Layout_Sheet(short size, short sheet, LaySheet *out);   /* UIS_* */
 /* The middle of the i-th of n players standing a step apart, centred. */
 short Layout_Column(short size, short i, short n);
 

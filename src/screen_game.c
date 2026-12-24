@@ -730,10 +730,9 @@ static void CardSign(short id, short words, const char *text)
 
     Ui_Place(id, 0, 0, &sign);
     Ui_Place(words, 0, 0, &at);
-    w = (short)(Renderer_TextWidth(text, at.size) + sign.w);
-    Renderer_DrawBox(UI_BOX_PLATE, (short)(at.x - w / 2), sign.y, w, sign.h,
-                     UI_BTN_REST);
-    Renderer_DrawText(at.x, at.y, text, at.size, UI_CENTRE, UI_ACCENT);
+    w = (short)(Ui_HeadWidth(text) + sign.w);
+    Ui_Frame(UIS_BOARD, 0, (short)(at.x - w / 2), sign.y, w, sign.h);
+    Ui_Head(at.x, at.y, text);
 }
 
 /* The robot's name in capitals, as headings are written. */
@@ -743,31 +742,62 @@ static void Shout(short i, char *out)
     for (; *out; out++) *out = (char)toupper((unsigned char)*out);
 }
 
-/* Why the round went as it did, from the counts END carried. */
-static void Reason(short winner, char *out)
+/* Why the round went as it did, from the counts END carried.  Returns the
+ * reason's mark in the sheet of marks, or -1. */
+static short Reason(short winner, char *out)
 {
     const Tally *t = &gC->tally;
-    const char *name;
+    const char *name, *rival;
 
     if (WonByLeaving()) {
         strcpy(out, "The others left");
-        return;
+        return -1;
     }
     if (winner >= MAX_PLAYERS) {
         sprintf(out, "Round %d, first to %d", gC->matchRound,
                 gC->mBestOf / 2 + 1);
-        return;
+        return -1;
     }
     name = Screens_RobotName(gC->a[winner].colour);
-    if (t->why == WHY_KNOCKS)
-        sprintf(out, "Walled in: %s knocked out more, %d to %d", name,
-                t->knocks[winner], t->than);
-    else if (t->why == WHY_CRATES)
-        sprintf(out, "Walled in: %s broke more crates, %d to %d", name,
-                t->crates[winner], t->than);
-    else if (t->why == WHY_LOT)
+    rival = Screens_RobotName(gC->a[t->rival].colour);
+    if (t->why == WHY_KNOCKS) {
+        sprintf(out, "Walled in: %s knocked out more than %s, %d to %d",
+                name, rival, t->knocks[winner], t->than);
+        return 3;
+    }
+    if (t->why == WHY_CRATES) {
+        sprintf(out, "Walled in: %s broke more crates than %s, %d to %d",
+                name, rival, t->crates[winner], t->than);
+        return 4;
+    }
+    if (t->why == WHY_LOT) {
         sprintf(out, "Walled in, all even: %s wins by lot", name);
-    else strcpy(out, "Last one standing");
+        return 6;
+    }
+    strcpy(out, "Last one standing");
+    return 7;
+}
+
+/* The reason on its strip, its mark before the words and both centred. */
+static void CardReason(short winner)
+{
+    char text[UI_WORDS_MAX];
+    int se = Ui_Size() == LAY_SE;
+    short mark = Reason(winner, text);
+    short pad = Ui_Scaled((short)(se ? 18 : 22));
+    short shift = (short)(mark < 0 ? 0 : se ? 9 : 11);
+    LayPlace at;
+    short w;
+
+    Ui_Box(UI_CARD_REASON, 0, 0, UIS_STEEL, 0);
+    Ui_Place(UI_CARD_REASON_T, 0, 0, &at);
+    if (mark >= 0) {
+        w = Renderer_TextWidth(text, at.size);
+        if (w > at.w) w = at.w;
+        Ui_Cell(UIS_MARK, 0, mark, (short)(at.x - (w + pad) / 2),
+                (short)(at.y - (se ? 1 : 0)), UI_INK_WHITE);
+    }
+    Ui_Words(UI_CARD_REASON_T, shift, 0, text, UI_WHITE | UI_PLAIN);
 }
 
 static void CardTitle(int over, short winner)
@@ -785,9 +815,7 @@ static void CardTitle(int over, short winner)
         return;
     }
     CardSign(UI_CARD_SIGN, UI_CARD_SIGN_T, text);
-    Ui_Box(UI_CARD_REASON, 0, 0, UI_BOX_PLATE, UI_BTN_REST);
-    Reason(winner, text);
-    Ui_Words(UI_CARD_REASON_T, 0, 0, text, UI_WHITE);
+    CardReason(winner);
 }
 
 /* Paper strips and squares that tumble, behind the characters. */
@@ -837,49 +865,48 @@ static void CardCups(int i, short mid, short top, const Card *now)
 {
     short need = (short)(gC->mBestOf / 2 + 1);
     short k, x;
-    LayPlace cup, step;
+    LayPlace cup;
 
     Ui_Place(UI_CARD_CUP, 0, top, &cup);
-    Ui_Place(UI_CARD_CUP, 0, 0, &step);
-    x = (short)(Ui_Scaled(mid) - need * step.w / 2 +
-                (step.w - gGame.tileSize) / 2);
-    for (k = 0; k < need; k++, x = (short)(x + step.w)) {
+    x = (short)(Ui_Scaled(mid) - need * cup.w / 2 + Ui_Scaled(1));
+    for (k = 0; k < need; k++, x = (short)(x + cup.w)) {
         if (k < now->score[i])
             Renderer_DrawIcon(x, (short)(k == now->score[i] - 1
                                              ? cup.y - Pixels(now->lift[i])
                                              : cup.y),
                               ART_ICON_TROPHY);
         else
-            Renderer_DrawBox(UI_BOX_FRAME, (short)(x + gGame.tileSize / 4),
-                             (short)(cup.y + gGame.tileSize / 4),
-                             (short)(gGame.tileSize / 2),
-                             (short)(gGame.tileSize / 2), UI_BTN_OFF);
+            Ui_Cell(UIS_CUP, 0, 0, x, cup.y, UI_INK_BLACK);
     }
 }
 
-/* One of the two counts; the one that decided the round is framed. */
+/* One of the two counts, after its mark; the one that decided the round is
+ * lit. */
 typedef struct {
-    short lit, mark, words;
-    const char *label;
+    short lit, mark, words, icon;
 } Count;
 
 static const Count kOut = { UI_CARD_OUT_LIT, UI_CARD_OUT_MARK, UI_CARD_OUT,
-                            "KO" };
+                            3 };
 static const Count kCrates = { UI_CARD_BOX_LIT, UI_CARD_BOX_MARK, UI_CARD_BOX,
-                               "box" };
+                               4 };
 
 static void CardCount(const Count *c, short mid, short top, unsigned count,
                       int decided)
 {
     char text[8];
-    LayPlace mark;
+    int se = Ui_Size() == LAY_SE;
+    LayPlace lit;
 
-    if (decided) Ui_Box(c->lit, mid, top, UI_BOX_FRAME, UI_BTN_CHOSEN);
-    Ui_Place(c->mark, mid, top, &mark);
-    Renderer_DrawText(mark.x, mark.y, c->label, UI_SMALL, UI_LEFT, UI_DIM);
+    if (decided) {
+        Ui_Place(c->lit, mid, top, &lit);
+        Renderer_DrawPaper(lit.x, lit.y, lit.w, lit.h,
+                           (short)(se ? UI_INK : UI_ACCENT));
+    }
+    Ui_Piece(c->mark, mid, top, UIS_MARK, 0, c->icon, UI_INK_BLACK);
     sprintf(text, "%u", count);
     Ui_Words(c->words, mid, top, text,
-             (short)(decided ? UI_ACCENT : UI_WHITE));
+             (short)(decided && se ? UI_WHITE | UI_PLAIN : UI_INK));
 }
 
 /* Whose robot it is: the person's name, or the computer's level. */
@@ -891,9 +918,9 @@ static const char *CardWho(int i, int left)
     const Actor *a = &gC->a[i];
     int p;
 
-    if (left) return "Left";
+    if (left) return "Left the match";
     if (a->kind == KIND_BOT) return kBot[gC->mBotLevel % 3];
-    if (a->ip == gC->myIp) return a->localIdx ? "Player 2" : "You";
+    if (a->ip == gC->myIp) return a->localIdx ? "You, player 2" : "You";
     for (p = 0; p < MAX_PEERS; p++) {
         const Peer *peer = &gC->peers[p];
 
@@ -908,15 +935,13 @@ static const char *CardWho(int i, int left)
  * name, wins and counts.  `top` is the crate's, in the table's pixels. */
 static void CardPlate(int i, short mid, short top, int won, const Card *now)
 {
-    char name[24];
     int why = won ? gC->tally.why : WHY_NONE;
     int over = now->over;
 
-    Ui_Box(UI_CARD_PLATE, mid, top, UI_BOX_PLATE, UI_BTN_REST);
-    SlotName(i, name);
-    Ui_Words(UI_CARD_NAME, mid, top, name,
-             (short)(UI_P0 + (gC->a[i].colour & 3)));
-    Ui_Words(UI_CARD_WHO, mid, top, CardWho(i, now->left[i]), UI_DIM);
+    Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
+    Ui_Words(UI_CARD_NAME, mid, top, Screens_RobotName(gC->a[i].colour),
+             UI_INK);
+    Ui_Words(UI_CARD_WHO, mid, top, CardWho(i, now->left[i]), UI_INK);
     CardCups(i, mid, top, now);
     CardCount(&kOut, mid, top,
               over ? gC->tally.matchKnocks[i] : gC->tally.knocks[i],
@@ -936,7 +961,7 @@ static void CardPlayer(int i, short mid, int won, const Card *now)
     LayPlace at;
 
     Layout_Get(size, id, &at);
-    Ui_Box(id, mid, 0, UI_BOX_FRAME, UI_BTN_REST);
+    Ui_Box(id, mid, 0, UIS_CRATE, 0);
     Ui_Place(id, mid, 0, &crate);
     Ui_Place(UI_CARD_FOOT, 0, 0, &foot);
     Renderer_DrawActorBig(gC->a[i].colour, Ui_Scaled(mid),
@@ -952,11 +977,7 @@ static void CardPlayer(int i, short mid, int won, const Card *now)
 /* Light behind the winner. */
 static void CardLight(short mid)
 {
-    LayPlace rays;
-
-    Ui_Place(UI_CARD_RAYS, mid, 0, &rays);
-    Renderer_DrawSpotlight((short)(rays.x + rays.w / 2),
-                           (short)(rays.y + rays.h / 2), rays.w, rays.h);
+    Ui_Piece(UI_CARD_RAYS, mid, 0, UIS_RAYS, 0, 0, UI_INK_WHITE);
 }
 
 /* Everyone who played, side by side. */
@@ -965,6 +986,8 @@ static void CardTable(short winner, const Card *now)
     short slot[MAX_PLAYERS];
     short n = CardOrder(winner, now->over, slot), k;
 
+    if (now->over)
+        Ui_Piece(UI_MATCH_BUNTING, 0, 0, UIS_BUNTING, 0, 0, UI_INK_BLACK);
     for (k = 0; k < n; k++)
         if (slot[k] == winner) {
             CardLight(CardMiddle(k, n));
@@ -984,36 +1007,48 @@ static const char *Waiting(void)
     return Session_IsReferee() ? NULL : "Next round in a moment";
 }
 
+static void Chosen(short id)
+{
+    LayPlace p;
+
+    Ui_Place(id, 0, 0, &p);
+    Ui_Spark(&p);
+}
+
 static void CardButtons(int over)
 {
     const char *wait = Waiting();
     const char *next = over ? "Play again" : gC->matchOver ? "Go on"
                                                            : "Next round";
+    short state = (short)(wait ? UI_BTN_OFF : UI_BTN_CHOSEN);
 
-    Ui_Button(HIT_GO_ON, UI_CARD_GO, 0, 0,
-              (short)(wait ? UI_BTN_OFF : UI_BTN_CHOSEN));
+    Ui_Button(HIT_GO_ON, UI_CARD_GO, 0, 0, state);
     if (wait) {
-        Ui_Words(UI_CARD_WAIT, 0, 0, wait, UI_DIM);
+        Ui_Words(UI_CARD_WAIT, 0, 0, wait, Ui_Ink(state));
     } else {
+        Chosen(UI_CARD_GO);
         Ui_Cap(UI_CARD_GO_CAP, "Return");
-        Ui_Words(UI_CARD_GO_T, 0, 0, next, UI_ACCENT);
+        Ui_Words(UI_CARD_GO_T, 0, 0, next, UI_INK);
     }
     Ui_Button(HIT_LEAVE, UI_CARD_LEAVE, 0, 0, UI_BTN_REST);
     Ui_Cap(UI_CARD_LEAVE_CAP, "Esc");
-    Ui_Words(UI_CARD_LEAVE_T, 0, 0, over ? "Title" : "Leave", UI_WHITE);
+    Ui_Words(UI_CARD_LEAVE_T, 0, 0, over ? "Title" : "Leave", UI_INK);
 }
 
 /* The question, in the buttons' place. */
 static void CardAsk(void)
 {
-    Ui_Box(UI_CARD_ASK, 0, 0, UI_BOX_HAZARD, UI_BTN_REST);
-    Ui_Words(UI_CARD_ASK_T, 0, 0, "Leave the match?", UI_WHITE);
-    Ui_Words(UI_CARD_ASK_T2, 0, 0, "The others play on", UI_DIM);
+    Ui_Box(UI_CARD_ASK, 0, 0, UIS_HAZARD, 0);
+    Ui_Words(UI_CARD_ASK_T, 0, 0, "Leave the match?",
+             (short)((Ui_Size() == LAY_SE ? UI_WHITE : UI_ACCENT) | UI_PLAIN));
+    Ui_Words(UI_CARD_ASK_T2, 0, 0, "The others play on",
+             UI_WHITE | UI_PLAIN);
     Ui_Button(HIT_LEAVE, UI_ASK_LEAVE, 0, 0, UI_BTN_REST);
     Ui_Cap(UI_ASK_LEAVE_CAP, "Esc");
-    Ui_Words(UI_ASK_LEAVE_T, 0, 0, "Leave", UI_WHITE);
+    Ui_Words(UI_ASK_LEAVE_T, 0, 0, "Leave", UI_INK);
     Ui_Button(HIT_STAY, UI_ASK_STAY, 0, 0, UI_BTN_CHOSEN);
-    Ui_Words(UI_ASK_STAY_T, 0, 0, "Stay", UI_ACCENT);
+    Chosen(UI_ASK_STAY);
+    Ui_Words(UI_ASK_STAY_T, 0, 0, "Stay", UI_INK);
 }
 
 /* Where the confetti is now; -1 if there is too much to track. */

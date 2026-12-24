@@ -19,9 +19,28 @@ typedef struct {
 short Ui_Size(void);                    /* LAY_SE or LAY_COLOUR */
 short Ui_Scaled(short v);
 void Ui_Place(short id, short dx, short dy, LayPlace *p);
-void Ui_Box(short id, short dx, short dy, short kind, short state);
-/* The same, and a click there is `hit`. */
+
+/* ---- the pieces (uiplaces.def's sheets, UIS_*), in window pixels ---- */
+/* One cell of a sheet with its top left at (x, y); ink: Renderer_UiPart. */
+void Ui_Cell(short sheet, short col, short row, short x, short y, short ink);
+/* The same at a place of the table. */
+void Ui_Piece(short id, short dx, short dy, short sheet, short col,
+              short row, short ink);
+/* A frame's cell stretched over w x h: its corners as they are, its edges and
+ * middle repeated.  A plain box stands in when there is no sheet. */
+void Ui_Frame(short sheet, short row, short x, short y, short w, short h);
+void Ui_Box(short id, short dx, short dy, short sheet, short row);
+/* A button (UI_BTN_*), and a click there is `hit`. */
 void Ui_Button(short hit, short id, short dx, short dy, short state);
+/* The colour of words on a button or a drawer in this state. */
+short Ui_Ink(short state);
+/* The mark that stands at the left end of what is chosen, at its place in
+ * window pixels. */
+void Ui_Spark(const LayPlace *chosen);
+/* How wide a heading is in the sheet of letters, and it written, its middle
+ * at x.  Capitals, figures and !():'-., only. */
+short Ui_HeadWidth(const char *text);
+void Ui_Head(short x, short y, const char *text);
 /* Words at a place of the table, cut from the end to its room. */
 void Ui_Words(short id, short dx, short dy, const char *text, short colour);
 /* A key cap with its word, at a place of the table. */
