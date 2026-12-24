@@ -607,6 +607,10 @@ static void CardNow(Card *now)
 
 static void CardTitle(int over, short winner)
 {
+    static const char *const kWhy[3] = {
+        "Walled in: more knocked out", "Walled in: more crates",
+        "Walled in: by lot"
+    };
     short w = gGame.winWidth, h = gGame.winHeight;
     short small = Renderer_LineHeight(UI_SMALL);
     char text[48], name[24];
@@ -627,6 +631,8 @@ static void CardTitle(int over, short winner)
     Renderer_DrawText((short)(w / 2), (short)(h / 12), text, UI_BIG,
                       UI_CENTRE, UI_ACCENT);
     if (WonByLeaving()) strcpy(text, "The others left");
+    else if (!over && Round_Why(winner) != WHY_NONE)
+        strcpy(text, kWhy[Round_Why(winner) - 1]);
     else sprintf(text, "Round %d, first to %d", gC->matchRound,
                  gC->mBestOf / 2 + 1);
     Renderer_DrawText((short)(w / 2),

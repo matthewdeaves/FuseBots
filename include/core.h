@@ -249,6 +249,7 @@ typedef struct {
     unsigned short tileSeq;      /* bumps whenever a tile of map changes */
     unsigned char bombGrid[MAP_ROWS][MAP_COLS];
     unsigned char flameT[MAP_ROWS][MAP_COLS];
+    unsigned char flameBy[MAP_ROWS][MAP_COLS];  /* whose bomb lit it */
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
@@ -273,6 +274,8 @@ typedef struct {
     long          closeAt;
     long          rushLook;     /* when to next look for a player alive */
     unsigned char lastIn;       /* a bit a slot: the last two or more in */
+    unsigned char counted;      /* a bit a slot: its knockout is counted */
+    unsigned char knocks[MAX_PLAYERS], crates[MAX_PLAYERS]; /* this round */
 
     /* local input for this tick */
     signed char   inDx[2], inDy[2];
@@ -366,6 +369,12 @@ int  Round_Closing(short *col, short *row); /* sudden death's next wall */
 void Round_Destroy(int col, int row);
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);
+void Round_Knock(int slot, int by);     /* killed, by whose flame */
+
+/* How a round that a wall tied was decided. */
+enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };
+int  Round_Why(int winner);
+int  Round_Place(int slot);     /* which corner the slot starts from */
 void Round_SlotGone(int slot);
 int  Round_Powerup(int col, int row);   /* visible item on a tile, or PW_* */
 int  Round_AliveCount(int *lastAlive);

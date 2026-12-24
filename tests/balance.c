@@ -30,6 +30,7 @@ typedef struct {
     long rounds, draws, walls;      /* walls: ended by the closing spiral */
     long kills, selfKills, crushed; /* how each death happened */
     long reached;                   /* rounds that got to sudden death */
+    long why[WHY_LOT + 1];          /* what decided a round walls tied */
     long drawn[DRAW_KINDS];         /* what the last death of a draw was */
     long band;                      /* decided by bombs in 45 to 100 s */
     long crates;                    /* left standing at the end */
@@ -121,6 +122,7 @@ static void EndOfRound(void)
     long secs = (lastDeath - started) / 60;
 
     st->rounds++;
+    st->why[Round_Why(gC->winner)]++;
     if (gC->winner == WINNER_DRAW) {
         st->draws++;
         st->drawn[DrawKind()]++;
@@ -230,6 +232,15 @@ static void Add(Stats *sum, const Stats *s)
         sum->waits[sum->wn++] = s->waits[i];
     for (i = 0; i < MAX_PLAYERS; i++) sum->seat[i] += s->seat[i];
     for (i = 0; i < DRAW_KINDS; i++) sum->drawn[i] += s->drawn[i];
+    for (i = 0; i <= WHY_LOT; i++) sum->why[i] += s->why[i];
+}
+
+static void Whys(const char *label, const Stats *s)
+{
+    printf("%-16s %5.1f%% %5.1f%% %5.1f%%\n", label,
+           100.0 * s->why[WHY_KNOCKS] / s->rounds,
+           100.0 * s->why[WHY_CRATES] / s->rounds,
+           100.0 * s->why[WHY_LOT] / s->rounds);
 }
 
 /* Shares of all rounds, not of the draws. */
@@ -308,5 +319,8 @@ int main(void)
     printf("\n                  draws   same tick            one left, then\n"
            "level     players        blast walls  both   bomb  wall\n");
     for (i = 0; i < nkept; i++) Draws(names[i], &kept[i]);
+    printf("\n                 tied by walls, decided by\n"
+           "level     players knocks crates   lot\n");
+    for (i = 0; i < nkept; i++) Whys(names[i], &kept[i]);
     return 0;
 }
