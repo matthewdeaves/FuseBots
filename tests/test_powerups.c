@@ -185,7 +185,7 @@ static void Flame(int i, int col, int row)
     static const unsigned char none[4] = { 0, 0, 0, 0 };
 
     Use(i);
-    Round_Blast(-1, col, row, 0, none);
+    Round_Blast(BOMBS_PER_SLOT - 1, col, row, 0, none);
 }
 
 static int Holds(int slot, int i)

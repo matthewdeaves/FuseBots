@@ -145,6 +145,20 @@ static void TestPlacing(void)
     }
     for (i = 0; i < MAX_BOMBS; i++)
         CHECK(i < 8 || !gC->bombs[i].on, "all of them mine");
+    /* a number still in use is passed over */
+    Open(0);
+    a->bombsMax = 2;
+    a->nextBomb = 5;
+    Round_AddBomb(5, 1, 7, 1, 0);
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    Drop();
+    CHECK(gC->bombs[6].on && gC->bombs[6].col == 7, "the next free one");
+    /* nor into a wall that has come down on me */
+    Open(0);
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    gC->map.tiles[7][7] = TILE_WALL;
+    Drop();
+    CHECK_EQ(Round_LiveBombs(), 0, "no room");
 }
 
 /* Put down at 0 it blows up 180 ticks later, burns 30 and crumbles 24. */
@@ -194,7 +208,8 @@ static void TestShapes(void)
 {
     static const unsigned char kArms[4] = { 2, 2, 2, 2 };
     static const unsigned char kLong[4] = { 0, 0, 3, 3 };
-    int c;
+    static const unsigned char kTall[4] = { 4, 3, 0, 0 };
+    int c, r, n;
 
     Open(1);
     Round_Blast(0, 7, 7, 2, kArms);
@@ -225,8 +240,23 @@ static void TestShapes(void)
 
         Round_Blast(0, 1, 7, 255, kHuge);
     }
-    for (c = 0; c < MAP_COLS; c++)
-        CHECK_EQ(gC->flameT[7][c] != 0, c <= 1 + RANGE_MAX, "eight tiles at most");
+    for (r = n = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            n += gC->flameT[r][c] != 0;
+            if (r == 7) CHECK_EQ(gC->flameT[7][c] != 0, c <= 1 + RANGE_MAX,
+                                 "eight tiles at most");
+        }
+    }
+    CHECK_EQ(n, 1 + 1 + RANGE_MAX + 7 + 5, "and none outside the map");
+    /* the same up and down */
+    Open(1);
+    Round_Blast(0, 7, 5, 2, kArms);
+    Round_Blast(8, 7, 7, 4, kTall);
+    CHECK_EQ(Piece(7, 6), FLAME_UPDOWN, "in line");
+    CHECK_EQ(Piece(7, 4), FLAME_UPDOWN, "a longer arm beats an end");
+    CHECK_EQ(Piece(7, 5), FLAME_CENTRE, "the first one's centre");
+    Round_Blast(0, 7, 5, 2, kArms);
+    CHECK_EQ(Piece(7, 4), FLAME_UPDOWN, "still an arm");
 }
 
 /* A flame kills an eighth of a tile in, from each side, and no less. */
@@ -417,7 +447,9 @@ static void TestMayKick(void)
         CHECK_EQ(gC->bombs[8].col != 7 || gC->bombs[8].row != 7,
                  dir >= DIR_UP && dir <= DIR_RIGHT, "one of the four ways");
         if (dir >= DIR_UP && dir <= DIR_RIGHT)
-            CHECK((gC->bombs[8].col - 7) * kDx[dir - 1] >= 0 &&
+            CHECK(gC->bombs[8].slideC == kDx[dir - 1] &&
+                  gC->bombs[8].slideR == kDy[dir - 1] &&
+                  (gC->bombs[8].col - 7) * kDx[dir - 1] >= 0 &&
                   (gC->bombs[8].row - 7) * kDy[dir - 1] >= 0, "the right one");
     }
     Open(1);
@@ -427,8 +459,6 @@ static void TestMayKick(void)
     gC->a[SLOT_HER].kick = 1;
     Round_RefKick(SLOT_HER, 6, 7, DIR_LEFT);
     Round_RefKick(SLOT_HER, 15, 7, DIR_LEFT);
-    Round_RefKick(-1, 7, 7, DIR_LEFT);
-    Round_RefKick(4, 7, 7, DIR_LEFT);
     gC->a[SLOT_HER].alive = 0;
     Round_RefKick(SLOT_HER, 7, 7, DIR_LEFT);
     CHECK_EQ(gC->bombs[8].col, 7, "none of these moves it");
@@ -449,7 +479,51 @@ static void TestMayKick(void)
     CHECK(Last(MSG_KICK) != 0, "and once more");
 }
 
+/* News that a bomb slid may come before the bomb: it lies there at once.  The
+ * next bomb with that number does not slide. */
+static void TestSlidAhead(void)
+{
+    const CBomb *b = &gC->bombs[8];
+
+    Open(0);
+    Round_SlideBomb(8, 3, 9);
+    CHECK_EQ(Round_LiveBombs(), 0, "no bomb yet");
+    Round_AddBomb(8, 7, 9, 1, 0);
+    CHECK(b->col == 3 && b->row == 9, "where it slid to");
+    CHECK(b->slideC == -1 && b->slideR == 0 && b->slideT == 4 * SLIDE_TICKS,
+          "seen to slide");
+    Round_AddBomb(8, 7, 7, 1, 0);
+    CHECK(b->col == 7 && b->row == 7 && b->slideT == 0, "the next stays");
+    Round_SlideBomb(8, 9, 9);
+    CHECK_EQ(b->slideT, 0, "slantwise it only jumps");
+    CHECK_EQ(gC->bombGrid[9][9], 1, "there");
+}
+
 /* ---- Pickups ---- */
+
+/* A blast burns what lies there, under the bomb too.  The screens are told of
+ * the first eight; once they have looked the list starts again. */
+static void TestBurns(void)
+{
+    int i;
+
+    Open(1);
+    memset(gC->drop, PW_BOMB + 1, sizeof(gC->drop));
+    Round_AddBomb(8, 7, 7, 1, 0);
+    gC->bombs[8].fuse = 1;
+    Tick(1);
+    CHECK_EQ(Round_LiveBombs(), 0, "blown up");
+    CHECK_EQ(Round_Powerup(7, 7), PW_NONE, "burnt under it");
+    CHECK_EQ(Round_Powerup(8, 7), PW_NONE, "and beside it");
+    CHECK_EQ(Round_Powerup(9, 7), PW_BOMB, "not further off");
+    CHECK_EQ(gC->nBurnt, 5, "all told of");
+    gC->events = 0;
+    for (i = 1; i <= BURN_MAX + 2; i++) Round_Burn(i, 9);
+    CHECK_EQ(gC->nBurnt, BURN_MAX, "as many as there is room for");
+    for (i = 0; i < BURN_MAX; i++)
+        CHECK(gC->burnCell[i] == 9 * MAP_COLS + 1 + i &&
+              gC->burnItem[i] == PW_BOMB, "in order");
+}
 
 static void TestPickups(void)
 {
@@ -631,6 +705,72 @@ static void TestWinner(void)
     for (i = 0; i < 4; i++) CHECK_EQ(gC->scores[i], 0, "no point");
 }
 
+/* Two under one wall: those out before, or by a flame, have no part in it. */
+static void TestWalledWhom(void)
+{
+    int seed, flame, won[2];
+
+    won[0] = won[1] = 0;
+    for (seed = 1; seed <= 20; seed++) {
+        for (flame = 0; flame <= 1; flame++) {
+            Open(1);
+            gC->seed = (unsigned long)seed * 2654435761UL;
+            gC->knocks[SLOT_BOT] = 9;       /* out long ago, on a tile since */
+            Put(SLOT_BOT, UNIT, UNIT);      /* walled, with most knockouts */
+            gC->a[SLOT_HIM].alive = 0;
+            Put(SLOT_HIM, 2 * UNIT, UNIT);
+            gC->knocks[SLOT_HIM] = 9;
+            Round_SetClosed(2);
+            Put(SLOT_ME, 3 * UNIT, UNIT);
+            if (flame) Put(SLOT_HER, UNIT, 2 * UNIT);
+            else Put(SLOT_HER, 3 * UNIT, UNIT);
+            Round_SetClosed(3);
+            gC->a[SLOT_HER].alive = 0;
+            Tick(1);
+            CHECK(!gC->a[SLOT_ME].alive, "crushed");
+            while (gC->phase == PHASE_PLAY) Tick(1);
+            if (flame) {
+                CHECK_EQ(gC->winner, WINNER_DRAW, "one alone under it: a draw");
+                continue;
+            }
+            CHECK(gC->winner == SLOT_ME || gC->winner == SLOT_HER, "one of the two");
+            CHECK_EQ(Round_Why(gC->winner), WHY_LOT, "by lot");
+            won[gC->winner == SLOT_HER]++;
+        }
+    }
+    CHECK(won[0] > 3 && won[1] > 3, "either may win");
+}
+
+/* What put a winner ahead of whoever was walled in with it. */
+static void TestWhy(void)
+{
+    static const struct { unsigned char knocks[4], crates[4], why; } kCase[] = {
+        { { 2, 0, 1, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS },
+        { { 2, 1, 0, 0 }, { 0, 9, 9, 0 }, WHY_KNOCKS },
+        { { 2, 0, 0, 5 }, { 0, 0, 0, 0 }, WHY_KNOCKS },   /* 3 was not there */
+        { { 1, 0, 1, 0 }, { 5, 9, 4, 0 }, WHY_CRATES },
+        { { 1, 1, 0, 0 }, { 5, 4, 9, 0 }, WHY_CRATES },
+        { { 1, 0, 1, 0 }, { 4, 9, 4, 0 }, WHY_LOT },
+        { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, WHY_LOT }
+    };
+    int i, k;
+
+    for (i = 0; i < (int)(sizeof(kCase) / sizeof(kCase[0])); i++) {
+        Open(1);
+        for (k = 0; k < 3; k++) Put(k, UNIT, UNIT);
+        Round_SetClosed(1);
+        for (k = 0; k < 4; k++) gC->a[k].alive = 0;
+        memcpy(gC->knocks, kCase[i].knocks, 4);
+        memcpy(gC->crates, kCase[i].crates, 4);
+        CHECK_EQ(Round_Why(0), kCase[i].why, "why");
+        CHECK_EQ(Round_Why(WINNER_DRAW), WHY_NONE, "nobody won");
+        CHECK_EQ(Round_Why(4), WHY_NONE, "nobody won");
+        Put(1, 7 * UNIT, 7 * UNIT);
+        Put(2, 7 * UNIT, 7 * UNIT);
+        CHECK_EQ(Round_Why(0), WHY_NONE, "nobody was walled in with it");
+    }
+}
+
 /* ---- Players of other machines ---- */
 
 /* An error in where one is shown is made good in six ticks, a large one at
@@ -703,12 +843,16 @@ int main(void)
     TestGhostBomb();
     TestKicked();
     TestMayKick();
+    TestSlidAhead();
     TestPickups();
+    TestBurns();
     TestShieldCrates();
     TestPlacesOfThree();
     TestWalls();
     TestClockCaps();
     TestWinner();
+    TestWalledWhom();
+    TestWhy();
     TestShown();
     TestWalksOn();
     return TEST_RESULT();

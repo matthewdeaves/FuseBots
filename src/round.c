@@ -504,8 +504,7 @@ static const short kDR[4] = { -1, 1, 0, 0 };
 
 static int MayKick(int slot, int dir)
 {
-    return slot >= 0 && slot < MAX_PLAYERS && gC->a[slot].alive &&
-           gC->a[slot].kick && dir >= DIR_UP && dir <= DIR_RIGHT;
+    return gC->a[slot].alive && gC->a[slot].kick && dir >= DIR_UP && dir <= DIR_RIGHT;
 }
 
 /* Referee: the bomb on this tile slides until something stops it, or as far
@@ -519,9 +518,7 @@ void Round_RefKick(int slot, int col, int row, int dir)
     dc = kDC[dir - DIR_UP];
     dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
-        if (!InMap(c + dc, r + dr) || Blocked(c + dc, r + dr) ||
-            Occupied(c + dc, r + dr, slot))
-            break;
+        if (Blocked(c + dc, r + dr) || Occupied(c + dc, r + dr, slot)) break;
         c += dc;
         r += dr;
     }
@@ -542,8 +539,7 @@ static void TryPlaceBomb(int slot)
     int i, id = -1, live = 0;
     unsigned char m[8];
 
-    if (!InMap(col, row) || Round_Solid(col, row) || gC->bombGrid[row][col])
-        return;
+    if (Blocked(col, row)) return;
     for (i = 0; i < BOMBS_PER_SLOT; i++)
         live += gC->bombs[slot * BOMBS_PER_SLOT + i].on;
     if (live >= a->bombsMax) return;
@@ -598,7 +594,7 @@ static int PowerupAt(int col, int row);
 
 int Round_Destroy(int col, int row)
 {
-    if (!InMap(col, row) || gC->map.tiles[row][col] != TILE_BLOCK) return 0;
+    if (gC->map.tiles[row][col] != TILE_BLOCK) return 0;
     gC->map.tiles[row][col] = TILE_FLOOR;
     gC->tileSeq++;
     gC->crumbleT[row][col] = CRUMBLE_TICKS;
@@ -669,11 +665,10 @@ static void FlameArm(int col, int row, int d, int len, int range, int by)
 void Round_Blast(int id, int col, int row, int range,
                  const unsigned char *len)
 {
-    int d, by = (id / BOMBS_PER_SLOT) & (MAX_PLAYERS - 1);
+    int d, by = id / BOMBS_PER_SLOT;
 
-    if (!InMap(col, row)) return;
-    if (id >= 0 && id < MAX_BOMBS && gC->bombs[id].on &&
-        gC->bombs[id].col == col && gC->bombs[id].row == row)
+    if (gC->bombs[id].on && gC->bombs[id].col == col &&
+        gC->bombs[id].row == row)
         Round_RemoveBomb(id);
     if (range > RANGE_MAX) range = RANGE_MAX;
     SetFlame(col, row, FLAME_CENTRE, by);
@@ -841,7 +836,7 @@ void Round_Burn(int col, int row)
 {
     int type;
 
-    if (!InMap(col, row) || MASK_GET(gC->taken, row * MAP_COLS + col)) return;
+    if (MASK_GET(gC->taken, row * MAP_COLS + col)) return;
     type = PowerupAt(col, row);
     MASK_SET(gC->taken, row * MAP_COLS + col);
     if (type == PW_NONE) return;
@@ -861,12 +856,9 @@ static void Raise(unsigned char *v, int max)
 
 void Round_Grant(int slot, int col, int row, int shields)
 {
-    Actor *a;
-    int type;
+    Actor *a = &gC->a[slot];
+    int type = PowerupAt(col, row);
 
-    if (slot < 0 || slot >= MAX_PLAYERS || !InMap(col, row)) return;
-    a = &gC->a[slot];
-    type = PowerupAt(col, row);
     /* a SYNC may have told me of this pickup already: count it once */
     if (MASK_GET(gC->taken, row * MAP_COLS + col)) type = PW_NONE;
     MASK_SET(gC->taken, row * MAP_COLS + col);
@@ -884,9 +876,7 @@ int Round_RefGrant(int slot, int col, int row)
     unsigned char m[6];
     int shields;
 
-    if (slot < 0 || slot >= MAX_PLAYERS || !gC->a[slot].alive ||
-        Round_Powerup(col, row) == PW_NONE)
-        return 0;
+    if (!gC->a[slot].alive || Round_Powerup(col, row) == PW_NONE) return 0;
     /* only the referee gives a shield: at most one unbroken one */
     shields = gC->a[slot].shields;
     if (PowerupAt(col, row) == PW_SHIELD && shields <= gC->a[slot].broken)
@@ -1082,16 +1072,15 @@ static long ClockCap(void)
     return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
 }
 
-/* The next wall.  It comes sooner while a person who is out waits, sooner
- * yet with none left to play, and not at all once the round is decided. */
+/* The next wall.  It comes sooner while a person who is out waits or none is
+ * left to play, and not at all once the round is decided. */
 static void RefereeClose(void)
 {
     long since = gC->now - gC->closeAt;
 
     if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS || gC->settleAt != 0 ||
-        gC->closed >= Map_CloseCount() || since < RUSH_TICKS ||
-        (since < CLOSE_TICKS && !NobodyPlaying() &&
-         (since < OUT_CLOSE_TICKS || ClockCap() == SUDDEN_DEATH_TICKS)))
+        gC->closed >= Map_CloseCount() || since < OUT_CLOSE_TICKS ||
+        (since < CLOSE_TICKS && ClockCap() == SUDDEN_DEATH_TICKS))
         return;
     gC->closeAt = gC->now;
     Round_SetClosed(gC->closed + 1);

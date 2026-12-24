@@ -51,7 +51,6 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
-#define RUSH_TICKS          10      /* between walls with no player left */
 /* with a person out: the most left before sudden death, the same with two
  * out, and between walls */
 #define OUT_FIRST_TICKS     2100
