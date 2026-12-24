@@ -1510,6 +1510,16 @@ static void PowerupAt(int x, int y, int size, short type, short frame)
     PowerupMark(x, y, size, type);
 }
 
+void Renderer_DrawFlames(short row, const unsigned char *left,
+                         const unsigned char *piece,
+                         const unsigned char *frames)
+{
+    short c;
+
+    for (c = 0; c < MAP_COLS; c++)
+        if (left[c]) Renderer_DrawFlame(c, row, piece[c], frames[left[c]]);
+}
+
 void Renderer_DrawPowerup(short col, short row, short type, short frame)
 {
     static const signed char kBob[ART_POWER_FRAMES] = { 0, 1, 2, 3, 2, 1 };

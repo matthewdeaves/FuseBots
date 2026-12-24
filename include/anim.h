@@ -40,6 +40,8 @@ int Anim_BombLook(const CBomb *b);
 /* For a tile with so many ticks of flame left: 0 .. ART_FLAME_FRAMES - 1, or
  * -1: -1 exactly when the tile cannot kill. */
 int Anim_FlameFrame(int left);
+/* The same as a table for 1 to FLAME_TICKS ticks. */
+const unsigned char *Anim_FlameFrames(void);
 /* 0 .. ART_CRUMBLE_FRAMES - 1, or -1 */
 int Anim_CrumbleFrame(const Core *c, int col, int row);
 /* 0 .. ART_POWER_FRAMES - 1; neighbours are out of step */

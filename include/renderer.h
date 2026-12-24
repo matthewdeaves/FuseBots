@@ -72,7 +72,12 @@ void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame,
 /* The lower part of a bomb, drawn over the player standing on it. */
 void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
                            short look, short colour);
-void Renderer_DrawFlame(short col, short row, short piece, short frame);
+void Renderer_DrawFlame(short col, short row, short piece, short frame);  /* SDL */
+/* A row of the field at once: where left is not 0 the piece burns there, and
+ * shows frames[left]. */
+void Renderer_DrawFlames(short row, const unsigned char *left,
+                         const unsigned char *piece,
+                         const unsigned char *frames);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* The mark where sudden death's next wall comes down. */

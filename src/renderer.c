@@ -1879,12 +1879,18 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     DrawSprite(SHEET_MARKS, look, (short)(colour & 3), pixelX, pixelY);
 }
 
-void Renderer_DrawFlame(short col, short row, short piece, short frame)
+/* A blast lights some thirty tiles, and each is asked for in every frame. */
+void Renderer_DrawFlames(short row, const unsigned char *left,
+                         const unsigned char *piece,
+                         const unsigned char *frames)
 {
-    if (frame < 0 || frame >= ART_FLAME_FRAMES) frame = ART_FLAME_BURN;
-    if (gGame.isMacSE) frame = (short)(frame - ART_SE_FLAME_FIRST);
-    DrawSprite(SHEET_FLAME, piece, frame, (short)(col * gGame.tileSize),
-               (short)(row * gGame.tileSize));
+    short first = (short)(gGame.isMacSE ? ART_SE_FLAME_FIRST : 0);
+    short ts = gGame.tileSize, y = (short)(row * ts), x = 0, n;
+
+    for (n = gCols; n > 0; n--, left++, piece++, x = (short)(x + ts)) {
+        if (*left) DrawSprite(SHEET_FLAME, *piece,
+                              (short)(frames[*left] - first), x, y);
+    }
 }
 
 /* Faint rather than gone, so the player can still be followed. */

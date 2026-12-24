@@ -208,7 +208,7 @@ static int FlameFrameSE(int left)
 }
 
 /* The same, worked out once: a big blast asks for dozens every frame. */
-static unsigned char gFlameFrame[FLAME_TICKS + 1];
+static unsigned char gFlameFrame[FLAME_TICKS + 1];   /* [0] stays 0 */
 
 int Anim_EffectSlots(void)
 {
@@ -696,6 +696,11 @@ int Anim_FlameFrame(int left)
 {
     if (left <= 0) return -1;
     return gFlameFrame[left < FLAME_TICKS ? left : FLAME_TICKS];
+}
+
+const unsigned char *Anim_FlameFrames(void)
+{
+    return gFlameFrame;
 }
 
 int Anim_CrumbleFrame(const Core *c, int col, int row)
