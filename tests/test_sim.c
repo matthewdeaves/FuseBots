@@ -389,7 +389,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char closed, from, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -403,6 +403,7 @@ static void Look(const Core *c, View *v)
 
     memset(v, 0, sizeof(*v));
     v->closed = (unsigned char)c->closed;
+    v->from = c->closeFrom;
     for (k = 0; k < MAP_ROWS; k++)
         memcpy(v->tiles[k], c->map.tiles[k], MAP_COLS);
     memcpy(v->taken, c->taken, MASK_BYTES);
@@ -436,7 +437,7 @@ static void CatchUp(View *behind, const View *ahead)
 
     if (ahead->closed - behind->closed > 2) return;
     while (behind->closed < ahead->closed) {
-        Map_CloseCell(behind->closed++, &col, &row);
+        Map_CloseCell(ahead->from, behind->closed++, &col, &row);
         behind->tiles[row][col] = TILE_WALL;
         for (k = 0; k < MAX_BOMBS; k++) {
             if (behind->bombs[k][1] == col && behind->bombs[k][2] == row)
@@ -698,7 +699,7 @@ static void Warned(int i)
 
     if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
         gC->closed == closed[i] + 1) {
-        Map_CloseCell(closed[i], &c, &r);
+        Map_CloseCell(gC->closeFrom, closed[i], &c, &r);
         if (mark[i] >= 0) {
             CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
             tWarned++;

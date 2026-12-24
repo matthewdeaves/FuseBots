@@ -705,27 +705,103 @@ static void TestWalls(void)
 
     Open(1);
     Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
-    gC->playStart = now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS - 1);
+    gC->playStart = now - (SUDDEN_DEATH_TICKS - CLOSE_WARN - 1);
     CHECK_EQ(Round_Closing(&c, &r), 0, "not marked yet");
+    CHECK_EQ(gC->closeFrom, CLOSE_UNSET, "nor drawn");
     Tick(1);
-    CHECK(Round_Closing(&c, &r) && c == 1 && r == 1, "half a second before");
-    CHECK_EQ(NextWall(100), CLOSE_TICKS, "after two minutes");
+    CHECK(Round_Closing(&c, &r), "marked a second before");
+    CHECK(gC->closeFrom < CLOSE_WAYS, "drawn");
+    CHECK(Last(MSG_SYNC) != 0, "told of");
+    gC->closeFrom = 0;
+    for (i = 0; i < CLOSE_AHEAD; i++) {
+        CHECK(Round_ClosingAt(i, &c, &r) && c == 1 + i && r == 1, "the first few");
+        CHECK_EQ(Round_ClosingIn(i), CLOSE_WARN + i * CLOSE_TICKS, "and when");
+    }
+    CHECK_EQ(NextWall(100), CLOSE_WARN, "after two minutes");
     CHECK_EQ(gC->closed, 1, "one");
     CHECK_EQ(gC->map.tiles[1][1], TILE_WALL, "in the corner");
-    CHECK(Last(MSG_SYNC) != 0, "told of");
     for (i = 0; i < 4; i++) CHECK_EQ(NextWall(100), CLOSE_TICKS, "every half second");
-    /* faster with one out, faster yet with nobody left to play */
+    /* faster with one out */
     gC->a[SLOT_HIM].alive = 0;
     CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "one waits");
+    CHECK_EQ(Round_ClosingIn(CLOSE_AHEAD - 1), CLOSE_AHEAD * OUT_CLOSE_TICKS,
+             "the last one marked has more than half a second");
     Round_AddBomb(8, 7, 1, 1, 0);
     CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "a tile");
     CHECK(!gC->bombs[8].on, "a bomb under it is gone");
 }
 
+/* The middle field stands a while; with bots alone in it, it does not. */
+static void TestMiddle(void)
+{
+    short c, r;
+    int bots;
+
+    for (bots = 0; bots <= 1; bots++) {
+        Open(1);
+        Put(SLOT_ME, 7 * UNIT, 5 * UNIT);
+        Put(SLOT_HER, 7 * UNIT, 5 * UNIT);
+        gC->playStart = now - SUDDEN_DEATH_TICKS;
+        Round_SetClosed(Map_CloseField() - 1);
+        CHECK(Round_ClosingAt(0, &c, &r) && c == 3 && r == 4, "the last before");
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "no more for now");
+        CHECK_EQ(NextWall(100), CLOSE_TICKS, "the last of the ring");
+        if (bots) gC->a[SLOT_ME].kind = gC->a[SLOT_HER].kind =
+                  gC->a[SLOT_HIM].kind = KIND_BOT;
+        /* the first of the middle is a pillar */
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), bots, "marked at once, or later");
+        if (bots) {
+            CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "straight on");
+            continue;
+        }
+        CHECK_EQ(NextWall(CLOSE_REST - CLOSE_WARN - 1), -1, "a rest");
+        CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "not marked yet");
+        Tick(1);
+        CHECK(Round_ClosingAt(1, &c, &r) && c == 5 && r == 4, "marked");
+        CHECK_EQ(Round_ClosingAt(0, &c, &r), 0, "the pillar is not");
+        CHECK_EQ(NextWall(100), CLOSE_WARN, "and on");
+        CHECK_EQ(NextWall(100), CLOSE_TICKS, "as before");
+    }
+}
+
+/* The walls never start where most still stand, and every corner and way
+ * gets its turn. */
+static void TestCorner(void)
+{
+    static const short kAt[4][2] = { { 1, 1 }, { 13, 1 }, { 1, 11 }, { 13, 11 } };
+    int most, i, seen;
+
+    for (most = 0; most <= 4; most++) {
+        for (i = 1, seen = 0; i <= 200; i++) {
+            Open(1);
+            gC->a[SLOT_BOT].alive = 1;
+            /* two in one corner and one in the next, or one in each */
+            Put(SLOT_ME, kAt[most & 3][0] * UNIT, kAt[most & 3][1] * UNIT);
+            if (most < 4) {
+                Put(SLOT_HER, gC->a[SLOT_ME].x, gC->a[SLOT_ME].y);
+                Put(SLOT_HIM, kAt[(most + 1) & 3][0] * UNIT,
+                    kAt[(most + 1) & 3][1] * UNIT);
+                Put(SLOT_BOT, gC->a[SLOT_HIM].x, 7 * UNIT);
+                gC->a[SLOT_BOT].alive = 0;
+            } else {
+                Put(SLOT_HER, 13 * UNIT, UNIT);
+                Put(SLOT_HIM, UNIT, 11 * UNIT);
+                Put(SLOT_BOT, 13 * UNIT, 11 * UNIT);
+            }
+            gC->seed = (unsigned long)i * 7919;
+            gC->playStart = now - SUDDEN_DEATH_TICKS;
+            Tick(1);
+            CHECK(gC->closeFrom < CLOSE_WAYS, "drawn");
+            seen |= 1 << gC->closeFrom;
+        }
+        CHECK_EQ(seen, most == 4 ? 0xFF : 0xFF & ~(0x11 << most), "the corners");
+    }
+}
+
 static void TestClockCaps(void)
 {
     static const long kLeft[4] = { SUDDEN_DEATH_TICKS, OUT_FIRST_TICKS,
-                                   OUT_MORE_TICKS, CLOSE_TICKS };
+                                   OUT_MORE_TICKS, CLOSE_WARN };
     int out, i;
 
     for (out = 0; out < 4; out++) {
@@ -939,6 +1015,8 @@ int main(void)
     TestShieldCrates();
     TestPlacesOfThree();
     TestWalls();
+    TestMiddle();
+    TestCorner();
     TestClockCaps();
     TestWinner();
     TestWalledWhom();

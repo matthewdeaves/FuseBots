@@ -26,7 +26,8 @@
  *   SLIDE  round16, bomb id, col, row it ends on                         5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
- *   SYNC   round16, destroyed[25], taken[25], dead, closed16,
+ *   SYNC   round16, destroyed[25], taken[25], dead, walls closed, where
+ *          they began (0xFF: not drawn yet),
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
  *          n x {id,col,row,range|pierce<<7,fuse}                 up to 240
@@ -547,9 +548,10 @@ void Session_SendSync(unsigned long ip)
     memcpy(m + 2 + MASK_BYTES, gC->taken, MASK_BYTES);
     p = m + 2 + MASK_BYTES * 2;
     *p++ = DeadMask();
-    NetWire_PutU16(p, (unsigned short)gC->closed);
-    NetWire_PutU16(p + 2, Elapsed());
-    p += 4;
+    *p++ = (unsigned char)gC->closed;
+    *p++ = gC->closeFrom;
+    NetWire_PutU16(p, Elapsed());
+    p += 2;
     for (i = 0; i < MAX_PLAYERS; i++) p = PutPowers(p, &gC->a[i]);
     p++;
     for (i = 0; i < MAX_BOMBS; i++) {
@@ -1181,8 +1183,8 @@ static void FollowClock(unsigned short elapsed)
 static void OnSync(const unsigned char *m, long len, int authority)
 {
     const unsigned char *p;
-    int i, closed;
-    unsigned char dead;
+    int i;
+    unsigned char dead, closed;
 
     if (!ValidSync(m, len)) return;
     ApplyDestroyed(m + 2, authority);
@@ -1192,9 +1194,14 @@ static void OnSync(const unsigned char *m, long len, int authority)
     }
     p = m + 2 + MASK_BYTES * 2;
     dead = *p++;
-    closed = NetWire_GetU16(p);
-    if (authority) FollowClock(NetWire_GetU16(p + 2));
-    p += 4;
+    closed = *p++;
+    if (!gC->closed && *p < CLOSE_WAYS) {
+        if (*p != gC->closeFrom) gC->closeAt = gC->now;
+        gC->closeFrom = *p;
+    }
+    p++;
+    if (authority) FollowClock(NetWire_GetU16(p));
+    p += 2;
     SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);

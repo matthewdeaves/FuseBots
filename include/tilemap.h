@@ -23,7 +23,11 @@ const char *Map_Row(int mapId, int row);
 unsigned short Map_Crc(int mapId);
 const char *Map_Name(int mapId);
 int  Map_Theme(int mapId);
-void Map_CloseCell(int i, int *col, int *row);   /* sudden death spiral */
+/* Sudden death's i-th wall, in a spiral.  from: which corner it starts in
+ * (1: on the right, + 2: at the bottom), + 4 to go round the other way. */
+#define CLOSE_WAYS 8
+void Map_CloseCell(int from, int i, int *col, int *row);
 int  Map_CloseCount(void);
+int  Map_CloseField(void);  /* walls until only the middle field is left */
 
 #endif /* TILEMAP_H */

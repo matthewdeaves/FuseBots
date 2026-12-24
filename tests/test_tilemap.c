@@ -110,27 +110,37 @@ static void TestSums(void)
 }
 
 /* The walls of sudden death: every tile inside the border once, each beside
- * the last, from a corner to the middle. */
+ * the last, from a corner to the middle, whichever corner and way round. */
 static void TestSpiral(void)
 {
     unsigned char seen[MAP_ROWS][MAP_COLS];
-    int i, c, r, wasC = 0, wasR = 1;
+    int from, i, c, r, wasC, wasR, across;
 
-    memset(seen, 0, sizeof(seen));
     CHECK_EQ(Map_CloseCount(), 13 * 11, "all inside the border");
-    for (i = 0; i < Map_CloseCount(); i++) {
-        Map_CloseCell(i, &c, &r);
-        CHECK(c > 0 && c < MAP_COLS - 1 && r > 0 && r < MAP_ROWS - 1, "inside");
-        CHECK(!seen[r][c], "once");
-        seen[r][c] = 1;
-        CHECK_EQ((c - wasC) * (c - wasC) + (r - wasR) * (r - wasR), 1,
-                 "beside the last");
-        if (i == 1) CHECK(c == 2 && r == 1, "clockwise");
-        wasC = c;
-        wasR = r;
+    for (from = 0; from < CLOSE_WAYS; from++) {
+        memset(seen, 0, sizeof(seen));
+        wasC = from & 1 ? MAP_COLS - 1 : 0;
+        wasR = from & 2 ? MAP_ROWS - 2 : 1;
+        for (i = 0; i < Map_CloseCount(); i++) {
+            Map_CloseCell(from, i, &c, &r);
+            CHECK(c > 0 && c < MAP_COLS - 1 && r > 0 && r < MAP_ROWS - 1,
+                  "inside");
+            CHECK(!seen[r][c], "once");
+            seen[r][c] = 1;
+            CHECK_EQ((c - wasC) * (c - wasC) + (r - wasR) * (r - wasR), 1,
+                     "beside the last");
+            across = r == wasR;
+            if (i == 1) CHECK_EQ(across, !(from & 4), "which way round");
+            if (i == Map_CloseField() - 1)
+                CHECK(!seen[4][4] && !seen[8][10] && seen[3][3] && seen[9][11],
+                      "the middle field is left");
+            wasC = c;
+            wasR = r;
+        }
+        Map_CloseCell(from, Map_CloseCount(), &c, &r);
+        CHECK(c == MAP_COLS / 2 && r == MAP_ROWS / 2, "past the end: the middle");
     }
-    Map_CloseCell(Map_CloseCount(), &c, &r);
-    CHECK(c == MAP_COLS / 2 && r == MAP_ROWS / 2, "past the end: the middle");
+    CHECK_EQ(Map_CloseCount() - Map_CloseField(), 7 * 5, "seven by five");
 }
 
 int main(void)

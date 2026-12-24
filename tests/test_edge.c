@@ -602,7 +602,8 @@ static void TestSync(void)
 
     /* walls of sudden death, one more than there are, and who is out */
     PutSync(m);
-    NetWire_PutU16(m + DEAD_AT + 1, 3);
+    m[DEAD_AT + 1] = 3;
+    m[DEAD_AT + 2] = 0;
     m[DEAD_AT] = 1 << SLOT_HIM;
     gC->events = 0;
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
@@ -611,9 +612,11 @@ static void TestSync(void)
           "where they belong");
     CHECK(gC->events & 1 << EV_HURRY, "the alarm");
     CHECK(!gC->a[SLOT_HIM].alive && gC->a[SLOT_HER].alive, "out");
-    NetWire_PutU16(m + DEAD_AT + 1, 0xFFFF);
+    m[DEAD_AT + 1] = 0xFF;
+    m[DEAD_AT + 2] = 1;
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
     CHECK_EQ(gC->closed, Map_CloseCount(), "never more than there are");
+    CHECK_EQ(gC->closeFrom, 0, "the first word on where they began stands");
     for (i = 0; i < MAP_COLS; i++) CHECK(Round_Solid(i, 6), "all closed");
 }
 

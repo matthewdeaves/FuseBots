@@ -147,40 +147,55 @@ int Map_Theme(int mapId)
     return (mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0;
 }
 
-/* Interior cells in a clockwise spiral from the top left. */
 int Map_CloseCount(void)
 {
     return (MAP_COLS - 2) * (MAP_ROWS - 2);
 }
 
-void Map_CloseCell(int i, int *col, int *row)
-{
-    int x0 = 1, y0 = 1, w = MAP_COLS - 2, h = MAP_ROWS - 2;
-    int ring;
+/* The middle field: what the outer CLOSE_RINGS rings leave. */
+#define CLOSE_RINGS 3
 
-    while (w > 0 && h > 0) {
-        ring = (w == 1) ? h : (h == 1) ? w : 2 * (w + h) - 4;
-        if (i < ring) break;
-        i -= ring;
-        x0++;
-        y0++;
+int Map_CloseField(void)
+{
+    return Map_CloseCount() - (MAP_COLS - 2 - 2 * CLOSE_RINGS) *
+                              (MAP_ROWS - 2 - 2 * CLOSE_RINGS);
+}
+
+/* The i-th cell of a ring w by h, clockwise from its top left. */
+static void RingCell(int i, int w, int h, int *x, int *y)
+{
+    if (i < w) {
+        *x = i;
+        *y = 0;
+    } else if (i < w + h - 1) {
+        *x = w - 1;
+        *y = i - w + 1;
+    } else if (i < 2 * w + h - 2) {
+        *x = 2 * w + h - 3 - i;
+        *y = h - 1;
+    } else {
+        *x = 0;
+        *y = 2 * (w + h) - 4 - i;
+    }
+}
+
+void Map_CloseCell(int from, int i, int *col, int *row)
+{
+    int edge = 1, w = MAP_COLS - 2, h = MAP_ROWS - 2, x, y;
+
+    *col = MAP_COLS / 2;
+    *row = MAP_ROWS / 2;
+    if (i >= Map_CloseCount()) return;
+    while (h > 1 && i >= 2 * (w + h) - 4) {
+        i -= 2 * (w + h) - 4;
+        edge++;
         w -= 2;
         h -= 2;
     }
-    if (w <= 0 || h <= 0) {
-        *col = MAP_COLS / 2;
-        *row = MAP_ROWS / 2;
-    } else if (i < w) {
-        *col = x0 + i;
-        *row = y0;
-    } else if (i < w + h - 1) {
-        *col = x0 + w - 1;
-        *row = y0 + (i - w + 1);
-    } else if (i < 2 * w + h - 2) {
-        *col = x0 + w - 1 - (i - (w + h - 2));
-        *row = y0 + h - 1;
-    } else {
-        *col = x0;
-        *row = y0 + h - 1 - (i - (2 * w + h - 3));
-    }
+    if ((from & 4) && h > 1 && i > 0) i = 2 * (w + h) - 4 - i;
+    RingCell(i, w, h, &x, &y);
+    if (from & 1) x = w - 1 - x;
+    if (from & 2) y = h - 1 - y;
+    *col = edge + x;
+    *row = edge + y;
 }

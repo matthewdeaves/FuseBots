@@ -52,6 +52,11 @@
 #define START_SETTLE_TICKS  60
 #define SUDDEN_DEATH_TICKS  7200
 #define CLOSE_TICKS         30
+#define CLOSE_WARN          60   /* the first walls are marked, then fall */
+#define CLOSE_REST          1800 /* the middle field stands this long */
+#define CLOSE_AHEAD         4    /* walls to mark: half a second and more
+                                  * whatever the time between them */
+#define CLOSE_UNSET         0xFF
 /* with a person out: the most left before sudden death, the same with two
  * out, and between walls */
 #define OUT_FIRST_TICKS     2100
@@ -275,6 +280,8 @@ typedef struct {
      * burnt since the screens last drained the events. */
     unsigned char nBurnt, burnCell[BURN_MAX], burnItem[BURN_MAX];
     short         closed;        /* sudden death tiles closed */
+    unsigned char closeFrom;     /* where they began (Map_CloseCell), as the
+                                  * referee drew it, or CLOSE_UNSET */
     unsigned short bombSeq;      /* bumps when the bomb set changes */
     /* The bombs there are, lowest first (Round_LiveBombs): few of the 32 */
     unsigned char live[MAX_BOMBS], nLive, liveOk;
@@ -389,7 +396,11 @@ void Round_SlideBomb(int id, int col, int row);
 void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
-int  Round_Closing(short *col, short *row); /* sudden death's next wall */
+/* Sudden death's n-th wall from now, 0 the next: 1 if it is to be marked. A
+ * pillar on its way is not, though one after it may be. */
+int  Round_ClosingAt(int n, short *col, short *row);
+#define Round_Closing(col, row) Round_ClosingAt(0, col, row)
+int  Round_ClosingIn(int n);            /* and in how many ticks it falls */
 int Round_Destroy(int col, int row);      /* 1: a crate broke */
 void Round_Burn(int col, int row);      /* the pickup there is destroyed */
 void Round_Kill(int slot);

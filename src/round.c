@@ -949,11 +949,14 @@ void Round_SetClosed(int n)
     int col, row, i;
 
     if (n > Map_CloseCount()) n = Map_CloseCount();
+    if (gC->closed >= n) return;
+    if (gC->closeFrom == CLOSE_UNSET) gC->closeFrom = 0;
     /* the alarm, for everyone who plays the round: a late joiner did not */
-    if (!gC->closed && n > 0 && !gC->watching) EVENT(EV_HURRY);
-    if (gC->closed < n) NoteWhoIsIn();
+    if (!gC->closed && !gC->watching) EVENT(EV_HURRY);
+    NoteWhoIsIn();
+    gC->closeAt = gC->now;
     while (gC->closed < n) {
-        Map_CloseCell(gC->closed, &col, &row);
+        Map_CloseCell(gC->closeFrom, gC->closed, &col, &row);
         gC->closed++;
         gC->map.tiles[row][col] = TILE_WALL;
         gC->tileSeq++;
@@ -966,24 +969,95 @@ void Round_SetClosed(int n)
     }
 }
 
-/* The tile the next wall of sudden death takes, for the screen to mark.  A
- * wall lands every CLOSE_TICKS, half a second, so the next one is marked from
- * the moment the last one lands; the first, from half a second before the
- * clock runs out.  It goes by the walls this machine knows of, not by time, so
- * a machine that lags marks a tile already gone, never one beyond the next.
- * A watcher does not know the time until a wall lands.  0 if none. */
-int Round_Closing(short *col, short *row)
+static int NobodyPlaying(void)
 {
-    int c, r;
+    int i;
 
-    if (gC->phase != PHASE_PLAY || gC->closed >= Map_CloseCount()) return 0;
-    if (!gC->closed && (gC->watching || gC->now - gC->playStart <
-                        SUDDEN_DEATH_TICKS - CLOSE_TICKS)) return 0;
-    Map_CloseCell(gC->closed, &c, &r);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
+    }
+    return 1;
+}
+
+/* The most that may still be left before sudden death.  Each person out of
+ * the round brings it nearer, so that nobody sits long: a bot or one who has
+ * left is not waiting.  With no person left to play it comes at once. */
+static long ClockCap(void)
+{
+    int i, out = 0;
+
+    if (NobodyPlaying()) return CLOSE_WARN;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
+    }
+    if (!out) return SUDDEN_DEATH_TICKS;
+    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
+}
+
+/* Between two walls.  They come sooner while a person who is out waits or
+ * none is left to play. */
+static int CloseStep(void)
+{
+    return ClockCap() == SUDDEN_DEATH_TICKS ? CLOSE_TICKS : OUT_CLOSE_TICKS;
+}
+
+/* From the last wall to the next: the middle field is left standing for a
+ * while, for those in it to settle the round, unless they are all bots. */
+static int ClosePause(void)
+{
+    if (!gC->closed) return CLOSE_WARN;
+    if (gC->closed == Map_CloseField() && !NobodyPlaying()) return CLOSE_REST;
+    return CloseStep();
+}
+
+int Round_ClosingIn(int n)
+{
+    int left = ClosePause() - (int)(gC->now - gC->closeAt);
+
+    return (left > 0 ? left : 0) + n * CloseStep();
+}
+
+/* Round_ClosingAt goes by the walls this machine knows of, so a machine that
+ * lags marks a tile already gone, never one beyond the next few. */
+int Round_ClosingAt(int n, short *col, short *row)
+{
+    int c, r, i = gC->closed + n, field = Map_CloseField();
+
+    if (gC->closeFrom == CLOSE_UNSET || gC->phase != PHASE_PLAY ||
+        i >= Map_CloseCount())
+        return 0;
+    if (gC->closed <= field && i >= field && !NobodyPlaying() &&
+        (gC->closed < field || Round_ClosingIn(0) > CLOSE_WARN))
+        return 0;
+    Map_CloseCell(gC->closeFrom, i, &c, &r);
     if (gC->map.tiles[r][c] == TILE_WALL) return 0;    /* a pillar */
     *col = (short)c;
     *row = (short)r;
     return 1;
+}
+
+/* Which corner the walls start from and which way round, drawn from the seed:
+ * never one that as many stand near as near any other, unless all are alike. */
+static int DrawCorner(void)
+{
+    unsigned long h = (((gC->seed ^ (gC->round * 2654435761UL)) *
+                        2246822519UL) & 0xFFFFFFFFUL) >> 16;
+    int in[4] = { 0, 0, 0, 0 }, fit[4], i, most = 0, n = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        int corner = (a->x >= MAP_COLS / 2 * UNIT) +
+                     2 * (a->y >= MAP_ROWS / 2 * UNIT);
+
+        if (a->kind != KIND_NONE && a->alive && ++in[corner] > most)
+            most = in[corner];
+    }
+    for (i = 0; i < 4; i++) {
+        if (in[i] < most) fit[n++] = i;
+    }
+    if (!n) return (int)(h % CLOSE_WAYS);
+    return fit[(h >> 1) % (unsigned long)n] + (h & 1 ? 4 : 0);
 }
 
 /* ---- Round ---- */
@@ -1019,6 +1093,7 @@ void Round_Setup(void)
     gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
     gC->closed = 0;
+    gC->closeFrom = CLOSE_UNSET;
     gC->lastIn = 0;
     gC->counted = 0;
     memset(gC->knocks, 0, sizeof(gC->knocks));
@@ -1058,44 +1133,21 @@ void Round_Setup(void)
     Bot_Reset();
 }
 
-static int NobodyPlaying(void)
-{
-    int i;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].alive) return 0;
-    }
-    return 1;
-}
-
-/* The most that may still be left before sudden death.  Each person out of
- * the round brings it nearer, so that nobody sits long: a bot or one who has
- * left is not waiting.  With no person left to play it comes at once. */
-static long ClockCap(void)
-{
-    int i, out = 0;
-
-    if (NobodyPlaying()) return CLOSE_TICKS;
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        const Actor *a = &gC->a[i];
-        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
-    }
-    if (!out) return SUDDEN_DEATH_TICKS;
-    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
-}
-
-/* The next wall.  It comes sooner while a person who is out waits or none is
- * left to play, and not at all once the round is decided. */
+/* The next wall, and not at all once the round is decided. */
 static void RefereeClose(void)
 {
-    long since = gC->now - gC->closeAt;
-
-    if (gC->now - gC->playStart < SUDDEN_DEATH_TICKS || gC->settleAt != 0 ||
-        gC->closed >= Map_CloseCount() || since < OUT_CLOSE_TICKS ||
-        (since < CLOSE_TICKS && ClockCap() == SUDDEN_DEATH_TICKS))
+    if (gC->settleAt != 0 ||
+        gC->now - gC->playStart < SUDDEN_DEATH_TICKS - CLOSE_WARN)
         return;
-    gC->closeAt = gC->now;
-    Round_SetClosed(gC->closed + 1);
+    if (gC->closeFrom == CLOSE_UNSET) {
+        gC->closeFrom = (unsigned char)DrawCorner();
+        gC->closeAt = gC->now;
+    } else {
+        if (gC->closed >= Map_CloseCount() ||
+            gC->now - gC->closeAt < ClosePause())
+            return;
+        Round_SetClosed(gC->closed + 1);
+    }
     Session_SendSync(0);
 }
 
@@ -1195,8 +1247,7 @@ static void RefereeResult(void)
         /* looked at twice a second: an SE has no time for every frame */
         if (gC->now - gC->rushLook < 0) return;
         gC->rushLook = gC->now + 30;
-        /* never back: a clock already further on is left alone.  Its first
-         * wall is still marked before it lands, everywhere */
+        /* never back: a clock already further on is left alone */
         from = gC->now - (SUDDEN_DEATH_TICKS - ClockCap());
         if (from - gC->playStart < 0) {
             gC->playStart = from;

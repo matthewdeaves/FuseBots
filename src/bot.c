@@ -21,6 +21,7 @@
 #define SLOW_MOST       96    /* ... and never looks further than this */
 #define ESCAPE_DEPTH    8
 #define MARGIN          20    /* ticks to spare when crossing a blast */
+#define CLOSE_LOOK      8     /* walls of sudden death to beware of */
 #define NO_CELL         0xFF
 #define PRESS_TICKS     2700  /* this far into a round, or ... */
 #define PRESS_CRATES    30    /* ... with this few crates left, bots press */
@@ -209,11 +210,11 @@ static void MarkChains(unsigned char *d, const Fused *all, short n)
 /* Sudden death: the next walls to fall. */
 static void MarkClosing(unsigned char *d)
 {
-    int i, c, r;
+    short i, c, r;
 
-    for (i = 0; i < 6 && gC->closed + i < Map_CloseCount(); i++) {
-        Map_CloseCell(gC->closed + i, &c, &r);
-        Mark(d, r * MAP_COLS + c, (i + 1) * CLOSE_TICKS / 4 + 1);
+    for (i = 0; i < CLOSE_LOOK; i++) {
+        if (Round_ClosingAt(i, &c, &r))
+            Mark(d, r * MAP_COLS + c, Round_ClosingIn(i) / 4 + 1);
     }
 }
 
@@ -232,7 +233,7 @@ static const unsigned char *Danger(void)
         MarkFlames(all);
         MarkBombs(all, fused, n);
         if (Level() > 0) MarkChains(all, fused, n);   /* easy bots forget */
-        if (gC->closed) MarkClosing(all);
+        if (gC->closeFrom != CLOSE_UNSET) MarkClosing(all);
         gC->dangerOk = 1;
         gC->dangerSeq = gC->bombSeq;
     }
