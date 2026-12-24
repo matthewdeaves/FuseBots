@@ -141,6 +141,6 @@ and share what happened, with no server. FuseBots was made to put it to the test
 Want to build it or look inside? Start with
 [docs/building.md](docs/building.md).
 
-The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
-[CC0](resources/sfx/CREDITS.md), and the lettering is
+The game is [0BSD](LICENSE): use it for anything, no credit needed. The
+pictures, sounds and music are our own and come with it. The lettering is
 [Lato](resources/font/LICENSE.txt) under its own open licence.

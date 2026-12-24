@@ -41,9 +41,10 @@ def ui_sheets():
 UI = ui_sheets()
 PICTS += [(name, 320 + i, 420 + i if se[0] else None, 440 + i if mask else None)
           for i, (name, mask, se, _) in enumerate(UI)]
-SOUNDS = ['place', 'explode', 'death', 'pickup', 'menu_move', 'menu_ok',
-          'round_start', 'round_win', 'draw', 'hurry', 'count', 'shield',
-          'kick', 'place2', 'place3', 'explode2']
+# (name, takes, takes on a one voice Mac), in the order of their numbers
+with open(os.path.join(ROOT, 'include', 'sounds.def')) as f:
+    SOUNDS = [(line.split('"')[1], *(int(v) for v in line.split('"')[2].split(',')[1:3]))
+              for line in f if line.startswith('SOUND(')]
 
 
 def read_r(filename):
@@ -110,7 +111,7 @@ def decode_snd(data):
     assert (fmt, synths, synth, cmds, cmd, p1, p2) == (1, 1, 5, 1, 0x8051, 0, 20)
     ptr, length, rate, start, end, encode, base = struct.unpack('>IIIIIBB', data[20:42])
     assert ptr == 0 and encode == 0 and base == 60 and len(data) == 42 + length
-    return data[42:], rate >> 16, start, end
+    return data[42:], (rate + 0x8000) >> 16, start, end
 
 
 def wav(sub, name):
@@ -122,20 +123,24 @@ def check_sounds():
     for filename, sub, base in (('fusebots_snd.r', '22k', 1000), ('fusebots_snd_se.r', '11k', 1100)):
         res = read_r(filename)
         total = 0
-        for i, name in enumerate(SOUNDS):
-            if sub == '11k' and name == 'explode2':   # not for a one voice Mac
-                assert ('snd ', base + i) not in res
-                continue
-            samples, rate, _, end = decode_snd(res[('snd ', base + i)])
-            assert (samples, rate) == wav(sub, name) and end == 0, name
-            total += len(res[('snd ', base + i)])
+        at = base
+        for name, takes, few in SOUNDS:
+            for n in range(takes):
+                if sub == '11k' and n >= few:       # not for a one voice Mac
+                    assert ('snd ', at + n) not in res
+                    continue
+                samples, rate, _, end = decode_snd(res[('snd ', at + n)])
+                assert (samples, rate) == wav(sub, '%s-%d' % (name, n + 1)) and end == 0, name
+                total += len(res[('snd ', at + n)])
+            at += takes
+        assert at <= base + 90, 'the numbers run into the title loop'
         # the SE's kick and takes of place are paid for by art it never draws
-        assert total < (200 if sub == '22k' else 58) * 1024, '%s: %d bytes' % (filename, total)
+        assert total < (200 if sub == '22k' else 53) * 1024, '%s: %d bytes' % (filename, total)
         if sub == '22k':
-            samples, rate, start, end = decode_snd(res[('snd ', 1020)])
+            samples, rate, start, end = decode_snd(res[('snd ', 1090)])
             assert (samples, rate) == wav('11k', 'mus_title') and start == 0 and end == len(samples)
-            total += len(res[('snd ', 1020)])
-            assert total < 200 * 1024, 'colour sound total %d' % total
+            total += len(res[('snd ', 1090)])
+            assert total < 280 * 1024, 'colour sound total %d' % total
 
 
 def se_size(name):
@@ -333,7 +338,8 @@ def check_sdl():
         assert struct.unpack('<H', head[28:30])[0] == (24 if name in ('title', 'backdrop') else 32), name
         with Image.open(path) as im:
             assert im.size == size, name
-    for name in SOUNDS + ['mus_title', 'mus_game']:
+    files = ['%s-%d' % (name, n + 1) for name, takes, _ in SOUNDS for n in range(takes)]
+    for name in files + ['mus_title', 'mus_game']:
         with wave.open(os.path.join(RES, 'sfx', 'sdl', name + '.wav'), 'rb') as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050), name
 

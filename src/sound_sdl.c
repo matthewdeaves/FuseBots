@@ -34,18 +34,9 @@ typedef struct {
     int         last;               /* last sample output, for stealing */
 } Voice;
 
-static const char *const kNames[SND_COUNT] = {
-    "place", "explode", "death", "pickup", "menu_move", "menu_ok",
-    "round_start", "round_win", "draw", "hurry", "count", "shield",
-    "kick", "place2", "place3", "explode2",
-    "whistle"
-};
-/* Indexed by SND_*: which effect may take another's voice. */
-static const short kPriority[SND_COUNT] = { 3, 6, 8, 4, 1, 2, 7, 9, 9, 7, 7, 8,
-                                            3, 3, 3, 6 };
-
 static SDL_AudioDeviceID gDevice;
-static Clip  gClip[SND_COUNT];
+static Clip  gClip[SND_FILES];       /* every take */
+static short gFirst[SND_COUNT];      /* a sound's first in gClip */
 static Clip  gMusicClip[3];         /* indexed by MUS_* */
 static Voice gVoice[VOICES];
 static int   gEnabled = 1;
@@ -178,16 +169,29 @@ static void LoadClip(const char *name, Clip *clip)
     SDL_FreeWAV(wav);
 }
 
+static void LoadTakes(void)
+{
+    char name[32];
+    short id, take, at = 0;
+
+    for (id = 0; id < SND_COUNT; id++) {
+        gFirst[id] = at;
+        for (take = 1; take <= kSounds[id].takes; take++) {
+            SDL_snprintf(name, sizeof(name), "%s-%d", kSounds[id].name, take);
+            LoadClip(name, &gClip[at++]);
+        }
+    }
+}
+
 void Sound_Init(void)
 {
     SDL_AudioSpec want;
-    short i;
 
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         CLOG_WARN("No audio: %s", SDL_GetError());
         return;
     }
-    for (i = 0; i < SND_COUNT; i++) LoadClip(kNames[i], &gClip[i]);
+    LoadTakes();
     LoadClip("mus_title", &gMusicClip[MUS_TITLE]);
     LoadClip("mus_game", &gMusicClip[MUS_GAME]);
 
@@ -213,7 +217,7 @@ void Sound_Shutdown(void)
         SDL_CloseAudioDevice(gDevice);
         gDevice = 0;
     }
-    for (i = 0; i < SND_COUNT; i++) {
+    for (i = 0; i < SND_FILES; i++) {
         SDL_free(gClip[i].data);
         gClip[i].data = NULL;
     }
@@ -255,29 +259,34 @@ static Voice *PickVoice(void)
 }
 
 /* The device is locked: the callback uses the voices too. */
-static void Start(short id)
+static void Start(short id, const Clip *take)
 {
+    short rank = kSounds[id].rank;
     Voice *pick;
 
     if (JustStarted(id)) return;
     pick = PickVoice();
     if (pick->clip != NULL) {
-        if (kPriority[id] < pick->priority) return;
+        if (rank < pick->priority) return;
         gTail += pick->last;
     }
-    pick->clip = &gClip[id];
+    pick->clip = take;
     pick->pos = 0;
     pick->last = 0;
     pick->id = id;
-    pick->priority = kPriority[id];
+    pick->priority = rank;
 }
 
 void Sound_Post(short id)
 {
-    if (gDevice == 0 || !gEnabled || gAway || id < 0 || id >= SND_COUNT ||
-        gClip[id].data == NULL) return;
+    const Clip *take;
+
+    if (gDevice == 0 || !gEnabled || gAway || id < 0 || id >= SND_COUNT)
+        return;
+    take = &gClip[gFirst[id] + Sound_NextTake(id, kSounds[id].takes)];
+    if (take->data == NULL) return;
     SDL_LockAudioDevice(gDevice);
-    Start(id);
+    Start(id, take);
     SDL_UnlockAudioDevice(gDevice);
 }
 

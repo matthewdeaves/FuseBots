@@ -30,15 +30,17 @@
 #include <LowMem.h>
 #include <Patches.h>
 
-#define ID_SND_22K      1000    /* + SND_* */
+#define ID_SND_22K      1000    /* and on: the takes in sounds.def's order */
 #define ID_SND_11K      1100
-#define ID_SND_TITLE    1020
+#define ID_SND_TITLE    1090
 #define MAX_EFFECT_CH   3
 #define RETRIGGER_TICKS 4       /* same sound again this soon is dropped */
+#define MUSIC_SHARE     55      /* the title loop, in % of the effects */
 #define SOUND_REFNUM    (-4)    /* the .Sound driver */
 #define SOUND_SET_LEVEL 2       /* its Control code for the speaker level */
 #define FF_OFFSET       16      /* free-form record, over the header's tail */
-#define FF_RATE         22255   /* Hz at which the free-form step is 1.0 */
+#define FF_RATE         22254   /* Hz at which the free-form step is 1.0; at
+                                 * half of it exactly 0.5 */
 
 typedef struct {
     Handle res;
@@ -56,27 +58,9 @@ typedef struct {
     short         priority;
 } Voice;
 
-static const unsigned char kPriority[SND_COUNT] = {
-    3,  /* place */
-    5,  /* explode */
-    7,  /* death */
-    4,  /* pickup */
-    1,  /* menu move */
-    2,  /* menu ok */
-    8,  /* round start */
-    9,  /* round win */
-    9,  /* draw */
-    6,  /* hurry */
-    6,  /* countdown */
-    7,  /* shield breaking */
-    3,  /* kick */
-    3,  /* place, second take */
-    3,  /* place, third take */
-    5,  /* explode, second take */
-    4   /* a near miss */
-};
-
-static Sample gSample[SND_COUNT];
+static Sample gSample[SND_FILES];       /* every take */
+static short  gFirst[SND_COUNT];        /* a sound's first in it, and */
+static short  gTakes[SND_COUNT];        /* how many are there from it on */
 static Sample gTitle;
 static Voice  gVoice[MAX_EFFECT_CH];
 static short  gVoices = 0;
@@ -406,6 +390,7 @@ static void DriverLevel(void)
 static void ApplyVolume(void)
 {
     long side = 0x0100L * gVolume / SND_VOLUME_MAX;
+    long under = side * MUSIC_SHARE / 100;
     Ptr both = (Ptr)((side << 16) | side);
     short i;
 
@@ -414,7 +399,8 @@ static void ApplyVolume(void)
         return;
     }
     for (i = 0; i < gVoices; i++) Command(gVoice[i].chan, volumeCmd, both);
-    if (gMusicChan != NULL) Command(gMusicChan, volumeCmd, both);
+    if (gMusicChan != NULL)
+        Command(gMusicChan, volumeCmd, (Ptr)((under << 16) | under));
 }
 
 static void StopVoice(const Voice *v)
@@ -528,7 +514,8 @@ static int OpenVoice(Voice *v)
     return v->chan != NULL;
 }
 
-static int LoadEffect(short i, short base)
+/* The i-th take of all. */
+static int LoadTake(short i, short base)
 {
     short other = (short)(base == ID_SND_22K ? ID_SND_11K : ID_SND_22K);
 
@@ -541,10 +528,28 @@ static int LoadEffect(short i, short base)
     return TRUE;
 }
 
+/* Every sound, in as many takes as this Mac is to have or has room for.
+ * Returns how many files that is. */
+static short LoadTakes(short base, int few)
+{
+    short id, at = 0, loaded = 0;
+
+    for (id = 0; id < SND_COUNT; id++) {
+        const SoundKind *k = &kSounds[id];
+        short want = few ? k->few : k->takes, n = 0;
+
+        while (n < want && LoadTake((short)(at + n), base)) n++;
+        gFirst[id] = at;
+        gTakes[id] = n;
+        at = (short)(at + k->takes);
+        loaded = (short)(loaded + n);
+    }
+    return loaded;
+}
+
 void Sound_Init(void)
 {
-    short want, base;
-    short i, loaded = 0;
+    short want, base, loaded;
 
     if (!ChooseOutput(&want, &base)) {
         CLOG_WARN("No Sound Manager: sound off");
@@ -555,17 +560,13 @@ void Sound_Init(void)
         CLOG_WARN("No sound channel: sound off");
         return;
     }
-    for (i = 0; i < SND_COUNT; i++) {
-        /* a second bang is a long sample: not on a one voice Mac */
-        if (i == SND_EXPLODE_B && want == 1) continue;
-        loaded = (short)(loaded + LoadEffect(i, base));
-    }
+    loaded = LoadTakes(base, want == 1);
     if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
         gMusicChan = OpenChannel();
     }
     ApplyVolume();
-    CLOG_WARN("Sound: %d voices, %d of %d effects", (int)gVoices,
-              (int)loaded, (int)SND_COUNT);
+    CLOG_WARN("Sound: %d voices, %d takes of %d sounds, %ld K left",
+              (int)gVoices, (int)loaded, (int)SND_COUNT, FreeMem() / 1024);
     (void)loaded;   /* only logged: unused in a release build */
 }
 
@@ -589,7 +590,8 @@ void Sound_Shutdown(void)
         SndDisposeChannel(gMusicChan, TRUE);
         gMusicChan = NULL;
     }
-    for (i = 0; i < SND_COUNT; i++) FreeSample(&gSample[i]);
+    for (i = 0; i < SND_FILES; i++) FreeSample(&gSample[i]);
+    memset(gTakes, 0, sizeof(gTakes));
     FreeSample(&gTitle);
     gTrack = MUS_NONE;
 }
@@ -615,7 +617,7 @@ static Voice *StealVoice(short id)
 
     for (i = 0; i < gVoices; i++) {
         Voice *v = &gVoice[i];
-        if (v->priority > kPriority[id]) continue;
+        if (v->priority > kSounds[id].rank) continue;
         if (pick == NULL || v->priority < pick->priority
             || (v->priority == pick->priority && v->end < pick->end)) {
             pick = v;
@@ -643,22 +645,23 @@ static Voice *PickVoice(short id, unsigned long now)
 
 void Sound_Post(short id)
 {
-    Voice *pick = NULL;
+    Voice *pick;
+    const Sample *s;
     unsigned long now;
 
-    if (id == SND_EXPLODE_B && gSample[id].header == NULL) id = SND_EXPLODE;
     if (!Audible() || gVoices == 0 || id < 0 || id >= SND_COUNT
-        || gSample[id].header == NULL) return;
+        || gTakes[id] == 0) return;
 
     now = TickCount();
     pick = PickVoice(id, now);
     if (pick == NULL) return;
 
-    PlayVoice(pick, &gSample[id]);
+    s = &gSample[gFirst[id] + Sound_NextTake(id, gTakes[id])];
+    PlayVoice(pick, s);
     pick->id = id;
-    pick->priority = kPriority[id];
+    pick->priority = kSounds[id].rank;
     pick->start = now;
-    pick->end = now + (unsigned long)gSample[id].ticks;
+    pick->end = now + (unsigned long)s->ticks;
 }
 
 /* The only classic music is the title loop. */

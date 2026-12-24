@@ -32,6 +32,7 @@ rules     both     movement.c
 backends  classic  input.c
 network   both     net.c
 rules     both     net_wire.c
+backends  both     sounds.c
 backends  classic  sound_mac.c
 backends  classic  sndres.c
 main      match    matchstat.c

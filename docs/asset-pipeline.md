@@ -1,14 +1,15 @@
 # Art and sound pipeline
 
-All pictures and icons are generated from the scripts in `tools/art/`; the sounds
-are converted by them from CC0 recordings.
+All pictures and icons are generated from the scripts in `tools/art/`. The
+sounds and the music are our own too: two programs of ours make them from text,
+and `sound.py` lays what they wrote out for the three tiers.
 The outputs are committed, so building the game needs none of these tools.
 
     GAME_ART=/path/to/game-art.sh tools/art/build.sh   # everything (renders first)
     GAME_ART=... tools/art/build.sh --no-render        # reuse tools/art/out/render
 
 `build.sh` works in three steps: the sheets in the art container (Blender 4.3,
-python3, Pillow, numpy, ffmpeg, DejaVu fonts), the menus' pieces (`ui/ui.sh
+python3, Pillow, numpy, DejaVu fonts), the menus' pieces (`ui/ui.sh
 pieces`: ImageMagick, a C compiler with zlib), the resources. Where `blender` is
 on the PATH it makes only the first; then run `ui.sh pieces tools/art/out/ui`
 and `build.sh --resources`.
@@ -22,7 +23,7 @@ and `build.sh --resources`.
 | `se_pics.py` | Mac SE title, 512 x 312 |
 | `ui/` | The menus and the panel: Blender models (`ui.py`), the cut into sheets, their places in the palette (`uipal.c`), mock-ups and the check of the words (`ui.sh`); contract in `tools/art/MENUS.md` |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
-| `sound.py` | Converts `tools/art/sources/` (CC0, credited in `resources/sfx/CREDITS.md`) to the tiers; synthesises only the countdown note and the kick |
+| `sound.py` | With the folder of the music programs as its argument: takes in the sounds and tunes they made. Without: makes only the whistle of a near miss, the one sound that is made here |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
 | `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
 | `../make-sdl-font.py` | `resources/font/ui.bmp` and `src/sdl_font.h` from `tools/art/sources/lato/` (Lato, SIL OFL 1.1; source and checksums in `resources/font/LICENSE.txt`) |
@@ -34,7 +35,7 @@ and `build.sh --resources`.
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
 | Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310 and the menus 320 on, magenta is transparent |
 | Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw); the menus 420 on, masks 440 on |
-| Classic sound | `resources/fusebots_snd.r` (1000-1015, title loop 1020), `resources/fusebots_snd_se.r` (1100-1114: no second explosion on a one voice Mac); place has three takes and explode two, played in turn |
+| Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
 Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are

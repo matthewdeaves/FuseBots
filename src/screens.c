@@ -451,25 +451,12 @@ static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
 typedef char SoundForEveryEvent[
     sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
 
-/* The sounds heard most have other takes, played in turn. */
-static const short kPlaceTake[] = { SND_PLACE, SND_PLACE_B, SND_PLACE_C };
-
 static void EventSounds(void)
 {
-    static unsigned short placed, blasts;
-    short i, id, bang = FALSE;
+    short i;
 
-    for (i = 0; i < EV_COUNT; i++) {
-        if (!(gC->events & (1 << i))) continue;
-        id = kSound[i];
-        if (id == SND_PLACE) id = kPlaceTake[placed++ % 3];
-        if (id == SND_EXPLODE) {        /* one take for all of one tick */
-            if (blasts & 1) id = SND_EXPLODE_B;
-            bang = TRUE;
-        }
-        Sound_Post(id);
-    }
-    if (bang) blasts++;
+    for (i = 0; i < EV_COUNT; i++)
+        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
     gC->events = 0;
 }
 

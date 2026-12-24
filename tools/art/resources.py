@@ -3,8 +3,8 @@ resources.py -- write the classic Mac resources and icons from the reduced art.
 
   resources/fusebots_art_colour.r   'clut' 300, PICT 300-310 and 320 on (8-bit, one palette)
   resources/fusebots_art_se.r       PICT 400-419, 420 on and masks 410-418, 440 on (1-bit, version 1)
-  resources/fusebots_snd.r          'snd ' 1000-1011 (22 kHz) and 1020 (title loop)
-  resources/fusebots_snd_se.r       'snd ' 1100-1111 (11 kHz)
+  resources/fusebots_snd.r          'snd ' 1000 on (22 kHz, every take) and 1090 (title loop)
+  resources/fusebots_snd_se.r       'snd ' 1100 on (11 kHz, the takes for one voice)
   resources/fusebots_icons.r        ICN#, icl4, icl8, ics#, ics4, ics8 128
   resources/gfx/icons/FuseBots.icns
 """
@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import icon_art
 import sparks
+import sound
 from common import GFX, ROOT, SFX, SHEET_ORDER, RENDERS, load_render, resize
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -44,11 +45,6 @@ def ui_sheets():
 
 
 PICS += ui_sheets()
-SOUNDS = ["place", "explode", "death", "pickup", "menu_move", "menu_ok",
-          "round_start", "round_win", "draw", "hurry", "count", "shield",
-          "kick", "place2", "place3", "explode2",
-          "whistle"]
-SE_LEFT_OUT = ["explode2"]      # a one voice Mac plays the first take only
 
 
 # ---------------------------------------------------------------- Rez text
@@ -124,7 +120,8 @@ def se_resources():
 
 # ---------------------------------------------------------------- sounds
 
-RATES = {22050: 0x56220000, 11025: 0x2B110000}
+RATES = {22255: 0x56EE8BA3, 11127: 0x2B7745D1}     # Fixed: the hardware's own rate, and half of it
+TITLE_ID = 1090
 
 
 def snd(samples, rate, loop=False):
@@ -143,14 +140,15 @@ def wav_bytes(path):
 def sound_resources():
     for filename, sub, base in (("fusebots_snd.r", "22k", 1000), ("fusebots_snd_se.r", "11k", 1100)):
         blocks = []
-        for i, name in enumerate(SOUNDS):
-            if sub == "11k" and name in SE_LEFT_OUT:
-                continue
-            data, rate = wav_bytes(os.path.join(SFX, "classic", sub, name + ".wav"))
-            blocks.append(rez_data("snd ", base + i, name, snd(data, rate)))
+        at = base
+        for name, takes, few in sound.sounds():
+            for n in range(1, (few if sub == "11k" else takes) + 1):
+                data, rate = wav_bytes(os.path.join(SFX, "classic", sub, "%s-%d.wav" % (name, n)))
+                blocks.append(rez_data("snd ", at + n - 1, "%s %d" % (name, n), snd(data, rate)))
+            at += takes
         if sub == "22k":
             data, rate = wav_bytes(os.path.join(SFX, "classic", "11k", "mus_title.wav"))
-            blocks.append(rez_data("snd ", 1020, "title loop", snd(data, rate, True)))
+            blocks.append(rez_data("snd ", TITLE_ID, "title loop", snd(data, rate, True)))
         write_r(filename, "sound effects, 8-bit mono", blocks)
 
 

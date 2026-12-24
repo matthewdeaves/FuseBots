@@ -127,6 +127,7 @@ endfunction()
 
 bt_test(test_movement movement.c)
 bt_test(test_layout layout.c)
+bt_test(test_sounds sounds.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
 bt_test(test_tilemap RULES)

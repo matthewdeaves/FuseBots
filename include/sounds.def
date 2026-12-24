@@ -1,0 +1,21 @@
+/*
+ * sounds.def -- Every sound of the game, once: its name here, its files
+ * (resources/sfx/<tier>/<name>-1.wav on), how many takes there are, how many
+ * of them a Mac with one voice keeps in memory, and its rank: one may cut off
+ * another of its own rank or below. The 'snd ' resources are numbered in this
+ * order (tools/art/resources.py reads this file).
+ */
+SOUND(SND_PLACE,       "place",     4, 3, 3)
+SOUND(SND_EXPLODE,     "explode",   4, 2, 5)
+SOUND(SND_DEATH,       "death",     3, 1, 7)
+SOUND(SND_PICKUP,      "pickup",    4, 2, 4)
+SOUND(SND_SHIELD,      "shield",    2, 1, 7)    /* one breaks */
+SOUND(SND_KICK,        "kick",      3, 2, 3)
+SOUND(SND_COUNTDOWN,   "count",     1, 1, 6)    /* each of the 3-2-1 */
+SOUND(SND_MENU_MOVE,   "menu_move", 3, 2, 1)
+SOUND(SND_MENU_OK,     "menu_ok",   1, 1, 2)
+SOUND(SND_ROUND_START, "go",        1, 1, 8)
+SOUND(SND_HURRY,       "hurry",     1, 1, 6)
+SOUND(SND_ROUND_WIN,   "win",       1, 1, 9)
+SOUND(SND_DRAW,        "draw",      1, 1, 9)
+SOUND(SND_WHISTLE,     "whistle",   1, 1, 4)    /* a blast only just missed */
