@@ -141,6 +141,9 @@ static SDL_Rect MapRect(int x, int y, int w, int h)
 
 /* ==== Primitive shapes (fallback art and panels) ==== */
 
+/* Fill and Resample take more parameters than the limit: each is a source and
+ * a destination or a rectangle and a colour, spelled out to spare the callers
+ * a struct. */
 static void Fill(int x, int y, int w, int h, int cr, int cg, int cb, int ca)
 {
     SDL_Rect r = MapRect(x, y, w, h);
@@ -1216,19 +1219,6 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
                            (short)(bottom - gGame.tileSize), pose);
 }
 
-/* Old call: pick a walk pose from the distance moved. */
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
-                         short facing)
-{
-    static const short kStep[4] = { 0, 1, 0, 2 };
-    short stride = (short)(gGame.tileSize / 4);
-    short frame = kStep[((pixelX + pixelY) / stride) & 3];
-
-    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
-    Renderer_DrawActor((short)(playerID & 3), pixelX, pixelY,
-                       (short)ART_POSE_WALK(facing, frame));
-}
-
 /* not done on this tier: the bomb stays under the player */
 void Renderer_DrawBombOver(short pixelX, short pixelY, short frame)
 {
@@ -1263,13 +1253,6 @@ void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame)
         Disc(x + ts * 3 / 4, y + ts / 5,
              ts / 16 + (frame % 3) * ts / 48, &spark);
     }
-}
-
-void Renderer_DrawBomb(short col, short row, short frameIndex)
-{
-    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
-                           (short)(row * gGame.tileSize),
-                           (short)(frameIndex < 0 ? 0 : frameIndex));
 }
 
 /* One arm of a drawn flame: across or down, `in` pixels in from the sides,
@@ -1337,11 +1320,6 @@ void Renderer_DrawFlame(short col, short row, short piece, short frame)
     }
     if (!Blit(SHEET_FLAME, piece, frame, x, y, ts, ts))
         ShapeFlame(x, y, piece, frame);
-}
-
-void Renderer_DrawExplosion(short col, short row)
-{
-    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
 }
 
 /* The mark on a pickup when there is no art: a different shape for each. */

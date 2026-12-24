@@ -1631,26 +1631,6 @@ void Renderer_DrawCrumble(short col, short row, short frame)
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
 }
 
-/* Older entry points, until every caller uses the 2.0 names above. */
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY,
-                         short facing)
-{
-    if (facing < DIR_UP || facing > DIR_RIGHT) facing = DIR_DOWN;
-    Renderer_DrawActor(playerID, pixelX, pixelY,
-                       ART_POSE_STAND(facing));
-}
-
-void Renderer_DrawBomb(short col, short row, short frameIndex)
-{
-    Renderer_DrawBombFrame((short)(col * gGame.tileSize),
-                           (short)(row * gGame.tileSize), frameIndex);
-}
-
-void Renderer_DrawExplosion(short col, short row)
-{
-    Renderer_DrawFlame(col, row, ART_FLAME_CENTRE, 1);
-}
-
 /* ==== Presenting ==== */
 
 static short ScreenDepth(void)

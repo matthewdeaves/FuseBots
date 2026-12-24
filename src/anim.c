@@ -468,6 +468,8 @@ static void Clocks(short dt)
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
 }
 
+/* Over the complexity limit: one pass that runs every timer down by dt, once
+ * each frame, in the order they feed each other. */
 void Anim_Tick(const Core *c, short dt)
 {
     int i, playing, card;
@@ -543,6 +545,8 @@ static int Idle(int slot, int still)
                                   (slot >> 1)) & 7];
 }
 
+/* Over the complexity limit: one test per pose, in order of precedence; a
+ * table would hide which wins. */
 int Anim_PlayerPose(const Core *c, int slot)
 {
     const Actor *a;

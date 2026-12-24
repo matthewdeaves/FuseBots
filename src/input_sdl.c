@@ -219,6 +219,7 @@ static int Button(const Pad *p, SDL_GameControllerButton b)
     return SDL_GameControllerGetButton(p->ctl, b) != 0;
 }
 
+/* Over the complexity limit: one test per button and stick direction. */
 static void PollPads(unsigned char *keys)
 {
     int i;

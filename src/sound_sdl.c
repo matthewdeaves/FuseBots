@@ -70,6 +70,8 @@ static Sint16 Limit(int x)
     return (Sint16)x;
 }
 
+/* Over the complexity limit: the audio callback keeps voices and music in one
+ * loop over the samples, so a sample is mixed and limited once. */
 static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
 {
     Sint16 *out = (Sint16 *)stream;
@@ -213,6 +215,8 @@ void Sound_Shutdown(void)
 
 void Sound_Idle(void) { /* the audio thread does the work */ }
 
+/* Over the complexity limit: a free voice, else the same sound, else the
+ * oldest of the least important. */
 void Sound_Post(short id)
 {
     Voice *pick = NULL;
