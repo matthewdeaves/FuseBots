@@ -55,12 +55,20 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 /*
  * InitToolbox -- Initialize all Mac Toolbox managers
  *
- * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha).
+ * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha), and only
+ * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack,
+ * and QuickDraw alone takes some 5 K for a region with corners: the bench
+ * found 7.2 K in use. Under the stack is the heap.
  * Source: Tricks of the Mac Game Programming Gurus (1995) p.12,
  *         Black Art (1996) Ch. 2.
  */
+#define MORE_STACK  8192L
+
 static void InitToolbox(void)
 {
+#ifdef __m68k__
+    SetApplLimit((Ptr)((unsigned long)GetApplLimit() - MORE_STACK));
+#endif
     MaxApplZone();
     MoreMasters();
     MoreMasters();
