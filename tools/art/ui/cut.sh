@@ -1,70 +1,111 @@
 #!/bin/sh
-# Run inside the art container by ui.sh, in the repository's root.
-#   cut.sh RENDERS OUTDIR     the renders of ui.py to the colour Macs' size and
-#                             palette, states and signs joined into sheets
+# Run inside the ImageMagick container by ui.sh, in the repository's root.
+#   cut.sh RENDERS OUT     the renders of ui.py, which have an SDL window's size,
+#                          to resources/gfx/sdl/ui-*.bmp, and halved, with hard
+#                          edges, to OUT/*.pam, which uipal gives the palette
 set -eu
 in=$1
 out=$2
+sdl=resources/gfx/sdl
 tmp=$(mktemp -d)
-mkdir -p "$out"
+mkdir -p "$out" "$tmp/2" "$tmp/1"
 
-# the colours the other colour sheets already use, without the clear one, and
-# those of the enamel, the steel and the bench (UI_MORE): reduce.py's palette
-# has to be made again with these pieces among its samples
-UI_MORE="fff0c8 f0dcac d8bc84 f0d08c ffd24a f0b428 b86c10 1c2c68 24367c 141a34 5c6888 74829e 4a2c18 382010 603c20 fff6dc a89878 80603c d09a58 8a5626 a85e08 202e6c 78819c 502c10 e0b060"
-set --
-for c in $UI_MORE; do set -- "$@" "xc:#$c"; done
-magick -size 1x1 "$@" +append "$tmp/more.png"
-magick resources/gfx/colour/*.png "$tmp/more.png" -alpha off -unique-colors +append \
-    -fill black -opaque '#ff00ff' -unique-colors "$tmp/pal.png"
-
-# reduce NAME DITHER: half the render's size, edges hard, in the palette
-reduce() {
-    size=$(magick identify -format '%w' "$in/$1.png")
-    by=50%
-    case $1:$size in shop:640 | panel:160 | bunting:640) by=100% ;; esac
-    magick "$in/$1.png" -filter Box -resize $by -channel A -threshold 50% +channel \
-        -background black -alpha background "$tmp/a.png"
-    magick "$tmp/a.png" -alpha extract "$tmp/m.png"
-    magick "$tmp/a.png" -alpha off -dither "$2" -remap "$tmp/pal.png" "$tmp/m.png" \
-        -alpha off -compose copy_opacity -composite -strip "PNG32:$tmp/$1.png"
+# half NAME: as the colour Macs need it
+half() {
+    magick "$tmp/2/$1.png" -filter Box -resize 50% -channel A -threshold 50% +channel \
+        -background black -alpha background "PNG32:$tmp/1/$1.png"
 }
 
-# a dark pixel all round, as the game's icons have
+# rim DIR NAME N: a dark line of N all round, as the game's icons have
 rim() {
-    magick "$tmp/$1.png" \( +clone -alpha extract -morphology Dilate Diamond:1 -background '#161022' -alpha shape \) \
-        +swap -compose over -composite +repage "PNG32:$tmp/$1.png"
+    magick "$tmp/$1/$2.png" \( +clone -alpha extract -morphology Dilate Diamond:"$3" -background '#161022' -alpha shape \) \
+        +swap -compose over -composite +repage "PNG32:$tmp/$1/$2.png"
+}
+
+# done SHEET: both sizes are joined; write them out
+finish() {
+    magick "$tmp/2/$1.png" -strip -define bmp:format=bmp4 "$sdl/$1.bmp"
+    magick "$tmp/1/$1.png" -type TrueColorAlpha -depth 8 "$out/$1.pam"
+}
+
+# off SHEET WHAT: a second column beside the first: the same, off
+off() {
+    for d in 1 2; do
+        magick "$tmp/$d/$1.png" \( +clone -channel RGB -modulate 60,45 +level 12%,72% +channel \) +append +repage "PNG32:$tmp/$d/$1.png"
+    done
 }
 
 # sheet NAME PART...: one below the other
 sheet() {
     name=$1
     shift
-    n=0
     for part; do
-        [ -f "$in/$part.png" ] || return 0
-        reduce "$part" None
-        case $name in ui-sign | ui-mark) rim "$part" ;; esac
-        set -- "$@" "$tmp/$part.png"
-        n=$((n + 1))
+        cp "$in/$part.png" "$tmp/2/$part.png"
+        half "$part"
+        case $name in ui-sign | ui-mark) rim 1 "$part" 1; rim 2 "$part" 2 ;; esac
     done
-    shift "$n"
-    magick "$@" -append +repage -strip "PNG32:$out/$name.png"
+    for d in 1 2; do
+        # shellcheck disable=SC2046  # a list of files
+        (cd "$tmp/$d" && magick $(printf '%s.png ' "$@") -append +repage "PNG32:$name.png")
+    done
+    case $name in ui-sign) off "$name" ;; esac
+    finish "$name"
 }
 
-for n in board chain plate steel hazard key crate rays bunting panel letters falling; do
-    [ -f "$in/$n.png" ] || continue
-    reduce $n None
-    cp "$tmp/$n.png" "$out/ui-$n.png"
-done
-if [ -f "$in/shop.png" ]; then
-    reduce shop FloydSteinberg
-    cp "$tmp/shop.png" "$out/ui-shop.png"
-fi
+for n in board plate steel hazard key crate rays bunting letters; do sheet "ui-$n" "$n"; done
 sheet ui-button button-rest button-chosen button-pressed button-off
 sheet ui-drawer drawer-rest drawer-chosen drawer-pressed drawer-off
 sheet ui-value value-rest value-off
 sheet ui-spark spark-0 spark-1
 sheet ui-sign sign-robot sign-players sign-volume sign-bots sign-skill sign-wins sign-chart
 sheet ui-mark mark-shield mark-arrow mark-boot mark-bang mark-crate mark-clock mark-lot mark-tick mark-wait mark-mute
+
+# the three maps, small, from the game's own tiles
+sh tools/art/ui/maps.sh "$tmp/2" && half ui-map && off ui-map && finish ui-map
+
+# a trophy still to be won: its shape alone
+magick "$sdl/icons.bmp" -crop 64x64+256+0 +repage -channel RGB -fill '#d8bc84' -colorize 100 +channel "PNG32:$tmp/2/ui-cup.png"
+half ui-cup && finish ui-cup
+
+cp "$in/panel.png" "$tmp/2/panel.png"
+half panel
+# the panel: header, header with the question's hazard frame, one player
+for d in 1 2; do
+
+    w=$((160 * d)) h=$((88 * d)) s=$((82 * d)) c=$((16 * d))
+    magick "$tmp/$d/panel.png" -crop "${w}x${h}+0+0" +repage "$tmp/$d/head.png"
+    magick "$tmp/$d/panel.png" -crop "${w}x${s}+0+$((h + s))" +repage -background '#141a34' -extent "${w}x${h}" "$tmp/$d/slot.png"
+    fw=$((158 * d)) fh=$((86 * d)) t=$((64 * d)) e=$((32 * d)) f=$((t - c))
+    part() { magick "$tmp/$d/ui-hazard.png" -crop "$1" +repage "$tmp/$d/$2.png"; }
+    part "${c}x${c}+0+0" nw && part "${c}x${c}+$f+0" ne && part "${c}x${c}+0+$f" sw && part "${c}x${c}+$f+$f" se
+    part "${e}x${c}+$c+0" n && part "${e}x${c}+$c+$f" s && part "${c}x${e}+0+$c" w && part "${c}x${e}+$f+$c" e
+    # edges and middle repeated from the first corner on, then the corners
+    r=$((fw - c)) b=$((fh - c)) wide=$((fw - 2 * c)) high=$((fh - 2 * c))
+    magick -size "${fw}x${fh}" xc:'#141a34' \
+        \( -size "${wide}x${c}" tile:"$tmp/$d/n.png" \) -geometry "+$c+0" -composite \
+        \( -size "${wide}x${c}" tile:"$tmp/$d/s.png" \) -geometry "+$c+$b" -composite \
+        \( -size "${c}x${high}" tile:"$tmp/$d/w.png" \) -geometry "+0+$c" -composite \
+        \( -size "${c}x${high}" tile:"$tmp/$d/e.png" \) -geometry "+$r+$c" -composite \
+        "$tmp/$d/nw.png" -geometry +0+0 -composite "$tmp/$d/ne.png" -geometry "+$r+0" -composite \
+        "$tmp/$d/sw.png" -geometry "+0+$b" -composite "$tmp/$d/se.png" -geometry "+$r+$b" -composite "$tmp/$d/frame.png"
+    magick "$tmp/$d/head.png" "$tmp/$d/frame.png" -geometry "+$d+$d" -composite "$tmp/$d/ask.png"
+    # inside, exactly the colour that the code clears with
+    for n in head ask slot; do
+        magick "$tmp/$d/$n.png" -fuzz 4% -fill '#141a34' -draw "color $((80 * d)),$((41 * d)) floodfill" "$tmp/$d/$n.png"
+    done
+    magick "$tmp/$d/head.png" "$tmp/$d/ask.png" "$tmp/$d/slot.png" -append +repage "PNG32:$tmp/$d/ui-panel.png"
+done
+finish ui-panel
+
+# the wall behind lobby and cards, and the mark on the next wall to fall
+cp "$in/shop.png" "$tmp/2/backdrop.png"
+half backdrop
+magick "$tmp/1/backdrop.png" -type TrueColorAlpha -depth 8 "$out/backdrop.pam"
+magick "$tmp/2/backdrop.png" -alpha off -strip -define bmp:format=bmp3 -type TrueColor "$sdl/backdrop.bmp"
+cp "$in/falling.png" "$tmp/2/falling.png"
+half falling
+magick "$tmp/1/falling.png" -type TrueColorAlpha -depth 8 "$out/falling.pam"
+magick "$sdl/tiles.bmp" -crop 768x192+0+0 +repage \( "$tmp/2/falling.png" "$tmp/2/falling.png" "$tmp/2/falling.png" -append \) \
+    +append +repage -strip -define bmp:format=bmp4 "$tmp/tiles.bmp"
+cp "$tmp/tiles.bmp" "$sdl/tiles.bmp"
 rm -rf "$tmp"

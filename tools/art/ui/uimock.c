@@ -3,24 +3,29 @@
  * the layouts beside this file are the places the code is to use.
  *
  *     uimock LAYOUT PIECES FONTS OUT.pam
+ *     uimock -w WORDS PLACES PIECES FONTS   the widths of the lines of WORDS
+ *                                      against the room PLACES gives them
  *
  * PIECES holds <name>.pam, FONTS the Mac's own bitmap fonts (ui.sh says how to
  * get them: they are Apple's and not in this repository).
+ *     uimock -l WORDS PIECES FONTS     only the widths, for layouts.sh
  * One command a line; # begins a comment. Colours are rrggbb.
  *     size W H
  *     use FILE                         the commands of another layout
  *     rect X Y W H RGB
  *     img NAME X Y [SX SY W H]         a picture, or a part of it
- *     fade NAME X Y SX SY W H          the same, off: SE every other dot,
- *                                      colour half way to the panel's navy
+ *     cell NAME COLS ROWS C R X Y      one cell of a sheet of COLS x ROWS
+ *     dots NAME COLS ROWS C R X Y RGB  the same, all its dark dots in one colour
  *     nine NAME C X Y W H              a frame: corners C, the rest repeats
- *     rows NAME C X Y W H              only up and down: W is the piece's own
  *     calm X Y W H                     words that follow must stay in here, on
  *                                      one flat colour, or it is an error
- *     text FONT L|C|R X Y RGB WORDS    Y is the top of the line
+ *     text SIZE L|C|R X Y RGB WORDS    Y is the top of the line
+ *     fit ROOM                         the next text or cap is cut to ROOM
  *     head L|C|R X Y WORDS             the heading letters (ui-letters)
  *     stencil L|C|R X Y RGB WORDS      the same without their dark edge, in one colour
- * FONT is c12, c24, g9, g12, g14, g24; a b after it is bold.
+ * SIZE is S, U, N or B, the game's small, strong, normal and big (renderer.h).
+ * With -2 as a fifth word the layout is drawn twice as large, as SDL does it,
+ * from pieces of that size and the SDL build's own letters (font.pam).
  * NAME/N:K is the K-th (from 0) of N pictures standing one below the other.
  * Magenta is clear, as in the game's colour sheets.
  */
@@ -28,10 +33,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pam.h"
+#include "../../../src/sdl_font.h"
 
 #define MAX_PICS 128
 #define MAX_FONT 9000
-#define NAVY 0x141a34UL
+
+static int sTimes = 1;                      /* 2: an SDL window */
+static int sFit;                            /* the next words are cut to this */
 
 typedef struct {
     char name[16];
@@ -72,39 +80,46 @@ static int Clear(const unsigned char *p)
     return p[3] < 128 || (p[0] > 250 && p[1] < 5 && p[2] > 250);
 }
 
-static void Part(const Pam *a, int x, int y, int sx, int sy, int w, int h, int fade)
+/* over what is there, as much as the piece's edge says */
+static void Mix(int x, int y, const unsigned char *p)
+{
+    const unsigned char *was = sOut.px + 4L * (y * sOut.w + x);
+    unsigned long c = 0;
+    int i;
+
+    if (x < 0 || y < 0 || x >= sOut.w || y >= sOut.h) return;
+    for (i = 0; i < 3; i++)
+        c = c << 8 | (unsigned long)((p[i] * p[3] + was[i] * (255 - p[3]) + 127) / 255);
+    Pam_Dot(&sOut, x, y, c);
+}
+
+static void Part(const Pam *a, int x, int y, int sx, int sy, int w, int h)
 {
     int i, j;
 
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++) {
             const unsigned char *p;
-            unsigned long c;
 
             if (sx + i >= a->w || sy + j >= a->h) continue;
             p = a->px + 4L * ((sy + j) * a->w + sx + i);
-            if (Clear(p)) continue;
-            c = (unsigned long)p[0] << 16 | (unsigned long)p[1] << 8 | p[2];
-            if (fade && sOut.w <= 512 && ((x + i + y + j) & 1)) continue;
-            if (fade && sOut.w > 512) c = ((c >> 1) & 0x7f7f7fUL) + ((NAVY >> 1) & 0x7f7f7fUL);
-            Pam_Dot(&sOut, x + i, y + j, c);
+            if (sTimes == 1 ? !Clear(p) : p[3] > 0) Mix(x + i, y + j, p);
         }
 }
 
-/* the piece c wide at each end, its middle repeated; across too, or only down */
-static void Frame(const Pam *a, int c, int x, int y, int w, int h, int across)
+/* corners c wide as they are, edges and middle repeated, cut off at the end */
+static void Frame(const Pam *a, int c, int x, int y, int w, int h)
 {
-    int i, j, mw, mh = a->h - 2 * c, cx = across ? c : 0;
+    int i, j, mw = a->w - 2 * c, mh = a->h - 2 * c;
 
-    mw = across ? a->w - 2 * c : a->w;
-    if (mw < 1 || mh < 1 || h < 2 * c || w < 2 * cx) Stop("too small", "a frame");
+    if (mw < 1 || mh < 1 || h < 2 * c || w < 2 * c) Stop("too small", "a frame");
     for (j = 0; j < h; j++) {
         int sy = j < c ? j : j >= h - c ? a->h - (h - j) : c + (j - c) % mh;
 
         for (i = 0; i < w; i++) {
-            int sx = i < cx ? i : i >= w - cx ? a->w - (w - i) : cx + (i - cx) % mw;
+            int sx = i < c ? i : i >= w - c ? a->w - (w - i) : c + (i - c) % mw;
 
-            Part(a, x + i, y + j, sx, sy, 1, 1, 0);
+            Part(a, x + i, y + j, sx, sy, 1, 1);
         }
     }
 }
@@ -173,6 +188,56 @@ static int Line(const Font *t, int x, int y, unsigned long rgb, const char *s,
     return x - x0;
 }
 
+/* The same with the SDL build's letters. */
+static int SdlLine(int size, int x, int y, unsigned long rgb, const char *s, int draw)
+{
+    int x0 = x;
+
+    sInkTop = kSdlFontLine[size];
+    sInkFoot = 0;
+    for (; *s; s++) {
+        const SdlGlyph *g = &kSdlFont[size][*s - SDL_FONT_FIRST];
+        int i, j;
+
+        for (j = 0; j < g->h; j++)
+            for (i = 0; i < g->w; i++) {
+                const Pam *a = Pic("font");
+                unsigned char p[4];
+
+                p[3] = a->px[4L * ((g->y + j) * a->w + g->x + i) + 3];
+                if (!p[3]) continue;
+                if (g->yoff + j < sInkTop) sInkTop = g->yoff + j;
+                if (g->yoff + j >= sInkFoot) sInkFoot = g->yoff + j + 1;
+                p[0] = (unsigned char)(rgb >> 16);
+                p[1] = (unsigned char)(rgb >> 8);
+                p[2] = (unsigned char)rgb;
+                if (draw) Mix(x + g->xoff + i, y + g->yoff + j, p);
+            }
+        x += g->adv;
+    }
+    return x - x0;
+}
+
+/* A size of the game's (renderer.h) on machine 0 SE, 1 colour, 2 SDL: draws
+ * the line, or only measures it. */
+static int Set(char size, int machine, int x, int y, unsigned long rgb, const char *s, int draw)
+{
+    static const char *const kFont[2][4] = { { "g9", "c12", "c12", "c12" }, { "g12", "g12", "g14", "g24" } };
+    static const char kSizes[] = "SUNB";
+    static const int kSdl[4] = { 0, 0, 1, 2 };
+    const char *at = strchr(kSizes, size);
+    int k = at ? (int)(at - kSizes) : 0;
+
+    if (!at) Stop("size", s);
+    if (machine == 2) return SdlLine(kSdl[k], x, y, rgb, s, draw);
+    return Line(Type(kFont[machine][k]), x, y, rgb, s, machine && k, !machine && k == 3 ? 2 : 1, draw);
+}
+
+static int Machine(void)
+{
+    return sTimes == 2 ? 2 : sOut.w > 512;
+}
+
 static unsigned long At(int x, int y)
 {
     const unsigned char *p = sOut.px + 4L * (y * sOut.w + x);
@@ -208,35 +273,32 @@ static void Inside(int x, int y, int w, int h, const char *s)
 
 static void Text(const char *line)
 {
-    char name[16], align, words[160];
-    int x, y, w, bold, times = 1;
+    char size, align, words[160];
+    int x, y, w;
     unsigned long rgb;
-    const Font *t;
 
-    if (sscanf(line, "%*s %15s %c %d %d %lx %159[^\n]", name, &align, &x, &y, &rgb, words) != 6)
+    if (sscanf(line, "%*s %c %c %d %d %lx %159[^\n]", &size, &align, &x, &y, &rgb, words) != 6)
         Stop("text", line);
-    bold = name[strlen(name) - 1] == 'b';
-    if (bold) name[strlen(name) - 1] = 0;
-    if (!strcmp(name, "c24")) {
-        strcpy(name, "c12");
-        times = 2;
+    x *= sTimes;
+    y *= sTimes;
+    w = Set(size, Machine(), 0, 0, 0, words, 0);
+    while (sFit && w > sFit * sTimes && strlen(words) > 1) {
+        words[strlen(words) - 1] = 0;
+        w = Set(size, Machine(), 0, 0, 0, words, 0);
     }
-    t = Type(name);
-    w = Line(t, 0, 0, 0, words, bold, times, 0);
+    sFit = 0;
     if (align == 'C') x -= w / 2;
     else if (align == 'R') x -= w;
     Inside(x, y + sInkTop, w, sInkFoot - sInkTop, words);
-    Line(t, x, y, rgb, words, bold, times, 1);
+    Set(size, Machine(), x, y, rgb, words, 1);
 }
 
 /* A to Z, 0 to 9 and !():'-. in 11 columns; a letter's ink says how wide */
-#define OWN 0xff000000UL                    /* the letters in their own colours */
-
-static int Heading(int x, int y, const char *s, int draw, unsigned long rgb)
+static int Heading(int x, int y, const char *s, int draw)
 {
     static const char kSet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!():'-.,";
-    const Pam *a = Pic(sOut.w > 512 ? "ui-letters" : "ui-letters-se");
-    int cw = a->w / 11, ch = a->h / 4, x0 = x, gap = 1;
+    const Pam *a = Pic(sTimes == 1 && sOut.w <= 512 ? "ui-letters-se" : "ui-letters");
+    int cw = a->w / 11, ch = a->h / 4, x0 = x, gap = sTimes;
 
     sInkTop = ch;
     sInkFoot = 0;
@@ -253,11 +315,14 @@ static int Heading(int x, int y, const char *s, int draw, unsigned long rgb)
             for (i = 0; i < cw; i++)
                 if (!Clear(a->px + 4L * ((n / 11 * ch + j) * a->w + n % 11 * cw + i))) {
                     if (i >= wide) wide = i + 1;
-                    if (draw && rgb != OWN && a->px[4L * ((n / 11 * ch + j) * a->w + n % 11 * cw + i)] > 0xb0) Pam_Dot(&sOut, x + i, y + j, rgb);
                     if (j < sInkTop) sInkTop = j;
                     if (j >= sInkFoot) sInkFoot = j + 1;
                 }
-        if (draw && rgb == OWN) Part(a, x, y, n % 11 * cw, n / 11 * ch, cw, ch, 0);
+        for (j = 0; draw && sOut.w <= 512 && j < ch; j++)       /* SE: its dots, white */
+            for (i = 0; i < cw; i++)
+                if (!Clear(a->px + 4L * ((n / 11 * ch + j) * a->w + n % 11 * cw + i)))
+                    Pam_Dot(&sOut, x + i, y + j, 0xffffff);
+        if (draw && sOut.w > 512) Part(a, x, y, n % 11 * cw, n / 11 * ch, cw, ch);
         x += wide + gap;
     }
     return x - x0 - gap;
@@ -267,16 +332,15 @@ static void Head(const char *line)
 {
     char align, words[128];
     int x, y, w;
-    unsigned long rgb = OWN;
 
-    if (sscanf(line, "head %c %d %d %127[^\n]", &align, &x, &y, words) != 4 &&
-        sscanf(line, "stencil %c %d %d %lx %127[^\n]", &align, &x, &y, &rgb, words) != 5)
-        Stop("head", line);
-    w = Heading(0, 0, words, 0, rgb);
+    if (sscanf(line, "head %c %d %d %127[^\n]", &align, &x, &y, words) != 4) Stop("head", line);
+    x *= sTimes;
+    y *= sTimes;
+    w = Heading(0, 0, words, 0);
     if (align == 'C') x -= w / 2;
     else if (align == 'R') x -= w;
     Inside(x, y + sInkTop, w, sInkFoot - sInkTop, words);
-    Heading(x, y, words, 1, rgb);
+    Heading(x, y, words, 1);
 }
 
 static void Rect(int x, int y, int w, int h, unsigned long rgb)
@@ -287,18 +351,44 @@ static void Rect(int x, int y, int w, int h, unsigned long rgb)
         for (i = 0; i < w; i++) Pam_Dot(&sOut, x + i, y + j, rgb);
 }
 
+static int Cell(const char *cmd, const char *line)
+{
+    char name[64];
+    int cols, rows, c, r, x, y, w, h, i, j, n;
+    unsigned long rgb = 0;
+    const Pam *a;
+
+    n = sscanf(line, "%*s %63s %d %d %d %d %d %d %lx", name, &cols, &rows, &c, &r, &x, &y, &rgb);
+    if (n != (cmd[0] == 'd' ? 8 : 7)) Stop("numbers", line);
+    a = Pic(name);
+    w = a->w / cols;
+    h = a->h / rows;
+    if (cmd[0] == 'c') {
+        Part(a, x * sTimes, y * sTimes, c * w, r * h, w, h);
+        return 1;
+    }
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            const unsigned char *p = a->px + 4L * ((r * h + j) * a->w + c * w + i);
+
+            if (p[3] > 127 && p[0] < 128) Pam_Dot(&sOut, x + i, y + j, rgb);
+        }
+    return 1;
+}
+
 static int Picture(const char *cmd, const char *line)
 {
     char name[64];
-    int n, x, y, a = 0, b = 0, w = 0, h = 0;
+    int n, x, y, a = 0, b = 0, w = 0, h = 0, k = sTimes;
 
+    if (!strcmp(cmd, "cell") || !strcmp(cmd, "dots")) return Cell(cmd, line);
     n = sscanf(line, "%*s %63s %d %d %d %d %d %d", name, &x, &y, &a, &b, &w, &h);
-    if (!strcmp(cmd, "img") || !strcmp(cmd, "fade")) {
-        if (n < 7) a = b = 0, w = Pic(name)->w, h = Pic(name)->h;
-        Part(Pic(name), x, y, a, b, w, h, cmd[0] == 'f');
-    } else if (!strcmp(cmd, "nine") || !strcmp(cmd, "rows")) {  /* NAME C X Y W H */
-        if (n != 6) Stop("numbers", line);
-        Frame(Pic(name), x, y, a, b, w, cmd[0] == 'n');
+    if (!strcmp(cmd, "img") && (n == 3 || n == 7)) {
+        if (n == 3) w = Pic(name)->w, h = Pic(name)->h;
+        else a *= k, b *= k, w *= k, h *= k;
+        Part(Pic(name), x * k, y * k, a, b, w, h);
+    } else if (!strcmp(cmd, "nine") && n == 6) {        /* NAME C X Y W H */
+        Frame(Pic(name), x * k, y * k, a * k, b * k, w * k);
     } else {
         return 0;
     }
@@ -319,6 +409,8 @@ static void Layout(const char *path)
         line[strcspn(line, "\n")] = 0;
         if (sscanf(line, "%15s", cmd) != 1 || cmd[0] == '#') continue;
         if (!strcmp(cmd, "size") && sscanf(line, "%*s %d %d", &sOut.w, &sOut.h) == 2) {
+            sOut.w *= sTimes;
+            sOut.h *= sTimes;
             sOut.px = calloc(4, (size_t)sOut.w * sOut.h);
             Rect(0, 0, sOut.w, sOut.h, 0);
         } else if (!strcmp(cmd, "use") && sscanf(line, "%*s %255s", more + 100) == 1) {
@@ -330,12 +422,14 @@ static void Layout(const char *path)
             sFile = path;
         } else if (!strcmp(cmd, "rect") &&
                    sscanf(line, "%*s %d %d %d %d %lx", &x, &y, &w, &h, &rgb) == 5) {
-            Rect(x, y, w, h, rgb);
+            Rect(x * sTimes, y * sTimes, w * sTimes, h * sTimes, rgb);
         } else if (!strcmp(cmd, "calm") && sscanf(line, "%*s %d %d %d %d", &x, &y, &w, &h) == 4) {
-            Calm(x, y, w, h);
+            Calm(x * sTimes, y * sTimes, w * sTimes, h * sTimes);
+        } else if (sscanf(line, "fit %d", &x) == 1) {
+            sFit = x;
         } else if (!strcmp(cmd, "text")) {
             Text(line);
-        } else if (!strcmp(cmd, "head") || !strcmp(cmd, "stencil")) {
+        } else if (!strcmp(cmd, "head")) {
             Head(line);
         } else if (!Picture(cmd, line)) {
             Stop("not understood", line);
@@ -345,10 +439,86 @@ static void Layout(const char *path)
     sFile = was;
 }
 
+/* The line of uiplaces.def that names a text: its size and the room it has. */
+static void Room(const char *places, const char *name, char *size, int *room)
+{
+    char line[300], got[64], align;
+    int x, y;
+    FILE *f = fopen(places, "r");
+
+    if (!f) Stop("cannot read", places);
+    while (fgets(line, sizeof(line), f))
+        if (sscanf(line, "UI_TEXT(%63[^,], %c, %c, %d,%d,%d, %d,%d,%d", got, &align, size, &x, &y, &room[0],
+                   &x, &y, &room[1]) == 9 && !strcmp(got, name)) {
+            fclose(f);
+            room[2] = 2 * room[1];                      /* SDL */
+            return;
+        }
+    Stop("no such place", name);
+}
+
+/* SIZE WORDS a line: how wide on the SE and a colour Mac, for layouts.sh */
+static void Widths(const char *path)
+{
+    char line[300], size;
+    FILE *f = fopen(path, "r");
+
+    if (!f) Stop("cannot read", path);
+    while (fgets(line, sizeof(line), f)) {
+        int m;
+
+        line[strcspn(line, "\n")] = 0;
+        size = line[0];
+        for (m = 0; m < 2; m++) {
+            sOut.w = m ? 640 : 512;
+            printf("%d ", size == 'H' ? Heading(0, 0, line + 2, 0) : Set(size, m, 0, 0, 0, line + 2, 0));
+        }
+        printf("%s\n", line + 2);
+    }
+    fclose(f);
+}
+
+static int Words(const char *path, const char *places)
+{
+    char line[300], place[64], size, words[200];
+    int m, w, room[3];
+    FILE *f = fopen(path, "r");
+
+    if (!f) Stop("cannot read", path);
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\n")] = 0;
+        if (line[0] == '#' || sscanf(line, "%63s %199[^\n]", place, words) != 2) continue;
+        Room(places, place, &size, room);
+        printf("%-16s", place);
+        for (m = 0; m < 3; m++) {
+            sTimes = m == 2 ? 2 : 1;
+            sOut.w = m ? 640 : 512;
+            w = size == 'H' ? Heading(0, 0, words, 0) * sTimes : Set(size, m, 0, 0, 0, words, 0);
+            printf(" %4d/%-4d%c", w, room[m], w > room[m] ? '!' : ' ');
+            sBad += w > room[m];
+        }
+        printf(" %s\n", words);
+    }
+    fclose(f);
+    return sBad ? 2 : 0;
+}
+
 int main(int argc, char **argv)
 {
     sFile = "uimock";
-    if (argc != 5) Stop("usage", "uimock LAYOUT PIECES FONTS OUT.pam");
+    if (argc == 6 && !strcmp(argv[1], "-w")) {
+        sDir = argv[4];
+        sFontDir = argv[5];
+        return Words(argv[2], argv[3]);
+    }
+    if (argc == 5 && !strcmp(argv[1], "-l")) {
+        sDir = argv[3];
+        sFontDir = argv[4];
+        Widths(argv[2]);
+        return 0;
+    }
+    if (argc == 6 && !strcmp(argv[5], "-2")) sTimes = 2;
+    else if (argc != 5) Stop("usage", "uimock LAYOUT PIECES FONTS OUT.pam [-2]");
     sDir = argv[2];
     sFontDir = argv[3];
     Layout(argv[1]);

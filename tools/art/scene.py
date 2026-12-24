@@ -1191,7 +1191,7 @@ def icon_job(i):
     return build
 
 
-# ---------------------------------------------------------------- title and backdrop
+# ---------------------------------------------------------------- title
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
@@ -1328,42 +1328,6 @@ def logo():
     SPARKS.append((empty((0, 0, 0)), (tip[0], tip[1] - 0.1, tip[2]), 0.30))
 
 
-def backdrop():
-    stage(10.0, 6.5, (0, 0, 0), math.radians(0.001), 1280, 832, transparent=False, ambient=0.55)
-    plane(mat("121833", 0.9), -0.3, 40)
-    a = mat("1a2245", 0.75, noise=0.06, noise_scale=2)
-    b = mat("171e3e", 0.75, noise=0.06, noise_scale=2)
-    for i in range(-11, 12):
-        for j in range(-8, 9):
-            box((0.47, 0.47, 0.1), (i * 0.5, j * 0.5, -0.05), a if (i + j) % 2 else b, 0.06)
-    # quiet fuses winding in from the corners to sleeping bombs, clear in the middle
-    cord, shell = mat("3a4676", 0.6), mat("2a335c", 0.35, 0.3)
-    ember, glow = mat("ff9a20", 0.5, emit=0.8), mat("ffd86a", 0.5, emit=1.2)
-    for pts, size in (([(-5.3, 1.75), (-4.55, 2.15), (-4.6, 2.75), (-3.7, 2.7)], 0.34),
-                      ([(5.3, 1.9), (4.6, 1.75), (4.5, 2.45), (3.75, 2.75)], 0.25),
-                      ([(-5.3, -2.0), (-4.6, -1.8), (-4.5, -2.55), (-3.7, -2.65)], 0.25),
-                      ([(5.3, -1.6), (4.7, -2.15), (3.9, -1.95), (3.6, -2.6)], 0.36),
-                      ([(-1.9, 3.4), (-1.6, 2.95), (-0.9, 3.05), (-0.4, 3.4)], 0.0),
-                      ([(0.6, -3.4), (1.1, -2.95), (1.8, -3.05), (2.3, -3.4)], 0.0)):
-        if size:
-            pts = pts[1:]                 # a shorter cord: its free end is in sight
-        rope([(x, y, 0.06) for x, y in pts], 0.035, cord)
-        x, y = pts[-1]
-        if not size:
-            continue
-        sphere(size, (x, y, size * 0.5), shell)
-        u = Vector((pts[-2][0] - x, pts[-2][1] - y, 0)).normalized()
-        foot = Vector((x, y, size * 1.2))
-        rod(foot + u * size * 0.6, foot + u * size * 1.3, size * 0.34, mat("66708f", 0.4, 0.6))
-        rod(foot + u * size * 1.25, (pts[-2][0], pts[-2][1], 0.06), 0.035, cord)
-        sx, sy = pts[0]
-        sphere(0.045, (sx, sy, 0.12), glow, seg=10)
-        for i in range(8):
-            a = i * math.pi / 4 + 0.3
-            r = 0.13 if i % 2 else 0.20
-            rod((sx, sy, 0.12), (sx + r * math.cos(a), sy + r * math.sin(a), 0.12), 0.01, ember)
-
-
 # ----------------------------------------------------------------
 
 def main():
@@ -1391,7 +1355,6 @@ def main():
     job("icon_6", icon_job(6))       # the trophy and the computer player are drawn in 2D
     job("appicon", appicon)
     job("title", title)
-    job("backdrop", backdrop)
 
 
 main()

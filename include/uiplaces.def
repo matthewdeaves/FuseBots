@@ -132,21 +132,21 @@ UI_TEXT(CARD_LEAVE_T, L, N,   346,283, 64,   424,371, 78)
 UI_BOX(CARD_ASK,           60,266,392, 46,   100,350,440, 62)   /* ui-hazard */
 UI_TEXT(CARD_ASK_T, L, N,      76,277,160,   118,361,198)
 UI_TEXT(CARD_ASK_T2, L, S,     76,290,160,   118,380,198)
-UI_BOX(ASK_LEAVE,         240,275,106, 28,   320,362,112, 38)
-UI_BOX(ASK_LEAVE_CAP,     256,282, 28, 14,   338,372, 30, 18)
-UI_TEXT(ASK_LEAVE_T, L, N,    289,281, 41,   370,371, 49)
-UI_BOX(ASK_STAY,          356,275, 84, 28,   436,362, 92, 38)
-UI_TEXT(ASK_STAY_T, C, N,     398,281, 56,   482,371, 58)
+UI_BOX(ASK_LEAVE,         240,275,106, 28,   312,362,122, 38)
+UI_BOX(ASK_LEAVE_CAP,     256,282, 28, 14,   328,372, 34, 18)
+UI_TEXT(ASK_LEAVE_T, L, N,    289,281, 41,   367,371, 49)
+UI_BOX(ASK_STAY,          356,275, 84, 28,   438,362, 92, 38)
+UI_TEXT(ASK_STAY_T, C, N,     398,281, 56,   484,371, 58)
 
 /* ---- the panel in play; x from the panel's left edge ---- */
 UI_BOX(HUD_HEADER,          0,  0,152, 68,     0,  0,160, 88)   /* ui-panel 0, or 1 while asked */
-UI_BOX(HUD_HEADER_CALM,    14, 10,124, 48,    12, 11,136, 66)   /* all three lines */
-UI_BOX(HUD_CLOCK_CALM,     14, 23,124, 18,    12, 27,136, 34)   /* cleared when the clock moves */
-UI_TEXT(HUD_TITLE, C, S,       76, 10,124,    80, 10,136)
+UI_BOX(HUD_HEADER_CALM,    14, 10,124, 48,    13, 11,134, 66)   /* all three lines */
+UI_BOX(HUD_CLOCK_CALM,     14, 23,124, 18,    13, 27,134, 34)   /* cleared when the clock moves */
+UI_TEXT(HUD_TITLE, C, S,       76, 10,124,    80, 10,134)
 UI_TEXT(HUD_CLOCK, C, N,       76, 25,100,    80, 28,100)       /* colour and SDL: UI_BIG */
 UI_TEXT(HUD_SUDDEN, C, U,      76, 25,100,    80, 36,104)
 UI_BOX(HUD_MUTE,           10, 25, 14, 14,    12, 36, 16, 16)   /* ui-mark; not while asked */
-UI_TEXT(HUD_NOTE, C, S,        76, 45,124,    80, 61,136)
+UI_TEXT(HUD_NOTE, C, S,        76, 45,124,    80, 61,134)
 UI_BOX(HUD_SLOT,            0, 68,152, 61,     0, 88,160, 82)   /* ui-panel 2; h: step. y from here: in it */
 UI_BOX(HUD_SLOT_TOP,        9,  4,138, 27,     9,  8,142, 35)   /* cleared for name, marks, wins */
 UI_BOX(HUD_FACE,            9,  6, 24, 24,     9,  8, 32, 32)
@@ -158,5 +158,5 @@ UI_BOX(HUD_CUP,           108,  5, 24, 24,   116, 19, 24, 24)   /* SE the trophy
 UI_TEXT(HUD_WINS, R, U,       147, 10, 14,   151, 25, 10)
 UI_BOX(HUD_POWER,           9, 32, 24, 24,     9, 43, 32, 32)   /* the first of three icons */
 UI_BOX(HUD_POWER_STEP,     47,  0,  0,  0,    50,  0,  0,  0)
-UI_BOX(HUD_COUNT_CALM,     33, 32, 22, 24,    41, 45, 18, 29)   /* cleared when that number moves */
-UI_TEXT(HUD_COUNT, L, U,       34, 37, 21,    41, 53, 18)
+UI_BOX(HUD_COUNT_CALM,     33, 32, 22, 24,    41, 45, 12, 29)   /* cleared when that number moves */
+UI_TEXT(HUD_COUNT, L, U,       34, 37, 21,    41, 53, 11)

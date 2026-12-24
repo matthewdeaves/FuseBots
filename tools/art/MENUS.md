@@ -98,7 +98,9 @@ winner changes places with the player in place (n - 1) / 2.
   plates, trophy, buttons. Rays, confetti only with a winner.
 - The sign is as wide as its words and `CARD_SIGN`'s w. Headings: RUSTY WINS THE
   ROUND, RUSTY WINS THE MATCH!, THE ROUND IS DRAWN, THE MATCH IS DRAWN.
-- The reason stands in the strip, with its mark 4 pixels before it (6 in colour):
+- The reason stands in the strip, with its mark 4 pixels before it (6 in colour);
+  measure the words, mark and words are centred together (the SDL mock-ups use the
+  colour widths, so there the mark stands too far left):
   burst "Walled in: Rusty knocked out more than Bolt, 2 to 1"; crate "Walled in:
   Rusty broke more crates than Bolt, 14 to 9"; dice "Walled in, all even: Rusty
   wins by lot"; tick "Last one standing". A won match has no strip.
@@ -146,5 +148,36 @@ On the SE both groups can stay: 18.5 KB. On a colour Mac group 1 may be let go
 when a round starts and loaded again for the card. If the SE gets tight, bunting
 and rays go first (4,928): a missing sheet is simply not drawn.
 
+Files: the SE program grows by 16 KB (489 to 505 KB; the 800 KB floppy keeps
+296 KB free), the colour 68K program by 45 KB.
+
 Menus draw when something changes, never each frame. In the lobby only the
 robots move: patch from the window's top to `LOBBY_ROBOT`'s foot.
+
+## Colours
+
+The menus share the game's palette (clut 300). It was full: `ui/uipal.c` gives
+up 16 places whose colour has a near neighbour, moves the pixels that used them
+to that neighbour and puts the menus' colours in. Nothing else of the palette
+moves, and no other pixel. In CIE76, where 2.3 is the least an eye sees:
+
+| Of the older pictures | Pixels moved | Largest error | Mean error |
+|---|---|---|---|
+| players | 4.7 % | 1.93 | 0.04 |
+| tiles | 4.9 % | 1.93 | 0.06 |
+| bombs, flames, power-ups, fx, icons | 1.6 to 7.5 % | 1.93 | up to 0.07 |
+| large robots | 4.8 % | 1.93 | 0.05 |
+| title | 11.5 % | 1.93 | 0.14 |
+| all together | 7.9 % | 1.93 | 0.09 |
+
+8 places gave 1.32 at most, 24 gave 3.34: 16 is the most that cannot be seen.
+The backdrop is dithered from the whole palette.
+
+## Making them
+
+`tools/art/ui/ui.sh` (its head says how): `render` runs the Blender models
+(`ui.py`), `pieces` cuts them (`cut.sh`, `maps.sh`) and finds the colours,
+`mock` puts every screen together and says which calm area is not flat, `words`
+measures the words. Then `build.sh --resources`. The SE's pieces, its backdrop
+and the last column of its tiles are drawings: edit `resources/gfx/se/*.png`,
+black and white only, and run `build.sh --resources`.

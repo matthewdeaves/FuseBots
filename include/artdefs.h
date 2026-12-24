@@ -19,7 +19,8 @@
 #define ART_TILE_BLOCK      5
 #define ART_TILE_CRUMBLE    6   /* 6..11: block breaking up, drawn over floor */
 #define ART_CRUMBLE_FRAMES  6
-#define ART_TILE_COLS       12
+#define ART_TILE_FALLING    12  /* the next wall comes down here */
+#define ART_TILE_COLS       13
 
 /* The garden's hedge is one tile with two flowers, which all round the field
  * read as ruled dots.  So each border tile keeps both, one or neither, chosen
