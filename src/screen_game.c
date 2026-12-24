@@ -40,7 +40,7 @@ typedef struct {
 typedef struct {
     unsigned long seed;
     long round;
-    unsigned char taken[MASK_BYTES];
+    unsigned short taken;       /* gC->takenSeq */
 } FloorKey;
 
 static unsigned short gTileSeq;  /* gC->tileSeq the field was drawn from */
@@ -427,7 +427,7 @@ static void ListFloor(void)
     gFloorCount = (short)(f - gFloor);
     gFloorKey.seed = gC->seed;
     gFloorKey.round = (long)gC->round;
-    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+    gFloorKey.taken = gC->takenSeq;
 }
 
 /* The same when only power-ups have gone: nothing can join the list. */
@@ -443,7 +443,7 @@ static void ThinFloor(void)
         if (to->power != PW_NONE || gC->crumbleT[f->r][f->c]) to++;
     }
     gFloorCount = (short)(to - gFloor);
-    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+    gFloorKey.taken = gC->takenSeq;
 }
 
 /* Take the theme and map as they are now; restore what needs restoring. */
@@ -463,7 +463,7 @@ static void SyncField(void)
     if (tiles || gFull || gFloorKey.seed != gC->seed
         || gFloorKey.round != (long)gC->round)
         ListFloor();
-    else if (memcmp(gFloorKey.taken, gC->taken, sizeof(gC->taken)) != 0)
+    else if (gFloorKey.taken != gC->takenSeq)
         ThinFloor();
 }
 

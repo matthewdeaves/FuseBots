@@ -1321,6 +1321,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
         unsigned char t = m[2 + MASK_BYTES + i];
         gC->taken[i] = (unsigned char)(authority ? t : gC->taken[i] | t);
     }
+    gC->takenSeq++;
     p = m + SYNC_LANE + LANE_BYTES;
     dead = *p++;
     closed = *p++;

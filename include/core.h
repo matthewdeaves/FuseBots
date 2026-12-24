@@ -302,6 +302,7 @@ typedef struct {
     unsigned char flamePiece[MAP_ROWS][MAP_COLS];
     unsigned char crumbleT[MAP_ROWS][MAP_COLS];
     unsigned char taken[MASK_BYTES];
+    unsigned short takenSeq;     /* bumps whenever that changes */
     unsigned short lit;          /* bit r: row r of flameT or crumbleT may be
                                   * nonzero, so the rest need no look */
     /* For EV_BURN: the tile (row * MAP_COLS + col) and PW_* of each pickup

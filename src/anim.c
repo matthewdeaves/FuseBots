@@ -81,6 +81,7 @@ static struct {
     unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
+    unsigned short takenSeq;
     unsigned short lit, tileSeq;    /* as in Core */
     short          power;           /* the power-ups' frame, before the tile */
 } g;
@@ -251,6 +252,7 @@ static void Snapshot(const Core *c)
     memcpy(g.flame, c->flameT, sizeof(g.flame));
     memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
     memcpy(g.taken, c->taken, sizeof(g.taken));
+    g.takenSeq = c->takenSeq;
     g.lit = c->lit;
     g.tileSeq = c->tileSeq;
     for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = BombCell(&c->bombs[i]);
@@ -417,6 +419,8 @@ static void TrackPickups(const Core *c)
 {
     int i, bit, cell;
 
+    if (c->takenSeq == g.takenSeq) return;
+    g.takenSeq = c->takenSeq;
     for (i = 0; i < MASK_BYTES; i++) {
         unsigned char gone = (unsigned char)(c->taken[i] & ~g.taken[i]);
 

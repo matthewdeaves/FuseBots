@@ -173,6 +173,7 @@ static void TestPool(void)
         CHECK_EQ(Effects(), kMax[tier], "a full pool stays its size");
         /* a pickup pushes chips out */
         MASK_SET(c.taken, 20);
+        c.takenSeq++;
         Anim_Tick(&c, 1);
         pickups = 0;
         for (i = 0; i < ANIM_FX_MAX; i++)
@@ -193,7 +194,9 @@ static void TestBurn(void)
     for (tier = 0; tier < 3; tier++) {
         Setup(tier);
         MASK_SET(c.taken, 20);
+        c.takenSeq++;
         MASK_SET(c.taken, 40);
+        c.takenSeq++;
         c.nBurnt = 1;
         c.burnCell[0] = 40;
         c.burnItem[0] = PW_SHIELD;

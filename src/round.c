@@ -873,6 +873,7 @@ void Round_Burn(int col, int row)
     if (MASK_GET(gC->taken, row * MAP_COLS + col)) return;
     type = PowerupAt(col, row);
     MASK_SET(gC->taken, row * MAP_COLS + col);
+    gC->takenSeq++;
     if (type == PW_NONE) return;
     if (!(gC->events & (1 << EV_BURN))) gC->nBurnt = 0;
     if (gC->nBurnt < BURN_MAX) {
@@ -896,6 +897,7 @@ void Round_Grant(int slot, int col, int row, int shields)
     /* a SYNC may have told me of this pickup already: count it once */
     if (MASK_GET(gC->taken, row * MAP_COLS + col)) type = PW_NONE;
     MASK_SET(gC->taken, row * MAP_COLS + col);
+    gC->takenSeq++;
     if (type == PW_FLAME) Raise(&a->range, RANGE_MAX);
     else if (type == PW_BOMB) Raise(&a->bombsMax, BOMBS_MAX);
     else if (type == PW_SPEED) Raise(&a->speed, SPEED_MAX);
@@ -1117,6 +1119,7 @@ void Round_Setup(void)
     gC->lit = 0;
     gC->nBurnt = 0;
     memset(gC->taken, 0, sizeof(gC->taken));
+    gC->takenSeq++;
     memset(gC->spark, 0, sizeof(gC->spark));
     memset(gC->shove, 0, sizeof(gC->shove));
     gC->closed = 0;
