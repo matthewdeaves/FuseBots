@@ -49,7 +49,7 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_KINDS, 64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_ROWS, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
       ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 }
@@ -1457,6 +1457,14 @@ static int Puff(short x, short y, short frame)
     return done;
 }
 
+/* The effects sheet's row: smoke and chips are the map's own (artdefs.h). */
+static int FxRow(short kind)
+{
+    if (kind == ART_FX_CHIPS) return ART_FX_ROW_CHIPS + gTheme;
+    if (kind == ART_FX_SMOKE) return ART_FX_ROW_SMOKE + gTheme;
+    return kind;
+}
+
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
 {
     static const signed char kX[4] = { -1, 1, -1, 1 };
@@ -1468,8 +1476,9 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
     if (gSDL == NULL || kind < 0 || kind >= ART_FX_KINDS ||
         frame < 0 || frame >= ART_FX_FRAMES) return;
     FlushActors();      /* an effect drawn after the players lies over them */
+    i = FxRow(kind);
     if (kind == ART_FX_DUST ? Puff(pixelX, pixelY, frame)
-            : Blit(SHEET_FX, frame, kind, pixelX, pixelY, ts, ts)) return;
+            : Blit(SHEET_FX, frame, i, pixelX, pixelY, ts, ts)) return;
     size = ts * (ART_FX_FRAMES - frame) / 40 + 1;
     for (i = 0; i < 4; i++) {
         int out = ts / 8 + frame * ts / 16;

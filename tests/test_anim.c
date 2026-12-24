@@ -224,7 +224,7 @@ static void TestFlame(void)
         c.flameT[3][3] = (unsigned char)t;
         f = Anim_FlameFrame(c.flameT[3][3]);
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
-        CHECK(f < ART_FLAME_FRAMES - 1, "no smoke while the flame kills");
+        CHECK(f <= ART_FLAME_DIE, "no frame past the dying one");
     }
     /* the Mac SE: burst then fire, each drawn once; its later frames are
      * pale enough to read as smoke */
