@@ -16,7 +16,19 @@ edge, runs the tests, and lists every change that no test noticed. Files:
 
 ## 24 December 2026
 
-@TABLE@
+| File | Changes | Noticed | |
+|---|---|---|---|
+| `session.c` | 1491 | 1389 | 93 % |
+| `round.c` | 1448 | 1348 | 93 % |
+| `bot.c` | 753 | 680 | 90 % |
+| `frameplan.c` | 274 | 225 | 82 % |
+| `tilemap.c` | 139 | 124 | 89 % |
+| `net_wire.c` | 49 | 48 | 98 % |
+| `movement.c`, `raycast.c` | 16 | 16 | 100 % |
+| **All** | **4170** | **3830** | **91.8 %** |
+
+67 minutes on two busy cores. One of the 340 left let a bomb number one too high
+into a SYNC; it has a test since.
 
 What the first runs led to:
 
@@ -39,6 +51,7 @@ What the first runs led to:
 | Counters that mark a change (`tileSeq`, `bombSeq`) | `++` to `--` | only "is it another number" is asked |
 | Start values (`best = -1`, `sentX = -1`) | another number | anything out of range does |
 | `Round_Arms`, `Round_Reach`: room to the edge | too much room | the border wall stops the ray first |
+| Time limits of a second or more (`LIVENESS_TICKS`) | one tick later | nothing hangs on the tick; those that decide a round are tested to the tick |
 | Marks for the next search (`armTiles`, `farmSeq`, `dangerOk`) | never valid | worked out again: the same answer, slower |
 | `gone & (1 << i)` in `session.c` | never seen as gone | `MemberGone` asks again and does nothing twice |
 | `InMatch() &&` before a question of the referee | left out | the caller has asked, or nobody is in the order of referees then |
@@ -46,6 +59,6 @@ What the first runs led to:
 | `frameplan.c`: the hash, "same place as before?", tables past 1024 pixels | another choice | the same picture; the bench would show the time |
 | `gC->colour` from the address | another colour | a first proposal; the seats sort out clashes |
 
-Not equal, and left alone: about sixty in `bot.c`. A robot that looks a tile less
+Not equal, and left alone: some of the 73 in `bot.c`. A robot that looks a tile less
 far plays a little differently, not wrongly. `test_digest` notices most such
 changes; how well robots play is measured in matches.
