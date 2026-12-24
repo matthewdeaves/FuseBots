@@ -90,18 +90,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install SDL2
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libx11-dev pkg-config xvfb
 
       - name: Checkout peertalk + clog
         run: |
           git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
           git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
 
-      - name: Build SDL2 target
+      - name: Build the SDL2 target and drive its window, pads and keyboard
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
-        run: bash tools/build-sdl.sh
+        run: bash tools/test-sdl.sh
 
   build-macos:
     # The Apple Silicon part of the Mac app, with its own SDL built in.
