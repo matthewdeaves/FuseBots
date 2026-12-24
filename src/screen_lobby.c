@@ -44,6 +44,7 @@ typedef struct {
 static short gRow = ROW_READY;
 static View gShown;
 static int gDirty = TRUE;
+static View gKept;                  /* what the screen put by shows */
 
 void Lobby_Init(void)
 {
@@ -717,25 +718,42 @@ static void DrawAll(const View *v)
     for (i = 0; i < SEATS; i++) DrawSeat(v, i);
     for (i = 0; i < ROWS; i++) DrawRow(v, i);
     DrawFooter(v);
+    Renderer_KeepScreen();
+    Screens_KeepHits();
+    memcpy(&gKept, v, sizeof(gKept));
+}
+
+/* Coming back to the lobby: the picture as it was last drawn whole, on which
+ * only what has changed since is drawn (a whole one takes the SE a second). */
+static int Recall(short iris)
+{
+    if (!gDirty || !Renderer_RecallScreen()) return FALSE;
+    Screens_RecallHits();
+    memcpy(&gShown, &gKept, sizeof(gShown));
+    gShown.iris = iris;             /* drawn over it, not kept in it */
+    return TRUE;
 }
 
 void Lobby_Draw(void)
 {
     View v;
     Changes c;
-    int patch;
+    int patch, back;
 
     Gather(&v);
     /* Gather() clears it first, so the padding compares equal too */
     /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (!gDirty && memcmp(&v, &gShown, sizeof(v)) == 0) return;
-    patch = !gDirty && v.iris == gShown.iris;
+    back = Recall(v.iris);
+    patch = back || (!gDirty && v.iris == gShown.iris);
+    c.count = 0;
     if (patch) {
         Compare(&v, &c);
-        patch = Renderer_BeginScreenPatch(c.rects, c.count);
+        patch = (back && !c.count)
+                || Renderer_BeginScreenPatch(c.rects, c.count);
     }
-    if (patch) DrawChanges(&v, &c);
-    else DrawAll(&v);
+    if (!patch) DrawAll(&v);
+    else if (c.count) DrawChanges(&v, &c);
     memcpy(&gShown, &v, sizeof(v));
     gDirty = FALSE;
     Screens_DrawIris();

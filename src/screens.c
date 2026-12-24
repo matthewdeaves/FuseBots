@@ -25,6 +25,8 @@ typedef struct {
 
 static Hit gHit[HITS_MAX];
 static short gHits;
+static Hit gKeptHit[HITS_MAX];      /* of a screen put by */
+static short gKeptHits;
 static short gClickX, gClickY;
 int gScreensClicked;
 
@@ -38,6 +40,18 @@ void Screens_Click(short x, short y)
 void Screens_ClearHits(void)
 {
     gHits = 0;
+}
+
+void Screens_KeepHits(void)
+{
+    memcpy(gKeptHit, gHit, sizeof(gHit));
+    gKeptHits = gHits;
+}
+
+void Screens_RecallHits(void)
+{
+    memcpy(gHit, gKeptHit, sizeof(gHit));
+    gHits = gKeptHits;
 }
 
 void Screens_AddHit(short id, short x, short y, short w, short h)

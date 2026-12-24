@@ -25,6 +25,8 @@ void Screens_Redraw(void);
 #define HIT_SOUND 100           /* the sound-off sign: turns it on */
 void Screens_Click(short x, short y);
 void Screens_ClearHits(void);
+void Screens_KeepHits(void);        /* with Renderer_KeepScreen */
+void Screens_RecallHits(void);
 void Screens_AddHit(short id, short x, short y, short w, short h);
 short Screens_Clicked(short *part);
 /* The raw click, for the field; 0 if there was none. */

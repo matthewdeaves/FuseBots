@@ -1710,6 +1710,16 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
 }
 
 /* SDL loads nothing slowly. */
+/* drawing a whole screen costs nothing here */
+void Renderer_KeepScreen(void)
+{
+}
+
+int Renderer_RecallScreen(void)
+{
+    return FALSE;
+}
+
 void Renderer_Prepare(void)
 {
 }

@@ -152,6 +152,11 @@ static Rect      gDrawn[LOG_MAX];       /* where the screen's sprites are */
 static short     gDrawnCount;           /* over LOG_MAX: lost count */
 static int       gScreenShown;          /* a whole screen is in the work buffer */
 static RgnHandle gPatchRgn, gOneRgn;
+/* Mac SE: a whole screen put by (Renderer_KeepScreen), 20 K */
+static Ptr       gKept;
+static Rect      gKeptDrawn[LOG_MAX];
+static short     gKeptCount;
+static int       gWhole;                /* show all of the next screen */
 static short gShakeX = 0;               /* the field on screen is moved */
 static short gShakeY = 0;
 
@@ -3054,6 +3059,30 @@ void Renderer_DrawHud(const HudState *hud)
 
 /* ==== Screens ==== */
 
+void Renderer_KeepScreen(void)
+{
+    long size = (long)gWorkBits.rowBytes * gGame.winHeight;
+
+    if (!gReady || !gGame.isMacSE || gPatchCount || gDrawnCount > LOG_MAX)
+        return;
+    if (gKept == NULL) gKept = NewPtr(size);
+    if (gKept == NULL) return;
+    BlockMoveData(gWorkBits.baseAddr, gKept, size);
+    BlockMoveData(gDrawn, gKeptDrawn, sizeof(gDrawn));
+    gKeptCount = gDrawnCount;
+}
+
+int Renderer_RecallScreen(void)
+{
+    if (!gReady || gKept == NULL) return FALSE;
+    BlockMoveData(gKept, gWorkBits.baseAddr,
+                  (long)gWorkBits.rowBytes * gGame.winHeight);
+    BlockMoveData(gKeptDrawn, gDrawn, sizeof(gDrawn));
+    gDrawnCount = gKeptCount;
+    gScreenInWork = gScreenShown = gWhole = TRUE;
+    return TRUE;
+}
+
 void Renderer_BeginScreenDraw(void)
 {
     if (!gReady) return;
@@ -3166,9 +3195,8 @@ static void EndScreenPatch(WindowPtr window)
 }
 
 /* Show only the horizontal bands that changed since the last screen. */
-void Renderer_EndScreenDraw(void)
+static void PresentBands(WindowPtr window)
 {
-    WindowPtr window = (WindowPtr)gGame.window;
     Present p;
     const char *base;
     long rowBytes;
@@ -3176,12 +3204,6 @@ void Renderer_EndScreenDraw(void)
     short band = (short)((h + SCREEN_BANDS - 1) / SCREEN_BANDS);
     short i, top, first = -1, bottom = 0;
 
-    if (!gReady || window == NULL) return;
-    if (gPatchCount > 0) {
-        EndScreenPatch(window);
-        return;
-    }
-    gScreenShown = TRUE;
     if (gGame.isMacSE) {
         base = gWorkBits.baseAddr;
         rowBytes = gWorkBits.rowBytes;
@@ -3212,6 +3234,24 @@ void Renderer_EndScreenDraw(void)
     if (first >= 0) PresentRect(&p, 0, first, gGame.winWidth, bottom);
     PresentEnd(&p);
     gBandsValid = TRUE;
+}
+
+void Renderer_EndScreenDraw(void)
+{
+    WindowPtr window = (WindowPtr)gGame.window;
+
+    if (!gReady || window == NULL) return;
+    if (gPatchCount > 0 && !gWhole) {
+        EndScreenPatch(window);
+        return;
+    }
+    if (gWhole) {               /* patched, but the window has another */
+        if (gPatchCount > 0) ClipWork(NULL);
+        gPatchCount = 0;
+        gWhole = gBandsValid = FALSE;
+    }
+    gScreenShown = TRUE;
+    PresentBands(window);
 }
 
 /* ==== FPS overlay, straight onto the window ==== */
