@@ -11,7 +11,9 @@
  * The second part feeds random and damaged messages to every handler.
  *
  *   test_sim                    all of it
- *   test_sim cases | known      small situations; seeds that failed once
+ *   test_cases                  small situations only (tests/test_cases.c)
+ *   test_digest                 five matches go as they always went
+ *   test_sim known              seeds that failed once
  *   test_sim matches FIRST N    N matches from that seed on
  *   test_sim fuzz SEED N        N messages
  *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
@@ -711,6 +713,68 @@ static void Warned(int i)
     mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
 }
 
+/* ---- The digest of a match ---- */
+
+/* All that the rules decide, boiled down to a number: that of a few matches
+ * is written down in TestDigest. */
+static unsigned long digest;
+static int digesting;
+
+static void Add(long v)
+{
+    digest = ((digest ^ ((unsigned long)v & 0xFFFFUL)) * 16777619UL) &
+             0xFFFFFFFFUL;
+}
+
+static void AddBytes(const unsigned char *b, int n)
+{
+    while (n-- > 0) Add(*b++);
+}
+
+static void AddActor(const Actor *a)
+{
+    Add(a->x);
+    Add(a->y);
+    Add(a->tx);
+    Add(a->ty);
+    Add(a->alive | a->left << 1 | a->moving << 2 | a->walks << 3 |
+        a->facing << 4);
+    Add(a->range | a->bombsMax << 4 | a->speed << 8);
+    Add(a->pierce | a->kick << 1 | a->shields << 2 | a->broken << 8);
+    Add(a->safeT);
+    Add(a->deathT);
+    Add(a->animT);
+}
+
+static void AddMachine(void)
+{
+    int i;
+
+    Add(gC->phase | gC->watching << 4 | gC->refIdx << 5);
+    Add(gC->round);
+    Add(gC->events);
+    Add(gC->winner);
+    Add(gC->closed);
+    AddBytes(gC->scores, MAX_PLAYERS);
+    AddBytes(gC->knocks, MAX_PLAYERS);
+    AddBytes(gC->crates, MAX_PLAYERS);
+    AddBytes(gC->taken, MASK_BYTES);
+    for (i = 0; i < MAX_PLAYERS; i++) AddActor(&gC->a[i]);
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (!b->on) continue;
+        Add(i | b->col << 5 | b->row << 9);
+        Add(b->range | b->pierce << 4);
+        Add(b->fuse);
+        Add(b->slideT);
+    }
+    for (i = 0; i < MAP_ROWS; i++) {
+        AddBytes(gC->map.tiles[i], MAP_COLS);
+        AddBytes(gC->flameT[i], MAP_COLS);
+        AddBytes(gC->crumbleT[i], MAP_COLS);
+    }
+}
+
 static void RunMatch(unsigned long seed)
 {
     int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
@@ -898,6 +962,7 @@ static void RunMatch(unsigned long seed)
                 Session_Continue();
                 if (last && gC->phase == PHASE_MATCH) tSkipped++;
             }
+            if (digesting) AddMachine();
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
                 started = 1;
@@ -1293,7 +1358,7 @@ static void TestLobbySeats(void)
 {
     unsigned long seed;
 
-    for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
+    for (seed = 1; seed <= TIMES(200); seed++) LobbySeats(seed);
 }
 
 static int BotSeats(void)
@@ -2163,6 +2228,32 @@ static void Cases(void)
     TestRelayFailover();
 }
 
+/* Whole matches as they went when these numbers were written down. Another
+ * number is a changed rule, robot or message: if it was meant, write down the
+ * new one; if not, something has broken that no other test looks at. It is the
+ * same on every processor, or two kinds of Mac would not agree. */
+static void TestDigest(void)
+{
+    static const struct { unsigned long seed, digest; } kKnown[] = {
+        { 4, 0x01361836UL },        /* nobody leaves; sudden death */
+        { 12, 0x8ED4DA3DUL },       /* the referee crashes */
+        { 33, 0x754A7948UL },       /* one joins late */
+        { 34, 0x29F64C7CUL },       /* a link is cut and healed */
+        { 3, 0x8D5A42E9UL }         /* one crashes and comes back */
+    };
+    int i;
+
+    digesting = 1;
+    for (i = 0; i < (int)(sizeof(kKnown) / sizeof(kKnown[0])); i++) {
+        digest = 2166136261UL;
+        RunMatch(kKnown[i].seed);
+        if (digest != kKnown[i].digest)
+            printf("  seed %lu: 0x%08lX\n", kKnown[i].seed, digest);
+        CHECK(digest == kKnown[i].digest, "the match goes as it always went");
+    }
+    digesting = 0;
+}
+
 static void Matches(long first, long count)
 {
     long i;
@@ -2218,6 +2309,19 @@ static long Setting(const char *name, long usual)
     return e != 0 ? atol(e) : usual;
 }
 
+#if defined(CASES_ONLY)
+int main(void)
+{
+    Cases();
+    return TEST_RESULT();
+}
+#elif defined(DIGEST_ONLY)
+int main(void)
+{
+    TestDigest();
+    return TEST_RESULT();
+}
+#else
 int main(int argc, char **argv)
 {
     const char *part = argc > 1 ? argv[1] : "";
@@ -2227,7 +2331,7 @@ int main(int argc, char **argv)
     slowOnly = Setting("SIM_SLOW", 0) != 0;
     longFrames = Setting("SIM_LONG", 0) != 0;
     printf("test_sim %s\n", part);
-    if (all || !strcmp(part, "cases")) Cases();
+    if (all) Cases();
     if ((all && !getenv("SIM_SEED")) || !strcmp(part, "known")) Known();
     if (!strcmp(part, "matches") && argc == 4)
         Matches(atol(argv[2]), atol(argv[3]));
@@ -2244,3 +2348,4 @@ int main(int argc, char **argv)
     }
     return TEST_RESULT();
 }
+#endif

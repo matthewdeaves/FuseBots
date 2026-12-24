@@ -1,0 +1,638 @@
+/*
+ * test_rules.c -- The rules of a round one at a time, at their limits: how
+ * fast, how far, how many, how long (round.c). Whole rounds of several
+ * machines are test_sim.c's.
+ */
+#include "one_machine.h"
+
+static const signed char kDx[4] = { 0, 0, -1, 1 };  /* up down left right */
+static const signed char kDy[4] = { -1, 1, 0, 0 };
+
+/* A round without crates; the bot far off and out of it. */
+static void Open(int refereeMe)
+{
+    int c, r;
+
+    Begin(refereeMe);
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(0, c, r)) gC->map.tiles[r][c] = TILE_FLOOR;
+        }
+    }
+    gC->tileSeq++;
+    memset(gC->drop, PW_NONE + 1, sizeof(gC->drop));    /* and nothing under */
+    gC->a[SLOT_BOT].alive = 0;
+}
+
+static void Put(int slot, int x, int y)
+{
+    Actor *a = &gC->a[slot];
+
+    a->x = a->tx = (short)x;
+    a->y = a->ty = (short)y;
+}
+
+static void Go(int dir, int ticks, int dt)
+{
+    gC->inDx[0] = kDx[dir - 1];
+    gC->inDy[0] = kDy[dir - 1];
+    for (; ticks > 0; ticks -= dt) Tick(dt);
+    gC->inDx[0] = gC->inDy[0] = 0;
+}
+
+/* ---- Walking ---- */
+
+/* A tile takes as long whichever way one goes and however long the frames
+ * are: a slow Mac's player is no slower. */
+static void TestSpeed(void)
+{
+    static const short kTicks[SPEED_MAX + 1] = { 12, 10, 9, 8 };
+    static const signed char kFrame[4] = { 1, 2, 4, 12 };
+    const Actor *a = &gC->a[SLOT_ME];
+    int speed, dir, i;
+
+    for (speed = 0; speed <= SPEED_MAX; speed++) {
+        CHECK_EQ(Round_SpeedTicks(speed), kTicks[speed], "ticks a tile");
+        for (dir = 1; dir <= 4; dir++) {
+            for (i = 0; i < 4; i++) {
+                int ticks = kTicks[speed] * kFrame[i], tiles = kFrame[i];
+                int fast = tiles > 4 ? 4 : tiles, x, y;
+
+                ticks = ticks / tiles * fast;
+                if (ticks % kFrame[i]) continue;
+                Open(1);
+                gC->a[SLOT_ME].speed = (unsigned char)speed;
+                Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+                x = 7 * UNIT + kDx[dir - 1] * fast * UNIT;
+                y = 7 * UNIT + kDy[dir - 1] * fast * UNIT;
+                Go(dir, ticks, kFrame[i]);
+                CHECK(a->x == x && a->y == y, "so many tiles in that time");
+                CHECK_EQ(a->facing, dir, "looks where it goes");
+                CHECK_EQ(a->moving, 1, "walks");
+                Tick(1);
+                CHECK(a->x == x && a->y == y && !a->moving, "and stands");
+            }
+        }
+    }
+    CHECK_EQ(Round_SpeedTicks(-1), 12, "no slower");
+    CHECK_EQ(Round_SpeedTicks(SPEED_MAX + 1), 8, "no faster");
+}
+
+/* Walls, crates and bombs stop one at their edge, from every side. */
+static void TestStops(void)
+{
+    const Actor *a = &gC->a[SLOT_ME];
+    int dir, what;
+
+    for (dir = 1; dir <= 4; dir++) {
+        for (what = 0; what < 3; what++) {
+            int c = 7 + 2 * kDx[dir - 1], r = 7 + 2 * kDy[dir - 1];
+
+            Open(1);
+            if (what == 2) Round_AddBomb(8, c, r, 1, 0);
+            else gC->map.tiles[r][c] = (unsigned char)(what ? TILE_BLOCK : TILE_WALL);
+            Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+            Go(dir, 40, 1);
+            CHECK_EQ(a->x, (7 + kDx[dir - 1]) * UNIT, "stops at its edge");
+            CHECK_EQ(a->y, (7 + kDy[dir - 1]) * UNIT, "stops at its edge");
+        }
+    }
+}
+
+/* ---- Bombs ---- */
+
+static void Drop(void)
+{
+    gC->inBomb[0] = 1;
+    Tick(1);
+    gC->inBomb[0] = 0;
+}
+
+static void TestPlacing(void)
+{
+    Actor *a = &gC->a[SLOT_ME];
+    const Sent *s;
+    int i, n;
+
+    Open(0);
+    a->range = 3;
+    a->pierce = 1;
+    Put(SLOT_ME, 6 * UNIT + 127, 7 * UNIT);
+    Drop();
+    CHECK(gC->bombs[0].on && gC->bombs[0].col == 6 && gC->bombs[0].row == 7,
+          "on the tile its middle is over");
+    s = Last(MSG_BOMB);
+    CHECK(s && s->len == 8 && s->to == 0, "everyone is told");
+    if (!s) return;
+    CHECK(NetWire_GetU16(s->data) == ROUND && s->data[2] == 0 &&
+          s->data[3] == SLOT_ME && s->data[4] == 6 && s->data[5] == 7 &&
+          s->data[6] == 3 && s->data[7] == 1, "of all of it");
+    Put(SLOT_ME, 8 * UNIT, 7 * UNIT);
+    Drop();
+    CHECK_EQ(Round_LiveBombs(), 1, "no more than one at first");
+
+    for (n = 1; n <= BOMBS_MAX; n++) {
+        Open(0);
+        a->bombsMax = (unsigned char)n;
+        a->nextBomb = 5;                    /* they go round the eight */
+        for (i = 0; i < BOMBS_MAX + 1; i++) {
+            Put(SLOT_ME, (1 + i) * UNIT, 7 * UNIT);
+            Drop();
+            Drop();                         /* never two on a tile */
+            CHECK_EQ(Round_LiveBombs(), i < n ? i + 1 : n, "as many as it has");
+            if (i < n) CHECK_EQ(gC->bombs[(5 + i) % 8].col, 1 + i, "the next");
+        }
+    }
+    for (i = 0; i < MAX_BOMBS; i++)
+        CHECK(i < 8 || !gC->bombs[i].on, "all of them mine");
+}
+
+/* Put down at 0 it blows up 180 ticks later, burns 30 and crumbles 24. */
+static void TestFuse(void)
+{
+    const Sent *s;
+    int i;
+
+    Open(1);
+    gC->map.tiles[7][5] = TILE_BLOCK;
+    Round_AddBomb(8, 7, 7, 2, 0);
+    Round_AddBomb(9, 9, 7, 1, 0);           /* caught by the first */
+    gC->bombs[9].fuse = 200;
+    for (i = 1; i < FUSE_TICKS; i++) Tick(1);
+    CHECK_EQ(Round_LiveBombs(), 2, "not yet");
+    CHECK_EQ(gC->flameT[7][7], 0, "no flame");
+    Tick(1);
+    CHECK_EQ(Round_LiveBombs(), 0, "both at once");
+    CHECK_EQ(gC->flameT[7][7], FLAME_TICKS, "in flame");
+    CHECK_EQ(gC->flameT[7][10], FLAME_TICKS, "the second one's too");
+    CHECK_EQ(gC->flameT[7][4], 0, "a crate stops it");
+    CHECK_EQ(gC->crumbleT[7][5], CRUMBLE_TICKS, "and breaks");
+    CHECK_EQ(gC->crates[SLOT_HER], 1, "her crate");
+    s = Last(MSG_BLAST);
+    CHECK(s && s->data[2] == 9 && s->data[3] == 9 && s->data[4] == 7 &&
+          s->data[5] == 1 && s->data[6] == 1 && s->data[7] == 1 &&
+          s->data[8] == 1 && s->data[9] == 1 && s->data[10] == 0 &&
+          s->len == BLAST_HEAD, "everyone is told");
+    for (i = 1; i < CRUMBLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->crumbleT[7][5], 1, "crumbling");
+    Tick(1);
+    CHECK_EQ(gC->crumbleT[7][5], 0, "gone");
+    for (i = CRUMBLE_TICKS + 1; i < FLAME_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->flameT[7][7], 1, "still burns");
+    Tick(1);
+    CHECK_EQ(gC->flameT[7][7], 0, "out");
+    CHECK_EQ(gC->lit, 0, "nothing left to count");
+}
+
+static int Piece(int c, int r)
+{
+    return gC->flameT[r][c] ? gC->flamePiece[r][c] : -1;
+}
+
+/* Each tile's flame has the shape that joins up with its neighbours. */
+static void TestShapes(void)
+{
+    static const unsigned char kArms[4] = { 2, 2, 2, 2 };
+    static const unsigned char kLong[4] = { 0, 0, 3, 3 };
+    int c;
+
+    Open(1);
+    Round_Blast(0, 7, 7, 2, kArms);
+    CHECK_EQ(Piece(7, 7), FLAME_CENTRE, "centre");
+    CHECK_EQ(Piece(7, 6), FLAME_UPDOWN, "up");
+    CHECK_EQ(Piece(7, 5), FLAME_END_UP, "its end");
+    CHECK_EQ(Piece(7, 8), FLAME_UPDOWN, "down");
+    CHECK_EQ(Piece(7, 9), FLAME_END_DOWN, "its end");
+    CHECK_EQ(Piece(6, 7), FLAME_ACROSS, "left");
+    CHECK_EQ(Piece(5, 7), FLAME_END_LEFT, "its end");
+    CHECK_EQ(Piece(8, 7), FLAME_ACROSS, "right");
+    CHECK_EQ(Piece(9, 7), FLAME_END_RIGHT, "its end");
+    CHECK_EQ(Piece(10, 7), -1, "and no further");
+    CHECK_EQ(Piece(7, 4), -1, "and no further");
+    Round_Blast(8, 9, 7, 3, kLong);         /* over the first, further on */
+    CHECK_EQ(Piece(9, 7), FLAME_CENTRE, "another's centre");
+    CHECK_EQ(Piece(8, 7), FLAME_ACROSS, "in line");
+    CHECK_EQ(Piece(7, 7), FLAME_CENTRE, "the first one's centre");
+    CHECK_EQ(Piece(6, 7), FLAME_ACROSS, "a longer arm beats an end");
+    CHECK_EQ(gC->flameBy[7][6], SLOT_HER, "hers now");
+    CHECK_EQ(gC->flameBy[7][5], SLOT_ME, "still mine");
+    Round_Blast(8, 7, 9, 3, kLong);         /* across the lower end */
+    CHECK_EQ(Piece(7, 9), FLAME_CENTRE, "crossing");
+    /* a number too high goes no further than a blast can */
+    Open(1);
+    {
+        static const unsigned char kHuge[4] = { 255, 255, 255, 255 };
+
+        Round_Blast(0, 1, 7, 255, kHuge);
+    }
+    for (c = 0; c < MAP_COLS; c++)
+        CHECK_EQ(gC->flameT[7][c] != 0, c <= 1 + RANGE_MAX, "eight tiles at most");
+}
+
+/* A flame kills an eighth of a tile in, from each side, and no less. */
+static void TestTouch(void)
+{
+    int dir, in;
+
+    for (dir = 1; dir <= 4; dir++) {
+        for (in = 0; in <= 1; in++) {
+            int off = UNIT - HIT_INSET - in;
+
+            Open(1);
+            gC->flameT[7][7] = FLAME_TICKS;
+            gC->flameBy[7][7] = SLOT_HER;
+            gC->lit = 1 << 7;
+            Put(SLOT_ME, 7 * UNIT + kDx[dir - 1] * off,
+                7 * UNIT + kDy[dir - 1] * off);
+            Tick(1);
+            CHECK_EQ(gC->a[SLOT_ME].alive, !in, "just touched");
+            CHECK_EQ(gC->knocks[SLOT_HER], in, "her doing");
+            CHECK_EQ(Last(MSG_KILLED) != 0, in, "told of");
+            if (in) CHECK_EQ(Last(MSG_KILLED)->data[3], SLOT_HER, "by her");
+        }
+    }
+}
+
+/* A shield takes the flame, and for 90 ticks nothing else can hurt. */
+static void TestShield(void)
+{
+    Actor *a = &gC->a[SLOT_ME];
+    const Sent *s;
+    int i;
+
+    Open(1);
+    a->shields = 1;
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    for (i = 0; i <= SHIELD_SAFE_TICKS; i++) {
+        CHECK(a->alive, "alive");
+        gC->flameT[7][7] = FLAME_TICKS;
+        gC->lit = 1 << 7;
+        Tick(1);
+        CHECK(!Round_HasShield(SLOT_ME), "broken");
+    }
+    CHECK(!a->alive, "the next flame after that");
+    s = Last(MSG_HIT);
+    CHECK(s && s->data[2] == SLOT_ME && s->data[3] == 1, "told of once");
+    CHECK_EQ(gC->knocks[SLOT_ME], 0, "one's own flame is no knockout");
+    CHECK_EQ(a->deathT, DEATH_TICKS, "falls");
+    Tick(1);
+    CHECK_EQ(a->deathT, DEATH_TICKS - 1, "falling");
+}
+
+/* ---- Kicking ---- */
+
+/* A kicked bomb goes on until something is in its way: a wall, a crate,
+ * another bomb, a player; or as far as its fuse lets it. */
+static void TestKicked(void)
+{
+    static const struct { int what, stops; } kWay[] = {
+        { 0, 13 }, { 1, 9 }, { 2, 9 }, { 3, 9 }, { 4, 9 }, { 5, 10 }, { 6, 8 }
+    };
+    const CBomb *b = &gC->bombs[8];
+    const Sent *s;
+    int i;
+
+    for (i = 0; i < 7; i++) {
+        Open(1);
+        gC->a[SLOT_ME].kick = 1;
+        Put(SLOT_ME, 5 * UNIT, 7 * UNIT);
+        Round_AddBomb(8, 6, 7, 1, 0);
+        switch (kWay[i].what) {
+        case 1: gC->map.tiles[7][10] = TILE_WALL; break;
+        case 2: gC->map.tiles[7][10] = TILE_BLOCK; break;
+        case 3: Round_AddBomb(9, 10, 7, 1, 0); break;
+        case 4: Put(SLOT_HER, 10 * UNIT + 223, 7 * UNIT); break;
+        case 5: Put(SLOT_HER, 11 * UNIT, 7 * UNIT + 223); break;
+        case 6: gC->bombs[8].fuse = 3 * SLIDE_TICKS - 1; break;
+        default: break;
+        }
+        gC->events = 0;
+        Go(DIR_RIGHT, 1, 1);
+        CHECK_EQ(b->col, kWay[i].stops, "as far as it gets");
+        CHECK_EQ(b->row, 7, "in line");
+        CHECK_EQ(gC->bombGrid[7][6], 0, "gone from there");
+        CHECK_EQ(gC->bombGrid[7][b->col], 1, "and here at once");
+        CHECK(b->slideC == 1 && b->slideR == 0, "that way");
+        CHECK_EQ(b->slideT, (b->col - 6) * SLIDE_TICKS - 1, "seen to slide");
+        CHECK(gC->events & 1 << EV_KICK, "heard");
+        s = Last(MSG_SLIDE);
+        CHECK(s && s->len == 5 && s->data[2] == 8 && s->data[3] == b->col &&
+              s->data[4] == 7, "told of");
+    }
+}
+
+/* Who may kick, and what: only near enough in line, and with the power. */
+static void TestMayKick(void)
+{
+    Actor *a = &gC->a[SLOT_ME];
+    int off, dir;
+
+    for (off = -81; off <= 81; off++) {
+        if (off > -80 && off < 80 && off) continue;
+        Open(1);
+        a->kick = 1;
+        Put(SLOT_ME, 5 * UNIT, 7 * UNIT + off);
+        Round_AddBomb(8, 6, 7, 1, 0);
+        Go(DIR_RIGHT, 1, 1);
+        CHECK_EQ(gC->bombs[8].col != 6, off >= -80 && off <= 80, "in line");
+    }
+    for (dir = 0; dir <= 5; dir++) {
+        Open(1);
+        gC->a[SLOT_HER].kick = 1;
+        Round_AddBomb(8, 7, 7, 1, 0);
+        Round_RefKick(SLOT_HER, 7, 7, dir);
+        CHECK_EQ(gC->bombs[8].col != 7 || gC->bombs[8].row != 7,
+                 dir >= DIR_UP && dir <= DIR_RIGHT, "one of the four ways");
+        if (dir >= DIR_UP && dir <= DIR_RIGHT)
+            CHECK((gC->bombs[8].col - 7) * kDx[dir - 1] >= 0 &&
+                  (gC->bombs[8].row - 7) * kDy[dir - 1] >= 0, "the right one");
+    }
+    Open(1);
+    Round_AddBomb(8, 7, 7, 1, 0);
+    nSent = 0;
+    Round_RefKick(SLOT_HER, 7, 7, DIR_LEFT);
+    gC->a[SLOT_HER].kick = 1;
+    Round_RefKick(SLOT_HER, 6, 7, DIR_LEFT);
+    Round_RefKick(SLOT_HER, 15, 7, DIR_LEFT);
+    Round_RefKick(-1, 7, 7, DIR_LEFT);
+    Round_RefKick(4, 7, 7, DIR_LEFT);
+    gC->a[SLOT_HER].alive = 0;
+    Round_RefKick(SLOT_HER, 7, 7, DIR_LEFT);
+    CHECK_EQ(gC->bombs[8].col, 7, "none of these moves it");
+    CHECK_EQ(nSent, 0, "or tells anyone");
+    /* one who is not the referee asks, and not in every frame */
+    Open(0);
+    a->kick = 1;
+    Put(SLOT_ME, 5 * UNIT, 7 * UNIT);
+    Round_AddBomb(8, 6, 7, 1, 0);
+    Go(DIR_RIGHT, 1, 1);
+    CHECK(Last(MSG_KICK) && Last(MSG_KICK)->to == HER &&
+          Last(MSG_KICK)->data[3] == 6 && Last(MSG_KICK)->data[4] == 7 &&
+          Last(MSG_KICK)->data[5] == DIR_RIGHT, "asks her");
+    nSent = 0;
+    Go(DIR_RIGHT, KICK_RETRY_TICKS - 1, 1);
+    CHECK(!Last(MSG_KICK), "once");
+    Go(DIR_RIGHT, 1, 1);
+    CHECK(Last(MSG_KICK) != 0, "and once more");
+}
+
+/* ---- Pickups ---- */
+
+static void TestPickups(void)
+{
+    static const unsigned char kMost[PW_KICK + 1] = {
+        0, RANGE_MAX, BOMBS_MAX, SPEED_MAX, 1, 1, 1
+    };
+    const Actor *a = &gC->a[SLOT_ME];
+    int item, i, got = 0;
+
+    for (item = PW_FLAME; item <= PW_KICK; item++) {
+        Open(1);
+        memset(gC->drop, item + 1, sizeof(gC->drop));
+        for (i = 0; i < 10; i++) {
+            Put(SLOT_ME, (1 + i) * UNIT, 7 * UNIT + 127);
+            CHECK_EQ(Round_Powerup(1 + i, 7), item, "lies there");
+            Tick(1);
+            CHECK_EQ(Round_Powerup(1 + i, 7), PW_NONE, "taken");
+            CHECK_EQ(Last(MSG_GRANT)->data[3], 1 + i, "told of");
+            got = item == PW_FLAME ? a->range : item == PW_BOMB ? a->bombsMax :
+                  item == PW_SPEED ? a->speed : item == PW_SHIELD ? a->shields :
+                  item == PW_PIERCE ? a->pierce : a->kick;
+            if (i == 0) CHECK_EQ(got, item <= PW_BOMB ? 2 : 1, "one more");
+        }
+        CHECK_EQ(got, kMost[item], "and no more than that");
+    }
+    /* told of twice it still counts once */
+    Open(0);
+    memset(gC->drop, PW_FLAME + 1, sizeof(gC->drop));
+    Round_Grant(SLOT_HER, 7, 7, 0);
+    Round_Grant(SLOT_HER, 7, 7, 0);
+    CHECK_EQ(gC->a[SLOT_HER].range, 2, "once");
+    /* one who is not the referee asks for it, again after a second */
+    Put(SLOT_ME, 9 * UNIT, 7 * UNIT);
+    nSent = 0;
+    Tick(1);
+    CHECK(Last(MSG_CLAIM) && Last(MSG_CLAIM)->to == HER &&
+          Last(MSG_CLAIM)->data[3] == 9 && Last(MSG_CLAIM)->data[4] == 7, "asks");
+    nSent = 0;
+    for (i = 1; i < CLAIM_RETRY_TICKS; i++) Tick(1);
+    CHECK(!Last(MSG_CLAIM), "once");
+    Tick(1);
+    CHECK(Last(MSG_CLAIM) != 0, "and once more");
+}
+
+/* One shield for two players, two for more, each under a crate of its own. */
+static void TestShieldCrates(void)
+{
+    unsigned long seed;
+    int i, at[2];
+
+    Begin(1);
+    for (seed = 1; seed < 300; seed++) {
+        gC->seed = seed * 2654435761UL;
+        for (i = 0; i < 2; i++) {
+            gC->a[SLOT_HIM].kind = (unsigned char)(i ? KIND_HUMAN : KIND_NONE);
+            gC->a[SLOT_BOT].kind = KIND_NONE;
+            Round_PlaceShields();
+            at[0] = gC->shieldAt[0];
+            at[1] = gC->shieldAt[1];
+            CHECK(Map_HasBlock(0, at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");
+            if (!i) CHECK_EQ(at[1], -1, "one for a duel");
+            else CHECK(at[1] != at[0] && Map_HasBlock(0, at[1] % MAP_COLS,
+                       at[1] / MAP_COLS), "and another");
+        }
+    }
+}
+
+/* ---- Places ---- */
+
+/* Three players: each corner is left empty about as often as another. */
+static void TestPlacesOfThree(void)
+{
+    int empty[4] = { 0, 0, 0, 0 }, n, i, round, seen;
+
+    Begin(1);
+    for (i = 0; i < 4; i++) CHECK_EQ(Round_Place(i), i, "four: in order");
+    gC->a[SLOT_BOT].kind = KIND_NONE;
+    for (round = 1; round <= 400; round++) {
+        gC->round = (unsigned short)round;
+        for (i = seen = 0; i < 4; i++) seen |= 1 << Round_Place(i);
+        CHECK_EQ(seen, 15, "a corner for each");
+        empty[Round_Place(SLOT_BOT)]++;
+    }
+    for (n = 0; n < 4; n++) CHECK(empty[n] > 60 && empty[n] < 140, "fair");
+}
+
+/* ---- Sudden death and the end ---- */
+
+/* Ticks from now to the next wall */
+static int NextWall(int most)
+{
+    int was = gC->closed, i;
+
+    for (i = 1; i <= most; i++) {
+        Tick(1);
+        if (gC->closed != was) return i;
+    }
+    return -1;
+}
+
+static void TestWalls(void)
+{
+    short c, r;
+    int i;
+
+    Open(1);
+    Put(SLOT_ME, 7 * UNIT, 7 * UNIT);
+    gC->playStart = now - (SUDDEN_DEATH_TICKS - CLOSE_TICKS - 1);
+    CHECK_EQ(Round_Closing(&c, &r), 0, "not marked yet");
+    Tick(1);
+    CHECK(Round_Closing(&c, &r) && c == 1 && r == 1, "half a second before");
+    CHECK_EQ(NextWall(100), CLOSE_TICKS, "after two minutes");
+    CHECK_EQ(gC->closed, 1, "one");
+    CHECK_EQ(gC->map.tiles[1][1], TILE_WALL, "in the corner");
+    CHECK(Last(MSG_SYNC) != 0, "told of");
+    for (i = 0; i < 4; i++) CHECK_EQ(NextWall(100), CLOSE_TICKS, "every half second");
+    /* faster with one out, faster yet with nobody left to play */
+    gC->a[SLOT_HIM].alive = 0;
+    CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "one waits");
+    Round_AddBomb(8, 7, 1, 1, 0);
+    CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "a tile");
+    CHECK(!gC->bombs[8].on, "a bomb under it is gone");
+}
+
+static void TestClockCaps(void)
+{
+    static const long kLeft[4] = { SUDDEN_DEATH_TICKS, OUT_FIRST_TICKS,
+                                   OUT_MORE_TICKS, CLOSE_TICKS };
+    int out, i;
+
+    for (out = 0; out < 4; out++) {
+        long left;
+
+        Open(1);
+        gC->a[SLOT_BOT].alive = 1;
+        gC->a[SLOT_BOT].kind = KIND_HUMAN;      /* a fourth who stays */
+        gC->a[SLOT_BOT].ip = HIM;
+        if (out == 3) {
+            gC->a[SLOT_ME].kind = gC->a[SLOT_BOT].kind = KIND_BOT;
+            gC->a[SLOT_ME].x = 7 * UNIT;
+        }
+        if (out > 0) gC->a[SLOT_HER].alive = 0;
+        if (out > 1) gC->a[SLOT_HIM].alive = 0;
+        nSent = 0;
+        for (i = 0; i < 31; i++) Tick(1);
+        left = SUDDEN_DEATH_TICKS - (now - gC->playStart);
+        if (out) CHECK(left <= kLeft[out] && left > kLeft[out] - 31, "comes nearer");
+        else CHECK_EQ(now - gC->playStart > 30, 1, "or runs as it did");
+        CHECK_EQ(Last(MSG_SYNC) != 0, out != 0, "told of");
+    }
+}
+
+/* One left: a second and a half for what is still burning, then the point. */
+static void TestWinner(void)
+{
+    const Sent *s;
+    int i;
+
+    Open(1);
+    gC->a[SLOT_HER].alive = gC->a[SLOT_HIM].alive = 0;
+    nSent = 0;
+    for (i = 0; i < ROUND_SETTLE_TICKS; i++) {
+        Tick(1);
+        CHECK_EQ(gC->phase, PHASE_PLAY, "not yet");
+    }
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "over");
+    CHECK_EQ(gC->winner, SLOT_ME, "mine");
+    CHECK_EQ(gC->scores[SLOT_ME], 1, "a point");
+    s = Last(MSG_END);
+    CHECK(s && s->data[2] == 0 && s->data[3] == SLOT_ME && s->data[4] == 1 &&
+          s->data[8] == 0 && s->len == 35, "told of");
+    CHECK_EQ(Round_Why(SLOT_ME), WHY_NONE, "nothing to explain");
+    /* nobody left: a draw, and no point */
+    Open(1);
+    gC->a[SLOT_HER].alive = gC->a[SLOT_HIM].alive = gC->a[SLOT_ME].alive = 0;
+    for (i = 0; i <= ROUND_SETTLE_TICKS; i++) Tick(1);
+    CHECK_EQ(gC->winner, WINNER_DRAW, "a draw");
+    for (i = 0; i < 4; i++) CHECK_EQ(gC->scores[i], 0, "no point");
+}
+
+/* ---- Players of other machines ---- */
+
+/* An error in where one is shown is made good in six ticks, a large one at
+ * once, and it never goes past. */
+static void TestShown(void)
+{
+    const Actor *a = &gC->a[SLOT_HER];
+    int dir, i;
+
+    for (dir = 1; dir <= 4; dir++) {
+        int x = 7 * UNIT + kDx[dir - 1] * 60, y = 7 * UNIT + kDy[dir - 1] * 60;
+        int far = 60;
+
+        Open(1);
+        Put(SLOT_HER, 7 * UNIT, 7 * UNIT);
+        gC->a[SLOT_HER].tx = (short)x;
+        gC->a[SLOT_HER].ty = (short)y;
+        for (i = 0; i < 40 && (a->x != x || a->y != y); i++) {
+            int left;
+
+            Tick(1);
+            left = (x - a->x) * kDx[dir - 1] + (y - a->y) * kDy[dir - 1];
+            CHECK(left >= 0 && left < far, "nearer each time, never past");
+            if (i == 0) CHECK_EQ(left, 50, "a sixth of the way");
+            far = left;
+        }
+        CHECK(i < 40, "there");
+        gC->a[SLOT_HER].tx = (short)(a->x + kDx[dir - 1] * (2 * UNIT + 1));
+        gC->a[SLOT_HER].ty = (short)(a->y + kDy[dir - 1] * (2 * UNIT + 1));
+        Tick(1);
+        CHECK(a->x == a->tx && a->y == a->ty, "too far to walk");
+    }
+}
+
+/* No news: it walks on as it did for 24 ticks, then waits. */
+static void TestWalksOn(void)
+{
+    const Actor *a = &gC->a[SLOT_HER];
+    unsigned char m[8];
+    int dir, i;
+
+    for (dir = 1; dir <= 4; dir++) {
+        Open(1);
+        Put(SLOT_HER, 7 * UNIT, 7 * UNIT);
+        NetWire_PutU16(m, ROUND);
+        m[2] = SLOT_HER;
+        m[3] = (unsigned char)(dir | POS_WALKS);
+        NetWire_PutU16(m + 4, 7 * UNIT);
+        NetWire_PutU16(m + 6, 7 * UNIT);
+        Hear(HER, MSG_POS, m, 8);
+        for (i = 0; i < 40; i++) Tick(1);
+        CHECK_EQ(a->x, (7 + 2 * kDx[dir - 1]) * UNIT, "two tiles on");
+        CHECK_EQ(a->y, (7 + 2 * kDy[dir - 1]) * UNIT, "two tiles on");
+        CHECK(a->moving, "seen to walk");
+    }
+}
+
+int main(void)
+{
+    TestSpeed();
+    TestStops();
+    TestPlacing();
+    TestFuse();
+    TestShapes();
+    TestTouch();
+    TestShield();
+    TestKicked();
+    TestMayKick();
+    TestPickups();
+    TestShieldCrates();
+    TestPlacesOfThree();
+    TestWalls();
+    TestClockCaps();
+    TestWinner();
+    TestShown();
+    TestWalksOn();
+    return TEST_RESULT();
+}

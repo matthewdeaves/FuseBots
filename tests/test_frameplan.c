@@ -3,7 +3,7 @@
  * as drawing everything, and a covered window must repaint the side panel.
  */
 #include "frameplan.h"
-#include <stdio.h>
+#include "test_util.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,9 +13,7 @@
 #define W (COLS * TILE)
 #define H (ROWS * TILE)
 
-static long checks, failed;
-#define CHECK(x) do { checks++; if (!(x)) { failed++; \
-    printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+#define MUST(x) CHECK(x, #x)
 
 static FramePlan plan;
 static unsigned short work[H][W], want[H][W];
@@ -130,8 +128,8 @@ static void Resolve(void)
     memcpy(d, plan.dirty, sizeof(d));
     RefResolve(d, draw);
     Plan_Resolve(&plan);
-    CHECK(memcmp(d, plan.dirty, sizeof(d)) == 0);
-    CHECK(memcmp(draw, plan.draw, (size_t)plan.count) == 0);
+    MUST(memcmp(d, plan.dirty, sizeof(d)) == 0);
+    MUST(memcmp(draw, plan.draw, (size_t)plan.count) == 0);
 }
 
 /* A frame up to the moment it is shown. */
@@ -164,7 +162,7 @@ static void Draw(PlanSprite *s, int n, int *drawn)
         }
     memset(want, 0, sizeof(want));
     for (i = 0; i < n; i++) Paint(want, &s[i]);
-    CHECK(memcmp(work, want, sizeof(work)) == 0);
+    MUST(memcmp(work, want, sizeof(work)) == 0);
 }
 
 static void Frame(PlanSprite *s, int n, int *drawn)
@@ -190,7 +188,7 @@ static void TestSame(void)
     int n = 0, f, k, i, drawn;
 
     Plan_Reset(&plan);
-    for (f = 0; f < 4000; f++) {
+    for (f = 0; f < TIMES(4000); f++) {
         for (k = rand() % 4; k > 0; k--) {
             switch (rand() % 6) {
             case 0:                                     /* appear */
@@ -253,7 +251,7 @@ static void TestBanner(void)
     }
     Plan_Reset(&plan);
     memset(window, 0, sizeof(window));
-    for (f = 0; f < 300; f++) {
+    for (f = 0; f < TIMES(300); f++) {
         int word = f / 60, on = word < 4;           /* the last: banner gone */
         short bw = (short)(TILE * (1 + word % 3)), bh = TILE;
         short bx = (short)((W - bw) / 2);
@@ -280,12 +278,12 @@ static void TestBanner(void)
         for (y = 0; y < ROWS; y++)
             for (x = 0; x < COLS; x++) shown += plan.dirty[y] >> x & 1;
         tiles += ROWS * COLS;
-        CHECK(memcmp(window, want, sizeof(window)) == 0);
+        MUST(memcmp(window, want, sizeof(window)) == 0);
         Plan_End(&plan);
     }
     printf("banner: %d%% of the tiles shown (all of them before)\n",
            shown * 100 / tiles);
-    CHECK(shown < tiles / 2);
+    MUST(shown < tiles / 2);
 }
 
 static void TestStill(void)
@@ -301,12 +299,12 @@ static void TestStill(void)
         s[i].w = s[i].h = TILE;
     }
     Frame(s, 20, &drawn);
-    CHECK(drawn == 20);
+    MUST(drawn == 20);
     Frame(s, 20, &drawn);
-    CHECK(drawn == 0);                  /* nothing changed */
+    MUST(drawn == 0);                  /* nothing changed */
     s[3].col = 1;
     Frame(s, 20, &drawn);
-    CHECK(drawn == 1);
+    MUST(drawn == 1);
 }
 
 /* A bubble over a standing actor: each new frame redraws both, and the
@@ -327,12 +325,12 @@ static void TestBubble(void)
     for (f = 0; f < 11; f++) {
         s[1].col = (unsigned char)f;
         Frame(s, 2, &drawn);
-        CHECK(drawn == 2);
+        MUST(drawn == 2);
     }
     Frame(s, 1, &drawn);        /* the bubble is gone */
-    CHECK(drawn == 1);
+    MUST(drawn == 1);
     Frame(s, 1, &drawn);
-    CHECK(drawn == 0);
+    MUST(drawn == 0);
 }
 
 /* Long lists, many alike, some off the field or empty, at each tile size. */
@@ -347,7 +345,7 @@ static void TestCrowd(int tile)
     plan.rows = ROWS;
     plan.tile = (short)tile;
     Plan_Reset(&plan);
-    for (f = 0; f < 3000; f++) {
+    for (f = 0; f < TIMES(3000); f++) {
         int most = f % 500 < 50 ? PLAN_SPRITES : 60;
         for (k = rand() % 8; k >= 0; k--) {
             i = n ? rand() % n : 0;
@@ -386,17 +384,17 @@ static void TestCover(void)
     Plan_Begin(&plan);
     Plan_Resolve(&plan);
     Plan_Cover(&plan);                  /* an iris step */
-    CHECK(!plan.hudValid);              /* so the panel is drawn again */
-    CHECK(plan.fullPresent);
+    MUST(!plan.hudValid);              /* so the panel is drawn again */
+    MUST(plan.fullPresent);
     Plan_End(&plan);
     Plan_Begin(&plan);                  /* and the whole field with it */
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(plan.dirty[r] >> c & 1);
+        for (c = 0; c < COLS; c++) MUST(plan.dirty[r] >> c & 1);
     Plan_Resolve(&plan);
     Plan_End(&plan);
     Plan_Begin(&plan);
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(!(plan.dirty[r] >> c & 1));
+        for (c = 0; c < COLS; c++) MUST(!(plan.dirty[r] >> c & 1));
 }
 
 int main(void)
@@ -413,6 +411,5 @@ int main(void)
     TestCrowd(16);
     TestCrowd(TILE);
     TestCrowd(32);
-    printf("test_frameplan: %ld checks, %ld failures\n", checks, failed);
-    return failed != 0;
+    return TEST_RESULT();
 }
