@@ -51,6 +51,9 @@ void Ui_Words(short id, short dx, short dy, const char *text, short colour)
     strncpy(cut, text, sizeof(cut) - 1);
     cut[sizeof(cut) - 1] = '\0';
     n = strlen(cut);
+    /* a heading too wide for its sign is set smaller, not cut */
+    if (p.size == UI_BIG && Renderer_TextWidth(cut, p.size) > p.w)
+        p.size = UI_NORMAL;
     while (n > 3 && Renderer_TextWidth(cut, p.size) > p.w) cut[--n] = '\0';
     Renderer_DrawText(p.x, p.y, cut, p.size, p.align, colour);
 }
