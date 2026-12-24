@@ -3,7 +3,7 @@
 # build-macos.sh -- FuseBots.app for modern Macs, run on a Mac with Xcode or
 # its command line tools. SDL2 is built from a pinned commit and linked in, so
 # the app needs nothing installed. The slices for older Macs come from
-# build-osx-ppc.sh and build-osx-intel.sh; tools/fuse-mac.py joins them.
+# build-osx-ppc.sh and build-osx-notary-intel.sh; tools/fuse-mac.py joins them.
 #
 # env:
 #   ARCHS         default "arm64"; "arm64 x86_64" for both

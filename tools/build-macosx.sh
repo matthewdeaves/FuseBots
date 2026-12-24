@@ -54,7 +54,7 @@ for a in $ARCHS; do ARCHFLAGS="$ARCHFLAGS -arch $a"; done
 #                   so we suppress the deprecation noise. All other warnings
 #                   stay on.
 COMMON="$ARCHFLAGS -isysroot $SDK -mmacosx-version-min=$MIN -O2 -std=gnu89 -fpascal-strings"
-WARN="-Wall -Wextra -Wno-deprecated-declarations -Wno-unused-parameter"
+WARN="-Wall -Wextra -Wno-deprecated-declarations"
 # clog header uses #pragma GCC diagnostic (unknown to gcc-4.0); -isystem silences it.
 INCS="-I$REPO_ROOT/include -I$PEERTALK_DIR/include -I$PEERTALK_DIR/src/core -isystem $CLOG_DIR/include"
 # BT_CARBON: FuseBots OS X Carbon build (guards Carbon init + compiles out
@@ -149,8 +149,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key>        <string>com.matthewdeaves.fusebots</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
     <key>CFBundleSignature</key>         <string>FUSB</string>
-    <key>CFBundleVersion</key>           <string>1.0</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key>           <string>$(cat VERSION)</string>
+    <key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
     <key>LSMinimumSystemVersion</key>    <string>$MIN</string>
     <key>NSHighResolutionCapable</key>   <true/>
 </dict>

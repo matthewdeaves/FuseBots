@@ -59,6 +59,7 @@ check "signature covers every part" codesign --verify --strict --all-architectur
 for arch in ppc i386 x86_64 arm64; do
   check "app has $arch" sh -c 'python3 -I "$1" --list "$2" | grep -q "^$3 "' sh "$ROOT/tools/fuse-mac.py" "$APP/Contents/MacOS/FuseBots" "$arch"
 done
+for text in README LICENSE; do check "disk image has $text.txt" test -s "$MNT/$text.txt"; done
 version="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
 check "app says it is ${TAG#v} (it says $version)" test "$version" = "${TAG#v}"
 

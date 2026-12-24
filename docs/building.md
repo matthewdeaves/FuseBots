@@ -31,8 +31,7 @@ tools/static-analysis.sh
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
-| 68k | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
-| 68k-se | not built | `tools/smoke-classic.sh` in an emulator; real Macs |
+| 68k and 68k-se | compiled | `tools/smoke-classic.sh` in an emulator; real Macs |
 | PowerPC classic (MacTCP, Open Transport) | compiled | real Macs |
 | Intel and PowerPC parts of the Mac app | not built | their build scripts; real Macs |
 
@@ -48,14 +47,16 @@ explains its settings at the top.
 
 ## Making a release
 
-1. Build the four Mac parts and the four classic versions from the same commit.
-2. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
+1. Set the version in the file `VERSION`: every package and the Finder's "Get
+   Info" take it from there.
+2. Build the four Mac parts and the four classic versions from the same commit.
+3. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
    it and makes the disk image.
-3. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
+4. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
    runs on Linux.
-4. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
+5. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
    classic files; add the disk image and its `.sha256`.
-5. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
+6. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
    draft, publish, then run it again: it also tries each download link.
 
 ## Watching a game's log

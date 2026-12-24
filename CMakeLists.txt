@@ -127,8 +127,30 @@ set_source_files_properties(src/round.c src/bot.c src/raycast.c
 # serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.
 # FUSEBOTS_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
 option(FUSEBOTS_SE_ONLY "Build without the colour-tier resources" OFF)
+
+# The version is in one place, the file VERSION, like 2.0.0. 'vers' wants it
+# as binary-coded decimal, then "released", then two Pascal strings.
+file(STRINGS VERSION BT_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION)
+if(NOT BT_VERSION MATCHES "^([0-9])\\.([0-9])\\.([0-9])$")
+    message(FATAL_ERROR "VERSION must be like 2.0.0, not '${BT_VERSION}'")
+endif()
+set(BT_VERS_HEX "0${CMAKE_MATCH_1}${CMAKE_MATCH_2}${CMAKE_MATCH_3}80000000")
+function(bt_pascal_hex TEXT OUT)
+    string(LENGTH "${TEXT}" BT_N)
+    math(EXPR BT_N "${BT_N}" OUTPUT_FORMAT HEXADECIMAL)
+    string(REPLACE "0x" "0" BT_N "${BT_N}")
+    string(REGEX REPLACE "^0(..)$" "\\1" BT_N "${BT_N}")
+    string(HEX "${TEXT}" BT_H)
+    set(${OUT} "${BT_N}${BT_H}" PARENT_SCOPE)
+endfunction()
+bt_pascal_hex("${BT_VERSION}" BT_SHORT_HEX)
+bt_pascal_hex("FuseBots ${BT_VERSION}" BT_LONG_HEX)
+string(APPEND BT_VERS_HEX "${BT_SHORT_HEX}${BT_LONG_HEX}")
+configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
 set(GAME_RESOURCES
     resources/fusebots.r
+    ${CMAKE_CURRENT_BINARY_DIR}/fusebots_version.r
     resources/fusebots_size.r
 )
 set(BT_ART fusebots_art_se fusebots_snd_se)

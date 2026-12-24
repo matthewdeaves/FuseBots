@@ -1,0 +1,14 @@
+/* The game's version: CMakeLists.txt fills this in from the file VERSION. */
+
+/* The signature: what the Finder shows for the program. */
+data 'FUSB' (0, purgeable) {
+    $"@BT_LONG_HEX@"
+};
+
+data 'vers' (1, purgeable) {
+    $"@BT_VERS_HEX@"
+};
+
+data 'vers' (2, purgeable) {
+    $"@BT_VERS_HEX@"
+};
