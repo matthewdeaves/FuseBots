@@ -6,16 +6,17 @@
 #include <stddef.h>
 #include <string.h>
 
-/* A long of pixels at a word address. The 68000 and the PowerPC hold it in
- * pixel order; a little-endian test host has to put the two words together. */
+/* A long of pixels at a word address, and the type says so (aligned). The
+ * 68000 and the PowerPC hold it in pixel order; a little-endian test host has
+ * to put the two words together. */
 #if defined(__GNUC__) && defined(__BYTE_ORDER__) \
     && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-typedef unsigned int __attribute__((may_alias)) Pixels32;
+typedef unsigned int __attribute__((may_alias, aligned(2))) Pixels32;
 #define LOAD32(p)     (*(const Pixels32 *)(p))
 #define STORE32(p, v) (*(Pixels32 *)(p) = (v))
 #else
 #ifdef __GNUC__
-typedef unsigned int __attribute__((may_alias)) Pixels32;
+typedef unsigned int __attribute__((may_alias, aligned(2))) Pixels32;
 #else
 typedef unsigned int Pixels32;
 #endif

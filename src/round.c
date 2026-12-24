@@ -468,6 +468,9 @@ static int BombAt(int col, int row)
     return -1;
 }
 
+static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
+static const short kDR[4] = { -1, 1, 0, 0 };
+
 static int MayKick(int slot, int dir)
 {
     return slot >= 0 && slot < MAX_PLAYERS && gC->a[slot].alive &&
@@ -478,14 +481,12 @@ static int MayKick(int slot, int dir)
  * as it gets before it blows up. */
 void Round_RefKick(int slot, int col, int row, int dir)
 {
-    static const signed char kC[4] = { 0, 0, -1, 1 };
-    static const signed char kR[4] = { -1, 1, 0, 0 };
     unsigned char m[5];
     int id = BombAt(col, row), dc, dr, c = col, r = row, far;
 
     if (id < 0 || !MayKick(slot, dir)) return;
-    dc = kC[dir - DIR_UP];
-    dr = kR[dir - DIR_UP];
+    dc = kDC[dir - DIR_UP];
+    dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
         if (!InMap(c + dc, r + dr) || Blocked(c + dc, r + dr) ||
             Occupied(c + dc, r + dr, slot))
@@ -536,9 +537,6 @@ static void TryPlaceBomb(int slot)
 }
 
 /* ---- Blasts ---- */
-
-static const short kDC[4] = { 0, 0, -1, 1 };    /* up down left right */
-static const short kDR[4] = { -1, 1, 0, 0 };
 
 /* Is `end` the cap of the straight piece `arm`? */
 static int CapOf(int arm, int end)
