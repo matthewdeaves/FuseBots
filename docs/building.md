@@ -36,6 +36,12 @@ tools/static-analysis.sh
 
 ## Watching a game's log
 
+The SDL builds (Linux and Mac OS X) write `FuseBots Log`: in the folder the game
+was started from on Linux, in `~/Library/Logs` on a Mac. It records what matters;
+start the game from a terminal with `BT_LOG=debug` for everything, for example
+`BT_LOG=debug ./FuseBots` or
+`BT_LOG=debug FuseBots.app/Contents/MacOS/FuseBots`.
+
 A debug build made with `-DFUSEBOTS_NETLOG=ON` also sends its log over the network:
 
 ```bash
