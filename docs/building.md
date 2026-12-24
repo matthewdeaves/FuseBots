@@ -20,11 +20,14 @@ Each script explains its settings at the top.
 ```bash
 make -C tests check          # the rules, whole simulated matches, drawing
 cmake --build build-tests --target health    # sizes, dead code, clones, scripts
+cmake --build build-tests --target mutants   # do the tests notice a broken rule?
 tools/static-analysis.sh
 ```
 
-CMake builds the tests and `ctest` runs them. The health target runs lizard,
-cppcheck, jscpd and shellcheck; `make check` includes it when they are all here.
+CMake builds the tests and `ctest` runs them, two at a time (`JOBS=8` for more).
+The health target runs lizard, cppcheck, jscpd, shellcheck and clang-tidy;
+`make check` includes it when they are all here. The mutants need Mull 0.40 with
+clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 
 ## What is proven where
 

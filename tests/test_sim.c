@@ -2228,6 +2228,28 @@ static void Cases(void)
     TestRelayFailover();
 }
 
+/* Four robots of a level by themselves on one machine, for a round: how
+ * they decide, with the time an SE has for it and a faster Mac. */
+static void Robots(int level, int speedClass, int dt)
+{
+    memset(cores, 0, sizeof(cores));
+    nm = 1;
+    nq = 0;
+    Use(0);
+    Session_Init(Ip(0), "n", speedClass, 42UL + (unsigned long)level);
+    Session_EnterLobby();
+    gC->bots = 3;
+    gC->botLevel = (unsigned char)level;
+    gC->mapId = (unsigned char)level;
+    gC->autopilot = gC->ready = 1;
+    for (t_now = 1000; t_now < 30000 && gC->matchRound < 2; t_now += dt) {
+        Session_Tick(t_now, (short)dt);
+        AddMachine();
+        gC->events = 0;
+    }
+    CHECK_EQ(gC->matchRound, 2, "a round is played");
+}
+
 /* Whole matches as they went when these numbers were written down. Another
  * number is a changed rule, robot or message: if it was meant, write down the
  * new one; if not, something has broken that no other test looks at. It is the
@@ -2235,11 +2257,15 @@ static void Cases(void)
 static void TestDigest(void)
 {
     static const struct { unsigned long seed, digest; } kKnown[] = {
-        { 4, 0x01361836UL },        /* nobody leaves; sudden death */
+        { 24, 0x9841F0E7UL },       /* nobody leaves */
         { 12, 0x8ED4DA3DUL },       /* the referee crashes */
-        { 33, 0x754A7948UL },       /* one joins late */
-        { 34, 0x29F64C7CUL },       /* a link is cut and healed */
+        { 33, 0x754A7948UL },       /* one joins late; sudden death */
+        { 46, 0x6E2D3B5BUL },       /* one walks out, a link is cut */
         { 3, 0x8D5A42E9UL }         /* one crashes and comes back */
+    };
+    static const unsigned long kRobots[6] = {
+        0xB1E97FA4UL, 0x6CE6686AUL, 0xF4BF3760UL,       /* easy to hard */
+        0xD47842EBUL, 0xCD126C0BUL, 0x926B6E5EUL        /* on an SE */
     };
     int i;
 
@@ -2250,6 +2276,13 @@ static void TestDigest(void)
         if (digest != kKnown[i].digest)
             printf("  seed %lu: 0x%08lX\n", kKnown[i].seed, digest);
         CHECK(digest == kKnown[i].digest, "the match goes as it always went");
+    }
+    for (i = 0; i < 6; i++) {
+        digest = 2166136261UL;
+        Robots(i % 3, i < 3 ? 2 : 0, i < 3 ? 2 : 7);
+        if (digest != kRobots[i])
+            printf("  robots %d: 0x%08lX\n", i, digest);
+        CHECK(digest == kRobots[i], "robots decide as they always did");
     }
     digesting = 0;
 }
