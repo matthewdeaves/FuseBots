@@ -75,7 +75,7 @@ hcopy -m "$BIN" ":FuseBots"
 humount
 
 keys() { for k in "$@"; do echo "sendkey $k"; sleep 0.4; done; }
-picture() { echo "screendump -f png $WORK/$1.png"; sleep 2; }
+picture() { echo "screendump $WORK/$1.png -f png"; sleep 2; }
 PLAY="${SMOKE_PLAY:-240}"
 {
     sleep "${SMOKE_BOOT:-240}"
