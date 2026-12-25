@@ -107,7 +107,7 @@ static void Gifts(void)
 {
     static const char *const kGift[POWERS][2] = {
         { "Flame", "Your blasts reach farther." },
-        { "Bomb", "You can lay one more bomb." },
+        { "Bomb", "Lay one more bomb." },
         { "Speed", "You walk faster." },
         { "Shield", "It saves you from one hit." },
         { "Pierce", "Blasts go through crates." },

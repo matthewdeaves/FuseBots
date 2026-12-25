@@ -92,13 +92,13 @@ int KeysPage_Update(void)
 }
 
 static const char *const kAct[ACTS] = {
-    "up", "down", "left", "right", "bombs"
+    "Up", "Down", "Left", "Right", "Bombs"
 };
 
 /* What to do now, on two lines. */
 static void Say(void)
 {
-    char line[UI_WORDS_MAX];
+    char line[UI_WORDS_MAX], act[8];
 
     if (gAt < 0) {
         Ui_Words(UI_KEYS_SAY, 0, 0, "Press Return to choose your own keys.",
@@ -107,8 +107,10 @@ static void Say(void)
                  UI_WHITE | UI_PLAIN);
         return;
     }
+    strcpy(act, kAct[gAt % ACTS]);
+    act[0] |= 0x20;                 /* small within a sentence */
     sprintf(line, "%s player: press a key for %s.",
-            gAt < ACTS ? "First" : "Second", kAct[gAt % ACTS]);
+            gAt < ACTS ? "First" : "Second", act);
     Ui_Words(UI_KEYS_SAY, 0, 0, line, UI_ACCENT | UI_PLAIN);
     Ui_Words(UI_KEYS_SAY2, 0, 0,
              gWhy ? gWhy : gAt == ACTS ? "Or press Return to stop here."

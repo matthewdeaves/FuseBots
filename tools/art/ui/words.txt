@@ -122,7 +122,7 @@ HELP_LINE        You: walk with W A S D, bomb with Space.
 HELP_LINE        You: walk with the arrow keys, bomb with Space.
 HELP_LINE        Second player: walk with W A S D, bomb with Tab.
 GIFT_DOES        Your blasts reach farther.
-GIFT_DOES        You can lay one more bomb.
+GIFT_DOES        Lay one more bomb.
 GIFT_DOES        You walk faster.
 GIFT_DOES        It saves you from one hit.
 GIFT_DOES        Blasts go through crates.
