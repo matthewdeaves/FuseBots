@@ -543,38 +543,29 @@ def loose_part(cv, c, x, y):
 
 
 def heap(c, k):
-    """Death frames 3..7: the head tumbles down into a heap of parts."""
+    """Death frames 3..7, as in colour: the head flies off on its side, turns
+    over, falls on its neck and comes to rest among the parts."""
     cv = Layers()
     t = k - 3
     spread = [4, 6, 7, 8, 8][t]
-    fall = [-6, -1, 6, 7, 7][t]
-    pieces = [(12 - spread, 33 - [8, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [10, 7, 1, 0, 0][t], "hand"),
+    pieces = [(12 - spread, 33 - [2, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [3, 7, 1, 0, 0][t], "hand"),
               (12 - spread + 2, 34 - [2, 1, 0, 0, 0][t], "foot"), (12 + spread - 2, 34 - [3, 1, 0, 0, 0][t], "foot")]
     for x, y, what in pieces[2:]:
         foot(cv, x, y)
-    torso_y = [23, 25, 27, 28, 28][t]
-    cv.part(polygon([(8, torso_y), (16, torso_y - [3, 1, 0, 0, 0][t]), (18, torso_y + 6), (6, torso_y + 6)]),
-            FILL[c], (12, torso_y))
-    p = Pose(flick=k, mood="dead", sq=[0, 0, 5, -1, 1][t], lag=(0, [1, 2, -3, 1, 0][t]))
+    p = Pose(flick=k, mood="dead", sq=[5, 0, 5, -1, 1][t], lag=(0, [3, 2, -3, 1, 0][t]))
     h = Layers()
     head(h, c, 12, 18.5, p)
     q = h.p
-    if t == 0:                            # still on its spring, lolling away
-        q = np.roll(np.roll(q, -5, 0), 2, 1)
-        zig = [(12, torso_y), (9, torso_y - 2), (16, torso_y - 4), (11, torso_y - 6), (14, torso_y - 8)]
-        for (x0, y0), (x1, y1) in zip(zig, zig[1:]):
-            cv.paint(line(x0, y0, x1, y1, 3.6), False)
-            cv.paint(line(x0, y0, x1, y1, 1.8), True)
-    elif t == 1:                          # off, and turning over
-        q = _unsquare(np.rot90(_square(q), 2))
-        q = np.roll(q, -2, 0)
+    if t < 2:                             # off, on its side, then turning over
+        q = _unsquare(np.rot90(_square(q), -1 - t))
+        q = np.roll(np.roll(q, [-2, 2][t], 0), [-1, 0][t], 1)
     else:
-        q = np.roll(q, fall + [0, 0, 1, 0, 0][t], 0)
+        q = np.roll(q, 7, 0)
     cv.p = np.where(q > 0, q, cv.p)
     for x, y, what in pieces[:2]:
         hand(cv, x, y - 1, c)
     if t < 4:
-        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))):
+        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))[:2 if t == 0 else 4]):
             r = [4.2, 4.0, 3.6, 3.0][t] - (i > 1) * 0.6
             poof(cv, x, y - t, r)
     return cv

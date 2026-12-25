@@ -26,7 +26,8 @@
 #define ART_TILE_SHADE_R    14
 #define ART_TILE_SHADE_LR   15
 /* More of a kind, to be picked from the place alone, so that every machine
- * shows the same map. A block breaks up into the same pieces. */
+ * shows the same map. A block breaks up into the same pieces. The Mac SE has
+ * one pillar and two blocks: there PILLAR_B and BLOCK_C repeat the first. */
 #define ART_TILE_BORDER_B   16
 #define ART_TILE_PILLAR_B   17
 #define ART_TILE_BLOCK_B    18
