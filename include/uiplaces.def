@@ -66,24 +66,29 @@ UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top
 /* ==== help, over the title ==== */
 UI_BOX(HELP,                   16,  6,480,300,    20,  8,600,400)   /* ui-steel */
 UI_TEXT(HELP_HEAD, C, U,      256, 14,440,   320, 22,540)
-UI_TEXT(HELP_LINE, L, S,       32, 36,264,    40, 54,330)
-UI_TEXT(HELP_BACK, L, S,      336,286,150,   442,388,160)
-UI_BOX(HELP_STEP,               0, 18,  0,  0,     0, 24,  0,  0)   /* step */
-UI_BOX(GIFT,                  304, 40, 24, 24,   392, 60, 40, 40)   /* ui-gift: the first of six */
-UI_BOX(GIFT_STEP,               0, 42,  0,  0,     0, 56,  0,  0)
-UI_TEXT(GIFT_NAME, L, U,      336, 38,150,   442, 62,166)
-UI_TEXT(GIFT_DOES, L, S,      336, 52,152,   442, 80,168)
+UI_TEXT(HELP_GOAL, L, S,       32, 26,250,    40, 42,330)       /* over the scenes */
+UI_TEXT(HELP_FIND, L, S,      304, 24,150,   386, 42,170)       /* over the gifts */
+UI_BOX(HELP_SCENE,             32, 44, 96, 48,    40, 62,128, 64)   /* four tiles by two: the first of four */
+UI_BOX(HELP_STEP,               0, 60, 14,  0,     0, 80, 18,  0)   /* step; w: of its words' lines */
+UI_TEXT(HELP_SAY, L, S,       140, 54,158,   182, 78,204)
+UI_TEXT(HELP_KEYS, C, S,      256,286,440,   320,380,540)       /* the caps' top */
+UI_BOX(GIFT,                  304, 43, 24, 24,   386, 60, 40, 40)   /* ui-gift: the first of six */
+UI_BOX(GIFT_STEP,               0, 41,  0,  0,     0, 56,  0,  0)
+UI_TEXT(GIFT_NAME, L, U,      336, 41,150,   436, 62,166)
+UI_TEXT(GIFT_DOES, L, S,      336, 55,152,   436, 80,171)
 UI_BOX(HELP_ROBOT,            460, 30, 24, 24,   570, 40, 32, 32)   /* a robot's tile: his head is above it */
 
 /* ==== the page of keys, there too ==== */
-UI_BOX(KEYS_STEP,             140, 30,  0,  0,   180, 42,  0,  0)   /* across, down */
+UI_BOX(KEYS_STEP,             140, 26,  0,  0,   180, 36,  0,  0)   /* across, down */
 UI_TEXT(KEYS_ACT, L, N,        60, 76,130,    80,104,170)
+UI_BOX(KEYS_FIXED,             70, 73, 48, 22,    94,100, 64, 28)   /* one that is not chosen */
 UI_BOX(KEYS_KEY,               56, 73, 76, 22,    76,100,100, 28)
 UI_TEXT(KEYS_KEY_T, C, S,      94, 78, 70,   126,107, 92)
-UI_TEXT(KEYS_SAY, C, N,       256,236,440,   320,322,540)
-UI_TEXT(KEYS_SAY2, C, S,      256,262,440,   320,354,540)
+UI_TEXT(KEYS_SAY, C, N,       256,234,440,   320,324,540)
+UI_TEXT(KEYS_SAY2, C, S,      256,256,440,   320,352,540)
+UI_TEXT(KEYS_ROW, C, S,       256,280,440,   320,378,560)       /* the caps' top */
 UI_BOX(KEYS_ROBOT,            276,134, 24, 24,   362,190, 32, 32)   /* a tile: the player who shows his keys; his bomb beside him */
-UI_BOX(KEYS_BOMB,              30,190, 24, 24,    42,264, 32, 32)   /* a tile: a bomb that burns beside its row */
+UI_BOX(KEYS_BOMB,              30,174, 24, 24,    42,240, 32, 32)   /* a tile: a bomb that burns beside its row */
 
 /* ---- lobby: four seats ---- */
 UI_BOX(LOBBY_SIGN,        200,  0,112, 28,   254,  5,132, 44)   /* ui-board */
@@ -154,14 +159,14 @@ UI_BOX(CARD_BOX_MARK,       6, 64, 14, 14,     7, 79, 16, 16)
 UI_TEXT(CARD_BOX, L, U,        25, 63, 24,    29, 79, 27)
 
 /* ---- the card's two buttons, and the question in their place ---- */
-UI_BOX(CARD_GO,            86,276,190, 30,   120,360,230, 42)
-UI_BOX(CARD_GO_CAP,       106,284, 44, 14,   146,371, 54, 18)
-UI_TEXT(CARD_GO_T, L, N,      158,283,102,   208,371,122)
-UI_TEXT(CARD_WAIT, C, S,      181,286,156,   235,373,196)       /* no key: the button is off */
-UI_BOX(CARD_LEAVE,        290,276,136, 30,   360,360,160, 42)
-UI_BOX(CARD_LEAVE_CAP,    310,284, 28, 14,   384,371, 34, 18)
-UI_TEXT(CARD_LEAVE_T, L, N,   346,283, 64,   424,371, 78)
-UI_TEXT(CARD_SAY, L, S,       434,286, 74,   530,374,106)
+UI_BOX(CARD_GO,            86,267,190, 30,   120,353,230, 42)
+UI_BOX(CARD_GO_CAP,       106,275, 44, 14,   146,364, 54, 18)
+UI_TEXT(CARD_GO_T, L, N,      158,274,102,   208,364,122)
+UI_TEXT(CARD_WAIT, C, S,      181,277,156,   235,366,196)       /* no key: the button is off */
+UI_BOX(CARD_LEAVE,        290,267,136, 30,   360,353,160, 42)
+UI_BOX(CARD_LEAVE_CAP,    310,275, 28, 14,   384,364, 34, 18)
+UI_TEXT(CARD_LEAVE_T, L, N,   346,274, 64,   424,364, 78)
+UI_TEXT(CARD_SAY, C, S,       256,299,480,   320,398,600)
 UI_BOX(CARD_ASK,           60,266,392, 46,   100,350,440, 62)   /* ui-hazard */
 UI_TEXT(CARD_ASK_T, L, N,      76,277,160,   118,361,198)
 UI_TEXT(CARD_ASK_T2, L, S,     76,290,160,   118,380,198)

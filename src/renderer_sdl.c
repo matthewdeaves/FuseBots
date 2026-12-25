@@ -1461,6 +1461,22 @@ static void ShapeFlame(int x, int y, short piece, short frame)
     }
 }
 
+void Renderer_DrawTile(short x, short y, short look)
+{
+    int ts = gGame.tileSize;
+
+    if (gSDL == NULL || Blit(SHEET_TILES, look, 0, x, y, ts, ts)) return;
+    Fill(x, y, ts - 1, ts - 1, 90, 120, 90, 255);
+}
+
+void Renderer_DrawFire(short x, short y, short piece, short frame)
+{
+    int ts = gGame.tileSize;
+
+    if (gSDL != NULL && !Blit(SHEET_FLAME, piece, frame, x, y, ts, ts))
+        ShapeFlame(x, y, piece, frame);
+}
+
 void Renderer_DrawFlame(short col, short row, short piece, short frame)
 {
     int ts = gGame.tileSize;

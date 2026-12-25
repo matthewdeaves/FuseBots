@@ -39,7 +39,7 @@ static short Pressed(void)
 static int Keep(void)
 {
     if (!Keys_Take(gNew)) {
-        gWhy = "The second player has one of these. Choose their keys too.";
+        gWhy = "Player 2 has one of these. Choose the keys of player 2 too.";
         return FALSE;
     }
     Sound_Post(SND_MENU_OK);
@@ -104,17 +104,17 @@ static void Say(void)
     if (gAt < 0) {
         Ui_Words(UI_KEYS_SAY, 0, 0, "Press Return to choose your own keys.",
                  UI_WHITE | UI_PLAIN);
-        Ui_Words(UI_KEYS_SAY2, 0, 0, "Delete: the usual keys     Esc: back",
+        Ui_Words(UI_KEYS_SAY2, 0, 0, "Delete brings back the usual keys.",
                  UI_WHITE | UI_PLAIN);
         return;
     }
     Text_Put(ROOM(act), kAct[gAt % ACTS]);
     act[0] |= 0x20;                 /* small within a sentence */
-    Text_Form(ROOM(line), "%s player: press a key for %s.", gAt < ACTS
-              ? "First" : "Second", act);
+    Text_Form(ROOM(line), "Player %d: press a key for %s.",
+              gAt / ACTS + 1, act);
     Ui_Words(UI_KEYS_SAY, 0, 0, line, UI_ACCENT | UI_PLAIN);
     Ui_Words(UI_KEYS_SAY2, 0, 0,
-             gWhy ? gWhy : gAt == ACTS ? "Or press Return to stop here."
+             gWhy ? gWhy : gAt == ACTS ? "Press Return if player 2 keeps the old keys."
                                        : "Esc: keep the old keys",
              UI_WHITE | UI_PLAIN);
 }
@@ -174,6 +174,20 @@ static void Robot(short player, unsigned short beat)
     Renderer_DrawActor(colour, at.x, at.y, pose);
 }
 
+/* The keys of the game itself. */
+static void Others(void)
+{
+    UiKey row[4] = {
+        { "", "sound on or off", HIT_NONE },
+        { "1-5", "say something", HIT_NONE },
+        { "0", "hide what others say", HIT_NONE },
+        { "Esc", "back", HIT_NONE }
+    };
+
+    row[0].cap = Keys_Name(KEY_M);
+    Ui_Keys(UI_KEYS_ROW, row, 4);
+}
+
 static void Table(void)
 {
     LayPlace step;
@@ -181,10 +195,10 @@ static void Table(void)
 
     Ui_Words(UI_HELP_HEAD, 0, 0, "YOUR KEYS", UI_WHITE);
     Layout_Get(Ui_Size(), UI_KEYS_STEP, &step);
-    Ui_Words(UI_KEYS_ACT, step.x, (short)-step.y, "First player",
+    Ui_Words(UI_KEYS_ACT, step.x, (short)-step.y, "Player 1",
              UI_WHITE | UI_PLAIN);
     Ui_Words(UI_KEYS_ACT, (short)(2 * step.x), (short)-step.y,
-             "Second player", UI_WHITE | UI_PLAIN);
+             "Player 2", UI_WHITE | UI_PLAIN);
     for (i = 0; i < ACTS; i++) {
         y = (short)(i * step.y);
         Ui_Words(UI_KEYS_ACT, 0, y, kAct[i], UI_WHITE | UI_PLAIN);
@@ -197,6 +211,17 @@ static void Table(void)
                      gAt == at ? "..." : Keys_Name(gNew[at]), UI_INK);
         }
     }
+    /* those that nobody chooses */
+    Ui_Words(UI_KEYS_ACT, 0, (short)(ACTS * step.y), "Dance",
+             UI_WHITE | UI_PLAIN);
+    for (player = 0; player < 2; player++) {
+        x = (short)((player + 1) * step.x);
+        y = (short)(ACTS * step.y);
+        Ui_Box(UI_KEYS_FIXED, x, y, UIS_KEY, 0);
+        Ui_Words(UI_KEYS_KEY_T, x, y, Keys_Name(player ? KEY_E : KEY_PERIOD),
+                 UI_INK);
+    }
+    Others();
     Say();
 }
 

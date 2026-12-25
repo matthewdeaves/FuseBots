@@ -21,7 +21,7 @@
 
 #define SEATS     MAX_PLAYERS
 #define NAME_ROOM 16
-#define LINE_LEN  60
+#define LINE_LEN  UI_WORDS_MAX
 
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
 static const char *const kLabel[ROWS] = { "Robot", "Players here",
@@ -451,9 +451,24 @@ static void Explain(View *v)
         Text_Form(ROOM(v->note), "%s is taken, so you play %s.",
                   Screens_RobotName(v->colour), Screens_RobotName(v->given));
     else if (lead)
-        Text_Form(ROOM(v->note), "Only %s can change the %s choices.",
-                  PeerName(lead, "the leading computer"), gGame.isMacSE
+        Text_Form(ROOM(v->note), "%s sets the %s choices.",
+                  PeerName(lead, "Another computer"), gGame.isMacSE
                   ? "dotted" : "dim");
+}
+
+/* If there is nothing else to say: the keys of a second player here, or what
+ * may be said to the others. */
+static void Keyboard(View *v)
+{
+    char walk[KEYS_WALK_MAX];
+
+    if (v->nlocal == 2 && (!v->note[0] || v->row == ROW_PLAYERS)) {
+        Keys_Walk(1, ROOM(walk));
+        Text_Form(ROOM(v->note), "Player 2: %s to walk, %s for a bomb.", walk,
+                  Keys_Name(gKeys[ACTS + ACT_BOMB]));
+    } else if (!v->note[0] && v->say > 1) {
+        Screens_SayWords(ROOM(v->note));
+    }
 }
 
 /* The match settings are the leader's. */
@@ -490,6 +505,7 @@ static void Gather(View *v)
     }
     Explain(v);
     v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
+    Keyboard(v);
     v->iris = Screens_Iris();
     status = Status(others, left);
     if (status) Text_Put(ROOM(v->status), status);
@@ -704,38 +720,25 @@ static void DrawRow(const View *v, int row)
     else DrawDrawer(v, row);
 }
 
-/* The keys on the table's last line: those of play for one player or two,
- * then the lobby's own.  Returns how many. */
+/* The keys on the table's last line: those of play, then the lobby's own.  Returns how many. */
 static short FooterKeys(const View *v, UiKey *keys)
 {
-    static char walk[2][KEYS_WALK_MAX];
+    static char walk[KEYS_WALK_MAX];
     static const UiKey kAlways[] = {
         { "Return", "ready", ROW_READY }, { "Esc", "Title", HIT_BACK }
     };
     static const UiKey kSay = { "1-5", "say", HIT_NONE };
-    static const UiKey kSayOff = { "0", "words off", HIT_NONE };
+    static const UiKey kSayOff = { "0", "show words", HIT_NONE };
     short n = 0;
 
-    Keys_Walk(0, ROOM(walk[0]));
-    keys[n].cap = walk[0];
+    Keys_Walk(0, ROOM(walk));
+    keys[n].cap = walk;
     keys[n].hit = HIT_NONE;
-    if (v->nlocal == 2) {
-        Text_Add(ROOM(walk[0]), " ");
-        Text_Add(ROOM(walk[0]), Keys_Name(gKeys[ACT_BOMB]));
-        keys[n++].words = "1st";
-        Keys_Walk(1, ROOM(walk[1]));
-        Text_Add(ROOM(walk[1]), " ");
-        Text_Add(ROOM(walk[1]), Keys_Name(gKeys[ACTS + ACT_BOMB]));
-        keys[n].cap = walk[1];
-        keys[n].hit = HIT_NONE;
-        keys[n++].words = "2nd";
-    } else {
-        keys[n++].words = "walk";
-        keys[n].cap = Keys_Name(gKeys[ACT_BOMB]);
-        keys[n].hit = HIT_NONE;
-        keys[n++].words = "bomb";
-        if (v->say) keys[n++] = v->say > 1 ? kSay : kSayOff;
-    }
+    keys[n++].words = "walk";
+    keys[n].cap = Keys_Name(gKeys[ACT_BOMB]);
+    keys[n].hit = HIT_NONE;
+    keys[n++].words = "bomb";
+    if (v->say) keys[n++] = v->say > 1 ? kSay : kSayOff;
     keys[n++] = kAlways[0];
     keys[n++] = kAlways[1];
     return n;

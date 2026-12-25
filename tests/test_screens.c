@@ -195,6 +195,8 @@ NOTHING(Renderer_DrawPicture, (short p))
 NOTHING(Renderer_SetShake, (short x, short y))
 NOTHING(Renderer_MarkDirty, (short c, short r))
 NOTHING(Renderer_DrawFalling, (short c, short r))
+NOTHING(Renderer_DrawTile, (short x, short y, short l))
+NOTHING(Renderer_DrawFire, (short x, short y, short p, short f))
 NOTHING(Renderer_DrawLife, (short c, short r, short f))
 NOTHING(Renderer_DrawCrumble, (short c, short r, short f))
 NOTHING(Renderer_DrawIris, (short x, short y, short s))
@@ -232,6 +234,7 @@ NOTHING(Input_GetIntent, (short i, InputIntent *out))
 NOTHING(Game_RequestQuit, (void))
 ALWAYS(const char *, App_Autoplay, (void), 0)
 ALWAYS(unsigned long, App_Hour, (void), 1000)
+ALWAYS(char, App_KeyLetter, (int k), 0)
 ALWAYS(int, App_ReadChoices, (unsigned char *b, int n), 0)
 static int diskFull, writes;
 int App_WriteChoices(const unsigned char *b, int n)
@@ -321,6 +324,7 @@ static void OthersReady(void)
 }
 
 enum { COLOUR, SE, MODERN };
+static int leading;             /* mine is the fastest: the referee */
 
 static void Together(int tier)
 {
@@ -336,7 +340,7 @@ static void Together(int tier)
     memset(cores, 0, sizeof(cores));
     for (i = 0; i < MACHINES; i++) {
         gC = &cores[i];
-        Session_Init(IP(i), "one", i + 1, 7);
+        Session_Init(IP(i), "one", leading ? MACHINES - i : i + 1, 7);
     }
     for (i = 0; i < MACHINES; i++) {
         gC = &cores[i];
@@ -374,22 +378,22 @@ static void TestCountdown(int se)
     CHECK(w && strcmp(w->text, first) != 0, "and counts");
 }
 
-/* The caps under the lobby move when a second player joins at this keyboard:
+/* The caps under the lobby move when the words of the others are shown again:
  * where one was, nothing is left to be clicked. */
 static void TestOldPlace(int se)
 {
     const Word *w;
-    short x, y, i;
+    short x, y;
 
     Together(se);
+    Press(KEY_0);
+    Picture(2);
     w = Said("Title");
     CHECK(w != 0, "a cap to leave, and its word");
     if (!w) return;
     x = (short)(w->x + Renderer_TextWidth(w->text, 0) - 2); /* its last */
     y = w->y;
-    for (i = ROW_READY; i % ROWS != ROW_PLAYERS; i++) Press(KEY_DOWN_ARROW);
-    Press(KEY_RIGHT_ARROW);
-    CHECK_EQ(gC->nlocal, 2, "two at this keyboard");
+    Press(KEY_0);
     Picture(2);
     w = Said("Title");
     CHECK(w && w->x + Renderer_TextWidth(w->text, 0) <= x, "it has moved");
@@ -489,13 +493,13 @@ static void TestNotes(int se)
     CHECK(Mine(0) >= 0 && Mine(1) >= 0, "two of us");
     CHECK(strstr(Note(), "crate") == 0, "both in: no crates");
     gC->a[Mine(1)].alive = 0;
-    CHECK(strcmp(Note(), "Tab: push crate") == 0, "the second player's key");
+    CHECK(strcmp(Note(), "Tab: push a crate") == 0, "the second player's key");
     gC->a[Mine(0)].alive = 0;
-    CHECK(strcmp(Note(), "Space / Tab: push crate") == 0 ||
+    CHECK(strcmp(Note(), "Space / Tab: push a crate") == 0 ||
           strcmp(hud.note, "Space / Tab: crate") == 0, "both keys");
     AloneInPlay(se, 1);
     gC->a[Mine(0)].alive = 0;
-    CHECK(strcmp(Note(), "Space: push crate") == 0, "my own key");
+    CHECK(strcmp(Note(), "Space: push a crate") == 0, "my own key");
     AloneInPlay(se, 1);
     for (i = 0, k = Mine(0); i < MAX_PLAYERS; i++)      /* one bot is left */
         gC->a[i].alive = i == (k + 1) % MAX_PLAYERS;
@@ -618,8 +622,8 @@ static void TestPageLives(int se, int keys)
     Press(keys ? KEY_K : KEY_H);
     before = words;
     CHECK(before > 8, "the page is up");
-    if (keys) CHECK(Said("Delete: the usual keys     Esc: back") != 0, "the way back");
-    else CHECK(WordUp("Esc: back"), "the way back");
+    if (keys) CHECK(Said("Delete brings back the usual keys.") != 0, "the way back");
+    else CHECK(WordUp("back"), "the way back");
     places = 0;
     for (i = 0; i < 300; i++) Picture(2);
     CHECK(patches > 0, "only the small pieces are drawn again");
@@ -698,6 +702,7 @@ static void LobbyStates(Peer *peer)
         peer->version = (unsigned char)(BT_PROTOCOL_VERSION + (how >> 6 & 1));
         peer->startsIn = (unsigned char)(how >> 7 & 1 ? 20 : 0);
         peer->ready = (unsigned char)(how >> 8 & 1);
+        if (how >> 7 & 1) peer->ip = 1;         /* below ours: it leads */
         peer->colour = (unsigned char)(how >> 9 & 1 ? gC->colour : 3);
         switch (how >> 10) {
         case 1: peer->cls = CLASS_SERVER; gC->serverHere = 1; break;
@@ -798,9 +803,10 @@ static void TestLongest(int se)
         "The walls closed in. Rusty beat Rusty on crates",
         "The walls closed in, all", "Round 10, first to 3",
         "Play again", "Rusty (you 2)", "Normal", "2nd +",
-        "Caught by Rusty", "Rusty's chain", "The wall", "No free seat yet",
-        "You: walk with your own keys", "You: walk with the arrow keys",
-        "Player 2: walk with your own keys"
+        "Caught by Rusty", "Rusty's chain", "Caught by a wall",
+        "Caught by own bomb", "No free seat yet",
+        "Player 2: Control Delete Option", "WWWWWWWWWWW sets the",
+        "Another computer sets the", "1 Ready!   2 Again!   3 Well played!"
     };
     int i;
 
@@ -823,6 +829,50 @@ static void TestLongest(int se)
         CHECK(Seen(kAll[i]), "among them");
     CHECK_EQ(gTextCut, 0, "every sentence whole");
     Keys_Usual();
+}
+
+/* A menu is held down for 15 seconds in a round: nobody takes this machine for
+ * gone, and if it leads, the bombs of the others burn down.  Alone, the time
+ * stands still instead. */
+static void TestHeld(void)
+{
+    int i, k;
+    long at;
+
+    for (leading = 0; leading < 2; leading++) {
+        Together(COLOUR);
+        OthersReady();
+        Press(KEY_RETURN);
+        for (i = 0; i < 1000 && gC->phase != PHASE_PLAY; i++) Picture(2);
+        CHECK_EQ(Session_IsReferee(), leading, "who leads");
+        for (i = 0; i < 450; i++) {
+            now += 2;
+            for (k = 1; k < MACHINES; k++) {
+                gC = &cores[k];
+                gC->inBomb[0] = (unsigned char)(i == 9 && k == 1);
+                Session_Tick(now, 2);
+            }
+            gC = &cores[0];
+            gGame.deltaTicks = 2;
+            Screens_Held();
+        }
+        for (k = 0; k < MACHINES; k++) {
+            CHECK(cores[k].phase >= PHASE_PLAY, "the match goes on");
+            CHECK_EQ(cores[k].refIdx, 0, "with the same referee");
+            for (i = 0; i < MAX_PLAYERS; i++)
+                CHECK(!cores[k].a[i].left, "nobody has left");
+        }
+        for (i = 0; i < MAX_BOMBS; i++) CHECK(!gC->bombs[i].on, "it blew up");
+    }
+    leading = 0;
+    AloneInPlay(COLOUR, 1);
+    Screens_Held();
+    at = Game_Clock();
+    for (i = 0; i < 450; i++) {
+        now += 2;
+        Screens_Held();
+    }
+    CHECK_EQ(Game_Clock(), at, "alone, it waits");
 }
 
 /* The letters of a heading do not come back into a full memory: then it is
@@ -871,6 +921,7 @@ int main(void)
         TestPageLives(se, 1);
     }
     TestBreath();
+    TestHeld();
     TestHeadPlain();
     TestKept();
     for (se = 0; se < 3; se++) TestLongest(se);

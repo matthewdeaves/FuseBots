@@ -354,12 +354,12 @@ static void NoteText(HudState *h, int state, int who)
     if (state == NOTE_OUT && who == 3) {
         LayPlace room;
 
-        Text_Form(ROOM(h->note), "%s / %s: push crate", BombKey(1), BombKey(2));
+        Text_Form(ROOM(h->note), "%s / %s: push a crate", BombKey(1), BombKey(2));
         Ui_Place(UI_HUD_NOTE, 0, 0, &room);
         if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
             Text_Form(ROOM(h->note), "%s / %s: crate", BombKey(1), BombKey(2));
     } else if (state == NOTE_OUT)
-        Text_Form(ROOM(h->note), "%s: push crate", key);
+        Text_Form(ROOM(h->note), "%s: push a crate", key);
     if (state == NOTE_WAIT)
         Text_Form(ROOM(h->note), "Waiting for %s",
                   Screens_RobotName(gC->a[who].colour));
@@ -1288,13 +1288,13 @@ static const char *CaughtBy(int i)
     static char text[UI_WORDS_MAX];
     int by = gC->tally.by[i], chain = gC->tally.chain[i];
 
-    if (by == CAUGHT_WALL) return "The wall";
+    if (by == CAUGHT_WALL) return "Caught by a wall";
     if (by >= MAX_PLAYERS) return NULL;
     if (chain < MAX_PLAYERS && chain != by) {
         Text_Form(ROOM(text), "%s's chain",
                   Screens_RobotName(gC->a[chain].colour));
     } else if (by == i) {
-        return "Own bomb";
+        return "Caught by own bomb";
     } else {
         Text_Form(ROOM(text), "Caught by %s",
                   Screens_RobotName(gC->a[by].colour));
@@ -1410,6 +1410,15 @@ static void Chosen(short id)
     Ui_Spark(&p);
 }
 
+/* Under the buttons: what one can say to the others. */
+static void Say(void)
+{
+    char text[UI_WORDS_MAX];
+
+    Screens_SayWords(ROOM(text));
+    Ui_Words(UI_CARD_SAY, 0, 0, text, UI_WHITE);
+}
+
 static void CardButtons(int over)
 {
     const char *wait = Waiting();
@@ -1429,7 +1438,7 @@ static void CardButtons(int over)
     Ui_Cap(UI_CARD_LEAVE_CAP, "Esc");
     Ui_Words(UI_CARD_LEAVE_T, 0, 0, over ? "Title" : "Leave", UI_INK);
     if (!Session_Alone())
-        Ui_Words(UI_CARD_SAY, 0, 0, "1 to 5: say", UI_WHITE);
+        Say();
 }
 
 /* The question, in the buttons' place. */

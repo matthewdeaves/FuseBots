@@ -14,6 +14,9 @@ void Screens_Init(void);
 void Screens_TransitionTo(ScreenState newScreen);
 void Screens_Update(void);
 void Screens_Draw(void);
+/* In place of Update while the system has the Mac, for a menu or a box: the
+ * match goes on for the others; nothing is read or drawn. */
+void Screens_Held(void);
 /* The picture was lost (window resized or uncovered): the current screen
  * draws itself whole at its next Screens_Draw. Nothing else changes. */
 void Screens_Redraw(void);
@@ -69,6 +72,8 @@ void Screens_ToggleBlastMarks(void);
 /* What the computer at this address says now, or NULL; 1 to 5 say something
  * and 0 stops showing what others say (lobby and cards ask for the keys). */
 const char *Screens_Word(unsigned long ip);
+/* The words there are, each with its key, and what key 0 does. */
+void Screens_SayWords(char *out, size_t size);
 void Screens_WordKeys(void);
 int  Screens_WordsShown(void);
 

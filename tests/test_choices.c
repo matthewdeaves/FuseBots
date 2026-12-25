@@ -71,6 +71,12 @@ static void TestRecord(void)
     CHECK(memcmp(&c, &old, sizeof(c)) == 0, "left alone");
 }
 
+char App_KeyLetter(int code)
+{
+    (void)code;
+    return 0;
+}
+
 int main(void)
 {
     unsigned char b[4];

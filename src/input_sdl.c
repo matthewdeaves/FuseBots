@@ -122,6 +122,20 @@ static const KeyMapEntry kKeyMap[] = {      /* by the codes, as app.h has them *
 /* jscpd:ignore-end */
 #define KEYMAP_COUNT ((int)(sizeof(kKeyMap) / sizeof(kKeyMap[0])))
 
+/* Asked anew each time: the keyboard may be changed. */
+char App_KeyLetter(int code)
+{
+    int i, k;
+
+    for (i = 0; i < KEYMAP_COUNT; i++) {
+        if (kKeyMap[i].mac != code) continue;
+        k = (int)SDL_GetKeyFromScancode((SDL_Scancode)kKeyMap[i].sdl);
+        /* what is no ASCII the letters of the game do not have */
+        return (char)(k > ' ' && k < 127 ? SDL_toupper(k) : 0);
+    }
+    return 0;
+}
+
 /* 128 bits, byte K/8 bit K%8 -- same layout as the classic KeyMap. */
 static unsigned char gCurrentKeys[16];  /* keyboard */
 static unsigned char gAccumEdges[16];

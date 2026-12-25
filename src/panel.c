@@ -79,8 +79,8 @@ static void SuddenDeath(short secondsLeft)
 
     Text_Put(ROOM(line), "SUDDEN DEATH");
     if (secondsLeft < -1) {
-        Text_Put(ROOM(line), "MIDDLE IN ");
-        Number((short)(-1 - secondsLeft), line + 10);
+        Text_Put(ROOM(line), "WALLS IN ");
+        Number((short)(-1 - secondsLeft), line + 9);
     }
     Words(UI_HUD_SUDDEN, 0, 0, line,
           (short)(ON_SE ? UI_WHITE | UI_PLAIN : UI_WARN));

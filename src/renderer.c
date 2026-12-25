@@ -2145,6 +2145,18 @@ void Renderer_DrawCrumble(short col, short row, short frame)
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
 }
 
+void Renderer_DrawTile(short x, short y, short look)
+{
+    DrawOnScreen(SHEET_TILES, look, 0, x, y);
+}
+
+void Renderer_DrawFire(short x, short y, short piece, short frame)
+{
+    if (gGame.isMacSE)
+        frame = (short)((frame - ART_SE_FLAME_FIRST) % ART_SE_FLAME_ROWS);
+    DrawOnScreen(SHEET_FLAME, piece, frame, x, y);
+}
+
 void Renderer_DrawLife(short col, short row, short frame)
 {
     DrawSprite(SHEET_LIFE, frame, gTheme, (short)(col * gGame.tileSize),

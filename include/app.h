@@ -57,6 +57,9 @@ extern GameState gGame;
 void Game_RequestQuit(void);
 
 long App_Ticks(void);               /* 60ths of a second */
+/* The letter or sign that this computer's keyboard has on a key (a Mac's key
+ * code), a capital; 0: not known. */
+char App_KeyLetter(int code);
 unsigned long App_Hour(void);       /* by the computer's own calendar */
 long Game_Clock(void);              /* less those the game stood still: the
                                      * session is told the time by this one */

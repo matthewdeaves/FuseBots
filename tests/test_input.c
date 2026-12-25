@@ -2,6 +2,7 @@
  * test_input.c -- The classic keyboard code (src/input.c) over a faked
  * GetKeys(): held keys, taps, two players and the newest direction.
  */
+#include "app.h"
 #include "game.h"
 #include "input.h"
 #include <stdio.h>
@@ -191,6 +192,12 @@ static void TestEachWay(void)
             }
         }
     }
+}
+
+char App_KeyLetter(int code)
+{
+    (void)code;
+    return 0;
 }
 
 int main(void)

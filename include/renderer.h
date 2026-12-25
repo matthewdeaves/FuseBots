@@ -87,6 +87,10 @@ typedef struct {
 /* The power-ups of n cells, where tile 0, 0 would show picture `first`. */
 void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
+/* On a screen, anywhere: a tile of the Garden (ART_TILE_*), or a piece of
+ * flame. */
+void Renderer_DrawTile(short x, short y, short look);
+void Renderer_DrawFire(short x, short y, short piece, short frame);
 /* The mark where sudden death's next wall comes down. */
 void Renderer_DrawFalling(short col, short row);
 /* Over a border tile: a flower that nods, a valve, a light (Anim_Life). */

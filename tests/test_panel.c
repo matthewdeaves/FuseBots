@@ -81,7 +81,7 @@ static void TestHeader(short size)
     Header(size, -1, PANEL_CLOCK);
     CHECK(Says("SUDDEN DEATH") != 0, "it has run out");
     Header(size, -13, PANEL_CLOCK);
-    CHECK(Says("MIDDLE IN 12") != 0, "the middle is next");
+    CHECK(Says("WALLS IN 12") != 0, "the middle is next");
     hud.muted = 1;
     Header(size, 9, PANEL_ALL);
     CHECK_EQ(Number(PANEL_CELL, UIS_MARK), 1, "the sound is off");

@@ -20,9 +20,12 @@
 #include <gk_time.h>
 #include <clog.h>
 #include <Devices.h>
+#include <Events.h>
 #include <Gestalt.h>
+#include <LowMem.h>
 #include <MixedMode.h>
 #include <Patches.h>
+#include <Script.h>
 
 /* The single global game state */
 GameState gGame;
@@ -250,6 +253,60 @@ static void CreateGameWindow(void)
     SetPort(gGame.window);
 }
 
+static long gLastFrame;     /* when the time last went on */
+
+/* Is a frame due?  Then gGame.deltaTicks says for how long. */
+static int FrameDue(void)
+{
+    long now = TickCount();
+    long passed = (long)((unsigned long)now - (unsigned long)gLastFrame);
+
+    if (passed < FRAME_TICKS) return FALSE;
+    if (passed > 30) passed = 30;   /* half a second: the rules slice it */
+    gGame.deltaTicks = (short)passed;
+    gLastFrame = now;
+    return TRUE;
+}
+
+/* MenuSelect keeps the program for as long as the button is held, a box until
+ * it is answered, and after 8 s PeerTalk would drop the link: the Toolbox
+ * calls this meanwhile.  Nothing is drawn. */
+static pascal void WhileHeld(void)
+{
+    Net_Poll();
+    if (FrameDue()) Screens_Held();
+    Sound_Idle();
+}
+
+static void WatchMenus(void)
+{
+#ifdef __m68k__
+    LMSetMenuHook(WhileHeld);
+#else
+    LMSetMenuHook(NewMenuHookUPP(WhileHeld));
+#endif
+}
+
+/* A box with a filter of its own gets no Return from the Dialog Manager. */
+static pascal Boolean WhileAsked(DialogPtr box, EventRecord *event, short *item)
+{
+    char key = (char)(event->message & charCodeMask);
+
+    (void)box;
+    WhileHeld();
+    if (event->what != keyDown || (key != '\r' && key != 3)) return FALSE;
+    *item = ok;
+    return TRUE;
+}
+
+static void About(void)
+{
+    ModalFilterUPP filter = NewModalFilterUPP(WhileAsked);
+
+    NoteAlert(rAlertAbout, filter);
+    DisposeModalFilterUPP(filter);
+}
+
 /*
  * HandleMenuChoice -- Process menu selections
  */
@@ -263,7 +320,7 @@ static void HandleMenuChoice(long menuChoice)
     if (menu == rMenuFile && item == 1) {
         gQuitting = TRUE;
     } else if (menu == rMenuApple && item == 1) {
-        NoteAlert(rAlertAbout, NULL);
+        About();
     } else if (menu == rMenuApple) {
         Str255 name;
 
@@ -588,17 +645,11 @@ static void Frame(long now)
  * Source: Black Art (1996) Ch. 8, Tricks of the Gurus (1995). */
 static void MainLoop(void)
 {
-    long last = TickCount(), now, passed;
-
+    gLastFrame = TickCount();
+    WatchMenus();
     while (!gQuitting) {
         Poll();
-        now = TickCount();
-        passed = (long)((unsigned long)now - (unsigned long)last);
-        if (passed < FRAME_TICKS) continue;
-        if (passed > 30) passed = 30;   /* half a second: the rules slice it */
-        gGame.deltaTicks = (short)passed;
-        last = now;
-        Frame(now);
+        if (FrameDue()) Frame(gLastFrame);
     }
     UpdateCursor();     /* quitting: the arrow comes back */
 }
@@ -626,6 +677,31 @@ unsigned long App_Hour(void)
 long App_Ticks(void)
 {
     return (long)TickCount();
+}
+
+char App_KeyLetter(int code)
+{
+    static char letter[128];        /* 1: asked, and it said nothing of use */
+    static Handle layout;
+    unsigned long state = 0;
+    long said;
+    char c;
+
+    if (letter[code]) return (char)(letter[code] == 1 ? 0 : letter[code]);
+    letter[code] = 1;
+    if (layout == NULL)
+        layout = GetResource('KCHR', (short)GetScriptVariable(
+            (short)GetScriptManagerVariable(smKeyScript), smScriptKeys));
+    if (layout == NULL) return 0;
+    LoadResource(layout);
+    if (*layout == NULL) return 0;
+    HLock(layout);
+    said = KeyTranslate(*layout, (unsigned short)code, &state);
+    HUnlock(layout);
+    c = (char)(said & 0xFF);
+    if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+    if (c > ' ' && c != 127) letter[code] = c;  /* no accents: char has a sign */
+    return (char)(letter[code] == 1 ? 0 : letter[code]);
 }
 
 const char *App_Autoplay(void)
@@ -662,6 +738,7 @@ void App_DropOldChoices(void)
 /* What must not outlive the program, each safe to call twice. */
 static void LetGo(void)
 {
+    LMSetMenuHook(NULL);
     /* The network first: no MacTCP or Open Transport completion may come for
      * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
      * the connections, so two machines quitting together cannot wait on each

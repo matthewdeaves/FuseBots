@@ -11,8 +11,8 @@ static const unsigned char kUsual[KEYS_LEN] = { KEYS_USUAL };
 unsigned char gKeys[KEYS_LEN] = { KEYS_USUAL };
 int gKeysOwn;
 
-/* By key code, each name ended by a zero: a US keyboard's letters, the number
- * pad with "Pad", nothing for a key there is no name for. */
+/* By key code, each name ended by a zero: a US keyboard's letters, for one
+ * that does not say what it has there (App_KeyLetter), the number pad with "Pad", nothing for a key there is no name for. */
 static const char kNames[] =
     "A\000S\000D\000F\000H\000G\000Z\000X\000C\000V\000\000B\000Q\000W\000"
     "E\000R\000Y\000T\0001\0002\0003\0004\0006\0005\000=\0009\0007\000-\000"
@@ -28,11 +28,17 @@ static const char kNames[] =
 
 const char *Keys_Name(int code)
 {
+    static char letter[128][2];     /* as the keyboard has them */
     const char *p = kNames;
+    int i;
 
     if (code < 0 || code > 127) return "?";
-    while (code-- > 0) p += strlen(p) + 1;
-    return *p ? p : "?";
+    for (i = code; i > 0; i--) p += strlen(p) + 1;
+    if (!*p) return "?";
+    /* figures stay: a French keyboard has them with Shift */
+    if (p[1] || (*p >= '0' && *p <= '9')) return p;
+    letter[code][0] = App_KeyLetter(code);
+    return letter[code][0] ? letter[code] : p;
 }
 
 int Keys_Free(int code)

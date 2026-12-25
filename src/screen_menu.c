@@ -8,14 +8,13 @@
 #include "pages.h"
 #include "core.h"
 #include "input.h"
+#include "keys.h"
 #include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
 #include "text.h"
 
 enum { MENU_PLAY, MENU_VOLUME, MENU_MARKS, MENU_QUIT, MENU_ROWS };
-#define HIT_HELP MENU_ROWS      /* no row of the menu: the key hints */
-#define HIT_KEYS (MENU_ROWS + 1)
 
 static short gSelection = MENU_PLAY;
 static int gDirty = TRUE;
@@ -187,6 +186,7 @@ static void UpdatePage(void)
     int what = gPage == PAGE_HELP ? HelpPage_Update() : KeysPage_Update();
 
     if (what == PAGE_STAYS) return;
+    if (what == PAGE_OTHER) Menu_OpenPage(gPage == PAGE_HELP);
     if (what == PAGE_LEAVE) gPage = PAGE_NONE;
     gDirty = TRUE;
 }
@@ -249,9 +249,9 @@ static void Button(short row, const char *words)
 
 static void Buttons(void)
 {
-    static const UiKey kKeys[4] = {
+    UiKey row[4] = {
         { "Arrows", "choose", HIT_NONE }, { "Return", "go on", HIT_NONE },
-        { "H", "help", HIT_HELP }, { "K", "keys", HIT_KEYS }
+        { "", "help", HIT_HELP }, { "", "keys", HIT_KEYS }
     };
     LayPlace keys;
     char volume[32];
@@ -260,7 +260,7 @@ static void Buttons(void)
         Text_Form(ROOM(volume), "Volume %d%%",
                   (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
-        Text_Put(ROOM(volume), "Sound off (M)");
+        Text_Form(ROOM(volume), "Sound off (%s)", Keys_Name(KEY_M));
     Button(MENU_PLAY, "Play");
     Button(MENU_VOLUME, volume);
     if (Sound_IsEnabled())
@@ -275,8 +275,10 @@ static void Buttons(void)
     if (keys.w)                 /* none on the SE: its picture is calm there */
         Ui_Box(UI_TITLE_KEYS, 0, 0, UIS_STEEL, 0);
     /* on the SE a robot stands where a fourth would be */
-    if (gGame.isMacSE) Ui_Keys(UI_TITLE_HINT, kKeys + 1, 3);
-    else Ui_Keys(UI_TITLE_HINT, kKeys, 4);
+    row[2].cap = Keys_Name(KEY_H);
+    row[3].cap = Keys_Name(KEY_K);
+    if (gGame.isMacSE) Ui_Keys(UI_TITLE_HINT, row + 1, 3);
+    else Ui_Keys(UI_TITLE_HINT, row, 4);
 }
 
 /* What lies over the title: nothing, the page of help or that of keys. */
@@ -292,7 +294,7 @@ static void Page(int patch)
 
 void Menu_Draw(void)
 {
-    UiRect pieces[FUSES + ART_COLOURS];     /* a page has fewer */
+    UiRect pieces[PAGE_PIECES];     /* the title has fewer */
     short iris = Screens_Iris(), n, shut, only, patch;
 
     only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
@@ -312,7 +314,7 @@ void Menu_Draw(void)
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
     if (gPage != PAGE_NONE) {
-        Screens_ClearHits();
+        if (!patch) Screens_ClearHits();
         Page(patch);
     } else {
         Robots(shut);

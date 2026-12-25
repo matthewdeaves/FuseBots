@@ -8,6 +8,16 @@
 #include "test_util.h"
 #include <string.h>
 
+/* The top row of letters of a French keyboard, or nothing known. */
+static int french;
+char App_KeyLetter(int code)
+{
+    if (!french) return 0;
+    return (char)(code == KEY_W ? 'Z' : code == KEY_A ? 'Q' : code == 0x0C ? 'A'
+                  : code == KEY_S ? 'S' : code == KEY_D ? 'D'
+                  : code == KEY_1 ? '&' : code == KEY_SPACE ? '!' : 0);
+}
+
 int main(void)
 {
     static const unsigned char kNeeded[] = {
@@ -30,6 +40,13 @@ int main(void)
     CHECK(strcmp(walk, "Arrows") == 0, "by one name");
     Keys_Walk(1, ROOM(walk));
     CHECK(strcmp(walk, "W S A D") == 0, "by their letters");
+    french = 1;
+    Keys_Walk(1, ROOM(walk));
+    CHECK(strcmp(walk, "Z S Q D") == 0, "as they are on this keyboard");
+    CHECK(strcmp(Keys_Name(KEY_1), "1") == 0, "a figure stays one");
+    CHECK(strcmp(Keys_Name(KEY_SPACE), "Space") == 0, "and what has a name");
+    CHECK(strcmp(Keys_Name(KEY_M), "M") == 0, "what it does not say");
+    french = 0;
 
     for (i = 0; i < KEYS_LEN; i++) {
         for (k = 0; k < i; k++) {

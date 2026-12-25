@@ -7,11 +7,15 @@
 
 #include "renderer.h"
 
-enum { PAGE_STAYS, PAGE_CHANGED, PAGE_LEAVE };
+/* OTHER: from this page to the other */
+enum { PAGE_STAYS, PAGE_CHANGED, PAGE_LEAVE, PAGE_OTHER };
+
+/* What a click on the title may hit beside its rows. */
+enum { HIT_HELP = 20, HIT_KEYS };
 
 /* Life: the pieces that a beat changes, at most PAGE_PIECES; returns how many.
  * Draw with patch: only they are due. */
-#define PAGE_PIECES 8
+#define PAGE_PIECES 11
 int  HelpPage_Update(void);
 short HelpPage_Life(UiRect *out);
 void HelpPage_Draw(int patch, unsigned short beat);

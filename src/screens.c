@@ -10,6 +10,7 @@
 #include "evening.h"
 #include "input.h"
 #include "sound.h"
+#include "text.h"
 #include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
@@ -332,6 +333,21 @@ const char *Screens_Word(unsigned long ip)
     return word && (gWords || ip == gC->myIp) ? kWord[word - 1] : NULL;
 }
 
+void Screens_SayWords(char *out, size_t size)
+{
+    int i;
+
+    Text_Put(out, size, "");
+    for (i = 0; i < SAY_WORDS; i++) {
+        char number[3] = { (char)('1' + i), ' ', '\0' };
+
+        Text_Add(out, size, number);
+        Text_Add(out, size, kWord[i]);
+        Text_Add(out, size, "   ");
+    }
+    Text_Add(out, size, gWords ? "0: hide words" : "0: show words");
+}
+
 void Screens_WordKeys(void)
 {
     static const unsigned char kKey[SAY_WORDS] = {
@@ -605,10 +621,13 @@ long Game_Clock(void)
     return (gStands ? gStandsAt : App_Ticks()) - gStood;
 }
 
+static int gHeld;       /* the system has the Mac: a menu, a box */
+
 /* Lets the time go on or stops it, as it should be now. */
 static int Standing(void)
 {
-    int stands = gGame.currentScreen == SCREEN_GAME && Game_Stands();
+    int stands = gGame.currentScreen == SCREEN_GAME &&
+                 (Game_Stands() || (gHeld && Session_Alone()));
 
     if (stands != gStands) {
         if (stands) gStandsAt = App_Ticks();
@@ -634,6 +653,16 @@ void Screens_Update(void)
     Sounds();
     Anim_Tick(gC, gGame.deltaTicks);
     Anim_Count(Session_Countdown());
+}
+
+void Screens_Held(void)
+{
+    gHeld = TRUE;
+    memset(gC->inDx, 0, sizeof(gC->inDx));
+    memset(gC->inDy, 0, sizeof(gC->inDy));
+    memset(gC->inBomb, 0, sizeof(gC->inBomb));
+    if (!Standing()) Session_Tick(Game_Clock(), gGame.deltaTicks);
+    gHeld = FALSE;
 }
 
 void Screens_Draw(void)
