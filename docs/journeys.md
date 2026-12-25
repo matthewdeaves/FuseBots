@@ -79,17 +79,15 @@ Open: once no human is left alive the bots play on: end it soon.
 ## J3 "Two of us, one keyboard"
 Wants: to share one Mac. Sets "At this computer" to 2 players; both sets of keys are shown; each robot carries its number at the start.
 Never: one player's key moves the other; a held key blocks the other player's.
-Open: player 2 gets no mark at the start; the newest direction key must win.
 
 ## J4 "Room for one more?" and "I have to go"
 Wants: to join or leave without spoiling it. A late friend sees that he is watching and plays from the next round. When somebody goes, the others see that he left, which is not the same as being blown up, and play on.
 Never: a freeze, a ghost robot, a kicked lobby.
-Open: "watching" and "left" are not said; READY does not say who is awaited.
 
 ## J5 "Which one do I download?"
 Wants: the game on an old Mac, starting from a modern one. The README's table names his Mac, one file and the steps; the package has the game, a README and the licence.
 Never: a file that arrives broken with no hint.
-Open: steps not all tried on real Macs; the Linux package has no README.
+Open: steps not all tried on real Macs.
 
 ## J6 "Enough for today"
 Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, and the question closes by itself after 3 seconds. Steering and bombs go on meanwhile and do not close it; the clock stays. On the round card's question Stay is chosen. Volume, Blast marks (the scorch; on unless switched off on the title) and the lobby's choices are there again at the next start.

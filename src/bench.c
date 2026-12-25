@@ -19,6 +19,7 @@
 #include <string.h>
 #include <Gestalt.h>
 #include <LowMem.h>
+#include "gk_report.h"
 
 #define BENCH_DT        4       /* ticks a frame stands for */
 #define BENCH_START     100000L /* the scene's clock when the match is set up */
@@ -132,7 +133,7 @@ void Prof_SystemDraw(short begin)
 
 static unsigned short Pick(unsigned short n)
 {
-    gPick = gPick * 1103515245UL + 12345UL;
+    gPick = RANDOM_STEP(gPick);
     return (unsigned short)((gPick >> 16) % n);
 }
 
@@ -298,6 +299,7 @@ static void AddLine(const char *text)
         sprintf(gLine[gLines], "%.*s", LINE_LEN - 1, text);
         gLines++;
     }
+    GkReport_Line(text);
     CLOG_WARN("bench: %s", text);
 }
 
@@ -329,50 +331,10 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
     AddLine(text);
 }
 
-/* Replaces what an open file holds with the report. */
-static int WriteReport(short ref)
+/* Returns whether it goes back to a program that sent this one here. */
+static int BuildReport(const Scene *s)
 {
-    short i;
-    long n, cr;
-    char ret = '\r';
-    OSErr err = SetEOF(ref, 0);
-
-    for (i = 0; i < gLines && err == noErr; i++) {
-        n = (long)strlen(gLine[i]);
-        err = FSWrite(ref, &n, gLine[i]);
-        cr = 1;
-        if (err == noErr) err = FSWrite(ref, &cr, &ret);
-    }
-    FSClose(ref);
-    FlushVol(NULL, 0);
-    return err == noErr;
-}
-
-/* The report as a text file beside the program, for reading later. */
-static int SaveReport(void)
-{
-    static const unsigned char kName[] = "\pFuseBots Bench";
-    short ref;
-    OSErr err;
-
-    err = Create(kName, 0, 'ttxt', 'TEXT');
-    if (err != noErr && err != dupFNErr) return 0;
-    if (FSOpen(kName, 0, &ref) != noErr) return 0;
-    return WriteReport(ref);
-}
-
-/* LaunchAPPL's server leaves a file "out" beside the program it starts and
- * sends it back when that quits. It is written only if it is there. */
-static int SendReport(void)
-{
-    short ref;
-
-    if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return 0;
-    return WriteReport(ref);
-}
-
-static void BuildReport(const Scene *s)
-{
+    int saved;
     char text[LINE_LEN];
     long total, contig, used, size, version = 0;
 
@@ -417,8 +379,11 @@ static void BuildReport(const Scene *s)
     sprintf(text, "stack used %ld bytes of %ld%s", used, size,
             used > size - size / 4 ? ": FAILED, over 3/4" : "");
     AddLine(text);
-    AddLine(SaveReport() ? "Saved as FuseBots Bench. Key or click quits."
-                         : "Could not save the file. Key or click quits.");
+    saved = GkReport_Save("FuseBots Bench");
+    AddLine(saved & GK_REPORT_SAVED
+                ? "Saved as FuseBots Bench. Key or click quits."
+                : "Could not save the file. Key or click quits.");
+    return saved & GK_REPORT_SENT;
 }
 
 /* The report is taller than the SE's game window. */
@@ -476,8 +441,7 @@ static void Finish(void)
     int sent;
 
     gState = ST_DONE;
-    BuildReport(gScene);
-    sent = SendReport();
+    sent = BuildReport(gScene);
     ShowCursor();
     ReportWindow();
     WaitForKey(sent ? QUIT_AFTER_SENT : QUIT_AFTER);

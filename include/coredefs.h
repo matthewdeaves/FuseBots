@@ -53,6 +53,11 @@ typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
 #define FRAME_TICKS     1   /* At most one update a tick (~60 fps) */
 #define EVENT_TICKS     0   /* WaitNextEvent sleep (0 = don't yield) */
 
+/* ---- Chance ---- */
+/* The next of a row of numbers, 32 bits: use the upper ones. Every machine of
+ * a match has to draw the same, so there is this one. */
+#define RANDOM_STEP(v)  (((v) * 1103515245UL + 12345UL) & 0xFFFFFFFFUL)
+
 /* ---- Player / Bomb Limits ---- */
 #define MAX_PLAYERS     4
 #define MAX_BOMBS       32  /* bomb id = slot * 8 + n */

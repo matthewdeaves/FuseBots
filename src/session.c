@@ -77,7 +77,7 @@ static int InMatch(void)
 
 static unsigned long Random(void)
 {
-    gC->rng = (gC->rng * 1103515245UL + 12345UL) & 0xFFFFFFFFUL;
+    gC->rng = RANDOM_STEP(gC->rng);
     return gC->rng >> 8;
 }
 
