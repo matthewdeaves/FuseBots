@@ -745,6 +745,15 @@ static void FlameArm(int col, int row, int d, int len, int by, int from)
     }
 }
 
+/* The middle of a blast: in a corridor two of its arms meet walls, and it is
+ * a straight piece like the rest. */
+static int CentreOf(const unsigned char *len)
+{
+    int tall = len[0] || len[1], wide = len[2] || len[3];
+
+    return tall == wide ? FLAME_CENTRE : tall ? FLAME_UPDOWN : FLAME_ACROSS;
+}
+
 void Round_Blast(int id, int col, int row, int from,
                  const unsigned char *len)
 {
@@ -753,7 +762,7 @@ void Round_Blast(int id, int col, int row, int from,
     if (gC->bombs[id].on && gC->bombs[id].col == col &&
         gC->bombs[id].row == row)
         Round_RemoveBomb(id);
-    SetFlame(col, row, FLAME_CENTRE, by, from);
+    SetFlame(col, row, CentreOf(len), by, from);
     for (d = 0; d < 4; d++) FlameArm(col, row, d, len[d], by, from);
     EVENT(EV_EXPLODE);
 }

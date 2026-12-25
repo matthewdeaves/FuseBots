@@ -280,7 +280,7 @@ static void TestShapes(void)
     CHECK_EQ(Piece(10, 7), -1, "and no further");
     CHECK_EQ(Piece(7, 4), -1, "and no further");
     Round_Blast(8, 9, 7, SLOT_HIM, kLong);         /* over the first, further on */
-    CHECK_EQ(Piece(9, 7), FLAME_CENTRE, "another's centre");
+    CHECK_EQ(Piece(9, 7), FLAME_ACROSS, "another's centre, in a line");
     CHECK_EQ(Piece(8, 7), FLAME_ACROSS, "in line");
     CHECK_EQ(Piece(7, 7), FLAME_CENTRE, "the first one's centre");
     CHECK_EQ(Piece(6, 7), FLAME_ACROSS, "a longer arm beats an end");
@@ -290,6 +290,13 @@ static void TestShapes(void)
     CHECK_EQ(gC->flameFrom[7][5], SLOT_ME, "nobody set mine off");
     Round_Blast(8, 7, 9, SLOT_HER, kLong);         /* across the lower end */
     CHECK_EQ(Piece(7, 9), FLAME_CENTRE, "crossing");
+    /* in a corridor the middle is straight, either way */
+    Open(1);
+    Round_Blast(0, 7, 7, SLOT_ME, kLong);
+    CHECK_EQ(Piece(7, 7), FLAME_ACROSS, "arms to the sides only");
+    Open(1);
+    Round_Blast(0, 7, 7, SLOT_ME, kTall);
+    CHECK_EQ(Piece(7, 7), FLAME_UPDOWN, "arms up and down only");
     /* a number too high goes no further than a blast can */
     Open(1);
     {
