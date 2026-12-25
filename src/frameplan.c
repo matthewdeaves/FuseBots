@@ -288,17 +288,31 @@ static short Unchanged(Place *at, short n)
 }
 #endif
 
+#define SEARCHES 3      /* to go through the list for before chaining it */
+
+/* Find() before last frame's are chained: one after the other. */
+static short Search(const PlanSprite *prev, const PlanSprite *q, short next,
+                    short count)
+{
+    const PlanSprite *at = prev + next;
+    short left;
+
+    for (left = (short)(count - next); left > 0; left--, at++)
+        if (Same(q, at)) return (short)(count - left);
+    return -1;
+}
+
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
  * after the last one paired. Those passed over are gone. One that shows
  * another picture in the same place takes the very next, and so does one
- * that moved. Only when none of it is so are last frame's chained: that
- * costs as much as pairing them all. */
+ * that moved. Only when none of it is so are last frame's gone through, and
+ * when that happens often, chained: that costs as much as pairing them. */
 static void Pair(FramePlan *p)
 {
     const PlanSprite *prev = p->list[p->now ^ 1];
     short left = p->count, old = p->prevCount;  /* not yet paired */
-    short n, k, next, chained = 0;
+    short n, k, next, searched = 0;
     Place at;
 
     at.q = p->list[p->now];
@@ -325,9 +339,13 @@ static void Pair(FramePlan *p)
             SpanOf(p, at.q, at.is);
         } else {
             next = (short)(p->prevCount - old);
-            if (!chained) Chain(prev, next, p->prevCount);
-            chained = 1;
-            k = Find(prev, at.q, next);
+            if (searched < SEARCHES) {
+                k = Search(prev, at.q, next, p->prevCount);
+            } else {
+                if (searched == SEARCHES) Chain(prev, next, p->prevCount);
+                k = Find(prev, at.q, next);
+            }
+            searched++;
             if (k >= 0) {
                 for (; next < k; next++) MarkSpan(p->dirty, at.was++);     /* gone */
                 at.like = prev + k;
