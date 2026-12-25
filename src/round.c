@@ -150,6 +150,12 @@ static int TileAhead(int pos, int dir)
     return dir > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
 }
 
+/* How far off a corridor may be to be slid to. */
+static int SlideReach(const Actor *a)
+{
+    return a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH;
+}
+
 /* Blocked straight ahead with a free corridor within reach: slide to it.  The
  * nearer of the two it overlaps if that one is free, so it never turns back. */
 static void CornerSlide(Actor *a, int dx, int dy, int s)
@@ -166,9 +172,7 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
         target = off <= UNIT / 2 ? target + UNIT : target - UNIT;
         if (ShutAhead(next, target, dx)) return;
     }
-    if (Apart(target, cross) >
-        (a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH))
-        return;
+    if (Apart(target, cross) > SlideReach(a)) return;
 
     amount = target - cross;
     if (amount > s) amount = s;

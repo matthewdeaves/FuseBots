@@ -252,7 +252,8 @@ static void TestDanger(void)
                 gC->bombs[i].fuse = (short)(1 + (h >> 26));
             gC->dangerOk = 0;
             FadeAll(dt);
-            BuildDanger(got);
+            Danger();
+            for (i = 0; i < MAP_CELLS; i++) got[i] = DUE(i);
             PlainDanger(plain);
             CHECK(memcmp(got, plain, MAP_CELLS) == 0, "the same times");
             for (i = 0; i < MAP_CELLS; i++) seen += plain[i] > 1;

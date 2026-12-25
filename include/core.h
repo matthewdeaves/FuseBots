@@ -251,7 +251,8 @@ typedef struct {
     unsigned char press;         /* this search is out to finish a rival */
     long          began;         /* gC->now when the search started */
     short         age;           /* ticks since, counted on slow machines */
-    unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
+    unsigned char danger[MAP_CELLS];  /* 0 safe, else its place in due[]: */
+    unsigned char due[256];           /* Core's two, as the search began */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
     unsigned char queue[MAP_CELLS];
@@ -363,6 +364,7 @@ typedef struct {
     unsigned char danger[MAP_CELLS];  /* blasts to come: which is first there,
                                        * as its place in due[] (bot.c) */
     unsigned char due[256];           /* fuse / 4 + 1 of each; 0: none */
+    short         dues;               /* how many places are taken */
     short         ranFuse[MAX_BOMBS]; /* the live bombs', when danger was made */
     unsigned char rank[MAX_BOMBS];    /* and their places in due[] */
     unsigned char dangerKind;         /* how danger was made: DANGER_* */
