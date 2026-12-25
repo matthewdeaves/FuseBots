@@ -235,6 +235,52 @@ static int Play(const TuneBank *b, const Bytes *t, int ticks, int mute, float *x
     return on && Tune_Tick(&tune, out) == t->data[5];
 }
 
+/* Whether each bar of a piece sounds, with its first `most` voices. */
+static void Sounding(const TuneBank *b, const Bytes *t, int most, int bar, int bars, float *x, unsigned char *sounds)
+{
+    int i, j;
+
+    Play(b, t, bars * bar / b->samples, 255 & ~((1 << most) - 1), x, 0);
+    for (i = 0; i < bars; i++) {
+        double sum = 0;
+
+        for (j = 0; j < bar; j++) sum += x[i * bar + j] * x[i * bar + j];
+        sounds[i] = sum / bar > 1e-5;
+    }
+}
+
+/* A slow Mac plays only the first voices of a long piece: is it still one? The longest hole that is not in the
+ * whole piece too, in bars. */
+static void Few(const Score *s, const TuneBank *b, const Bytes *t, float *x)
+{
+    const int bar = s->bar * (s->even + s->odd) / 2 * b->samples, bars = Score_Ticks(s) * b->samples / bar;
+    unsigned char *all = calloc((size_t)bars, 1), *few = calloc((size_t)bars, 1);
+    int most, need = 2, i, bad = 0;
+
+    if (s->loops && s->parts > 1 && all && few) {
+        /* what an SE has too is for titles and cards, where music may take three times as much as in play */
+        for (i = 0; i < sScores; i++) if (sScore[i].se && !strcmp(sScore[i].file, s->file)) need = 4;
+        printf("  few %s%s, silent bars of %d, and how many running:", s->file, s->se ? " (macse)" : "", bars);
+        Sounding(b, t, s->parts, bar, bars, x, all);
+        for (most = 1; most < s->parts && most <= 4; most++) {
+            int hole = 0, longest = 0, silent = 0;
+
+            Sounding(b, t, most, bar, bars, x, few);
+            for (i = 0; i < bars; i++) {
+                hole = all[i] && !few[i] ? hole + 1 : 0;
+                silent += hole > 0;
+                if (hole > longest) longest = hole;
+            }
+            printf("  %d voice%s %d, %d", most, most > 1 ? "s" : "", silent, longest);
+            bad |= most == need && longest > 2;
+        }
+        printf("\n");
+        if (bad) Wrong(s->file, "has a hole when only its first voices play");
+    }
+    free(all);
+    free(few);
+}
+
 static void Say(const char *tier, const Score *s, const Measure *m, const Tuning *t, long bytes)
 {
     printf("  %-7s %-8s %5.1f s %5ld B  peak %3.0f%%  %5.1f dBA (most %5.1f)  "
@@ -451,6 +497,7 @@ static void Old_Mac(const Score *s, const Bank *k, const char *tier)
     if (s->enter) Play(&b, &t, ticks, 0, x, s);
     if (k->wide == 2 || s->se) Preview(s, s->se ? "macse" : "colourmac", x, n, b.samples * TICKS_A_SEC, 8);
     else if (s->loops) Preview(s, "mac11", x, n, b.samples * TICKS_A_SEC, 8);
+    if (k->wide == 1) Few(s, &b, &t, x);
     if (k->wide == 2 && s->enter && s->gives_way >= 0) Preview_Events(s, &b, &t);
     if (s->sample) {                        /* an effect among the others */
         char path[512];

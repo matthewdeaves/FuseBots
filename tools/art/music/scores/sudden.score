@@ -7,8 +7,8 @@ ticks 5 5
 loops
 heard 40
 takes 3
-part lead reed
 part bass bass
+part lead reed
 part drum drums
 part alto tin gives-way
 part up   box
