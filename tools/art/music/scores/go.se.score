@@ -1,0 +1,12 @@
+piece Go, for one small speaker
+ticks 3 3
+bar 12
+sample
+part lead wire
+part sec pluck
+part drum drums
+section a 1
+lead d5.2 f#5.1 g#5.1 a5.1 r.1 b5.4! r.2
+sec  r.6 e5.4! r.2
+drum tick.2 tick.1 tick.1 tick.1 r.1 snap.4 r.2
+order a

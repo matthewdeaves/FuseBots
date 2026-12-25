@@ -1,0 +1,16 @@
+piece Both Went Up
+; From the same place a slide, S, to A: the door of home, and nobody opens it.
+; The breath before the bang, and no bang.
+ticks 6 6
+part lead reed
+part alto tin
+part bass bass
+part drum drums
+section a 2
+walk Bbm.12 S=A.20
+voices bb3 db4 f4
+lead bb3.4 db4.3 e4.2~ f4.1 r.6 | e5.3 r.3 e5.4 r.6
+alto r.16 | c#5.3 r.3 a4.4 r.6
+bass bb2.6 r.10 | a2.3 r.3 a2.4 r.6
+drum tick.4 tick.3 tick.2 tick.1 boom.6 | tick.6 tick.10
+order a

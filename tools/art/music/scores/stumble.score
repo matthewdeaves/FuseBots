@@ -1,0 +1,9 @@
+piece Something Bad
+; A foot beside the step. For machines where no tune plays under it.
+ticks 2 2
+bar 8
+sample
+part lead reed
+section a 1
+lead a4.2 g#4.4 r.2
+order a

@@ -1,0 +1,13 @@
+piece Hurry
+; The call that sudden death has begun: a sample like the other effects.
+ticks 3 3
+bar 13
+sample
+part lead reed
+part alto tin
+part drum drums
+section a 1
+lead d5.2 f5.2 g#5.1 a5.1 r.1 c#6.3! r.3
+alto d4.2 f4.2 g#4.1 a4.1 r.1 e5.3! r.3
+drum tick.2 tick.2 tick.1 tick.1 r.1 snare.6
+order a

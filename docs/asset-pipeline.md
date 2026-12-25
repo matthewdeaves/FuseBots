@@ -1,8 +1,8 @@
 # Art and sound pipeline
 
 All pictures and icons are generated from the scripts in `tools/art/`. The
-sounds and the music are our own too: two programs of ours make them from text,
-and `sound.py` lays what they wrote out for the three tiers.
+sounds and the music are our own too: two programs of ours, in `tools/art/music`,
+make them from text, and `sound.py` lays what they wrote out for the three tiers.
 The outputs are committed, so building the game needs none of these tools.
 
     GAME_ART=/path/to/game-art.sh tools/art/build.sh   # everything (renders first)
@@ -23,7 +23,8 @@ and `build.sh --resources`.
 | `se_pics.py` | Mac SE title, 512 x 312 |
 | `ui/` | The menus and the panel: Blender models (`ui.py`), the cut into sheets, their places in the palette (`uipal.c`), mock-ups and the check of the words (`ui.sh`); contract in `tools/art/MENUS.md` |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
-| `sound.py` | With the folder of the music programs as its argument: takes in the sounds and tunes they made. Without: makes only the whistle of a near miss, the one sound that is made here |
+| `music/make.sh` | The sounds and the music from text, in some two minutes: `music/sounds/fusebots.txt` says what is struck, rubbed and blown for each sound, `music/scores/` holds the tunes as notes and the instruments. The programs refuse what clicks, is out of tune or too loud. Needs a C compiler in a container (`CC_IMAGE`). `build.sh` runs it |
+| `sound.py` | Lays out what `music/make.sh` made for the three tiers, and makes the whistle of a near miss. If that has not been run, only the whistle |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
 | `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
 | `../make-sdl-font.py` | `resources/font/ui.bmp` and `src/sdl_font.h` from `tools/art/sources/lato/` (Lato, SIL OFL 1.1; source and checksums in `resources/font/LICENSE.txt`) |

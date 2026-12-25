@@ -1,0 +1,13 @@
+piece Both Went Up, a sample for one small speaker
+ticks 4 4
+sample
+part lead wire
+part sec  pluck
+part drum drums
+section a 1
+walk Bbm.8 S=A.8
+voices bb4 db5 f5
+lead bb4.2 db5.2 e5.1~ f5.1 r.2 e5.2 r.1 e5.3 r.2
+sec  r.8 c#5.2 r.1 a4.3 r.2
+drum tick.3 tick.2 tick.1 snap.2 tick.3 tick.3 r.2
+order a

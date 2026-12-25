@@ -1,0 +1,25 @@
+piece Last Robot Standing
+; Three fuses, three bangs, each over another edge and always further out, to
+; the place where the cards begin; then home by the same leap, with everybody.
+ticks 6 6
+part lead reed
+part bass bass
+part drum drums
+part alto tin
+part up   box
+part dn   box
+part pad  pad modern
+let fuse R4.4 T4.3 V4.2~ Q4.1 r.2 B4.4!
+let beat kick.2 hat.2 snare.2 hat.2 hat.1 kick.1 kick.2 snare.2 hat.2
+section a 8
+walk D.12 L=F#m.32 S=F.32 R=Dm.20 L=Bb.8 P=Bbm.8 H=D.16
+voices a3 d4 f#4
+lead $fuse | c#5.3 b4.3 a4.2 c#5.4 r.4 | $fuse | f5.3 e5.3 c5.2 a4.4 r.4
+lead $fuse | d5.4 f5.4 a5.4 f5.4 | d5.2 f5.2 bb5.4 bb5.4 f5.4 | a5.2 f#5.2 d6.8! r.4
+alto r.12 x2^.4 | r.12 f#5.1 a5.1 c#6.1 f#5.1 | r.12 x3^.4 | r.12 f5.1 a5.1 c6.1 f5.1 | r.12 x3^.4 | a4.4 d5.4 f5.4 d5.4 | f5.2 bb5.2 d6.4 db6.4 bb5.4 | f#5.1 a5.1 d6.1 f#5.1 a5.1 d6.1 f#6.2 r.8
+up   (r.12 x3.4 | x3.3 x3.3 x3.2 x3.4 r.4)x2 r.12 x3.4 | (x3.4)x4 | (x3.4)x4 | x3.12 r.4
+dn   (r.12 x2.4 | x2.3 x2.3 x2.2 x2.4 r.4)x2 r.12 x2.4 | (x2.4)x4 | (x2.4)x4 | x2.12 r.4
+bass R2.4 r.8 R2.4 | R2.3 r.1 R3.2 Q2.2 r.2 Q2.2 R2.4 | R2.4 r.8 R2.4 | R2.3 r.1 R3.2 Q2.2 r.2 Q2.2 R2.4 | R2.4 r.8 R2.4 | R2.4 Q2.4 R3.4 Q2.4 | bb2.4 bb2.4 bb2.4 bb2.4 | d2.12 r.4
+drum (tick.4 tick.3 tick.2 tick.1 r.2 boom.4 | $beat)x3 kick.4 snare.4 snare.2 snare.2 (snare.1)x4 | boom.12 r.4
+pad  x1.12 x1.32 x1.32 x1.20 x1.8 x1.8 x1.12 r.4
+order a

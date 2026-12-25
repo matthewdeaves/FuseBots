@@ -1,0 +1,23 @@
+; What the player should feel, and why at that moment. compose refuses a piece that is not here. The words of the older
+; pieces stood in their scores before; sudden, match, wincard, drawcard and cheer were written down before their notes.
+; A tin toy workshop: robots who find bombs the best joke there is. They ask "shall we?", nobody is ever hurt.
+title    happy: mischief; something is about to go off. It has sixty-seven seconds, and is to be heard whole
+lobby    happy peaceful: waiting, tools down, feet tapping; who joins brings his instrument
+go       happy: off! The bang that the lobby kept back
+play     happy scary: sneaking and digging, with a grin
+hurry    scary: alarm
+; When the walls come in and the same cheerful tune goes on, the game says that nothing has happened. Not faster: narrower.
+sudden   scary: fear with fun; a ring of chords that has no way out
+win      happy: relief, a leap: he has just got away with it
+lose     sad: rueful, funny, leads to again
+draw     none: a shrug; the breath before the bang, and no bang. Everybody laughs
+; The end of an evening. Not the title: that one asks "shall we?", this one answers.
+match    happy: fireworks; three fuses, three bangs, home
+; For a classic Mac that can only play samples. A third of a second is a coin and not a victory: long enough to have an end.
+wincard  happy: the same relief and the same leap, in a second and a third
+drawcard none: the same shrug
+cheer    happy: the last of the three bangs and the way home
+chain    happy: glee: that was three at once!
+gain     happy: a wink
+stumble  sad: a foot beside the step
+out      sad: comic, the fuse backwards

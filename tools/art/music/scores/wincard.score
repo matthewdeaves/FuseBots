@@ -1,0 +1,21 @@
+piece Round Won, a sample
+; `win` in a second and a third, for a Mac that plays it as a sample: the same leap, H, and the held chord at the end.
+ticks 4 4
+bar 20
+sample
+part lead reed
+part bass bass
+part drum drums
+part alto tin
+part up   box
+part dn   box
+section a 1
+walk Bbm.4 H=D.16
+voices bb3 db4 f4
+lead bb3.2 db4.1 f4.1 d5.2! f#5.2 a5.8! r.4
+alto r.4 f#5.2 a5.2 f#5.1 a5.1 d6.1 a5.1 f#5.4 r.4
+up   r.4 x3.2 x3.2 x3.8 r.4
+dn   r.4 x2.2 x2.2 x2.8 r.4
+bass bb2.4 d2.2 a2.2 d2.8 r.4
+drum tick.1 tick.1 tick.1 tick.1 snare.2 kick.1 kick.1 boom.8 r.4
+order a
