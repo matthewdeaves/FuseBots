@@ -178,7 +178,10 @@ static void Button(short row, const char *words)
         Ui_Place(kBox[row], 0, 0, &at);
         Ui_Spark(&at);
     }
-    Ui_Words(kWords[row], 0, 0, words, Ui_Ink(state));
+    /* the doubled window's lettering hangs lower than the Mac's */
+    Ui_Words(kWords[row], 0,
+             (short)(row == MENU_PLAY && gGame.winWidth >= 1280 ? -5 : 0),
+             words, Ui_Ink(state));
 }
 
 static void Buttons(void)
