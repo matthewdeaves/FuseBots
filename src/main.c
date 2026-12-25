@@ -57,7 +57,8 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
  *
  * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha), and only
  * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack;
- * play uses 2.4 K and we take 8 K more. On an update event QuickDraw's region
+ * play uses 2.4 K and we take 8 K more where there is a megabyte of heap to
+ * take it from: on a 1 MB Mac those 8 K are the last of the art. On an update event QuickDraw's region
  * code (BeginUpdate) fills the stack to about 1 K from its limit, whatever the
  * size: its scratch follows what is free, so that depth is no need of ours and
  * the bench leaves it out. The bench fails above three quarters in play.
@@ -65,11 +66,13 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
  *         Black Art (1996) Ch. 2.
  */
 #define MORE_STACK  8192L
+#define BIG_HEAP    0x100000L
 
 static void InitToolbox(void)
 {
 #ifdef __m68k__
-    SetApplLimit((Ptr)((unsigned long)GetApplLimit() - MORE_STACK));
+    if (GetApplLimit() - (Ptr)ApplicationZone() >= BIG_HEAP)
+        SetApplLimit(GetApplLimit() - MORE_STACK);
 #endif
     MaxApplZone();
     MoreMasters();
