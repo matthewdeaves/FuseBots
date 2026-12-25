@@ -231,25 +231,6 @@ static void MarkClosing(unsigned char *d)
     }
 }
 
-/* Every cell set to v, the array at an even address. The library's memset
- * loops for each long, which on a 68000 takes as long as the long does. */
-static void FillCells(unsigned char *cells, int v)
-{
-#ifdef __GNUC__
-    typedef unsigned int __attribute__((may_alias, aligned(2))) Four;
-    Four four = (unsigned int)v * 0x01010101U, *to = (Four *)cells;
-    short n;
-
-    for (n = MAP_CELLS / 32; n > 0; n--) {
-        *to++ = four; *to++ = four; *to++ = four; *to++ = four;
-        *to++ = four; *to++ = four; *to++ = four; *to++ = four;
-    }
-    for (cells = (unsigned char *)to, n = MAP_CELLS % 32; n > 0; n--)
-        *cells++ = (unsigned char)v;
-#else
-    memset(cells, v, MAP_CELLS);
-#endif
-}
 /* does not compile when these would start at an odd address */
 typedef char DistEven[offsetof(Planner, dist) % 2 == 0 ? 1 : -1];
 typedef char DangerEven[offsetof(Core, danger) % 2 == 0 ? 1 : -1];
@@ -266,7 +247,7 @@ static void MarkAllBlasts(Fused *fused, short n)
 {
     unsigned char *all = gC->danger;
 
-    FillCells(all, 0);
+    memset(all, 0, MAP_CELLS);
     MarkFlames(all);
     MarkBombs(all, fused, n);
     if (Level() > 0) MarkChains(all, fused, n);     /* easy bots forget */
@@ -394,7 +375,7 @@ static int Escapes(const Actor *a, int from, const Actor *owner, int bombAt,
     /* dropped in the path of another blast, it goes off with that one */
     Arms(&mine, arm);
     MarkBlast(d, bombAt, arm, d[bombAt] ? d[bombAt] : FUSE_TICKS / 4 + 1);
-    FillCells(dist, NO_CELL);
+    memset(dist, NO_CELL, MAP_CELLS);
     dist[from] = 0;
     queue[0] = (unsigned char)from;
     while (head < tail) {
@@ -677,7 +658,7 @@ static void StartPlan(int slot)
 
     p->slot = (short)slot;
     BuildDanger(p->danger);
-    FillCells(p->dist, NO_CELL);
+    memset(p->dist, NO_CELL, MAP_CELLS);
     p->dist[cell] = 0;
     p->prev[cell] = (unsigned char)cell;
     p->queue[0] = (unsigned char)cell;

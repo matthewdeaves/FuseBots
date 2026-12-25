@@ -144,6 +144,12 @@ static int ShutAhead(int next, int lane, int dx)
     return dx ? Blocked(next, lane / UNIT) : Blocked(lane / UNIT, next);
 }
 
+/* The first tile ahead that something at pos is not on yet. */
+static int TileAhead(int pos, int dir)
+{
+    return dir > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+}
+
 /* Blocked straight ahead with a free corridor within reach: slide to it.  The
  * nearer of the two it overlaps if that one is free, so it never turns back. */
 static void CornerSlide(Actor *a, int dx, int dy, int s)
@@ -154,7 +160,7 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     int target, next, amount;
 
     if (off == 0) return;
-    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    next = TileAhead(pos, dx ? dx : dy);
     target = off <= UNIT / 2 ? cross - off : cross + (UNIT - off);
     if (ShutAhead(next, target, dx)) {
         target = off <= UNIT / 2 ? target + UNIT : target - UNIT;
@@ -183,7 +189,7 @@ static void Kick(Actor *a, int dx, int dy)
     if (Apart(cross, line * UNIT) > NUDGE ||
         gC->now - a->kickAt < KICK_RETRY_TICKS)
         return;
-    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    next = TileAhead(pos, dx ? dx : dy);
     col = dx ? next : line;
     row = dx ? line : next;
     if (!gC->bombGrid[row][col]) return;    /* the border keeps it inside */
