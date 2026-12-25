@@ -49,7 +49,8 @@
 #define SHEET_MARKS     9
 #define SHEET_ARMED     10      /* 1-bit: the bombs with their marks on, */
 #define SHEET_MOODS     11      /* each cell made when first drawn */
-#define SHEET_COUNT     12
+#define SHEET_LIFE      12      /* what stirs on the border */
+#define SHEET_COUNT     13
 #define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
 
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
@@ -60,10 +61,12 @@
 #define ID_SE_BIG       419     /* the big bombers, which break that rule */
 #define ID_SE_MARKS     502     /* and the marks, whose rule's ids are taken */
 #define ID_SE_MARKS_MASK 512
+#define ID_SE_LIFECELLS 505
+#define ID_SE_LIFECELLS_MASK 515
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309, 310, 311, 341, 312
+    300, 301, 302, 303, 304, 305, 308, 309, 310, 311, 341, 312, 314
 };
 
 #define SCREEN_BANDS    16
@@ -71,13 +74,14 @@ static const short kColourSheetId[SHEET_COUNT] = {
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
     ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES,
-    ART_BIG_COLS * 2, ART_MARK_COLS, ART_BOMB_FRAMES, ART_MOOD_COLS
+    ART_BIG_COLS * 2, ART_MARK_COLS, ART_BOMB_FRAMES, ART_MOOD_COLS,
+    ART_LIFE_FRAMES
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
     ART_POWER_FRAMES, 1, ART_FX_ROWS, 1, ART_COLOURS, ART_COLOURS,
     ART_COLOURS * ART_MARK_SCORCH,      /* a row a colour and a bomb's look */
-    ART_COLOURS
+    ART_COLOURS, ART_THEMES
 };
 
 typedef struct {
@@ -1178,8 +1182,10 @@ static void LoadSheetMono(short which)
     short h = (short)(SheetRows(which) * s->cellH);
     short id = (short)(which == SHEET_BIG ? ID_SE_BIG
                        : which == SHEET_MARKS ? ID_SE_MARKS
+                       : which == SHEET_LIFE ? ID_SE_LIFECELLS
                        : kColourSheetId[which] + ID_SE_OFFSET);
     short maskId = (short)(which == SHEET_MARKS ? ID_SE_MARKS_MASK
+                           : which == SHEET_LIFE ? ID_SE_LIFECELLS_MASK
                            : ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
@@ -2125,6 +2131,12 @@ void Renderer_DrawCrumble(short col, short row, short frame)
     if (frame >= ART_CRUMBLE_FRAMES) frame = ART_CRUMBLE_FRAMES - 1;
     DrawSprite(SHEET_TILES, (short)(ART_TILE_CRUMBLE + frame), gTheme,
                (short)(col * gGame.tileSize), (short)(row * gGame.tileSize));
+}
+
+void Renderer_DrawLife(short col, short row, short frame)
+{
+    DrawSprite(SHEET_LIFE, frame, gTheme, (short)(col * gGame.tileSize),
+               (short)(row * gGame.tileSize));
 }
 
 void Renderer_DrawFalling(short col, short row)
@@ -3126,6 +3138,17 @@ void Renderer_TitleLids(short robot, UiRect *at)
 }
 
 /* From the resource each time: it is small, and a blink is seldom. */
+int Renderer_TitleBreathes(void)
+{
+    return FALSE;
+}
+
+void Renderer_DrawTitleBreath(short robot, short frame)
+{
+    (void)robot;
+    (void)frame;
+}
+
 void Renderer_DrawTitleLids(short robot)
 {
     PicHandle pic = GetPicture((short)(gGame.isMacSE ? ID_SE_LIFE
@@ -3896,16 +3919,19 @@ static void RequireSheets(void)
     }
 }
 
-/* The moods, where there is art and room for them: else the plain poses. */
-static void LoadMoods(void)
+/* The moods and the border's life, where there is art and room for them: else
+ * the plain poses, and a border that stands still. */
+static void LoadExtra(short which)
 {
-    long cells = (long)ART_COLOURS * ART_MOOD_COLS;
-    Handle pic = GetResource('PICT', kColourSheetId[SHEET_MOODS]);
+    const Sheet *s = &gSheet[which];
+    long cells = (long)kSheetCols[which] * SheetRows(which);
+    short id = (short)(gGame.isMacSE ? ID_SE_LIFECELLS : kColourSheetId[which]);
 
-    if (pic == NULL) return;
+    if (GetResource('PICT', id) == NULL) return;
     /* its pixels and their mask, twice while they are made */
-    if (!Room(cells * gGame.tileSize * gGame.tileSize * 3 / 2 * 3)) return;
-    LoadSheetColour(SHEET_MOODS);
+    if (!Room(cells * gGame.tileSize * s->cellH * 3)) return;
+    if (gGame.isMacSE) LoadSheetMono(which);
+    else LoadSheetColour(which);
 }
 
 static void InitColour(void)
@@ -3925,7 +3951,8 @@ static void InitColour(void)
 
     for (i = 0; i < SHEET_BASE; i++) LoadSheetColour(i);
     LoadSheetColour(SHEET_MARKS);
-    LoadMoods();
+    LoadExtra(SHEET_MOODS);
+    LoadExtra(SHEET_LIFE);
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
     /* explicit as well as tolerant puts entry i at screen index i, so that
@@ -3948,6 +3975,7 @@ static void InitMono(void)
 
     for (i = 0; i < SHEET_BASE; i++) LoadSheetMono(i);
     LoadSheetMono(SHEET_MARKS);
+    LoadExtra(SHEET_LIFE);
 
     for (i = 0; i < ART_PICS; i++) {
         PicHandle pic = SheetPicture((short)(ID_SE_PIC + i), gGame.winWidth,

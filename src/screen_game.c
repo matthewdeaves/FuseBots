@@ -759,11 +759,24 @@ static void DrawTip(void)
     Renderer_DrawText(mid, 1, gTipNow, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
+/* The border's life: what is left of the time, so on a Mac SE it waits while
+ * something burns. */
+static void DrawLife(void)
+{
+    LifeCell cell[LIFE_PLACES];
+    int n;
+
+    if (gGame.isMacSE && gC->lit) return;
+    for (n = Anim_Life(gTheme, cell) - 1; n >= 0; n--)
+        Renderer_DrawLife(cell[n].c, cell[n].r, cell[n].frame);
+}
+
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
     short n;
 
+    DrawLife();
     Renderer_DrawPowerups(gFloor, gFloorCount, (short)Anim_PowerFrame(0, 0));
     for (n = gC->lit ? gFloorCount : 0; n > 0; n--, f++) {
         if (gC->crumbleT[f->r][f->c])

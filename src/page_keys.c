@@ -9,6 +9,8 @@
 #include "input.h"
 #include "sound.h"
 #include "renderer.h"
+#include "artdefs.h"
+#include "core.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -114,12 +116,66 @@ static void Say(void)
              UI_WHITE | UI_PLAIN);
 }
 
-void KeysPage_Draw(void)
+/* A robot for each player does what his keys do: the one asked for, or all of
+ * them in turn. */
+#define SHOWN 8                     /* beats for each */
+
+static void RobotAt(short player, LayPlace *at)
+{
+    LayPlace step;
+
+    Layout_Get(Ui_Size(), UI_KEYS_STEP, &step);
+    Ui_Place(UI_KEYS_ROBOT, (short)(player * step.x), 0, at);
+}
+
+short KeysPage_Life(UiRect *out)
+{
+    short player, ts = gGame.tileSize;
+    LayPlace at;
+
+    for (player = 0; player < 2; player++) {
+        RobotAt(player, &at);
+        out[player].left = at.x;
+        out[player].top = (short)(at.y - ts / 2);
+        out[player].right = (short)(at.x + 2 * ts);
+        out[player].bottom = (short)(at.y + ts);
+    }
+    Ui_Place(UI_KEYS_BOMB, 0, 0, &at);
+    out[2].left = at.x;
+    out[2].top = at.y;
+    out[2].right = (short)(at.x + ts);
+    out[2].bottom = (short)(at.y + ts);
+    return 3;
+}
+
+static void Robot(short player, unsigned short beat)
+{
+    static const unsigned char kDir[ACTS] = {   /* as kAct */
+        DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_DOWN
+    };
+    short colour = (short)((gC->colour + player) & 3);
+    short act = (short)(beat / SHOWN % ACTS), pose;
+    LayPlace at;
+
+    RobotAt(player, &at);
+    if (gAt >= 0) act = (short)(gAt / ACTS == player ? gAt % ACTS : ACTS);
+    if (act == ACTS) {              /* the other waits */
+        pose = (short)(ART_POSE_IDLE + beat / 3 % ART_IDLE_FRAMES);
+    } else if (act == ACT_BOMB) {
+        pose = (short)ART_POSE_STAND(DIR_DOWN);
+        Renderer_DrawBombFrame((short)(at.x + gGame.tileSize), at.y,
+                               (short)(beat % ART_BOMB_HOT), 0, colour);
+    } else {
+        pose = (short)ART_POSE_WALK(kDir[act], beat % ART_WALK_FRAMES);
+    }
+    Renderer_DrawActor(colour, at.x, at.y, pose);
+}
+
+static void Table(void)
 {
     LayPlace step;
     short player, i, x, y;
 
-    Ui_Box(UI_HELP, 0, 0, UIS_STEEL, 0);
     Ui_Words(UI_HELP_HEAD, 0, 0, "YOUR KEYS", UI_WHITE);
     Layout_Get(Ui_Size(), UI_KEYS_STEP, &step);
     Ui_Words(UI_KEYS_ACT, step.x, (short)-step.y, "First player",
@@ -139,4 +195,17 @@ void KeysPage_Draw(void)
         }
     }
     Say();
+}
+
+void KeysPage_Draw(int patch, unsigned short beat)
+{
+    LayPlace bomb;
+
+    Ui_Box(UI_HELP, 0, 0, UIS_STEEL, 0);
+    if (!patch) Table();            /* it stands beside the robots */
+    Ui_Place(UI_KEYS_BOMB, 0, 0, &bomb);
+    Renderer_DrawBombFrame(bomb.x, bomb.y, (short)(beat / 2 % ART_BOMB_HOT), 0,
+                           gC->colour);
+    Robot(0, beat);
+    Robot(1, beat);
 }

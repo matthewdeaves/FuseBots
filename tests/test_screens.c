@@ -33,6 +33,26 @@ static int patches;             /* 0: all of it */
 static short bombLook[MAX_BOMBS];
 static int bombsDrawn;
 
+/* The places where life was drawn, and in how many pictures there each. */
+static struct { short x, y, last; int changes; } place[16];
+static int places;
+
+static void Lives(short x, short y, short pose)
+{
+    int i;
+
+    for (i = 0; i < places && (place[i].x != x || place[i].y != y); i++) { }
+    if (i == 16) return;
+    if (i == places) {
+        place[places].x = x;
+        place[places].y = y;
+        place[places].last = pose;
+        place[places++].changes = 0;
+    }
+    if (place[i].last != pose) place[i].changes++;
+    place[i].last = pose;
+}
+
 static int InPatch(short x, short y)
 {
     int i;
@@ -69,9 +89,27 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
 void Renderer_DrawBombFrame(short x, short y, short frame, short look,
                             short colour)
 {
-    (void)x; (void)y; (void)look; (void)colour;
+    (void)look; (void)colour;
+    Lives(x, y, frame);
     if (bombsDrawn < MAX_BOMBS) bombLook[bombsDrawn] = frame;
     bombsDrawn++;
+}
+void Renderer_DrawActor(short colour, short x, short y, short pose)
+{
+    (void)colour;
+    Lives(x, y, pose);
+}
+void Renderer_DrawEffect(short x, short y, short kind, short frame)
+{
+    (void)kind;
+    Lives(x, y, frame);
+}
+static int breathes, breaths[ART_COLOURS], early[ART_COLOURS];
+int Renderer_TitleBreathes(void) { return breathes; }
+void Renderer_DrawTitleBreath(short robot, short frame)
+{
+    breaths[robot]++;
+    if (frame == 0) early[robot]++;
 }
 void Renderer_TitleLids(short robot, UiRect *at)
 {
@@ -107,14 +145,13 @@ NOTHING(Renderer_DrawPicture, (short p))
 NOTHING(Renderer_SetShake, (short x, short y))
 NOTHING(Renderer_MarkDirty, (short c, short r))
 NOTHING(Renderer_DrawFalling, (short c, short r))
+NOTHING(Renderer_DrawLife, (short c, short r, short f))
 NOTHING(Renderer_DrawHud, (const HudState *h))
 NOTHING(Renderer_DrawCrumble, (short c, short r, short f))
 NOTHING(Renderer_DrawIris, (short x, short y, short s))
 NOTHING(Renderer_DrawIcon, (short x, short y, short i))
 NOTHING(Renderer_DrawShield, (short x, short y, short f))
-NOTHING(Renderer_DrawActor, (short c, short x, short y, short p))
 NOTHING(Renderer_DrawActorBlink, (short c, short x, short y, short p))
-NOTHING(Renderer_DrawEffect, (short x, short y, short k, short f))
 NOTHING(Renderer_DrawMarks, (short x, short y, short l, short c))
 NOTHING(Renderer_DrawPowerup, (short c, short r, short t, short f))
 NOTHING(Renderer_DrawPowerups, (const FloorCell *c, short n, short f))
@@ -373,6 +410,50 @@ static void TestTrophies(int se)
     CHECK_EQ(most, 2, "a column for each of the two");
 }
 
+/* Ten seconds of a page of the title: its words stay, and as many places move
+ * as ART.md asks. */
+static void TestPageLives(int se, int keys)
+{
+    int i, n, before;
+
+    Together(se);
+    Screens_TransitionTo(SCREEN_MENU);
+    for (i = 0; i < 60; i++) Picture(2);        /* the iris opens */
+    Press(keys ? KEY_K : KEY_H);
+    before = words;
+    CHECK(before > 8, "the page is up");
+    places = 0;
+    for (i = 0; i < 300; i++) Picture(2);
+    CHECK(patches > 0, "only the small pieces are drawn again");
+    CHECK_EQ(words, before, "and no word goes");
+    for (i = n = 0; i < places; i++) n += place[i].changes > 0;
+    CHECK(n >= 3, "the page lives");
+    Press(KEY_ESCAPE);
+}
+
+/* Each robot of the title breathes at his own time. */
+static void TestBreath(void)
+{
+    int i, k, together = 0, before[ART_COLOURS], now4;
+
+    Together(0);
+    breathes = 1;
+    Screens_TransitionTo(SCREEN_MENU);
+    memset(breaths, 0, sizeof(breaths));
+    for (i = 0; i < 600; i++) {
+        memcpy(before, breaths, sizeof(before));
+        Picture(2);
+        for (k = now4 = 0; k < ART_COLOURS; k++) now4 += breaths[k] > before[k];
+        together += now4 == ART_COLOURS;
+    }
+    for (k = 0; k < ART_COLOURS; k++) {
+        CHECK(breaths[k] > 20, "he breathes");
+        CHECK(early[k] > 0 && early[k] < breaths[k], "half way and all the way");
+    }
+    CHECK(together < 60, "not all four as one");
+    breathes = 0;
+}
+
 int main(void)
 {
     int se;
@@ -382,6 +463,9 @@ int main(void)
         TestOldPlace(se);
         TestFlash(se);
         TestTrophies(se);
+        TestPageLives(se, 0);
+        TestPageLives(se, 1);
     }
+    TestBreath();
     return TEST_RESULT();
 }

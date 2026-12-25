@@ -402,6 +402,34 @@ def check_finder_icons():
         assert seen == out, '%s: the mask has holes' % one
 
 
+def check_life():
+    """What stirs on the border is seen there: laid over its tile, each picture
+    differs from the tile alone and from the picture before."""
+    a = artdefs()
+    for sub, t, ext, least in (('se', 24, 'png', 6), ('colour', 32, 'png', 12), ('sdl', 64, 'bmp', 60)):
+        with Image.open(os.path.join(RES, 'gfx', sub, 'tiles.' + ext)) as im:
+            tiles = im.convert('RGB')
+        with Image.open(os.path.join(RES, 'gfx', sub, 'life.' + ext)) as im:
+            life = im.convert('RGBA')
+        for theme in range(a['ART_THEMES']):
+            x = a['ART_TILE_BORDER_B'] * t
+            before = tiles.crop((x, theme * t, x + t, theme * t + t))
+            bare = before
+            for frame in range(a['ART_LIFE_FRAMES']):
+                cell = life.crop((frame * t, theme * t, frame * t + t, theme * t + t))
+                clear = cell.getchannel('A').point(lambda v: 255 if v > 127 else 0)
+                if sub != 'se':
+                    pink = Image.new('RGB', cell.size, (255, 0, 255))
+                    same = ImageChops.difference(cell.convert('RGB'), pink).convert('L')
+                    clear = ImageChops.multiply(clear, same.point(lambda v: 255 if v else 0))
+                now = Image.composite(cell.convert('RGB'), bare, clear)
+                for other in (bare, before):
+                    dots = ImageChops.difference(now, other).convert('L').point(lambda v: 255 if v > 24 else 0)
+                    n = dots.histogram()[255]
+                    assert n >= least, (sub, theme, frame, n)
+                before = now
+
+
 def main():
     import tempfile
     failed = 0
@@ -417,6 +445,7 @@ def main():
                          ('the SE Zig wears its pom', check_se_pom),
                          ('no bomb, shield or debris is cut by its cell', check_edges),
                          ('Bolt and Zig are apart by outline', check_outlines),
+                         ('the life of the border is seen', check_life),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

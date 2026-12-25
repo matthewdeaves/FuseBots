@@ -30,7 +30,7 @@
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
     SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_MARKS,
-    SHEET_MOODS, SHEET_COUNT
+    SHEET_MOODS, SHEET_LIFE, SHEET_COUNT
 };
 
 typedef struct {
@@ -56,7 +56,8 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
       ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/moods.bmp",    ART_MOOD_COLS,    ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 }
+    { "gfx/sdl/moods.bmp",    ART_MOOD_COLS,    ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/life.bmp",     ART_LIFE_FRAMES,  ART_THEMES,  64, 64, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -66,10 +67,12 @@ typedef struct {
 } Picture;
 
 #define PIC_LIFE ART_PICS       /* the title's robots with their eyes shut */
-#define PICS     (ART_PICS + 1)
+#define PIC_BREATH (ART_PICS + 1)
+#define PICS     (ART_PICS + 2)
 static Picture gPic[PICS] = {
     { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL },
-    { "gfx/sdl/titlelife.bmp", NULL, NULL }
+    { "gfx/sdl/titlelife.bmp", NULL, NULL },
+    { "gfx/sdl/titlebreath.bmp", NULL, NULL }
 };
 
 /* pose or shield -1: none of that to draw */
@@ -1581,6 +1584,13 @@ int Renderer_StampTop(const char *text)
     return 0;
 }
 
+void Renderer_DrawLife(short col, short row, short frame)
+{
+    int ts = gGame.tileSize;
+
+    Blit(SHEET_LIFE, frame, gTheme, col * ts, row * ts, ts, ts);
+}
+
 void Renderer_DrawFalling(short col, short row)
 {
     int ts = gGame.tileSize;
@@ -2017,6 +2027,34 @@ void Renderer_DrawTitleLids(short robot)
     from.h = h;
     to = MapRect(at.left, at.top, at.right - at.left, at.bottom - at.top);
     SDL_RenderCopy(gSDL, gPic[PIC_LIFE].tex, &from, &to);
+}
+
+int Renderer_TitleBreathes(void)
+{
+    return gGame.winWidth >= 1280 && gPic[PIC_BREATH].tex != NULL;
+}
+
+/* The outer cells reach over the picture's edges: only what is in it. */
+void Renderer_DrawTitleBreath(short robot, short frame)
+{
+    static const short kAt[ART_COLOURS][2] = {
+        { ART_TITLE_BREATH_SDL_X0, ART_TITLE_BREATH_SDL_Y0 },
+        { ART_TITLE_BREATH_SDL_X1, ART_TITLE_BREATH_SDL_Y1 },
+        { ART_TITLE_BREATH_SDL_X2, ART_TITLE_BREATH_SDL_Y2 },
+        { ART_TITLE_BREATH_SDL_X3, ART_TITLE_BREATH_SDL_Y3 }
+    };
+    int x = kAt[robot][0], y = kAt[robot][1];
+    int cut = x < 0 ? -x : 0, wide = ART_TITLE_BREATH_SDL_W - cut;
+    SDL_Rect from, to;
+
+    if (gSDL == NULL || !Renderer_TitleBreathes()) return;
+    if (x + cut + wide > gGame.winWidth) wide = gGame.winWidth - x - cut;
+    from.x = robot * ART_TITLE_BREATH_SDL_W + cut;
+    from.y = frame * ART_TITLE_BREATH_SDL_H;
+    from.w = wide;
+    from.h = ART_TITLE_BREATH_SDL_H;
+    to = MapRect(x + cut, y, wide, ART_TITLE_BREATH_SDL_H);
+    SDL_RenderCopy(gSDL, gPic[PIC_BREATH].tex, &from, &to);
 }
 
 static void IconAt(int x, int y, int size, short icon)

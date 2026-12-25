@@ -646,6 +646,43 @@ static void TilesByPlace(void)
           "plain: one shadow");
 }
 
+/* The border's life stands only on the tile it is drawn for, one at a time on
+ * a Mac SE, and in any ten seconds enough of it stirs. */
+static void TestLife(void)
+{
+    static const int kLeast[] = { 2, 4, 6 };
+    TileMap map;
+    LifeCell cell[LIFE_PLACES];
+    long at[LIFE_PLACES * 2 * 6];
+    int tier, theme, t, i, k, n, seen, right;
+
+    memset(map.tiles, TILE_WALL, sizeof(map.tiles));
+    for (tier = ANIM_TIER_SE; tier <= ANIM_TIER_FULL; tier++) {
+        for (theme = 0; theme < ART_THEMES; theme++) {
+            Setup(tier);
+            seen = 0;
+            right = 1;
+            for (t = 0; t < 3072; t++) {
+                Anim_Tick(&c, 1);
+                n = Anim_Life((short)theme, cell);
+                if (n > (tier == ANIM_TIER_SE ? 1 : LIFE_PLACES)) right = 0;
+                for (i = 0; i < n; i++) {
+                    if (cell[i].frame >= ART_LIFE_FRAMES ||
+                        Renderer_TileColumn(&map, cell[i].c, cell[i].r,
+                                            MAP_COLS, MAP_ROWS, 0)
+                            != ART_TILE_BORDER_B) right = 0;
+                    if (t >= 600) continue;     /* ten seconds */
+                    for (k = 0; k < seen; k++)
+                        if (at[k] == cell[i].c * 100L + cell[i].r) break;
+                    if (k == seen) at[seen++] = cell[i].c * 100L + cell[i].r;
+                }
+            }
+            CHECK(right, "life only where its picture belongs");
+            CHECK(seen >= kLeast[tier], "enough of the border stirs");
+        }
+    }
+}
+
 int main(void)
 {
     printf("test_anim\n");
@@ -666,5 +703,6 @@ int main(void)
     TestShieldMark();
     TestPodium();
     TilesByPlace();
+    TestLife();
     return TEST_RESULT();
 }

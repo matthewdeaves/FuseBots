@@ -759,6 +759,34 @@ int Anim_PowerFrame(int col, int row)
     return MOD16(g.power + col * 2 + row, ART_POWER_FRAMES);
 }
 
+int Anim_Life(short theme, LifeCell *out)
+{
+    /* ticks a picture, and for how many: the flowers nod once, the valve
+     * turns four times, a light runs over the crystals */
+    static const unsigned char kStep[ART_THEMES] = { 24, 9, 7 };
+    static const unsigned char kFor[ART_THEMES] = { 96, 144, 28 };
+    /* each place has its turn once in so many ticks */
+    static const short kRound[] = { 1536, 512, 256 };
+    short round = kRound[g.tier], t = (short)MOD16(g.loop, round), k, frame;
+    int n = 0;
+
+    for (k = 0; k < LIFE_PLACES; k++) {
+        if (t < kFor[theme]) {
+            frame = (short)(DIV16(t, kStep[theme]) & 3);
+            if (frame < ART_LIFE_FRAMES) {
+                out[n].c = (unsigned char)(k < 3 ? 0 : k < 5 ? MAP_COLS - 1
+                                                             : k * 5 - 21);
+                out[n].r = (unsigned char)(k < 3 ? 1 + k * 5
+                                           : k < 5 ? k * 5 - 13 : MAP_ROWS - 1);
+                out[n++].frame = (unsigned char)frame;
+            }
+        }
+        t = (short)(t + (round >> 3) * 3);      /* not one beside the other */
+        if (t >= round) t = (short)(t - round);
+    }
+    return n;
+}
+
 /* ---- Shake, HUD, banner ---- */
 
 void Anim_Shake(short *dx, short *dy)

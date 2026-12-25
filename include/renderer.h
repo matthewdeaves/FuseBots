@@ -90,6 +90,8 @@ void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* The mark where sudden death's next wall comes down. */
 void Renderer_DrawFalling(short col, short row);
+/* Over a border tile: a flower that nods, a valve, a light (Anim_Life). */
+void Renderer_DrawLife(short col, short row, short frame);
 /* The tiles that are to carry a scorch, a row of bits each: stamped into the
  * background, where one costs nothing until it goes.  0 where a tier does not
  * do that: draw them as sprites. */
@@ -274,6 +276,10 @@ void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
 /* The title's robots, from left to right, with their eyes shut, and where. */
 void  Renderer_DrawTitleLids(short robot);
 void  Renderer_TitleLids(short robot, UiRect *at);
+/* And breathing out: 0 half way, 1 all the way. Only where there is art for
+ * it, in the SDL version's large window. */
+int   Renderer_TitleBreathes(void);
+void  Renderer_DrawTitleBreath(short robot, short frame);
 void  Renderer_DrawIcon(short x, short y, short icon); /* top left */
 void  Renderer_DrawText(short x, short y, const char *text, short size,
                         short align, short colour);    /* y = top of line */

@@ -72,6 +72,7 @@ UI_BOX(GIFT,                  304, 40, 24, 24,   392, 60, 40, 40)   /* ui-gift: 
 UI_BOX(GIFT_STEP,               0, 42,  0,  0,     0, 56,  0,  0)
 UI_TEXT(GIFT_NAME, L, U,      336, 38,150,   442, 62,166)
 UI_TEXT(GIFT_DOES, L, S,      336, 52,152,   442, 80,168)
+UI_BOX(HELP_ROBOT,            460, 30, 24, 24,   570, 40, 32, 32)   /* a robot's tile: his head is above it */
 
 /* ==== the page of keys, there too ==== */
 UI_BOX(KEYS_STEP,             140, 30,  0,  0,   180, 42,  0,  0)   /* across, down */
@@ -80,6 +81,8 @@ UI_BOX(KEYS_KEY,               56, 73, 76, 22,    76,100,100, 28)
 UI_TEXT(KEYS_KEY_T, C, S,      94, 78, 70,   126,107, 92)
 UI_TEXT(KEYS_SAY, C, N,       256,236,440,   320,322,540)
 UI_TEXT(KEYS_SAY2, C, S,      256,262,440,   320,354,540)
+UI_BOX(KEYS_ROBOT,            276,134, 24, 24,   362,190, 32, 32)   /* a tile: the player who shows his keys; his bomb beside him */
+UI_BOX(KEYS_BOMB,              30,190, 24, 24,    42,264, 32, 32)   /* a tile: a bomb that burns beside its row */
 
 /* ---- lobby: four seats ---- */
 UI_BOX(LOBBY_SIGN,        200,  0,112, 28,   254,  5,132, 44)   /* ui-board */

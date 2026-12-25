@@ -39,6 +39,7 @@ static const short kFuseColour[FUSES][2] = {
     {51, 189}, {161, 226}, {517, 225}, {616, 177}, {598, 67}
 };
 static short gSparkTicks;
+static unsigned short gBeat;
 static short gLife, gShut;      /* beats of the robots; whose eyes are shut */
 static short gSpark, gSparkShown;   /* 0 .. SPARK_CYCLE - 1 */
 
@@ -102,6 +103,30 @@ static int EyesShut(short beat)
     for (i = 0; i < (short)sizeof(kAt); i++)
         if (kAt[i] == beat) return kWho[i];
     return 0;
+}
+
+/* Where there is art for it they breathe: held a while, then out and in again,
+ * each at his own time. Then the eyes are shut while the breath is held, or
+ * they would be drawn where the head is not. */
+#define BREATH_HELD 7
+#define BREATH_OUT  7
+static void Robots(int shut)
+{
+    static const unsigned char kLonger[ART_COLOURS] = { 0, 2, 1, 3 };
+    short i, t, length;
+
+    for (i = 0; i < ART_COLOURS; i++) {
+        if (!Renderer_TitleBreathes()) {
+            if (shut & (1 << i)) Renderer_DrawTitleLids(i);
+            continue;
+        }
+        length = (short)(BREATH_HELD + BREATH_OUT + kLonger[i]);
+        t = (short)((gBeat + i * 5) % (length * 3));
+        if (t == 3) Renderer_DrawTitleLids(i);      /* every third breath */
+        t = (short)(t % length - (length - BREATH_OUT));
+        if (t < 0) continue;
+        Renderer_DrawTitleBreath(i, (short)(t > 0 && t < BREATH_OUT - 1));
+    }
 }
 
 /* The small pieces that this beat changes; returns how many. */
@@ -176,6 +201,7 @@ void Menu_Update(void)
         gSparkTicks = (short)(gSparkTicks - step);
         gSpark = (short)((gSpark + 1) % SPARK_CYCLE);
         gLife = (short)((gLife + 1) % LIFE_CYCLE);
+        gBeat++;
     }
     if (gPage != PAGE_NONE) {
         UpdatePage();
@@ -255,23 +281,22 @@ static void Buttons(void)
 }
 
 /* What lies over the title: nothing, the page of help or that of keys. */
-static void Page(void)
+static void Page(int patch)
 {
     LayPlace box;
 
-    if (gPage == PAGE_HELP) HelpPage_Draw();
-    else KeysPage_Draw();
+    if (gPage == PAGE_HELP) HelpPage_Draw(patch, gBeat);
+    else KeysPage_Draw(patch, gBeat);
     Ui_Place(UI_HELP, 0, 0, &box);
     Screens_AddHit(HIT_HELP, box.x, box.y, box.w, box.h);
 }
 
 void Menu_Draw(void)
 {
-    UiRect pieces[FUSES + ART_COLOURS];
-    short iris = Screens_Iris(), i, n, shut, only, patch;
+    UiRect pieces[FUSES + ART_COLOURS];     /* a page has fewer */
+    short iris = Screens_Iris(), n, shut, only, patch;
 
     only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
-    if (gPage != PAGE_NONE && only) return;
     if (only && gSpark == gSparkShown) return;
     gSparkShown = gSpark;
     gDirty = FALSE;
@@ -279,7 +304,9 @@ void Menu_Draw(void)
     gIrisShown = iris;
 
     shut = (short)EyesShut(gLife);
-    n = Pieces(pieces, shut | gShut);
+    n = (short)(gPage == PAGE_HELP ? HelpPage_Life(pieces)
+                : gPage == PAGE_KEYS ? KeysPage_Life(pieces)
+                : Pieces(pieces, shut | gShut));
     patch = only && Renderer_BeginScreenPatch(pieces, n);
     gShut = shut;
     if (!patch) Renderer_BeginScreenDraw();
@@ -287,10 +314,9 @@ void Menu_Draw(void)
     Renderer_DrawPicture(ART_PIC_TITLE);
     if (gPage != PAGE_NONE) {
         Screens_ClearHits();
-        Page();
+        Page(patch);
     } else {
-        for (i = 0; i < ART_COLOURS; i++)
-            if (shut & (1 << i)) Renderer_DrawTitleLids(i);
+        Robots(shut);
         DrawSparks();
         if (!patch) {           /* no piece reaches the buttons */
             Screens_ClearHits();

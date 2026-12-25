@@ -46,6 +46,12 @@ const unsigned char *Anim_FlameFrames(void);
 int Anim_CrumbleFrame(const Core *c, int col, int row);
 /* 0 .. ART_POWER_FRAMES - 1; neighbours are out of step */
 int Anim_PowerFrame(int col, int row);
+/* What stirs on the field's border now: flowers, valves, crystals, on the
+ * tiles that are ART_TILE_BORDER_B. frame: 0 .. ART_LIFE_FRAMES - 1. Never
+ * two at a time on the Mac SE. Returns how many. */
+#define LIFE_PLACES 8
+typedef struct { unsigned char c, r, frame; } LifeCell;
+int Anim_Life(short theme, LifeCell *out);
 
 /* A pickup a blast destroyed: the item flashes in the flames and falls apart.
  * Not a picture of its own, so it follows the ART_FX_* kinds. */
