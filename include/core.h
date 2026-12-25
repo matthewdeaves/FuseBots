@@ -104,7 +104,7 @@ enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };
 /* notes/powerups.md */
 enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
-       PW_KICK };
+       PW_KICK, PW_COUNT };
 
 #define WINNER_DRAW 0xFF
 /* The speed class of fusebots-server: it referees with no seat */

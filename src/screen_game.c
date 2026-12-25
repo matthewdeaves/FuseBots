@@ -14,6 +14,7 @@
 #include "artdefs.h"
 #include "anim.h"
 #include "tally.h"
+#include "tips.h"
 #include "input.h"
 #include "sound.h"
 #include <ctype.h>
@@ -335,7 +336,7 @@ static int OutHere(void)
 
 static void NoteText(HudState *h, int state, int who)
 {
-    strcpy(h->note, state == NOTE_OUT ? "Bomb: push crate" :
+    strcpy(h->note, state == NOTE_OUT ? "Space: push crate" :
                     state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",
@@ -721,58 +722,27 @@ static void DrawWallsToCome(void)
     }
 }
 
-/* The first time somebody at this computer picks a power-up up, it is named
- * at the top of the field for a while; once a run of the program each. */
-#define TIP_TICKS 150
-#define TIPS      6
+/* What a player here is told (tips.h), at the top of the field. */
+static const char *gTipNow;         /* the line to show, or NULL */
+static int gTipFlat;        /* it is in the background, not to be drawn */
 
-static const char *gTip;
-static const char *gTipNow;         /* the one to show, or NULL */
-static short gTipT;
-static int gTipFlat;
-
-/* Sees to it; gTipFlat: the words are in the background, not to be drawn. */
 static void ShowTip(void)
 {
-    static const char *const kTip[TIPS] = {
-        "FLAME: longer blasts", "BOMB: one more at a time",
-        "SPEED: walk faster", "SHIELD: takes one hit",
-        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
-    };
-    static unsigned char was[MAX_PLAYERS][TIPS], told;
-    short i, k;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        unsigned char now[TIPS];
-
-        if (!HereAs(&gC->a[i])) continue;
-        Screens_Holds(i, now);
-        for (k = 0; k < TIPS; k++) {
-            /* a round's start only takes away: no tip for that */
-            if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
-                !(told & (1 << k))) {
-                told |= (unsigned char)(1 << k);
-                gTip = kTip[k];
-                gTipT = TIP_TICKS;
-            }
-            was[i][k] = now[k];
-        }
-    }
-    if (gTipT > 0 && gC->phase == PHASE_PLAY) {
-        gTipT = (short)(gTipT - gGame.deltaTicks);
-        gTipNow = gTip;
-    } else {
-        gTipNow = NULL;
-    }
+    gTipNow = Tips_Step(gGame.deltaTicks);
     gTipFlat = Renderer_StampTop(gTipNow);
 }
 
 static void DrawTip(void)
 {
+    short mid = (short)(gGame.playWidth / 2), w;
+
     if (gTipNow == NULL || gTipFlat) return;
-    Renderer_DrawText((short)(gGame.playWidth / 2),
-                      (short)(gGame.tileSize / 12), gTipNow,
-                      UI_NORMAL, UI_CENTRE, UI_WHITE);
+    /* on a box of its own: words alone are lost on the ice */
+    w = (short)(Renderer_TextWidth(gTipNow, UI_NORMAL) + 12);
+    Renderer_DrawBox(UI_BOX_FRAME, (short)(mid - w / 2), 0, w,
+                     (short)(Renderer_LineHeight(UI_NORMAL) + 2),
+                     UI_BTN_REST);
+    Renderer_DrawText(mid, 1, gTipNow, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
 static void DrawFloor(void)

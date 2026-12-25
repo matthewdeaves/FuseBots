@@ -16,6 +16,7 @@ screens   both     layout.c
 screens   both     ui.c
 screens   both     anim.c
 screens   both     nearmiss.c
+screens   both     tips.c
 rules     both     tilemap.c
 rules     both     session.c
 rules     both     round.c

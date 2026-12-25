@@ -630,7 +630,8 @@ static void DrawRow(const View *v, int row)
 static void DrawFooter(const View *v)
 {
     static const UiKey kOne[] = {
-        { "Arrows", "choose", HIT_NONE },
+        { "Arrows", "walk", HIT_NONE },
+        { "Space", "bomb", HIT_NONE },
         { "Return", "ready", ROW_READY },
         { "Esc", "Title", HIT_BACK }
     };

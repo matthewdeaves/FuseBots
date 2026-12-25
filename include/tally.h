@@ -22,4 +22,8 @@ void Tally_Close(int winner);       /* the referee: the round is over */
 void Tally_Put(unsigned char *m);   /* TALLY_LEN bytes */
 void Tally_Get(const unsigned char *m);
 
+/* What a slot holds of the power-ups, in PW_* order from PW_FLAME. */
+#define POWERS (PW_COUNT - 1)
+void Tally_Holds(int slot, unsigned char *v);
+
 #endif /* TALLY_H */

@@ -6,6 +6,7 @@
 #include "renderer.h"
 #include "anim.h"
 #include "core.h"
+#include "tally.h"
 #include "input.h"
 #include "sound.h"
 #include "bt_profile.h"
@@ -316,18 +317,6 @@ static void LogResult(void)
               gC->a[2].kind, gC->a[3].kind);
 }
 
-void Screens_Holds(int slot, unsigned char *v)
-{
-    const Actor *a = &gC->a[slot];
-
-    v[0] = a->range;
-    v[1] = a->bombsMax;
-    v[2] = a->speed;
-    v[3] = a->shields;
-    v[4] = a->pierce;
-    v[5] = a->kick;
-}
-
 /* One line per pickup and per shield break, so that a match between real
  * machines shows they happened.  A new round starts from nothing. */
 static void LogPowers(void)
@@ -351,7 +340,7 @@ static void LogPowers(void)
 
         if (!fresh && now == sum[slot]) continue;       /* nearly always */
         sum[slot] = now;
-        Screens_Holds(slot, v);
+        Tally_Holds(slot, v);
         v[6] = a->broken;
         for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
@@ -460,7 +449,7 @@ static short TaunterVoice(void)
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (Session_Taunting(i) && (!Session_Taunting(who) ||
-                                    gC->a[i].tauntAt > gC->a[who].tauntAt))
+                                    gC->a[i].tauntAt - gC->a[who].tauntAt > 0))
             who = i;
     }
     return gC->a[who].colour;

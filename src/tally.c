@@ -95,3 +95,15 @@ void Tally_Get(const unsigned char *m)
         t->chain[i] = (unsigned char)Round_Caught(m[MAX_PLAYERS * 6 + 2 + i]);
     }
 }
+
+void Tally_Holds(int slot, unsigned char *v)
+{
+    const Actor *a = &gC->a[slot];
+
+    v[0] = a->range;
+    v[1] = a->bombsMax;
+    v[2] = a->speed;
+    v[3] = a->shields;
+    v[4] = a->pierce;
+    v[5] = a->kick;
+}

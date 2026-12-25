@@ -141,6 +141,7 @@ set_target_properties(test_blit1 PROPERTIES TEST_LAUNCHER "")   # five seconds
 bt_test(test_blit8 blit8.c)
 bt_test(test_frameplan frameplan.c)
 bt_test(test_powerups RULES)
+bt_test(test_tips tips.c RULES)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
 bt_test(test_digest RULES)    # five of its matches, as numbers
 bt_test(test_anim anim.c nearmiss.c poses.c)
