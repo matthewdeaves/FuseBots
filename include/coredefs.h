@@ -26,8 +26,12 @@ typedef unsigned short TileBits;
 typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
 /* NOLINTNEXTLINE(bugprone-casting-through-void) ; as the type allows */
 #define ANY4(p)         (*(const FourTiles *)(const void *)(p) != 0)
+#define SAME4(p, q)     (*(const FourTiles *)(const void *)(p) == \
+                         *(const FourTiles *)(const void *)(q))
 #else
 #define ANY4(p)         ((p)[0] | (p)[1] | (p)[2] | (p)[3])
+#define SAME4(p, q)     ((p)[0] == (q)[0] && (p)[1] == (q)[1] && \
+                         (p)[2] == (q)[2] && (p)[3] == (q)[3])
 #endif
 
 /* Tile size is set at runtime based on screen dimensions:
@@ -43,7 +47,6 @@ typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
 #define TILE_BLOCK      2
 
 /* ---- Directions ---- */
-#define DIR_NONE        0
 #define DIR_UP          1
 #define DIR_DOWN        2
 #define DIR_LEFT        3

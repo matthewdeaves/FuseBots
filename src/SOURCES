@@ -16,6 +16,7 @@ screens   both     screen_lobby.c
 screens   both     screen_game.c
 screens   both     layout.c
 screens   both     ui.c
+screens   both     panel.c
 screens   both     anim.c
 screens   both     nearmiss.c
 screens   both     tips.c

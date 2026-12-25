@@ -23,6 +23,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "layout.h"
+#include "panel.h"
 #include "blit1.h"
 #include "blit8.h"
 #include "frameplan.h"
@@ -30,6 +31,7 @@
 #include <gk_bits1.h>
 #include <Dialogs.h>
 #include <clog.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <QDOffscreen.h>
@@ -174,16 +176,6 @@ static short gShakeY = 0;
 
 static HudState gHud;
 static int gOnBlack;       /* Mac SE: the text goes onto the black panel */
-
-/* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
- * Slot: PANEL_ALL, PANEL_TOP, a PANEL_MARK for each mark and a PANEL_COUNT
- * for each number. */
-#define PANEL_COUNT(i) (1 << (i))       /* i: the icon's order */
-#define PANEL_TOP      8                /* all above the icons */
-#define PANEL_CLOCK    8
-#define PANEL_ALL      16
-#define PANEL_MARK(i)  (32 << (i))      /* of the top, only that mark */
-#define PANEL_MARKS    (PANEL_MARK(HUD_MARKS) - PANEL_MARK(0))
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -772,7 +764,6 @@ static void ShapeFlame(short piece, short frame, short x, short y, short u,
 }
 
 /* 7 x 7, a bit per pixel: shield, pierce, kick, and sound off. */
-#define GLYPH_MUTED HUD_MARKS
 static const unsigned char kGlyph[HUD_MARKS + 1][7] = {
     { 0x7F, 0x41, 0x41, 0x41, 0x22, 0x14, 0x08 },
     { 0x08, 0x04, 0x02, 0x7F, 0x02, 0x04, 0x08 },
@@ -1665,12 +1656,14 @@ static void CoverFlowers(short x, short y, short pick)
 /* The tiles of a row that are others than when it was last looked at. */
 static TileBits RowChanged(const TileMap *map, short r)
 {
-    static unsigned char seen[MAX_GRID_ROWS][MAX_GRID_COLS];
+    static unsigned int seen[MAX_GRID_ROWS][MAX_GRID_COLS / 4];
     const unsigned char *is = map->tiles[r];
-    unsigned char *was = seen[r];
+    unsigned char *was = (unsigned char *)seen[r];
     TileBits changed = 0;
     short c;
 
+    for (c = 0; c < MAX_GRID_COLS && SAME4(is + c, was + c); c += 4) { }
+    if (c == MAX_GRID_COLS) return 0;   /* nearly every row */
     for (c = 0; c < gCols; c++, is++, was++) {
         if (*is == *was) continue;
         *was = *is;
@@ -1683,13 +1676,16 @@ static TileBits RowChanged(const TileMap *map, short r)
 static TileBits gStamped[MAX_GRID_ROWS];
 static struct { const char *text; short from, to; } gTopWords;  /* columns */
 
-/* Those of a row's tiles in `look` whose picture changed. */
-static void RebuildRow(const TileMap *map, short r, TileBits look)
+/* Those of a row's tiles in `look` whose picture changed. Only a floor's hangs
+ * on its neighbours: another is looked at when it is in `changed` itself. */
+static void RebuildRow(const TileMap *map, short r, TileBits look,
+                       TileBits changed)
 {
     short c, col, ts = gGame.tileSize;
 
-    for (c = 0; look; c++, look >>= 1) {
+    for (c = 0; look; c++, look >>= 1, changed >>= 1) {
         if (!(look & 1)) continue;
+        if (!(changed & 1) && map->tiles[r][c] != TILE_FLOOR) continue;
         col = Renderer_TileColumn(map, c, r, gCols, gRows,
                                   gGame.isMacSE);
         if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
@@ -1730,7 +1726,8 @@ void Renderer_RebuildBackground(void)
         changed = RowChanged(map, r);
         near = (TileBits)(changed | above);
         near |= (TileBits)(near << 1 | near >> 1);
-        RebuildRow(map, r, (TileBits)(gBgValid ? near & all : all));
+        if (!gBgValid) RebuildRow(map, r, all, all);
+        else if (near) RebuildRow(map, r, (TileBits)(near & all), changed);
         above = changed;
     }
     if (!gGame.isMacSE) RestorePort(&save);
@@ -2383,85 +2380,22 @@ void Renderer_BlitToWindow(void)
     PresentEnd(&p);
 }
 
-/* Where the clock is in the header. */
-/* The panel's places are uiplaces.def's, from the panel's left edge; dx and
- * dy move them into a player's share. */
-static void HudPlace(short id, short dx, short dy, LayPlace *p)
+/* What of the panel was drawn anew. */
+static void PresentPanel(const Present *p)
 {
-    Layout_At(gGame.isMacSE ? LAY_SE : LAY_COLOUR, id,
-              (short)(gGame.playWidth + dx), dy, p);
-}
+    LayPlace at[PANEL_PLACES];
+    short slot, i, n;
 
-static void HudRect(short id, short dx, short dy, Rect *rc)
-{
-    LayPlace p;
+    for (slot = PANEL_HEAD; slot < MAX_PLAYERS; slot++) {
+        if (!gPanelDirty[slot + 1]) continue;
+        n = Panel_Due(gGame.isMacSE ? LAY_SE : LAY_COLOUR, slot,
+                      gPanelDirty[slot + 1], at);
+        for (i = 0; i < n; i++) {
+            short left = (short)(gGame.playWidth + at[i].x);
 
-    HudPlace(id, dx, dy, &p);
-    SetRect(rc, p.x, p.y, (short)(p.x + p.w), (short)(p.y + p.h));
-}
-
-/* The i-th of what a player may hold, under the name. */
-static void MarkRect(short i, short top, Rect *rc)
-{
-    LayPlace step;
-
-    Layout_Get(gGame.isMacSE ? LAY_SE : LAY_COLOUR, UI_HUD_MARK_STEP, &step);
-    HudRect(UI_HUD_MARK, (short)(i * step.x), top, rc);
-}
-
-/* How far right of the first the i-th icon and its number stand. */
-static short PowerX(short i)
-{
-    LayPlace step;
-
-    Layout_Get(gGame.isMacSE ? LAY_SE : LAY_COLOUR, UI_HUD_POWER_STEP, &step);
-    return (short)(i * step.x);
-}
-
-static void HudHeights(short *headerH, short *slotH)
-{
-    LayPlace slots;
-
-    HudPlace(UI_HUD_SLOT, 0, 0, &slots);
-    *headerH = slots.y;
-    *slotH = slots.h;
-}
-
-static void PresentHeader(const Present *p, int parts, short headerH)
-{
-    Rect rc;
-
-    if (parts & PANEL_ALL) {
-        PresentRect(p, gGame.playWidth, 0, gGame.winWidth, headerH);
-    } else if (parts) {
-        HudRect(UI_HUD_CLOCK_CALM, 0, 0, &rc);
-        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
-    }
-}
-
-static void PresentSlot(const Present *p, int parts, short top, short height)
-{
-    Rect rc;
-    short i;
-
-    if (parts & PANEL_ALL) {
-        PresentRect(p, gGame.playWidth, top, gGame.winWidth,
-                    (short)(top + height));
-        return;
-    }
-    if (parts & PANEL_TOP) {
-        HudRect(UI_HUD_SLOT_TOP, 0, top, &rc);
-        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
-    }
-    for (i = 0; parts & PANEL_MARKS && i < HUD_MARKS; i++) {
-        if (!(parts & PANEL_MARK(i))) continue;
-        MarkRect(i, top, &rc);
-        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
-    }
-    for (i = 0; i <= ART_POWER_SPEED; i++) {
-        if (!(parts & PANEL_COUNT(i))) continue;
-        HudRect(UI_HUD_COUNT_CALM, PowerX(i), top, &rc);
-        PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
+            PresentRect(p, left, at[i].y, (short)(left + at[i].w),
+                        (short)(at[i].y + at[i].h));
+        }
     }
 }
 
@@ -2469,7 +2403,6 @@ void Renderer_EndFrame(void)
 {
     WindowPtr window = (WindowPtr)gGame.window;
     Present p;
-    short i, headerH, slotH;
 
     if (!gReady) return;
     FinishSprites();
@@ -2479,11 +2412,7 @@ void Renderer_EndFrame(void)
         gPlan->fullPresent = 0;
     } else if (PresentBegin(&p, window)) {
         PresentTiles(&p);
-        HudHeights(&headerH, &slotH);
-        PresentHeader(&p, gPanelDirty[0], headerH);
-        for (i = 0; i < MAX_PLAYERS; i++)
-            PresentSlot(&p, gPanelDirty[1 + i],
-                        (short)(headerH + i * slotH), slotH);
+        PresentPanel(&p);
         PresentEnd(&p);
     }
     Plan_End(gPlan);
@@ -2609,8 +2538,6 @@ typedef struct {
 
 static Piece gUiPiece[UIS_SHEETS];
 
-#define MARK_MUTE 9             /* rows of the sheet of marks */
-#define SIGN_CUP  5             /* the rounds-won sign among the signs */
 
 static int LoadPieceBits(BitMap *bm, short id, short w, short h)
 {
@@ -2951,7 +2878,9 @@ static void TextInPort(short x, short y, const char *text, short size,
     s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(text, s);
     UiFont(size);
-    w = StringWidth((ConstStr255Param)s);
+    /* on an SE measuring takes as long as drawing: only when it is asked */
+    w = (short)(align != UI_LEFT || colour == UI_ACCENT
+                    ? StringWidth((ConstStr255Param)s) : 0);
     if (align == UI_CENTRE) x = (short)(x - w / 2);
     else if (align == UI_RIGHT) x = (short)(x - w);
     base = (short)(y + Baseline(size));
@@ -2965,11 +2894,12 @@ static void TextInPort(short x, short y, const char *text, short size,
         return;
     }
     if (gGame.isMacSE) {
-        Rect box;
-        SetRect(&box, (short)(x - 2), y, (short)(x + w + 2),
-                (short)(y + Renderer_LineHeight(size)));
         ForeColor(blackColor);
         if (colour == UI_ACCENT && !plain) {    /* selected: black on white */
+            Rect box;
+
+            SetRect(&box, (short)(x - 2), y, (short)(x + w + 2),
+                    (short)(y + Renderer_LineHeight(size)));
             EraseRect(&box);
             TextAt(x, base, (ConstStr255Param)s);
             return;
@@ -3290,21 +3220,7 @@ void Renderer_DrawSplashBackground(void)
     Renderer_DrawPicture(ART_PIC_TITLE);
 }
 
-/* Pictures live in fixed buffers; there is nothing to give back. */
-void Renderer_ReleaseSplash(void)
-{
-}
-
 /* ==== Side panel ==== */
-
-/* What the panel is written on: black for the 1-bit tier. */
-static void HudWords(short id, short dy, const char *text, short colour)
-{
-    LayPlace p;
-
-    HudPlace(id, 0, dy, &p);
-    TextInPort(p.x, p.y, text, p.size, p.align, colour);
-}
 
 /* The inside of the panel's frames. */
 static void PanelInk(void)
@@ -3349,207 +3265,40 @@ static void PanelFrame(short row, short top, short height)
     PanelClear(&rc);
 }
 
-static void NumberText(short value, char *out)
+/* One thing of the panel (panel.c), into the work buffer. */
+static void DrawPanelItem(const PanelItem *item)
 {
-    char tmp[8];
-    short n = 0, i = 0;
-
-    if (value < 0) value = 0;
-    do {
-        tmp[n++] = (char)('0' + value % 10);
-        value = (short)(value / 10);
-    } while (value != 0 && n < 7);
-    while (n > 0) out[i++] = tmp[--n];
-    out[i] = 0;
-}
-
-static void DrawClock(short secondsLeft)
-{
-    char line[24];
-    LayPlace at;
-    short n;
-
-    if (secondsLeft < 0) {
-        const char *say = "SUDDEN DEATH";
-
-        if (secondsLeft < -1) {
-            strcpy(line, "MIDDLE IN ");
-            NumberText((short)(-1 - secondsLeft), line + 10);
-            say = line;
-        }
-        HudWords(UI_HUD_SUDDEN, 0, say,
-                 (short)(gGame.isMacSE ? UI_WHITE | UI_PLAIN : UI_WARN));
-        return;
-    }
-    NumberText((short)(secondsLeft / 60), line);
-    n = (short)strlen(line);
-    line[n++] = ':';
-    line[n++] = (char)('0' + (secondsLeft % 60) / 10);
-    line[n++] = (char)('0' + secondsLeft % 10);
-    line[n] = 0;
-    HudPlace(UI_HUD_CLOCK, 0, 0, &at);
-    TextInPort(at.x, at.y, line, gGame.isMacSE ? at.size : UI_BIG, at.align,
-               (short)(secondsLeft <= 30 ? UI_WARN : UI_WHITE));
-}
-
-static void DrawHudHeader(const HudState *hud, int parts, short headerH)
-{
-    int se = gGame.isMacSE;
-    Rect rc;
-    LayPlace mute;
-
-    if (parts & PANEL_ALL) {
-        PanelFrame((short)(hud->ask ? 1 : 0), 0, headerH);
-        HudWords(UI_HUD_TITLE, 0, hud->title,
-                 (short)((hud->ask && !se ? UI_ACCENT : UI_WHITE) | UI_PLAIN));
-        HudWords(UI_HUD_NOTE, 0, hud->note,
-                 (short)((se || hud->ask ? UI_WHITE : UI_DIM) | UI_PLAIN));
-    } else {
-        HudRect(UI_HUD_CLOCK_CALM, 0, 0, &rc);
-        PanelClear(&rc);
-    }
-    DrawClock(hud->secondsLeft);
-    if (hud->muted && !hud->ask) {  /* beside the clock */
-        HudPlace(UI_HUD_MUTE, 0, 0, &mute);
-        PanelPiece(UIS_MARK, MARK_MUTE, mute.x, mute.y, 0, UI_INK_WHITE);
-    }
-}
-
-/* Rounds won: the count near the panel's edge, a trophy before it. */
-static void DrawWins(short score, short top)
-{
-    char num[8];
-    LayPlace cup;
-
-    NumberText(score, num);
-    HudWords(UI_HUD_WINS, top, num,
-             (short)((gGame.isMacSE ? UI_WHITE : UI_ACCENT) | UI_PLAIN));
-    HudPlace(UI_HUD_CUP, 0, top, &cup);
-    if (gGame.isMacSE)
-        DrawCell(SHEET_ICONS, ART_ICON_TROPHY, 0, cup.x, cup.y, INTO_WINDOW);
-    else
-        PanelPiece(UIS_SIGN, SIGN_CUP, cup.x, cup.y, 0, UI_INK_BLACK);
-}
-
-/* Held is its mark, not held a dot; inverted while it is won or lost. */
-static void DrawMark(short i, int held, int inverted, short top)
-{
+    short x = (short)(gGame.playWidth + item->at.x);
+    short y = (short)(item->at.y - item->up);
     Rect rc;
 
-    MarkRect(i, top, &rc);
-    if (inverted) {
+    rc.left = x;
+    rc.top = y;
+    rc.right = (short)(x + item->at.w);
+    rc.bottom = (short)(y + item->at.h);
+    switch (item->kind) {
+    case PANEL_FRAME: PanelFrame(item->look, y, item->at.h); break;
+    case PANEL_CLEAR: PanelClear(&rc); break;
+    case PANEL_WORDS:
+        TextInPort(x, y, item->text, item->at.size, item->at.align, item->ink);
+        break;
+    case PANEL_CELL: PanelPiece(item->sheet, item->look, x, y, 0, item->ink); break;
+    case PANEL_ICON: DrawCell(SHEET_ICONS, item->look, 0, x, y, INTO_WINDOW); break;
+    case PANEL_POWER: DrawCell(SHEET_POWER, item->look, 0, x, y, INTO_WINDOW); break;
+    case PANEL_GLOW:
         Ink(0x5566AAUL, 0);
         PaintRect(&rc);
         NormalColours();
-    }
-    if (held) {
-        PanelPiece(UIS_MARK, i, rc.left, rc.top, 0,
-                   (short)(inverted ? UI_INK_BLACK : UI_INK_WHITE));
-        return;
-    }
-    Ink(0xAAB0CCUL, inverted);
-    InsetRect(&rc, (short)((rc.right - rc.left - 2) / 2),
-              (short)((rc.bottom - rc.top - 2) / 2));
-    PaintRect(&rc);
-    NormalColours();
-}
-
-/* pop: the shield was just won or lost, so its mark is shown inverted. */
-static void DrawMarks(short marks, int pop, short top)
-{
-    short i;
-
-    for (i = 0; i < HUD_MARKS; i++)
-        DrawMark(i, marks & (HUD_MARK_SHIELD << i), pop && i == 0, top);
-}
-
-/* The marks that changed alone, on a Mac SE: in a fight they do so far more
- * often than the name, trophy and portrait, which take much longer. */
-static void RedrawMarks(const HudSlot *slot, int parts, short top)
-{
-    Rect rc;
-    short i;
-
-    for (i = 0; i < HUD_MARKS; i++) {
-        if (!(parts & PANEL_MARK(i))) continue;
-        MarkRect(i, top, &rc);
-        PanelClear(&rc);
-        DrawMark(i, slot->marks & (HUD_MARK_SHIELD << i),
-                 i == 0 && slot->pop > 0, top);
-    }
-}
-
-/* Face, name, trophy and marks. */
-static void DrawSlotTop(const HudSlot *slot, short top)
-{
-    LayPlace face;
-
-    HudPlace(UI_HUD_FACE, 0, top, &face);
-    DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, face.x, face.y,
-             INTO_WINDOW);
-    HudWords(UI_HUD_NAME, top, slot->name,
-             (short)((gGame.isMacSE ? UI_WHITE
-                      : slot->alive ? UI_P0 + (slot->colour & 3)
-                                    : UI_DIM) | UI_PLAIN));
-    DrawWins(slot->score, top);
-    if (slot->alive) {
-        DrawMarks(slot->marks, slot->pop > 0, top);
-        return;
-    }
-    if (!slot->left)                    /* gone is not dead: no cross */
-        PanelPiece(UIS_CROSS, 0, face.x, face.y, 0, UI_INK_WHITE);
-    HudWords(UI_HUD_GONE, top, slot->left ? "Left" : "Out",
-             (short)((gGame.isMacSE ? UI_WHITE : UI_WARN) | UI_PLAIN));
-}
-
-/* HudSlot.lift is bombs, range, speed; the icons are in sheet order. */
-static const short kLiftOf[ART_POWER_SPEED + 1] = { 1, 0, 2 };
-
-static short CountOf(const HudSlot *slot, short i)
-{
-    if (i == ART_POWER_BOMB) return slot->bombs;
-    return i == ART_POWER_FLAME ? slot->range : slot->speed;
-}
-
-static void DrawCount(const HudSlot *slot, short i, short top)
-{
-    char num[8];
-    LayPlace at;
-
-    HudPlace(UI_HUD_COUNT, PowerX(i), top, &at);
-    NumberText(CountOf(slot, i), num);
-    TextInPort(at.x, (short)(at.y - slot->lift[kLiftOf[i]]), num, at.size,
-               at.align, UI_WHITE | UI_PLAIN);
-}
-
-static void DrawHudSlot(const HudSlot *slot, int parts, short top,
-                        short height)
-{
-    Rect rc;
-    LayPlace icon;
-    short i;
-
-    /* a free seat is its card with nothing on it */
-    if (parts & PANEL_ALL) PanelFrame(2, top, height);
-    if (!slot->active) return;
-
-    if (parts & PANEL_TOP) {
-        HudRect(UI_HUD_SLOT_TOP, 0, top, &rc);
-        PanelClear(&rc);
-    }
-    if (parts & (PANEL_ALL | PANEL_TOP)) DrawSlotTop(slot, top);
-    else if (parts & PANEL_MARKS) RedrawMarks(slot, parts, top);
-    for (i = 0; i <= ART_POWER_SPEED; i++) {
-        if (parts & PANEL_ALL) {
-            HudPlace(UI_HUD_POWER, PowerX(i), top, &icon);
-            DrawCell(SHEET_POWER, i, 0, icon.x, icon.y, INTO_WINDOW);
-        } else if (parts & PANEL_COUNT(i)) {
-            HudRect(UI_HUD_COUNT_CALM, PowerX(i), top, &rc);
-            PanelClear(&rc);
-        } else {
-            continue;
-        }
-        DrawCount(slot, i, top);
+        break;
+    case PANEL_DOT:
+        Ink(0xAAB0CCUL, item->ink == UI_INK_BLACK);
+        rc.left = (short)(x + item->at.w / 2 - 1);      /* two by two */
+        rc.top = (short)(y + item->at.h / 2 - 1);
+        rc.right = (short)(rc.left + 2);
+        rc.bottom = (short)(rc.top + 2);
+        PaintRect(&rc);
+        NormalColours();
+        break;
     }
 }
 
@@ -3591,16 +3340,16 @@ static int TopParts(const HudSlot *a, const HudSlot *b)
 static int SlotParts(const HudSlot *a, const HudSlot *b)
 {
     int parts;
-    short i;
 
     if (SameSlot(a, b)) return 0;       /* nearly every slot of every frame */
     if (a->active != b->active) return PANEL_ALL;
     parts = TopParts(a, b);
-    for (i = 0; i <= ART_POWER_SPEED; i++) {
-        if (CountOf(a, i) != CountOf(b, i)
-            || a->lift[kLiftOf[i]] != b->lift[kLiftOf[i]])
-            parts |= PANEL_COUNT(i);
-    }
+    if (a->range != b->range || a->lift[1] != b->lift[1])
+        parts |= PANEL_COUNT(ART_POWER_FLAME);
+    if (a->bombs != b->bombs || a->lift[0] != b->lift[0])
+        parts |= PANEL_COUNT(ART_POWER_BOMB);
+    if (a->speed != b->speed || a->lift[2] != b->lift[2])
+        parts |= PANEL_COUNT(ART_POWER_SPEED);
     return parts;
 }
 
@@ -3614,7 +3363,7 @@ static int HeaderParts(const HudState *a, const HudState *b)
 void Renderer_DrawHud(const HudState *hud)
 {
     PortSave save;
-    short headerH, slotH, i;
+    short i, size = gGame.isMacSE ? LAY_SE : LAY_COLOUR;
     int part[1 + MAX_PLAYERS];      /* header, slots */
     int any;
 
@@ -3633,16 +3382,14 @@ void Renderer_DrawHud(const HudState *hud)
     PROF_BEGIN(PROF_HUD);
     gHud = *hud;
     gPlan->hudValid = 1;
-    HudHeights(&headerH, &slotH);
 
     EnterBuffer(&save, FALSE);
     gOnBlack = TRUE;
-    if (part[0]) DrawHudHeader(&gHud, part[0], headerH);
+    if (part[0]) Panel_Header(size, &gHud, part[0], DrawPanelItem);
     for (i = 0; i < MAX_PLAYERS; i++) {
         gHud.slot[i].name[sizeof(gHud.slot[i].name) - 1] = 0;
         if (part[1 + i])
-            DrawHudSlot(&gHud.slot[i], part[1 + i],
-                        (short)(headerH + i * slotH), slotH);
+            Panel_Slot(size, &gHud, i, part[1 + i], DrawPanelItem);
     }
     for (i = 0; i <= MAX_PLAYERS; i++)
         gPanelDirty[i] = (unsigned char)(gPanelDirty[i] | part[i]);
@@ -3866,8 +3613,7 @@ void Renderer_DrawFPS(short fps)
 
     if (gGame.window == NULL || !gReady) return;
 
-    NumberText(fps, line);
-    strcat(line, " fps");
+    sprintf(line, "%d fps", fps);
     s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(line, s);
 

@@ -24,7 +24,6 @@ void Renderer_RequestRebuildBackground(void);
 /* Per-frame rendering: copy bg to work, draw sprites, blit to window */
 void Renderer_BeginFrame(void);
 void Renderer_DrawSplashBackground(void);
-void Renderer_ReleaseSplash(void);
 
 /* Bracket all per-frame sprite drawing to batch port save/restore */
 void Renderer_BeginSpriteDraw(void);
@@ -138,7 +137,7 @@ typedef struct {
 typedef struct {
     HudSlot slot[MAX_PLAYERS];
     char    title[24];  /* the header's two lines: the match, and what */
-    char    note[24];   /* the player should know (Esc, out, waiting) */
+    char    note[40];   /* the player should know (Esc, out, waiting) */
     short   textSeq;    /* changes whenever either line does */
     short   secondsLeft; /* -1: sudden death; -1 - n: the middle
                           * stands n seconds yet */

@@ -127,6 +127,7 @@ endfunction()
 
 bt_test(test_movement movement.c)
 bt_test(test_layout layout.c)
+bt_test(test_panel panel.c layout.c)
 bt_test(test_sounds sounds.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
@@ -216,6 +217,7 @@ foreach(name test_art_resources test_png2pict)
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
+add_test(NAME unused_macros COMMAND sh ${PROJECT_SOURCE_DIR}/tests/unused-macros.sh)
 # What include paths cannot say: these layers do not test for a platform.
 bt_sources(shared LAYER rules BUILDS both)
 bt_sources(files LAYER screens BUILDS both sdl)

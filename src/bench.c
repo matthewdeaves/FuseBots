@@ -185,7 +185,6 @@ static void Enter(void)
 {
     StackFill();
     Pin();
-    Renderer_ReleaseSplash();
     gC->bots = MAX_PLAYERS - 1;
     gC->nlocal = 1;
     gC->bestOf = 5;

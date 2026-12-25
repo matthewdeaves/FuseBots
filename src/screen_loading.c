@@ -23,7 +23,6 @@ void Loading_Redraw(void)
 void Loading_Update(void)
 {
     if (App_Ticks() - gLoadingStartTick >= 120) {
-        Renderer_ReleaseSplash();
         Screens_TransitionTo(SCREEN_MENU);
     }
 }
