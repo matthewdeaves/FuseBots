@@ -42,11 +42,15 @@ static const char *NameOf(unsigned long ip)
 
 static void TellServer(void)
 {
-    static int here, full;
+    static int here, full, counting;
 
     if (gC->serverHere != here) {
         here = gC->serverHere;
         printf("server %d\n", here);
+    }
+    if ((Session_StartsIn() > 0) != counting) {
+        counting = !counting;
+        if (counting) printf("starts in %d\n", Session_StartsIn());
     }
     if (gC->serverFull != full) {
         full = gC->serverFull;
@@ -103,7 +107,9 @@ int main(int argc, char **argv)
 {
     long last, started;
 
-    if (argc != 2) return 2;
+    int idle = argc == 3;       /* one who never presses Return */
+
+    if (argc != 2 && argc != 3) return 2;
     setvbuf(stdout, NULL, _IOLBF, 0);
     Net_Init(argv[1]);
     gC->autopilot = 1;
@@ -119,7 +125,7 @@ int main(int argc, char **argv)
         if (now != last) {
             /* a person takes a moment to press Return the first time, and
              * the others are found meanwhile */
-            if (gC->phase == PHASE_LOBBY && !gC->ready &&
+            if (gC->phase == PHASE_LOBBY && !gC->ready && !idle &&
                 now - started >= 3 * 60) {
                 gC->ready = 1;
                 Session_Changed();

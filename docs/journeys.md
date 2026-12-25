@@ -39,11 +39,11 @@ Wants: to play whenever somebody is there, with no one Mac in charge.
 | Opens the game alone, presses ready | The lobby says the server runs the match; robots fill the seats and the match starts |
 | A friend opens the game during it | He watches and is seated at the next round |
 | More come than the server takes | "The server is full"; he gets the place by himself when somebody leaves |
+| One of several walks away from the lobby, or never presses Return | "Starting in 20 s without Bolt", on every Mac the same number; then the match starts, and who comes back has a seat at the next round. Without a server the same, as soon as two are ready |
 | The server is switched off during a round | A Mac takes over, the round goes on and everyone gets the same result |
 | The server comes back | It waits for the match to end before it runs the next |
 
 Never: the server takes a seat; a match started beside the server's; a match running with nobody there.
-Open: the two lobby lines are drawn on another branch.
 
 ## J1f "My first round"
 Wants: to work it out without being told. Moment by moment on a Mac with nobody else there:

@@ -467,7 +467,7 @@ static void TestTwoStarts(void)
 static void TestLobby(void)
 {
     static const struct { unsigned char at, sent, kept; } kField[] = {
-        { 1, 0, 0 }, { 1, 1, 1 }, { 1, 200, 1 },        /* ready */
+        { 1, 0, 0 }, { 1, 1, 1 }, { 1, 201, 1 },        /* ready */
         { 2, 3, 3 }, { 2, 4, 0 }, { 2, 255, 3 },        /* colour */
         { 3, 0, 1 }, { 3, 1, 1 }, { 3, 2, 2 }, { 3, 3, 1 },     /* players */
         { 4, 3, 3 }, { 5, PHASE_LOBBY, PHASE_LOBBY },

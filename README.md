@@ -132,6 +132,7 @@ as the same user or group. Build it with `cmake -S server -B out/server -DHUB_DI
     -m  Macs it takes at most, 1 to 8 (default 8)
 
 Players open the game on a Mac on the same network; the lobby says that a server runs the match.
+It starts when everybody is ready, or 20 seconds after somebody is.
 Four play at a time; the others watch, and who has waited longest sits down first.
 
 To run it as a service, `server/fusebots-server.service` is its unit file; `cmake --install` puts the

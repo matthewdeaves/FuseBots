@@ -1028,6 +1028,91 @@ static void Serve(void)
     for (i = 0; i < 1000 && !Last(MSG_START); i++) Tick(1);
 }
 
+/* One Mac in the lobby is never ready: it starts without her, a time after
+ * enough others are, and everybody can see when. */
+static void TestServerIdle(void)
+{
+    const Sent *s;
+    int i, wait = 0;
+
+    now = 10000;
+    nSent = 0;
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    Session_PeerUp(HER, "her", now);
+    Session_PeerUp(HIM, "him", now);
+    Session_EnterLobby();
+    for (i = 0; i < 2 * START_IDLE_TICKS; i++) {
+        if (i % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 2);
+        if (i % 60 == 0) HearLobby(HIM, 0, PHASE_LOBBY, 1);
+        Tick(1);
+    }
+    CHECK(!Last(MSG_START) && !Session_StartsIn(), "nobody is ready");
+    HearLobby(HIM, 1, PHASE_LOBBY, 1);
+    nSent = 0;
+    Tick(1);
+    s = Last(MSG_LOBBY);
+    CHECK(s && s->data[1] == 20 << LOBBY_SECS_SHIFT, "it tells the time left");
+    HearLobby(HIM, 0, PHASE_LOBBY, 1);
+    Tick(1);
+    CHECK(!Session_StartsIn(), "he thinks better of it");
+    HearLobby(HIM, 1, PHASE_LOBBY, 1);
+    for (; !Last(MSG_START) && wait < 5000; wait++) {
+        if (wait % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 2);
+        if (wait % 60 == 0) HearLobby(HIM, 1, PHASE_LOBBY, 1);
+        nSent = 0;
+        Tick(1);
+    }
+    CHECK_EQ(wait, START_IDLE_TICKS + 1, "from the start again");
+    s = Last(MSG_START);
+    for (i = 0; s && i < MAX_PLAYERS; i++)
+        CHECK(NetWire_GetU32(s->data + SEATS_AT + i * 8) != HER, "no seat");
+}
+
+/* The same with no server: two that are ready are enough, and where the
+ * leader is the idle one the next starts it, by the leader's choices. */
+static void TestLeaderIdle(void)
+{
+    unsigned long idle = ME - 1;
+    unsigned char m[17];
+    const Sent *s;
+    int i;
+
+    Wait();
+    Session_PeerUp(idle, "low", now);
+    gC->bestOf = 3;
+    gC->ready = 1;
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = m[4] = 1;
+    m[5] = PHASE_LOBBY;
+    m[7] = 5;
+    nSent = 0;
+    for (i = 0; i < 2 * START_IDLE_TICKS; i++) {
+        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, 17);
+        if (i % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 1);
+        if (i % 60 == 0) HearLobby(HIM, 0, PHASE_LOBBY, 1);
+        Tick(1);
+        if (nSent > 50) nSent = 0;
+    }
+    CHECK(gC->phase == PHASE_LOBBY && !gC->idleAt, "one alone waits");
+    for (i = 0; i < 2 * START_IDLE_TICKS && gC->phase == PHASE_LOBBY; i++) {
+        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, 17);
+        if (i % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 1);
+        if (i % 60 == 0) HearLobby(HIM, 1, PHASE_LOBBY, 1);
+        nSent = 0;
+        Tick(1);
+    }
+    CHECK_EQ(i, START_IDLE_TICKS + 1, "two do not");
+    s = Last(MSG_START);
+    CHECK(s && s->data[4] == 5, "by the leader's choices");
+    CHECK(!Session_StartsIn(), "the count is over");
+    Wait();
+    HearLobby(HIM, 1 | 20 << LOBBY_SECS_SHIFT, PHASE_LOBBY, 1);
+    for (i = 0; i < 61; i++) Tick(1);
+    CHECK_EQ(Session_StartsIn(), 19, "another's count is seen, and goes on");
+    CHECK(gC->peers[1].ready, "and he is ready");
+}
+
 static void TestServes(void)
 {
     const Sent *s;
@@ -1106,6 +1191,8 @@ int main(void)
     TestLeaving();
     TestServerSeen();
     TestServerRound();
+    TestServerIdle();
+    TestLeaderIdle();
     TestServes();
     TestServerEmptied();
     return TEST_RESULT();
