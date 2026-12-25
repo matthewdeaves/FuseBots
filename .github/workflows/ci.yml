@@ -20,9 +20,14 @@ jobs:
 
       - name: Build for 68k (MacTCP)
         run: |
-          cmake -B build-68k \
+          cmake -B build-68k -DFUSEBOTS_TESTS=ON \
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
           cmake --build build-68k
+
+      # on a simulated 68000: the assembler against its C, cycles and size
+      # against tests/budget.txt
+      - name: Test the 68k code
+        run: ctest --test-dir build-68k --output-on-failure
 
       - name: Build for the Mac SE (without the colour resources)
         run: |
@@ -100,7 +105,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y cppcheck shellcheck clang-tidy
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0
+          "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0 ruff==0.17.6
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           curl -sSfLo /tmp/jscpd.tgz https://registry.npmjs.org/jscpd-linux-x64-musl/-/jscpd-linux-x64-musl-5.4.4.tgz
           echo "ef07b354791ca5c47ec466c46a30d83a8ae0e78ea39d53e4db561bc1c987b07a  /tmp/jscpd.tgz" | sha256sum -c
@@ -140,6 +145,21 @@ jobs:
         run: |
           bash tools/package-linux.sh
           bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
+
+  server:
+    # The Linux server with PeerTalk's hub, in containers: players come, are
+    # idle, lose their line and go, and the referee's result is looked at.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Checkout peertalk, clog, gamekit and the hub
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP" hub
+
+      - name: Build the server and play on it
+        run: >
+          sh server/test.sh "$RUNNER_TEMP/peertalk-hub" "$RUNNER_TEMP/peertalk"
+          "$RUNNER_TEMP/clog"
 
   tests-powerpc:
     # The rules and the wire format as PowerPC code, big-endian as every

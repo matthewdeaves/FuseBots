@@ -1501,6 +1501,14 @@ static void LongControl(int slot, short dt)
     }
 }
 
+/* A place along the field, kept on it. */
+static short OnField(int at, int tiles)
+{
+    int last = (tiles - 1) * UNIT;
+
+    return (short)(at < 0 ? 0 : at > last ? last : at);
+}
+
 /* Another machine's player walks on the way it was going, by the rules of
  * its own machine, until the next news of it or for GUESS_TICKS. */
 static void WalkOn(Actor *a, short dt)
@@ -1519,9 +1527,10 @@ static void WalkOn(Actor *a, short dt)
     a->accum = ghost.accum;
     a->tx = ghost.x;
     a->ty = ghost.y;
-    /* what is shown goes along: only the error is left to make good */
-    a->x = (short)(a->x + a->tx - x);
-    a->y = (short)(a->y + a->ty - y);
+    /* what is shown goes along: only the error is left to make good. After a
+     * jump that is large, and going along would lead off the field. */
+    a->x = OnField(a->x + a->tx - x, MAP_COLS);
+    a->y = OnField(a->y + a->ty - y, MAP_ROWS);
 }
 
 /* A player of another machine.  One shown too far ahead waits for the truth

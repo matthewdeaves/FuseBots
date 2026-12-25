@@ -18,6 +18,8 @@
 #   OUT                      output folder (default dist)
 #   PREFIX                   put before each target's folder name
 #   CMAKE_ARGS               extra arguments, e.g. -DFUSEBOTS_DEBUG=OFF
+#   CHECK                    1: also the 68k build's tests: the assembler on a
+#                            simulated 68000, and tests/budget.txt
 #   JOBS                     make jobs per target (default 2)
 set -euo pipefail
 
@@ -50,7 +52,8 @@ status=0
 for target in "$@"; do
     args=()
     case "$target" in
-        68k)        arch=m68k-apple-macos; tc=retro68 ;;
+        68k)        arch=m68k-apple-macos; tc=retro68
+                    [ -z "${CHECK:-}" ] || args=(-DFUSEBOTS_TESTS=ON) ;;
         68k-se)     arch=m68k-apple-macos; tc=retro68
                     args=(-DFUSEBOTS_SE_ONLY=ON) ;;
         ppc-mactcp) arch=powerpc-apple-macos; tc=retroppc
@@ -68,7 +71,8 @@ src=$1 build=$2 file=$3 jobs=$4
 shift 4
 cd "$build" &&
 cmake "$src" -DCMAKE_TOOLCHAIN_FILE="$tc/$file" "$@" >cmake.log 2>&1 &&
-make -j"$jobs" >make.log 2>&1'
+make -j"$jobs" >make.log 2>&1 &&
+{ [ ! -f CTestTestfile.cmake ] || ctest --output-on-failure >ctest.log 2>&1; }'
     file="$arch/cmake/$tc.toolchain.cmake"
     set +e
     # shellcheck disable=SC2086 # CMAKE_ARGS is several words
@@ -93,6 +97,7 @@ make -j"$jobs" >make.log 2>&1'
         grep -E 'warning:|error:|CMake Error|undefined reference|overflow|\*\*\*' |
         head -40 || true
     [ $rc -eq 0 ] && ls -l "$build"/FuseBots.bin "$build"/FuseBots.dsk
+    if [ -s "$build/ctest.log" ]; then tail -40 "$build/ctest.log"; fi
     [ $rc -eq 0 ] || status=1
 done
 exit $status

@@ -25,7 +25,8 @@ edge, runs the tests, and lists every change that no test noticed. Files:
 | `tilemap.c` | 139 | 124 | 89 % |
 | `net_wire.c` | 49 | 48 | 98 % |
 | `movement.c`, `raycast.c` | 16 | 16 | 100 % |
-| **All** | **4170** | **3830** | **91.8 %** |
+| `spark.c` (25 December) | 232 | 222 | 96 % |
+| **All but `spark.c`** | **4170** | **3830** | **91.8 %** |
 
 67 minutes on two busy cores. One of the 340 left let a bomb number one too high
 into a SYNC; it has a test since. `tally.c` came later: 53 changes, run alone;
@@ -42,6 +43,11 @@ What the first runs led to:
 - **A planted fault**: without the length check in `OnBlast` a short message is read
   past its end. `test_edge` fails ("BLAST"); every other test passed.
 
+`spark.c`, run alone on 25 December: 232 changes, 21 noticed by nothing. One was
+the rule that a crate gives way to a bomb laid meanwhile; tests now have that,
+every side of the rim, the lanes and the referee's wait for others. The ten
+left are in the list below.
+
 ## What may survive
 
 | Where | The change | Why nobody notices |
@@ -56,6 +62,7 @@ What the first runs led to:
 | Marks for the next search (`armTiles`, `farmSeq`, `dangerOk`) | never valid | worked out again: the same answer, slower |
 | `gone & (1 << i)` in `session.c` | never seen as gone | `MemberGone` asks again and does nothing twice |
 | `InMatch() &&` before a question of the referee | left out | the caller has asked, or nobody is in the order of referees then |
+| `spark.c`: the corners of the rim (`pos < RIM_RIGHT`), `Less`, `Within`, `Short` | `<` to `<=` | both sides give the same tile, the same number, or a way as long |
 | Seed mixing (winner of a draw, places of three) | another sum | another lot, as fair, and the same on every machine |
 | `frameplan.c`: the hash, "same place as before?", tables past 1024 pixels | another choice | the same picture; the bench would show the time |
 | `gC->colour` from the address | another colour | a first proposal; the seats sort out clashes |

@@ -30,7 +30,7 @@ Environment variables:
 - `RETRO68_TOOLCHAIN` — `~/Retro68-build/toolchain` (required)
 - `PEERTALK_DIR` — local peertalk checkout (optional; fetched from GitHub if omitted)
 - `CLOG_DIR` — local clog checkout (optional; fetched from GitHub if omitted)
-- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with 45199a9, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
+- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with 72cc420, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
 
 ```bash
 # 68k MacTCP (build-68k/) — Mac SE, System 6
