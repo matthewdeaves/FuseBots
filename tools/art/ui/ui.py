@@ -267,7 +267,7 @@ def rays(w, h):
         long, half = w * (.50 if i % 2 else .42), 8.5 if i % 2 else 7
         ridge, foot = 7 if i % 2 else 5, w * .20
 
-        def at(r, side, z):
+        def at(r, side, z, c=c, s=s):
             return cx + r * c - side * s, cy + r * s + side * c, z
         # a blade with a ridge: one side takes the light, the other the shade
         mesh([at(foot, -half, -6), at(long, -1.2, -6), at(long, 1.2, -6), at(foot, half, -6),
