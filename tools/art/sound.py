@@ -1,13 +1,12 @@
 """
 sound.py -- lay the game's sounds and music out for the three tiers.
 
-  python3 tools/art/sound.py MUSIC      take them in from a build of the music
-  python3 tools/art/sound.py            only make the whistle again
+  python3 tools/art/sound.py            take them in from tools/art/out/music, if
+                                        tools/art/music/make.sh has been run, and
+                                        make the whistle
 
-All of it is ours: the sounds are made by our program foley, the tunes by our
-program compose, and the whistle here. MUSIC is the folder of those programs
-after `./make.sh fusebots` and `sounds/make.sh fusebots`; the game's tree keeps
-only what they wrote.
+All of it is ours: tools/art/music makes the sounds and the tunes from text, and
+the whistle is made here.
 
 resources/sfx/sdl/*.wav is 16-bit mono at 22050 Hz, resources/sfx/classic/
 {22k,11k}/*.wav 8-bit unsigned mono at the Mac's own two rates.
@@ -15,29 +14,34 @@ resources/sfx/sdl/*.wav is 16-bit mono at 22050 Hz, resources/sfx/classic/
 import os
 import re
 import shutil
-import sys
 import wave
 
 import numpy as np
 
 from common import ROOT, SFX
 
-# our folder: foley's folder, the ending of compose's files, Hz, bits
-TIERS = {
-    "sdl": ("out/sounds/fusebots/modern", "modern", 22050, 16),
-    "classic/22k": ("results/fusebots/sounds/mac22", "colourmac", 22255, 8),
-    "classic/11k": ("results/fusebots/sounds/macse", "macse", 11127, 8),
+MUSIC = os.path.join(ROOT, "tools/art/out/music")
+# our folder: the tools' name for it, Hz, bits
+TIERS = {"sdl": ("modern", 22050, 16), "classic/22k": ("mac22", 22255, 8), "classic/11k": ("macse", 11127, 8)}
+# The game's sounds that are music. A modern computer has the whole tune. A
+# classic Mac has a sample: of a second and a third in colour, at 11 kHz for its
+# memory, and on a Mac SE a figure of a third of a second, 3 KB each. Its cards
+# of a second are there too, for 11 KB each: wincard and drawcard.
+TUNES = {
+    "go": ("fusebots-go-modern", "mac22/go", "macse/go"),
+    "hurry": ("fusebots-hurry-modern", "mac22/hurry", "macse/hurry"),
+    "win": ("fusebots-win-modern", "mac11/wincard", "macse/chain"),
+    "draw": ("fusebots-draw-modern", "mac11/drawcard", "macse/stumble"),
 }
-# The game's sounds that are figures of the music. Until the game has a player
-# for tunes, two short figures stand in for the tunes of a round won and drawn.
-FIGURES = {"go": "go", "hurry": "hurry", "win": "chain", "draw": "stumble"}
-# And the loops are whole sections cut from recorded tunes:
-# folder, file, tune, recording, ticks a step, bars
+# The loops: folder, file, tune, recording, ticks a step, bars. mus_title and
+# mus_game begin at the beginning; 36 bars are all of the title.
 LOOPS = [
-    ("sdl", "mus_title", "title", "modern", 7, 8),
+    ("sdl", "mus_title", "title", "modern", 7, 36),
     ("sdl", "mus_game", "play", "modern", 6, 24),
+    ("sdl", "mus_sudden", "sudden", "modern", 5, 32),
     ("classic/11k", "mus_title", "title", "mac11", 7, 4),
 ]
+ONCE = {"mus_match": "match"}   # sdl: played once, with what rings after it
 TICKS_A_SECOND = 60.1474        # the Mac's, by which the music counts
 STEPS_A_BAR = 16
 
@@ -81,24 +85,29 @@ def loop(path, ticks, bars):
     return x, rate
 
 
-def take_in(music):
-    for tier, (made, ending, _, _) in TIERS.items():
+def heard(tune, recording):
+    return os.path.join(MUSIC, "heard/fusebots-%s-%s.wav" % (tune, recording))
+
+
+def take_in():
+    for tier, (made, _, _) in TIERS.items():
         out = os.path.join(SFX, tier)
         shutil.rmtree(out, ignore_errors=True)
         os.makedirs(out)
         for name, takes, few in sounds():
-            if name in FIGURES:
-                x, rate = read(os.path.join(music, "out/preview/fusebots-%s-%s.wav" % (FIGURES[name], ending)))
-                if ending != "modern":  # soft there, to sound over a tune: as loud as the sounds
-                    x = x * 0.8 / np.abs(x).max()
-                write(os.path.join(out, name + "-1.wav"), x, rate, TIERS[tier][3])
+            if name in TUNES:
+                file = TUNES[name][["modern", "mac22", "macse"].index(made)]
+                shutil.copyfile(os.path.join(MUSIC, "heard" if made == "modern" else "tunes", file + ".wav"),
+                                os.path.join(out, name + "-1.wav"))
             elif name != "whistle":
-                for n in range(1, (few if ending == "macse" else takes) + 1):
+                for n in range(1, (few if made == "macse" else takes) + 1):
                     file = "%s-%d.wav" % (name, n)
-                    shutil.copyfile(os.path.join(music, made, file), os.path.join(out, file))
+                    shutil.copyfile(os.path.join(MUSIC, "sounds", made, file), os.path.join(out, file))
     for tier, name, tune, recording, ticks, bars in LOOPS:
-        x, rate = loop(os.path.join(music, "out/preview/fusebots-%s-%s.wav" % (tune, recording)), ticks, bars)
-        write(os.path.join(SFX, tier, name + ".wav"), x, rate, TIERS[tier][3])
+        x, rate = loop(heard(tune, recording), ticks, bars)
+        write(os.path.join(SFX, tier, name + ".wav"), x, rate, TIERS[tier][2])
+    for name, tune in ONCE.items():
+        shutil.copyfile(heard(tune, "modern"), os.path.join(SFX, "sdl", name + ".wav"))
 
 
 def whistle(rate):
@@ -112,11 +121,11 @@ def whistle(rate):
 
 
 def main():
-    if len(sys.argv) > 1:
-        take_in(sys.argv[1])
-    for tier, (_, ending, rate, bits) in TIERS.items():
+    if os.path.isdir(os.path.join(MUSIC, "heard")):
+        take_in()
+    for tier, (made, rate, bits) in TIERS.items():
         write(os.path.join(SFX, tier, "whistle-1.wav"),
-              whistle(rate) * (0.19 if ending == "modern" else 0.23), rate, bits)
+              whistle(rate) * (0.19 if made == "modern" else 0.23), rate, bits)
 
 
 if __name__ == "__main__":
