@@ -641,10 +641,11 @@ def death(c, k):
     else:
         t = k - 3
         drop = [0.42, 0.20, -0.30, -0.19, -0.30][t]
-        holder = empty((0.0, -0.04, 0.34 + drop))
+        # on its side it is widest: the hat and the fuse must stay in the cell
+        holder = empty((-0.19 if t == 0 else 0.0, -0.04, 0.34 + drop))
         holder.rotation_euler = [(0.5, 1.5, 0.4), (0.4, 2.5, 0.3), (0.1, 0.25, 0.1), (0.1, -0.05, 0.05),
                                  (0.1, 0.12, 0.0)][t]
-        sc = [0.85, 0.84, 0.82, 0.80, 0.78][t]
+        sc = [0.82, 0.83, 0.82, 0.80, 0.78][t]
         squash = [1.0, 1.0, 0.70, 1.05, 1.0][t]
         holder.scale = (sc * (2 - squash), sc * (2 - squash), sc * squash)
         make_head(c, "dead", holder, lag=(0.0, 0, [-0.06, -0.08, 0.11, -0.04, 0.0][t]))

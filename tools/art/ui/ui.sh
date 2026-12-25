@@ -28,7 +28,7 @@ inside() {
     docker run --rm --network none --cpus 2 --cpu-shares 64 --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e PYTHONDONTWRITEBYTECODE=1 -v "$top:/w" -v "$tmp:/t" -w /w --entrypoint "$entry" "$image" "$@"
 }
-magick() { inside "${MAGICK_IMAGE:-crown-tusk-art:1}" sh "$@"; }
+magick() { inside "${MAGICK_IMAGE:-rts-art:1}" sh "$@"; }
 cc() { inside "${CC_IMAGE:-home-server/retro-ci:1}" sh "$@"; }
 
 compile() { # NAME: to TMP
