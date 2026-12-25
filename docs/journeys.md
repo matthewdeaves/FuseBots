@@ -106,7 +106,7 @@ Open: all of it; the words and the limit come from GameKit.
 ## J9 "What a night"
 Wants: to remember it. The last card of a match says who won, what told the story (first blood, most crates, the one who knocked himself out, the closest escape) and the evening's tally of matches won.
 Never: an award nobody earned; a tally lost by quitting from the menu.
-Open: the awards; the tally and its file (GameKit's file part).
+Open: the tally and its file (GameKit's file part).
 
 ## J10 "The same game for the old Mac"
 Wants: to lose because he was beaten, not because his Mac is slow. A key pressed on an SE takes effect as soon for the others as one pressed on a fast machine, within what a player can notice.
@@ -116,7 +116,7 @@ Open: not measured: from key to effect and from blast to picture, SE against PC.
 ## J11 "A Mac program like the others"
 Wants: it to behave. About FuseBots in the Apple menu, its own icon, switching away and back with nothing left behind, Quit in the File menu and Command-Q, a Read Me beside it; on a Mac with less than 2 MB of memory it says so at once.
 Never: a screen left black or a menu bar missing after switching; sound going on in the background.
-Open: System 6, 7 and OS 9 each walked through; About.
+Open: System 6, 7 and OS 9 each walked through.
 
 ## J12 "My keys"
 Wants: the keys where his hands are, and to stop for the door. Keys are chosen once and kept. A match with one human in it can be paused; with others it cannot, and it says so. A head start, a team, a warning or whose bomb it is is never told by colour or sound alone.
