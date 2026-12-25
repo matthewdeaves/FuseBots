@@ -333,7 +333,12 @@ round from tick to tick, so other matches are played than before: compare from
 That is 29.5 and 16.7 frames a second on the emulator; the slowest busy frame
 fell from 166 to 133 ms (the clock counts in steps of 16.7). In it every row is
 on fire at once: 26 ms go into the sprites' rows, 16 into tiles and 12 into the
-plan. The timing itself costs about 2 ms a frame, which a release does not pay.
+plan. That is the price of the picture, not of drawing anything twice: counted
+in the two slowest frames (9 ticks each), of 72 and 82 sprites 63 and 51 are
+new, have moved or show another picture, 35 and 33 of them flames that just
+caught or changed; 45 and 46 tiles of the 195 are restored. Only 3 and 7 are
+drawn although they are unchanged, because something changed over the same tile,
+and 0 and 3 of those are flames. The timing itself costs about 2 ms a frame, which a release does not pay.
 None of it was measured on a real SE. Listen there for clicks: the filler runs
 closer behind the sound hardware than before.
 
