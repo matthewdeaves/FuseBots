@@ -29,6 +29,7 @@
 #define KEY_S           0x01
 #define KEY_D           0x02
 #define KEY_TAB         0x30
+#define KEY_H           0x04    /* help */
 #define KEY_M           0x2E    /* sound on/off */
 #define KEY_T           0x11    /* taunt, alone at the keyboard */
 #define KEY_PERIOD      0x2F    /* taunt, player 1 */
@@ -68,6 +69,18 @@ long App_Ticks(void);               /* 60ths of a second */
 const char *App_Autoplay(void);
 /* The choices kept between launches, as the game packs them.  Read returns
  * how much it got, 0 if there is nothing kept. */
+/* The choices kept from one launch to the next, and their bytes: a mark and a
+ * version, then one byte each.  Old records are shorter. */
+typedef struct {
+    unsigned char sound, volume, marks;
+    unsigned char colour, nlocal, map, bestOf, bots, level, teams;
+} Choices;
+
+#define CHOICES_LEN 13
+void Choices_Pack(const Choices *c, unsigned char *bytes);
+/* What the n bytes hold laid over c, which keeps what they do not say; 0, c
+ * untouched, where they are no record of ours. */
+int  Choices_Unpack(const unsigned char *bytes, int n, Choices *c);
 int  App_ReadChoices(unsigned char *bytes, int len);
 void App_WriteChoices(const unsigned char *bytes, int len);
 /* Those of version 2.0.0, which had another place for them. */

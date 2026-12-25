@@ -60,6 +60,12 @@ UI_TEXT(TITLE_QUIT_T, C, N,   256,272,136,   320,346,150)
 UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   178,378,284, 36)   /* ui-steel; none on the SE */
 UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top */
 
+/* ==== help, over the title ==== */
+UI_BOX(HELP,                   16,  6,480,300,    20,  8,600,400)   /* ui-steel */
+UI_TEXT(HELP_HEAD, C, U,      256, 14,440,   320, 22,540)
+UI_TEXT(HELP_LINE, L, S,       36, 34,440,    44, 50,552)
+UI_BOX(HELP_STEP,               0, 18,  0,  0,     0, 25,  0,  0)   /* step */
+
 /* ---- lobby: four seats ---- */
 UI_BOX(LOBBY_SIGN,        200,  0,112, 28,   254,  5,132, 44)   /* ui-board */
 UI_TEXT(LOBBY_SIGN_T, C, H,   256,  6, 88,   320, 14, 96)
