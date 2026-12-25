@@ -16,26 +16,28 @@ unsigned char gKeys[KEYS_LEN] = {
 };
 int gKeysOwn;
 
-/* By key code: a US keyboard's letters, the number pad with "Pad". */
-static const char *const kName[128] = {
-    "A", "S", "D", "F", "H", "G", "Z", "X", "C", "V", 0, "B", "Q", "W", "E",
-    "R", "Y", "T", "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8",
-    "0", "]", "O", "U", "[", "I", "P", "Return", "L", "J", "'", "K", ";",
-    "\\", ",", "/", "N", "M", "Period", "Tab", "Space", "`", "Delete", 0,
-    "Esc", 0, 0, "Shift", 0, "Option", "Control", 0, 0, 0, 0,
-    /* 0x40 */
-    0, "Pad .", 0, "Pad *", 0, "Pad +", 0, 0, 0, 0, 0, "Pad /", "Enter", 0,
-    "Pad -", 0,
-    0, "Pad =", "Pad 0", "Pad 1", "Pad 2", "Pad 3", "Pad 4", "Pad 5",
-    "Pad 6", "Pad 7", 0, "Pad 8", "Pad 9", 0, 0, 0,
-    /* 0x60 */
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "Left", "Right", "Down", "Up", 0
-};
+/* By key code, each name ended by a zero: a US keyboard's letters, the number
+ * pad with "Pad", nothing for a key there is no name for. */
+static const char kNames[] =
+    "A\000S\000D\000F\000H\000G\000Z\000X\000C\000V\000\000B\000Q\000W\000"
+    "E\000R\000Y\000T\0001\0002\0003\0004\0006\0005\000=\0009\0007\000-\000"
+    "8\0000\000]\000O\000U\000[\000I\000P\000Return\000L\000J\000'\000K\000"
+    ";\000\\\000,\000/\000N\000M\000Period\000Tab\000Space\000`\000"
+    "Delete\000\000Esc\000\000\000Shift\000\000Option\000Control\000\000"
+    "\000\000\000\000Pad .\000\000Pad *\000\000Pad +\000\000\000\000\000"
+    "\000Pad /\000Enter\000\000Pad -\000\000\000Pad =\000Pad 0\000Pad 1\000"
+    "Pad 2\000Pad 3\000Pad 4\000Pad 5\000Pad 6\000Pad 7\000\000Pad 8\000"
+    "Pad 9\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000"
+    "\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000Left\000"
+    "Right\000Down\000Up\000\000";
 
 const char *Keys_Name(int code)
 {
-    return code >= 0 && code < 128 && kName[code] ? kName[code] : "?";
+    const char *p = kNames;
+
+    if (code < 0 || code > 127) return "?";
+    while (code-- > 0) p += strlen(p) + 1;
+    return *p ? p : "?";
 }
 
 int Keys_Free(int code)
@@ -45,7 +47,7 @@ int Keys_Free(int code)
         KEY_T, KEY_E
     };
 
-    return code >= 0 && code < 128 && kName[code] != 0 &&
+    return Keys_Name(code)[0] != '?' &&
            memchr(kGame, code, sizeof(kGame)) == 0;
 }
 
