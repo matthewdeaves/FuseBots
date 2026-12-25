@@ -677,6 +677,16 @@ def small_title(change=None):
     return punch(resize(title_field(change), (640, 416)), 1.06, 1.08, 70).convert("RGB")
 
 
+def breath():
+    """SDL's robots breathe on the title: a row for each frame."""
+    rows = [cells(resize(title_field("breath%d" % f), (1280, 832)).convert("RGB"), "ART_TITLE_BREATH_SDL")
+            for f in range(A["ART_TITLE_BREATHS"])]
+    both = Image.new("RGB", (rows[0].width, len(rows) * rows[0].height))
+    for f, row in enumerate(rows):
+        both.paste(row, (0, f * row.height))
+    both.save(os.path.join(GFX, "sdl", "titlebreath.bmp"))
+
+
 def titles(palette):
     """The title, and what its robots do on it."""
     def save(change, name, cut):
@@ -685,6 +695,7 @@ def titles(palette):
 
     save(None, "title", None)
     save("blink", "titlelife", "ART_TITLE_LIFE_SDL")
+    breath()
     diffuse(small_title(), palette).save(os.path.join(GFX, "colour", "title.png"))
     cells(diffuse(small_title("blink"), palette), "ART_TITLE_LIFE_COLOUR").save(os.path.join(GFX, "colour", "titlelife.png"))
 
@@ -700,6 +711,9 @@ def some(names):
     for name in names:
         if name == "title":
             titles(palette)
+            continue
+        if name == "titlebreath":
+            breath()
             continue
         soft, hard = os.path.join(GFX, "sdl", name + ".bmp"), os.path.join(GFX, "colour", name + ".png")
         sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name in ("tiles", "life") else 0.0)

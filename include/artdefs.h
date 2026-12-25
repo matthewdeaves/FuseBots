@@ -252,6 +252,24 @@
 #define ART_TITLE_LIFE_SDL_X3  1102
 #define ART_TITLE_LIFE_SDL_Y3  516
 
+/* On SDL they breathe too: sheet sdl/titlebreath, a cell a robot from left to
+ * right, a row for each frame (half way, breathed out). Copied plain, as above;
+ * the title itself is the breath held. The cells touch neither each other nor
+ * ART_TITLE_FREE_SDL, so each robot has his own time; the first and the last reach
+ * past the window's edges, where the sheet is black. In them the
+ * eyes are open: a robot blinks only at rest. */
+#define ART_TITLE_BREATHS         2
+#define ART_TITLE_BREATH_SDL_W    204
+#define ART_TITLE_BREATH_SDL_H    256
+#define ART_TITLE_BREATH_SDL_X0   (-24)
+#define ART_TITLE_BREATH_SDL_Y0   346
+#define ART_TITLE_BREATH_SDL_X1   180
+#define ART_TITLE_BREATH_SDL_Y1   410
+#define ART_TITLE_BREATH_SDL_X2   902
+#define ART_TITLE_BREATH_SDL_Y2   402
+#define ART_TITLE_BREATH_SDL_X3   1106
+#define ART_TITLE_BREATH_SDL_Y3   336
+
 /* The window is the 15 x 13 tile field plus a panel to its right: 5 tiles
  * wide, but 152 px on the Mac SE, where field and panel fill the 512 px
  * screen. Drawing code takes the panel as winWidth - playWidth. */

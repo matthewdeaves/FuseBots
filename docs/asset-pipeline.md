@@ -17,8 +17,8 @@ its sheet in the palette there is, and the resources:
 
 This gives exactly the committed sheets: the last thing `build.sh` does to them
 is `reduce.py --again`, which is that same command for all of them, in the
-palette as the menus left it. `reduce.py title` makes the title and its robots'
-shut eyes.
+palette as the menus left it. `reduce.py title` makes the title, its robots'
+shut eyes and their breath; `titlebreath` that breath alone.
 Checked on 25 December 2026 by checksum, one command a sheet: tiles, players,
 bombs, flame, powerups, icons, fx, shield, bigbots, marks, moods, life and title.
 
@@ -82,7 +82,8 @@ steams, a light goes over the crystals. A cell holds only the dots that differ f
 The moods sheet (colour and SDL) has a row for each robot: four frames of a fidget of its own (Pip
 scratches his head, Rusty twitches one ear and the other, Bolt nods to his
 music, Zig's hat slips over his eyes), then two of worry beside a lit bomb.
-Titlelife holds the title's four robots with their eyes shut, to copy over it.
+Titlelife holds the title's four robots with their eyes shut, to copy over it;
+titlebreath, SDL only, the same four breathing out in two frames.
 
 Pillars, crates, drums and ice blocks are rendered without a floor, and
 `reduce.py` stands them on their map's floor with a soft shadow that ends inside

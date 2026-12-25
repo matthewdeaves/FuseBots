@@ -14,7 +14,7 @@ SFX = os.path.join(ROOT, "resources", "sfx")
 def artdefs():
     text = open(os.path.join(ROOT, "include", "artdefs.h")).read()
     return {m.group(1): int(m.group(2))
-            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+(\d+)\b", text)}
+            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+\(?(-?\d+)\b", text)}
 
 
 A = artdefs()
