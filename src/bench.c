@@ -41,6 +41,8 @@ typedef struct {
     unsigned long us[PROF_PHASES];  /* per frame */
     long          ticks;            /* the whole scene */
     long          worstFrame;       /* ticks */
+    long          worstAt;          /* which frame that was */
+    unsigned long worstUs[PROF_PHASES];     /* and where its time went */
     long          worstWindow;      /* ticks, BENCH_WINDOW frames */
     unsigned long check;            /* two runs that differ in it did not
                                      * play the same match */
@@ -48,6 +50,7 @@ typedef struct {
 
 static unsigned long gStart[PROF_PHASES];
 static unsigned long gTotal[PROF_PHASES];
+static unsigned long gBefore[PROF_PHASES];  /* gTotal, a frame ago */
 static short gState = ST_MENU;
 static long gClock = 1000;
 static long gFrame = 0;             /* in the current state */
@@ -74,7 +77,7 @@ static void ResetTotals(void)
 {
     short i;
 
-    for (i = 0; i < PROF_PHASES; i++) gTotal[i] = 0;
+    for (i = 0; i < PROF_PHASES; i++) gTotal[i] = gBefore[i] = 0;
 }
 
 long Prof_Ticks(long ticks)
@@ -239,7 +242,12 @@ static int Keep(Scene *s)
     short i;
 
     gLast = now;
-    if (took > s->worstFrame) s->worstFrame = took;
+    if (took > s->worstFrame) {
+        s->worstFrame = took;
+        s->worstAt = gFrame;
+        for (i = 0; i < PROF_PHASES; i++) s->worstUs[i] = gTotal[i] - gBefore[i];
+    }
+    memcpy(gBefore, gTotal, sizeof(gBefore));
     gSum += took - gWindow[gFrame % BENCH_WINDOW];
     gWindow[gFrame % BENCH_WINDOW] = took;
     if (gFrame >= BENCH_WINDOW - 1 && gSum > s->worstWindow)
@@ -331,6 +339,26 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
     AddLine(text);
 }
 
+/* The slowest busy frame's phases, whole ms. */
+static void WorstLine(const Scene *s)
+{
+    static const struct { const char *name; short phase; } kPart[] = {
+        { "update", PROF_UPDATE }, { "(robots", PROF_BOTS },
+        { ") draw", PROF_DRAW }, { "(restore", PROF_RESTORE },
+        { ", sprites", PROF_SPRITES }, { ", panel", PROF_HUD },
+        { ", show", PROF_PRESENT }
+    };
+    char text[LINE_LEN];
+    short i, n;
+
+    n = (short)sprintf(text, "busy frame %ld:", s->worstAt);
+    for (i = 0; i < (short)(sizeof(kPart) / sizeof(kPart[0])); i++)
+        n = (short)(n + sprintf(text + n, " %s %ld", kPart[i].name,
+                                (long)(s->worstUs[kPart[i].phase] / 1000)));
+    strcpy(text + n, ")");
+    AddLine(text);
+}
+
 /* Returns whether it goes back to a program that sent this one here. */
 static int BuildReport(const Scene *s)
 {
@@ -370,6 +398,7 @@ static int BuildReport(const Scene *s)
     PhaseLine("  sprites", PROF_SPRITES, s);
     PhaseLine("  side panel", PROF_HUD, s);
     PhaseLine("  to screen", PROF_PRESENT, s);
+    WorstLine(&s[1]);
     PurgeSpace(&total, &contig);
     sprintf(text, "free memory %ld K, largest block %ld K", total / 1024,
             contig / 1024);
