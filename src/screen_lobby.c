@@ -313,10 +313,28 @@ static void About(View *v)
         "Head start: longer blasts and one more bomb"
     };
 
+    short first = (short)(v->head & HEAD_MASK), second = (short)(v->head >> 2);
+
     if (v->row == ROW_HEAD)
-        strcpy(v->note, kHead[(v->head | v->head >> 2) & HEAD_MASK]);
+        strcpy(v->note, kHead[first > second ? first : second]);
     else if (v->row == ROW_BOTS && v->leader && !v->teams)
         strcpy(v->note, "Up to three bots, or two against two");
+}
+
+/* Alone, how others get here; and what matters more than anything else. */
+static void Alone(View *v, int others)
+{
+    /* two against two says who is with whom; a server says itself */
+    if (!others && !v->teams && !gC->serverHere)
+        strcpy(v->note, gC->noNet
+                            ? "No network here: check the network settings"
+                            : "Run FuseBots on another computer to join in");
+    if (!v->note[0] || !others) About(v);
+    if (gC->serverFull)
+        strcpy(v->note,
+               "When somebody leaves you get the place by itself");
+    if (gC->dropped)
+        strcpy(v->note, "You lost contact with the match");
 }
 
 /* The line under the status: someone not seated, or, alone, how others
@@ -335,17 +353,7 @@ static int Others(View *v)
         others++;
         if (!v->note[0]) Aside(v, p);
     }
-    /* two against two says who is with whom; a server says itself */
-    if (!others && !v->teams && !gC->serverHere)
-        strcpy(v->note, "Run FuseBots on another computer to join in");
-    if (!v->note[0] || !others) About(v);
-    if (gC->noNet)
-        strcpy(v->note, "No network here: check the network settings");
-    if (gC->serverFull)
-        strcpy(v->note,
-               "When somebody leaves you get the place by itself");
-    if (gC->dropped)
-        strcpy(v->note, "You lost contact with the match");
+    Alone(v, others);
     return others;
 }
 

@@ -628,6 +628,19 @@ static int Standing(int slot, int still)
     return Idle(slot, still);
 }
 
+/* On the spot, while he lives. */
+static int Still(const Core *c, int slot)
+{
+    const Track *p = &g.p[slot];
+
+    if (g.tier != ANIM_TIER_SE && c->phase == PHASE_PLAY &&
+        Worried(c, &c->a[slot]))
+        return ART_POSE_MOOD + ART_MOOD_WORRY +
+               (DIV16(g.loop, WORRY_STEP) & 1);
+    if (p->still >= IDLE_AFTER) return Standing(slot, p->still - IDLE_AFTER);
+    return ART_POSE_STAND(c->a[slot].facing);
+}
+
 /* The first that fits, in this order */
 int Anim_PlayerPose(const Core *c, int slot)
 {
@@ -651,11 +664,7 @@ int Anim_PlayerPose(const Core *c, int slot)
         if (t < ART_SPAWN_FRAMES * SPAWN_STEP)
             return ART_POSE_SPAWN + (t < 0 ? 0 : t / SPAWN_STEP);
     }
-    if (g.tier != ANIM_TIER_SE && c->phase == PHASE_PLAY && Worried(c, a))
-        return ART_POSE_MOOD + ART_MOOD_WORRY +
-               (DIV16(g.loop, WORRY_STEP) & 1);
-    if (p->still >= IDLE_AFTER) return Standing(slot, p->still - IDLE_AFTER);
-    return ART_POSE_STAND(a->facing);
+    return Still(c, slot);
 }
 
 int Anim_ShieldFrame(const Core *c, int slot)

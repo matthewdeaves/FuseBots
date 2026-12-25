@@ -13,6 +13,7 @@ static unsigned char gLaid;             /* and for each player's bomb key */
 static const char *gTip;
 static short gLeft;                     /* ticks of it */
 
+#ifdef BT_HOST_TEST
 void Tips_Forget(void)
 {
     memset(gWas, 0, sizeof(gWas));
@@ -20,6 +21,7 @@ void Tips_Forget(void)
     gTold = gLaid = 0;
     gLeft = 0;
 }
+#endif
 
 static int Here(const Actor *a)
 {

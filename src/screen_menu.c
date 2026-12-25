@@ -249,7 +249,9 @@ static void Buttons(void)
     Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
     if (keys.w)                 /* none on the SE: its picture is calm there */
         Ui_Box(UI_TITLE_KEYS, 0, 0, UIS_STEEL, 0);
-    Ui_Keys(UI_TITLE_HINT, kKeys, 4);
+    /* on the SE a robot stands where a fourth would be */
+    if (gGame.isMacSE) Ui_Keys(UI_TITLE_HINT, kKeys + 1, 3);
+    else Ui_Keys(UI_TITLE_HINT, kKeys, 4);
 }
 
 /* What lies over the title: nothing, the page of help or that of keys. */
@@ -266,7 +268,7 @@ static void Page(void)
 void Menu_Draw(void)
 {
     UiRect pieces[FUSES + ART_COLOURS];
-    short iris = Screens_Iris(), i, shut, only, patch;
+    short iris = Screens_Iris(), i, n, shut, only, patch;
 
     only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
     if (gPage != PAGE_NONE && only) return;
@@ -277,8 +279,8 @@ void Menu_Draw(void)
     gIrisShown = iris;
 
     shut = (short)EyesShut(gLife);
-    patch = only &&
-        Renderer_BeginScreenPatch(pieces, Pieces(pieces, shut | gShut));
+    n = Pieces(pieces, shut | gShut);
+    patch = only && Renderer_BeginScreenPatch(pieces, n);
     gShut = shut;
     if (!patch) Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */

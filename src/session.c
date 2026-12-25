@@ -1375,6 +1375,12 @@ static int ValidMap(const unsigned char *m)
            NetWire_GetU16(m + 6) == Map_Crc(m[5]);
 }
 
+static int ValidSeat(const unsigned char *p)
+{
+    return p[5] <= KIND_BOT && p[4] >> 1 <= HEAD_MOST &&
+           (p[5] != KIND_HUMAN || NetWire_GetU32(p) != 0);
+}
+
 static int ValidStart(const unsigned char *m)
 {
     int i, humans = 0, seated = 0;
@@ -1385,11 +1391,9 @@ static int ValidStart(const unsigned char *m)
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const unsigned char *p = m + 18 + i * 8;
-        if (p[5] > KIND_BOT || p[4] >> 1 > HEAD_MOST) return 0;
-        if (p[5] == KIND_HUMAN) {
-            if (NetWire_GetU32(p) == 0) return 0;
-            humans++;
-        }
+
+        if (!ValidSeat(p)) return 0;
+        if (p[5] == KIND_HUMAN) humans++;
         if (p[5] != KIND_NONE) seated++;
     }
     return humans >= 1 && seated >= 2;
