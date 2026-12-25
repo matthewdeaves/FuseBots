@@ -39,7 +39,8 @@ clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
-| 68k and 68k-se | compiled, packed | `tools/smoke-classic.sh` in an emulator; real Macs |
+| 68k and 68k-se | compiled, packed; the assembler and what routines cost on a simulated 68000 (`-DFUSEBOTS_TESTS=ON`, then `ctest`) | `tools/smoke-classic.sh`, `tools/smoke-lacking.sh`, `tools/bench-se.sh` in an emulator; real Macs |
+| Linux server with its hub | built and played on, in a container | |
 | PowerPC classic (MacTCP, Open Transport) | compiled | `tools/smoke-ppc.sh` in an emulator; real Macs |
 | Intel part of the Mac app | the same code built and started for 10.13 on an Intel Mac | the 10.6 build we ship, its i386 part; real Macs |
 | PowerPC part of the Mac app | not built; the rules and wire format run as big-endian PowerPC code | its build script; real Macs |
@@ -56,6 +57,13 @@ CMAKE_ARGS=-DFUSEBOTS_AUTOPLAY=machines=1,bots=3,bestof=1,net=0 \
   OUT=build-auto tools/build-classic.sh 68k-se
 tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-auto/68k-se/FuseBots.bin out
 ```
+
+`tools/smoke-lacking.sh` takes the same arguments and starts the game without its
+pictures, without its sounds and with little memory.
+
+`MACS=folder tools/bench-se.sh` plays the timing build on the emulated Mac SE and
+compares it with `tests/budget.txt`, which also has the most cycles and bytes the
+68k build's `ctest` allows.
 
 A PowerPC version runs in QEMU, with your own Mac OS 9 disk:
 

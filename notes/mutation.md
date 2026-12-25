@@ -25,7 +25,8 @@ edge, runs the tests, and lists every change that no test noticed. Files:
 | `tilemap.c` | 139 | 124 | 89 % |
 | `net_wire.c` | 49 | 48 | 98 % |
 | `movement.c`, `raycast.c` | 16 | 16 | 100 % |
-| **All** | **4170** | **3830** | **91.8 %** |
+| `spark.c` (25 December) | 232 | 222 | 96 % |
+| **All but `spark.c`** | **4170** | **3830** | **91.8 %** |
 
 67 minutes on two busy cores. One of the 340 left let a bomb number one too high
 into a SYNC; it has a test since. `tally.c` came later: 53 changes, run alone;
@@ -44,8 +45,8 @@ What the first runs led to:
 
 `spark.c`, run alone on 25 December: 232 changes, 21 noticed by nothing. One was
 the rule that a crate gives way to a bomb laid meanwhile; tests now have that,
-every side of the rim, the lanes and the referee's wait for others. What is
-left is in the list below.
+every side of the rim, the lanes and the referee's wait for others. The ten
+left are in the list below.
 
 ## What may survive
 

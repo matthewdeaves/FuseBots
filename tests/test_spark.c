@@ -239,7 +239,7 @@ static void TestRefused(void)
     for (i = 0; i < (int)(sizeof(kCell) / sizeof(kCell[0])); i++) {
         Bare(kCell[i] % MAP_COLS, kCell[i] / MAP_COLS);
         Spark_RefShove(SLOT_ME, kCell[i]);
-        CHECK(!gC->shove[SLOT_ME].mark, "not beside the rim");
+        CHECK(!gC->shove[SLOT_ME].mark && !nSent, "not beside the rim");
     }
     Spark_RefShove(SLOT_ME, MAP_COLS + 6);
     CHECK(!gC->shove[SLOT_ME].mark, "a crate is there");
