@@ -325,6 +325,7 @@ static void Keyboard(void)
 {
     InputIntent a, b;
     short x0, y0, x1, y1;
+    long now;
     int i;
 
     Input_SetLocalPlayers(2);
@@ -392,16 +393,38 @@ static void Keyboard(void)
     SendKey(XK_Right, 0); SendKey(XK_Left, 0); SendKey(XK_d, 0); SendKey(XK_a, 0);
     Frames(2);
 
-    /* Esc asks in the panel's header; unanswered, the question closes */
+    /* Esc asks in the panel's header; alone, the game waits for the answer */
     Tap(XK_Escape);
     CHECK(gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY,
           "Esc in play asks first");
+    now = gC->now;
     Screens_Redraw();
     CHECK(Capture("asked"), "the panel while asked");
+    Frames(100);
+    CHECK(gC->now == now && gC->phase == PHASE_PLAY, "it stands still");
+    Tap(XK_Return);
+    CHECK(gC->now > now && gC->now - now < 180, "Return goes on from there");
+    Focus(0);
+    now = gC->now;
+    Frames(50);
+    CHECK(gC->now == now, "it waits behind another program");
+    Focus(1);
+    CHECK(gC->now == now, "and in front again, until told");
+    Tap(XK_Return);
+    CHECK(gC->now > now, "then it goes on");
+
+    /* with another machine play goes on, and the question closes by itself */
+    gC->peers[0].used = 1;
+    Tap(XK_Escape);
+    now = gC->now;
+    Frames(2);
+    CHECK(gC->now > now, "with others play goes on");
+    CHECK(Capture("asked-others"), "the panel says so");
     Frames(100);
     Tap(XK_Escape);
     CHECK(gGame.currentScreen == SCREEN_GAME, "a late Esc only asks again");
     Frames(100);
+    gC->peers[0].used = 0;
 
     /* after a round the clock stays as it last read; before one it is full */
     gC->playStart = gC->now - 40 * 60;

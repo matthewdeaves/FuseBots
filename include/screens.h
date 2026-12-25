@@ -37,6 +37,10 @@ int  Screens_HasClick(void);
 /* Is there anything to click: the arrow is hidden while a round is played. */
 int  Screens_WantsPointer(void);
 int  Game_CardUp(void);
+/* Another program comes to the front: whoever plays alone finds the game as
+ * he left it. */
+void Game_Away(void);
+int  Game_Stands(void);             /* the time does not go on */
 /* Keep the choices for the next launch, if they changed. */
 void Screens_KeepChoices(void);
 

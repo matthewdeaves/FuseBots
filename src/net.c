@@ -20,7 +20,7 @@ static void OnUp(PT_Peer *peer, void *user)
 {
     (void)user;
     CLOG_INFO("Connected: %s", PT_PeerAddress(peer));
-    Session_PeerUp(PT_PeerIP(peer), PT_PeerName(peer), App_Ticks());
+    Session_PeerUp(PT_PeerIP(peer), PT_PeerName(peer), Game_Clock());
 }
 
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
@@ -45,7 +45,7 @@ static void StartDiscovery(void)
 
     if (status != PT_OK)
         CLOG_WARN("PT_StartDiscovery failed: %d, will retry", (int)status);
-    Session_NetStarted(status == PT_OK, App_Ticks());
+    Session_NetStarted(status == PT_OK, Game_Clock());
 }
 
 static void OnMessage(PT_Peer *peer, unsigned char type, const void *data,
@@ -53,7 +53,7 @@ static void OnMessage(PT_Peer *peer, unsigned char type, const void *data,
 {
     (void)user;
     PROF_MESSAGE(0, type, (long)len);
-    Session_Message(PT_PeerIP(peer), type, data, (long)len, App_Ticks());
+    Session_Message(PT_PeerIP(peer), type, data, (long)len, Game_Clock());
 }
 
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
@@ -123,7 +123,7 @@ void Net_Init(const char *playerName)
         /* no network: the game still plays against bots */
         CLOG_ERR("PT_Init failed: %d", (int)status);
         gPTCtx = NULL;
-        Session_Init(0, playerName, SpeedClass(), (unsigned long)App_Ticks());
+        Session_Init(0, playerName, SpeedClass(), (unsigned long)Game_Clock());
         return;
     }
     /* so that a game server's hub can tell this game from others */
@@ -137,7 +137,7 @@ void Net_Init(const char *playerName)
 #endif
 
     Session_Init(PT_LocalIP(gPTCtx, NULL), playerName,
-                 SpeedClass(), (unsigned long)App_Ticks());
+                 SpeedClass(), (unsigned long)Game_Clock());
 
     /* 1..8 were protocol 6: heard only so an old version can be named */
     for (type = 1; type <= MSG_LAST; type++) {
@@ -178,5 +178,5 @@ void Net_Poll(void)
 #ifdef NETLOG
     Stamp();
 #endif
-    if (Session_NetRetryDue(App_Ticks())) StartDiscovery();
+    if (Session_NetRetryDue(Game_Clock())) StartDiscovery();
 }

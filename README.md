@@ -147,7 +147,7 @@ program in `bin/` and the unit in `systemd/`. The unit expects the program in
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
 | Taunt | T or . | Player 1: . (full stop). Player 2: E |
 
-Return is ready, Esc leaves, M mutes and - / + change the volume. On Mac OS X
+Return is ready, Esc leaves (alone, it pauses first), M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.
 
 ## Power-ups

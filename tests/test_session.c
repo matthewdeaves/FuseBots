@@ -1128,6 +1128,7 @@ static void TestServerSeats(void)
     nSent = 0;
     Session_Init(ME, "Server", CLASS_SERVER, 7);
     Session_EnterLobby();
+    CHECK(Session_Alone(), "no other machine");
     for (i = 0; i < 1000; i++) Tick(1);
     CHECK(gC->phase == PHASE_LOBBY, "nobody is there");
     Serve();
@@ -1135,6 +1136,7 @@ static void TestServerSeats(void)
     for (i = 0; s && i < MAX_PLAYERS; i++)
         robots += s->data[SEATS_AT + i * 8 + 5] == KIND_BOT;
     CHECK_EQ(robots, 2, "with two players two robots");
+    CHECK(!Session_Alone(), "nor is it alone");
     Session_Init(ME, "Server", CLASS_SERVER, 7);
     gC->bots = 3;
     nSent = 0;

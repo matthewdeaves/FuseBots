@@ -528,14 +528,37 @@ void Screens_SoundKeys(void)
     if (Input_WasKeyPressed(KEY_EQUAL)) Screens_StepVolume(1);
 }
 
+static long gStood;                 /* ticks the game has stood still in all */
+static long gStandsAt;              /* it does, since then: */
+static int gStands;
+
+long Game_Clock(void)
+{
+    return (gStands ? gStandsAt : App_Ticks()) - gStood;
+}
+
+/* Lets the time go on or stops it, as it should be now. */
+static int Standing(void)
+{
+    int stands = gGame.currentScreen == SCREEN_GAME && Game_Stands();
+
+    if (stands != gStands) {
+        if (stands) gStandsAt = App_Ticks();
+        else gStood += App_Ticks() - gStandsAt;
+        gStands = stands;
+    }
+    return stands;
+}
+
 void Screens_Update(void)
 {
     kScreens[gGame.currentScreen].update();
 
     gScreensClicked = FALSE;           /* a click nothing took is gone */
+    if (Standing()) return;
     Autoplay();
     PROF_SCENE();
-    Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);
+    Session_Tick(PROF_TICKS(Game_Clock()), gGame.deltaTicks);
     LogResult();
     LogPowers();
     FollowSession();

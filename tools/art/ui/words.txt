@@ -64,7 +64,8 @@ CARD_ASK_T       Leave the match?
 CARD_ASK_T2      The others play on
 ASK_STAY_T       Stay
 HUD_TITLE        Round 10, first to 3
-HUD_TITLE        Leave the match?
+HUD_TITLE        Leave? Play goes on
+HUD_TITLE        Paused, Return: on
 HUD_TITLE        Watching, Esc: leave
 HUD_NOTE         Esc: leave
 HUD_NOTE         Out.  Esc: leave
@@ -76,6 +77,7 @@ HUD_CLOCK        1:30
 HUD_SUDDEN       SUDDEN DEATH
 HUD_NAME         Rusty (you 2)
 HUD_NAME         Rusty (bot)
+HUD_NAME         Rusty (ally)
 HUD_GONE         Left
 HUD_GONE         Out
 HUD_WINS         5

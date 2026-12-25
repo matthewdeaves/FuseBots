@@ -63,6 +63,21 @@ static int Asked(void)
     return gAskedUntil != 0;
 }
 
+/* Nobody is kept waiting by it: then the question stops the game, until it is
+ * answered. */
+int Game_Stands(void)
+{
+    return gAskedUntil && gC->phase == PHASE_PLAY && !gC->watching &&
+           Session_Alone();
+}
+
+void Game_Away(void)
+{
+    if (gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY &&
+        !gC->watching && !gC->autopilot && Session_Alone())
+        gAskedUntil = gC->now + ASK_TICKS;
+}
+
 static void Leave(void)
 {
     gAskedUntil = 0;
@@ -154,7 +169,7 @@ static int Commands(void)
         (Input_WasKeyPressed(KEY_T) && gC->nlocal < 2)) Session_Taunt(0);
     if (Input_WasKeyPressed(KEY_E) && gC->nlocal > 1) Session_Taunt(1);
     if (Input_WasKeyPressed(KEY_RETURN)) {
-        if (Asked() && Game_CardUp()) Stay();   /* Stay is what is chosen */
+        if (Asked()) Stay();            /* Stay is what is chosen */
         else GoOn();
     }
     return 0;
@@ -267,6 +282,18 @@ static short HereAs(const Actor *a)
     return (short)(a->localIdx ? 2 : 1);
 }
 
+/* On the side of whoever plays here, and somebody else?  With two players here
+ * on two sides each has an ally of his own: then nobody is called one. */
+static int Ally(int i)
+{
+    int k, ours = 0;
+
+    if (!gC->mTeams || HereAs(&gC->a[i])) return 0;
+    for (k = 0; k < MAX_PLAYERS; k++)
+        if (HereAs(&gC->a[k])) ours |= 1 << Round_Team(k);
+    return ours == 1 << Round_Team(i);
+}
+
 /* Everyone goes by their robot's name; those at this computer are marked. */
 static void SlotName(int i, char *out)
 {
@@ -281,13 +308,15 @@ static void PanelName(int i, char *out)
 {
     static short was[MAX_PLAYERS];
     int bot = gC->a[i].kind == KIND_BOT;        /* never one of those here */
-    short who = (short)(gC->a[i].colour * 4 + (bot ? 3 : HereAs(&gC->a[i]))
-                        + 1);
+    int ally = Ally(i);
+    short who = (short)(gC->a[i].colour * 8 + ally * 4
+                        + (bot ? 3 : HereAs(&gC->a[i])) + 1);
 
     if (who == was[i]) return;
     was[i] = who;
     SlotName(i, out);
-    if (bot) strcat(out, " (bot)");
+    if (ally) strcat(out, " (ally)");
+    else if (bot) strcat(out, " (bot)");
 }
 
 enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK };
@@ -341,12 +370,15 @@ static void HeaderText(HudState *h)
     h->muted = (short)!Sound_IsEnabled();
     key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 8L *
           (state == NOTE_WAIT ? gC->a[who].colour :
-           state == NOTE_WATCH ? Session_SeatFree() : 0)));
+           state == NOTE_WATCH ? Session_SeatFree() :
+           state == NOTE_ASK ? Game_Stands() : 0)));
     if (key == was) return;
     was = key;
     h->textSeq++;
     h->ask = (short)(state == NOTE_ASK);
-    if (h->ask) strcpy(h->title, "Leave the match?");
+    if (h->ask)
+        strcpy(h->title, Game_Stands() ? "Paused, Return: on"
+                                       : "Leave? Play goes on");
     else
         sprintf(h->title, "Round %d, first to %d", gC->matchRound,
                 gC->mBestOf / 2 + 1);
@@ -857,8 +889,8 @@ static void DrawPlayers(void)
     }
 }
 
-/* Until play starts, each player at this computer has a tag over their
- * robot, or under it on the top row.  Nothing is drawn once play starts. */
+/* Until play starts, each player at this computer and an ally has a tag over
+ * their robot, or under it on the top row.  Nothing is drawn once play starts. */
 static void DrawTags(void)
 {
     short ts, line;
@@ -872,10 +904,10 @@ static void DrawTags(void)
         short here = HereAs(a), x, y, w;
         const char *tag;
 
-        if (!here || a->kind != KIND_HUMAN) continue;
+        if (!(here && a->kind == KIND_HUMAN) && !Ally(i)) continue;
         y = (short)(Pixels(a->y) - ts / 2 - line);
         if (y < 0) y = (short)(Pixels(a->y) + ts + 1);
-        tag = gC->nlocal < 2 ? "YOU" : here == 2 ? "2" : "1";
+        tag = !here ? "ALLY" : gC->nlocal < 2 ? "YOU" : here == 2 ? "2" : "1";
         x = (short)(Pixels(a->x) + ts / 2);
         w = (short)(Renderer_TextWidth(tag, UI_NORMAL) + 10);
         Renderer_DrawBox(UI_BOX_FRAME, (short)(x - w / 2), (short)(y - 1), w,

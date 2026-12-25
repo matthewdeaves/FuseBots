@@ -90,7 +90,7 @@ Never: a file that arrives broken with no hint.
 Open: steps not all tried on real Macs.
 
 ## J6 "Enough for today"
-Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, and the question closes by itself after 3 seconds. Steering and bombs go on meanwhile and do not close it; the clock stays. On the round card's question Stay is chosen. Volume, Blast marks (the scorch; on unless switched off on the title) and the lobby's choices are there again at the next start.
+Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, Return goes on. Where no other machine is connected the game stands still until that is answered, and it asks by itself when another program comes to the front. With others play goes on, the header says so, and the question closes by itself after 3 seconds. On the round card's question Stay is chosen. Volume, Blast marks (the scorch; on unless switched off on the title) and the lobby's choices are there again at the next start.
 Never: a match lost to one stray key.
 
 ## J7 "A good game for both of us"
@@ -121,7 +121,7 @@ Open: System 6, 7 and OS 9 each walked through.
 ## J12 "My keys"
 Wants: the keys where his hands are, and to stop for the door. Keys are chosen once and kept. A match with one human in it can be paused; with others it cannot, and it says so. A head start, a team, a warning or whose bomb it is is never told by colour or sound alone.
 Never: two actions on one key; a pause that holds other people up.
-Open: changing keys; pause; a walk through every message for colour and sound.
+Open: changing keys; a walk through every message for colour and sound.
 
 ## J13 "It never drops a frame, or a friend"
 Wants: a long evening with no stall and no crash. The longest picture is within its budget, and hundreds of matches with lost and late messages and people leaving end the same on every machine.

@@ -297,6 +297,7 @@ static void SetSuspended(int suspended)
     GkFull_MenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
     Sound_Suspend(suspended);
+    if (suspended) Game_Away();
 }
 
 /* Zone size and use. */

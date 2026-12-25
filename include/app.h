@@ -65,6 +65,8 @@ extern GameState gGame;
 void Game_RequestQuit(void);
 
 long App_Ticks(void);               /* 60ths of a second */
+long Game_Clock(void);              /* less those the game stood still: the
+                                     * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
 const char *App_Autoplay(void);
 /* The choices kept between launches, as the game packs them.  Read returns

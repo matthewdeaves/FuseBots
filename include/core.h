@@ -490,6 +490,8 @@ enum { WHY_NONE, WHY_KNOCKS, WHY_CRATES, WHY_LOT };
 int  Round_Why(int winner);
 /* The slots that win and lose together: the slot itself, or its team. */
 int  Round_Team(int slot);
+/* No other machine is connected: nobody minds how the time goes. */
+int  Session_Alone(void);
 /* The best of the others walled in with the winner: knocks << 8 | crates. */
 unsigned short Round_Rival(int winner);
 int Round_RivalSlot(int winner);

@@ -91,6 +91,7 @@ static void PumpEvents(void)
             gQuitting = TRUE;
             break;
         case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) Game_Away();
             /* most screens draw only on change */
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                 e.window.event == SDL_WINDOWEVENT_EXPOSED ||

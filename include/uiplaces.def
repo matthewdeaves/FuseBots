@@ -149,12 +149,12 @@ UI_TEXT(ASK_STAY_T, C, N,     398,281, 56,   484,371, 58)
 /* ---- the panel in play; x from the panel's left edge ---- */
 UI_BOX(HUD_HEADER,          0,  0,152, 68,     0,  0,160, 88)   /* ui-panel 0, or 1 while asked */
 UI_BOX(HUD_HEADER_CALM,    14, 10,124, 48,    13, 11,134, 66)   /* all three lines */
-UI_BOX(HUD_CLOCK_CALM,     14, 23,124, 18,    13, 27,134, 34)   /* cleared when the clock moves */
+UI_BOX(HUD_CLOCK_CALM,     14, 23,124, 18,    13, 24,134, 36)   /* cleared when the clock moves */
 UI_TEXT(HUD_TITLE, C, S,       76, 10,124,    80, 10,134)
-UI_TEXT(HUD_CLOCK, C, N,       76, 25,100,    80, 28,100)       /* colour and SDL: UI_BIG */
+UI_TEXT(HUD_CLOCK, C, N,       76, 25,100,    80, 25,100)       /* colour and SDL: UI_BIG */
 UI_TEXT(HUD_SUDDEN, C, U,      76, 25,100,    80, 36,104)
 UI_BOX(HUD_MUTE,           10, 25, 14, 14,    12, 36, 16, 16)   /* ui-mark; not while asked */
-UI_TEXT(HUD_NOTE, C, S,        76, 45,124,    80, 61,134)
+UI_TEXT(HUD_NOTE, C, S,        76, 45,124,    80, 63,134)
 UI_BOX(HUD_SLOT,            0, 68,152, 61,     0, 88,160, 82)   /* ui-panel 2; h: step. y from here: in it */
 UI_BOX(HUD_SLOT_TOP,        9,  4,138, 27,     9,  8,142, 35)   /* cleared for name, marks, wins */
 UI_BOX(HUD_FACE,            9,  6, 24, 24,     9,  8, 32, 32)

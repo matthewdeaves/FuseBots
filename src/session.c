@@ -970,6 +970,14 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapSet,
     ApplyStart(m, gC->myIp);
 }
 
+int Session_Alone(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) if (gC->peers[i].used) return 0;
+    return 1;
+}
+
 static int LobbyPeer(const Peer *p)
 {
     return p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
