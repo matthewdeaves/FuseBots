@@ -33,7 +33,7 @@ RES = os.path.join(ROOT, "resources")
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
          ("shield", 309, 409, 417), ("bigbots", 310, 419, 418),
-         ("marks", 311, 502, 512)]
+         ("marks", 311, 502, 512), ("moods", 312, None, None), ("titlelife", 313, 504, None)]
 
 
 def ui_sheets():
@@ -216,7 +216,7 @@ def icns(master):
     # 10.0-10.4 forms: RLE colour plus an 8-bit mask
     for size, colour, mask in ((16, b"is32", b"s8mk"), (32, b"il32", b"l8mk"),
                                (48, b"ih32", b"h8mk"), (128, b"it32", b"t8mk")):
-        # the whole scene cannot be read at 16 or 32 pixels: the small drawings
+        # the whole scene cannot be read at 16 or 32 pixels: the small models
         im = small_rgba(size) if size <= 32 else np.asarray(resize(master, (size, size)))
         data = b"".join(icns_rle(im[..., c].tobytes()) for c in range(3))
         if colour == b"it32":
@@ -247,33 +247,53 @@ def bits(a):
     return np.packbits(a.astype(np.uint8), axis=1).tobytes()
 
 
-def small_art(size):
-    """(colour drawing, black and white drawing, mask) at 32 or 16 pixels."""
-    colour = icon_art.COLOUR_32 if size == 32 else icon_art.COLOUR_16
-    mono = icon_art.MONO_32 if size == 32 else icon_art.MONO_16
-    mask = np.array([[ch != "." for ch in row] for row in mono])
-    assert mask.shape == (size, size)
-    assert (mask == np.array([[ch != "." for ch in row] for row in colour])).all(), "outlines differ"
-    return colour, mono, mask
+# the 16 colours that icl4 and ics4 index
+SIXTEEN = [(255, 255, 255), (252, 243, 5), (255, 100, 2), (221, 8, 6), (242, 8, 132), (70, 0, 165), (0, 0, 212),
+           (2, 171, 234), (31, 183, 20), (0, 100, 17), (86, 44, 5), (144, 113, 58), (192, 192, 192), (128, 128, 128),
+           (64, 64, 64), (0, 0, 0)]
+
+
+def small_mono(size):
+    """(black, mask) of the black and white drawing at 32 or 16 pixels."""
+    rows = icon_art.MONO_32 if size == 32 else icon_art.MONO_16
+    g = np.array([list(row) for row in rows])
+    assert g.shape == (size, size)
+    return g == "#", g != "."
 
 
 def small_rgba(size):
-    colour, _, mask = small_art(size)
-    rgb = [[icon_art.INK[ch][0] if ch != "." else (0, 0, 0) for ch in row] for row in colour]
-    return np.dstack([np.array(rgb, np.uint8), np.where(mask, 255, 0).astype(np.uint8)])
+    """The model at 32 or 16 pixels, in the black and white icon's outline."""
+    _, mask = small_mono(size)
+    src = resize(load_render("small_%d" % size), (size, size))
+    a = np.asarray(src).astype(np.float32)
+    rgb = np.clip((a[..., :3] - 128) * 1.18 + 134, 0, 255)
+    inner = np.pad(mask, 1)
+    inner = mask & inner[:-2, 1:-1] & inner[2:, 1:-1] & inner[1:-1, :-2] & inner[1:-1, 2:]
+    rgb[(a[..., 3] < 110) | ~inner] = 0
+    # the flame: a white core, yellow, orange tips
+    fx, fy, reach = icon_art.FLAME[size]
+    y, x = np.mgrid[0:size, 0:size] + 0.5
+    r = np.hypot(x - fx, y - fy) / reach
+    for far, colour in ((1.0, (255, 102, 0)), (0.62, (255, 204, 0)), (0.34, (255, 255, 204))):
+        rgb[mask & (r < far)] = colour
+    return np.dstack([rgb.astype(np.uint8), np.where(mask, 255, 0).astype(np.uint8)])
+
+
+def nearest(rgb, palette):
+    d = (rgb[:, :, None, :].astype(int) - np.array(palette)[None, None]) ** 2
+    return (d * np.array((3, 6, 1))).sum(-1).argmin(-1).astype(np.uint8)
 
 
 def icon_resources():
-    pal = {c: i for i, c in enumerate(system_palette())}
     blocks = []
     for size, one, four, eight in ((32, "ICN#", "icl4", "icl8"), (16, "ics#", "ics4", "ics8")):
-        colour, mono, mask = small_art(size)
-        black = np.array([[ch == "#" for ch in row] for row in mono])
+        black, mask = small_mono(size)
+        rgb = small_rgba(size)[..., :3]
         blocks.append(rez_data(one, 128, "FuseBots", bits(black) + bits(mask)))
         # outside the mask is index 0, white, at both depths
-        idx8 = np.array([[pal[icon_art.INK[ch][0]] if ch != "." else 0 for ch in row] for row in colour], np.uint8)
+        idx8 = np.where(mask, nearest(rgb, system_palette()), 0).astype(np.uint8)
         blocks.append(rez_data(eight, 128, "FuseBots", idx8.tobytes()))
-        idx4 = np.array([[icon_art.INK[ch][1] if ch != "." else 0 for ch in row] for row in colour], np.uint8)
+        idx4 = np.where(mask, nearest(rgb, SIXTEEN), 0).astype(np.uint8)
         blocks.append(rez_data(four, 128, "FuseBots", ((idx4[:, 0::2] << 4) | idx4[:, 1::2]).tobytes()))
     write_r("fusebots_icons.r", "Finder icons (the BNDL belongs to fusebots.r)", blocks)
 

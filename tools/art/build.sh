@@ -13,14 +13,16 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 # The sounds and music (tools/art/music) need a C compiler and the menus' pieces
-# (tools/art/ui) ImageMagick too, which are in other containers: so four steps,
-# music, sheets, pieces, resources.
+# (tools/art/ui) ImageMagick too, which are in other containers: so five steps,
+# music, sheets, pieces, sheets in the final palette, resources.
 if ! command -v blender >/dev/null 2>&1; then
     : "${GAME_ART:?blender not found: set GAME_ART to the game-art.sh wrapper}"
     sh tools/art/music/make.sh tools/art/out/music
     CPUS="${CPUS:-2}" bash "$GAME_ART" -C . sh tools/art/build.sh --sheets "$@"
     [ "${1:-}" = "--no-render" ] || tools/art/ui/ui.sh render tools/art/out/ui
     tools/art/ui/ui.sh pieces tools/art/out/ui
+    # the menus took some places of the palette: every sheet anew in what it is now
+    CPUS="${CPUS:-2}" bash "$GAME_ART" -C . python3 tools/art/reduce.py --again
     CPUS="${CPUS:-2}" exec bash "$GAME_ART" -C . sh tools/art/build.sh --resources
 fi
 

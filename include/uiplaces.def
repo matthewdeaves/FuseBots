@@ -27,7 +27,7 @@
  * have clear parts (magenta).
  * group: 0 in play and always, 1 the screens. */
 UI_SHEET(PANEL,   "ui-panel",   1,  3, 152, 68,  0, P, 160, 88,  0, 0)
-UI_SHEET(MARK,    "ui-mark",    1, 12,  14, 14,  0, D,  16, 16,  0, 0)
+UI_SHEET(MARK,    "ui-mark",    1, 10,  14, 14,  0, D,  16, 16,  0, 0)
 UI_SHEET(SIGN,    "ui-sign",    2,  8,  16, 16,  0, D,  24, 24,  0, 0)
 UI_SHEET(BOARD,   "ui-board",   1,  1,  48, 48, 12, P,  72, 72, 16, 1)
 UI_SHEET(STEEL,   "ui-steel",   1,  1,  48, 40, 12, P,  72, 56, 16, 1)

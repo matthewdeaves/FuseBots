@@ -253,8 +253,9 @@ def scorch():
 def near_miss():
     """Dust kicked up by one who only just got away."""
     pale, warm = mat("f4eee2", 0.9), mat("d8ccb8", 0.9)
-    for x, y, r in ((0.20, 0.75, 0.17), (0.80, 0.80, 0.18), (0.50, 0.88, 0.12), (0.07, 0.87, 0.07), (0.93, 0.92, 0.06),
-                    (0.34, 0.86, 0.10), (0.66, 0.89, 0.09)):
+    # all of it, and its rim, inside the cell
+    for x, y, r in ((0.23, 0.70, 0.15), (0.76, 0.73, 0.16), (0.50, 0.80, 0.11), (0.12, 0.82, 0.06), (0.88, 0.85, 0.05),
+                    (0.35, 0.80, 0.09), (0.64, 0.82, 0.08)):
         ball(x, y, r, pale if r > 0.11 else warm, 0.0 if r > 0.11 else 0.08)
 
 

@@ -116,6 +116,12 @@ def around(x0, y0, x1, y1, r):
     return pts + [(x0, (y0 + y1) / 2)]
 
 
+def corners(w, h, d):
+    """Where a frame's screws go: in its corners, the only parts of it that
+    are never repeated (Ui_Frame)."""
+    return [(x, y) for x in (d, w - d) for y in (d, h - d)]
+
+
 def button(state):
     """Enamel on steel. Chosen, a fuse lies round it (the spark at its end is
     a piece of its own); pressed, it is sunk and dark; off, the enamel is gone."""
@@ -125,15 +131,15 @@ def button(state):
             round_box(m - 1, m - 1, w - m + 1, h - m + 1, 5, -8, -3, mat(STEEL_DARK, "metal"), 1)
             round_box(m + 3, m + 3, w - m - 3, h - m - 3, 3, -6, -2.6, mat("a85e08", "enamel"), .6)
             box(m + 9.5, m + 5, w - m - 9.5, h - m - 5, -4, -2.2, mat("a85e08", "flat"))
-            for x in (m + 7, w - m - 7):
-                screw(x, h / 2, -2.4, 2.0, STEEL_DARK)
+            for x, y in corners(w, h, m + 5.6):
+                screw(x, y, -2.4, 1.5, STEEL_DARK)
             return
         round_box(m - 1, m - 1, w - m + 1, h - m + 1, 5, -8, -2, mat(STEEL_DARK if state == "off" else STEEL, "metal"), 1.6)
         face = {"rest": CREAM, "chosen": YELLOW, "off": "78819c"}[state]
         round_box(m + 1.5, m + 1.5, w - m - 1.5, h - m - 1.5, 4, -4, 1, mat(face, "enamel" if state != "off" else "metal"), 1.6)
         box(m + 9.5, m + 4, w - m - 9.5, h - m - 4, -4, 1.3, mat(face, "flat"))       # calm: words stand here
-        for x in (m + 7, w - m - 7):
-            screw(x, h / 2, 1.2, 2.0, STEEL_DARK if state == "off" else BRASS)
+        for x, y in corners(w, h, m + 5.2):
+            screw(x, y, 1.2, 1.7, STEEL_DARK if state == "off" else BRASS)
         if state == "chosen":
             fuse(around(2.8, 2.8, w - 2.8, h - 2.8, 6), 2, 2.1, 8)
     return build
@@ -183,22 +189,41 @@ def steel(w, h):
     box(11, 4, w - 11, h - 4, -4, .6, mat(NIGHT, "flat"))
 
 
+def clipped(pts, x0, y0, x1, y1):
+    """The part of a shape that is inside the box."""
+    for axis, line, sign in ((0, x0, 1), (0, x1, -1), (1, y0, 1), (1, y1, -1)):
+        out = []
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            da, db = sign * (a[axis] - line), sign * (b[axis] - line)
+            if da >= 0:
+                out.append(a)
+            if (da < 0) != (db < 0):
+                t = da / (da - db)
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        pts = out
+        if not pts:
+            break
+    return pts
+
+
 def hazard(w, h):
-    """The frame of a question: yellow and black stripes, 16 to the repeat."""
+    """The frame of a question: yellow and black stripes, 16 to the repeat.
+    Any size: a stripe that meets a corner is cut there, not left out."""
     round_box(0, 0, w, h, 3, -8, -1, mat(INK), 0)
-    n = 8
-    for i in range(-2, (w + h) // n + 2):
-        if i % 2:
-            continue
-        a = i * n
-        for pts in ([(a, 1.5), (a + n, 1.5), (a + n - 7, 8.5), (a - 7, 8.5)],
-                    [(a + h % 16, h - 8.5), (a + n + h % 16, h - 8.5), (a + n - 7 + h % 16, h - 1.5), (a - 7 + h % 16, h - 1.5)],
-                    [(1.5, a), (8.5, a - 7), (8.5, a + n - 7), (1.5, a + n)],
-                    [(w - 8.5, a + w % 16), (w - 1.5, a - 7 + w % 16), (w - 1.5, a + n - 7 + w % 16), (w - 8.5, a + n + w % 16)]):
-            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            if min(xs) < 1 or max(xs) > w - 1 or min(ys) < 1 or max(ys) > h - 1:
-                continue
-            slab(pts, -3, 0, mat(YELLOW, "enamel"), .3)
+    n, d = 8, 7                                     # a stripe's width, and how far it leans
+    for side, length in ((0, w), (1, h), (2, w), (3, h)):
+        bar = ((1.5, 1.5, w - 1.5, 8.5), (1.5, 1.5, 8.5, h - 1.5), (1.5, h - 8.5, w - 1.5, h - 1.5),
+               (w - 8.5, 1.5, w - 1.5, h - 1.5))[side]
+        for i in range(-2, int(length) // (2 * n) + 2):
+            a = i * 2 * n
+            pts = [(a, 0), (a + n, 0), (a + n - d, 7), (a - d, 7)]                      # along, across
+            if side % 2 == 0:
+                pts = [(p, bar[1] + q) for p, q in pts]
+            else:
+                pts = [(bar[0] + q, p) for p, q in pts][::-1]
+            pts = clipped(pts, *bar)
+            if len(pts) > 2:
+                slab(pts, -3, 0, mat(YELLOW, "enamel"), .3)
     for x in (6, w - 6):
         for y in (6, h - 6):
             box(x - 5, y - 5, x + 5, y + 5, -3, .6, mat(STEEL, "metal"), 1)
@@ -233,22 +258,34 @@ def crate(w, h):
 
 
 def rays(w, h):
-    """The light behind a winner."""
+    """The light behind a winner: brass blades round the rim of a lamp, as the
+    workshop would make a sun."""
     cx, cy, n = w / 2, h * .56, 16
     for i in range(n):
         a = math.tau * (i + .5) / n
-        d = math.tau / n * .27
-        long = w * (.50 if i % 2 else .42)
-        pts = [(cx + 20 * math.cos(a - d), cy + 20 * math.sin(a - d)), (cx + long * math.cos(a - d), cy + long * math.sin(a - d)),
-               (cx + long * math.cos(a + d), cy + long * math.sin(a + d)), (cx + 20 * math.cos(a + d), cy + 20 * math.sin(a + d))]
-        slab(pts, -4, -2, mat("e09a20" if i % 2 else "a86a28", "flat"))
-    disc(cx, cy, w * .27, -3, -1, mat("e8a828", "flat"), 48)
-    disc(cx, cy, w * .22, -2, 0, mat("ffd860", "flat"), 48)
+        c, s = math.cos(a), math.sin(a)
+        long, half = w * (.50 if i % 2 else .42), 8.5 if i % 2 else 7
+        ridge, foot = 7 if i % 2 else 5, w * .20
+
+        def at(r, side, z):
+            return cx + r * c - side * s, cy + r * s + side * c, z
+        # a blade with a ridge: one side takes the light, the other the shade
+        mesh([at(foot, -half, -6), at(long, -1.2, -6), at(long, 1.2, -6), at(foot, half, -6),
+              at(foot, 0, ridge), at(long, 0, -4)],
+             [(0, 1, 5, 4), (4, 5, 2, 3), (1, 2, 5), (0, 4, 3)], mat("ffb82a" if i % 2 else "d88420", "metal"))
+    disc(cx, cy, w * .265, -4, 5, mat(BRASS, "metal"), 64, 2.5)
+    disc(cx, cy, w * .235, 0, 6, mat("7a4612"), 64, 1)
+    for i in range(n):
+        a = math.tau * i / n
+        ball(cx + w * .25 * math.cos(a), cy + w * .25 * math.sin(a), 5, 2, mat("fff0c0", "metal"), .7)
+    disc(cx, cy, w * .222, 0, 9, mat("ffd860", glow=.4), 72, 5)
 
 
 def bunting(w, h):
-    """Flags in the four robots' colours, for the match."""
-    colours = ("e9ebf2", "e0362c", "2f6fe8", "ffc61a")
+    """Flags in the four robots' colours, for the match: the flat colour that
+    the panel writes their names in, so that 256 colours hold it without specks,
+    with a darker hem at the cord."""
+    colours = (("e9ebf2", "a8b0c8"), ("f0483c", "a82820"), ("4886ff", "2a58c0"), ("ffc61a", "c88410"))
     k = 0
     for x0, x1 in ((-10, w / 2), (w / 2, w + 10)):
         def y(x, x0=x0, x1=x1):
@@ -259,8 +296,13 @@ def bunting(w, h):
         for i in range(n):
             x = x0 + (x1 - x0) * (i + .5) / n
             slope = (y(x + 1) - y(x - 1)) / 2
-            slab([(x - 13, y(x - 13) + 1), (x + 13, y(x + 13) + 1), (x - slope * 6, y(x) + 28)], -3, -1.4,
-                 mat(colours[k % 4], "enamel"), .6)
+            a, b, tip = (x - 13, y(x - 13) + 1), (x + 13, y(x + 13) + 1), (x - slope * 6, y(x) + 28)
+            face, hem = colours[k % 4]
+            slab([a, b, tip], -3, -1.4, mat(face, "flat"))
+            slab([a, b, (b[0] - 2.4, b[1] + 4.6), (a[0] + 2.4, a[1] + 4.6)], -2, -1.2, mat(hem, "flat"))
+            # the half that turns away from the light
+            slab([(tip[0], tip[1]), (x, y(x) + 5.6), (b[0] - 2.8, b[1] + 5.2)], -2, -1.3,
+                 mat({"e9ebf2": "ccd2e2", "f0483c": "d03a30", "4886ff": "3a72e6", "ffc61a": "eaa814"}[face], "flat"))
             k += 1
 
 
@@ -298,7 +340,9 @@ def letters(w, h):
     edge = mat("8c1d12")
     for i, c in enumerate(SET):
         x, y = i % 11 * CELL_W, i // 11 * CELL_H
-        words(c, x + 2, y + 22, 27, 0, edge, 2, .5, .55)
+        # Close behind: any further and it fills the openings of A, R and W. It is
+        # wider by its bevel, for a grown outline crosses itself in the W.
+        words(c, x + 1.9, y + 21.7, 27, 0, edge, 2, .85)
         a = words(c, x + 2.6, y + 21, 27, 5, gold, 1.5, .4, -.1)
         a.location.y += 0
 
@@ -358,11 +402,19 @@ def picture(name):
         for x0, y0, x1, y1 in ((9, 9, 14, 14), (14, 9, 9, 14)):
             tube([(x0, y0, 3), (x1, y1, 3)], 1.2, red)
 
-    {"robot": robot, "players": players, "volume": volume, "bots": bots, "skill": skill, "wins": wins,
+    def start():                    # a longer blast from the first bomb on
+        for k, z, m in ((1, -1, mat("ff5a1c", "enamel")), (.52, 1.4, mat("ffe25a", glow=.7))):
+            pts = [(9, 1), (12, 6), (13, 9), (15, 7.4), (16.4, 13), (14.4, 19), (9, 21.6), (3.6, 19), (1.8, 13), (4, 7.6), (6, 10)]
+            slab([(9 + (x - 9) * k, 19.6 + (y - 19.6) * k) for x, y in pts], -3, z, m, .7 * k)
+        a, b = 1.6, 4.6
+        slab([(18.4 + x, 6.4 + y) for x, y in ((-a, -b), (a, -b), (a, -a), (b, -a), (b, a), (a, a), (a, b), (-a, b), (-a, a),
+                                               (-b, a), (-b, -a), (-a, -a))], -1, 3, white, .5)
+
+    {"start": start, "robot": robot, "players": players, "volume": volume, "bots": bots, "skill": skill, "wins": wins,
      "chart": chart}[name]()
 
 
-SIGNS = ("robot", "players", "volume", "bots", "skill", "wins", "chart")
+SIGNS = ("robot", "players", "volume", "bots", "skill", "wins", "chart", "start")
 
 
 def mark(name):
@@ -430,6 +482,16 @@ def small(name):
 MARKS = ("shield", "arrow", "boot", "bang", "crate", "clock", "lot", "tick", "wait", "mute")
 
 
+def cross(w, h):
+    """Over the portrait of one who is out: two strips of red tape, stuck on."""
+    d = w * .40
+    for z, k in ((0, 1), (2.4, -1)):
+        c, s = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+        for half, up, m in ((3.4, 0, mat("5c100c")), (2.3, 1, mat("ff5038", "enamel", glow=.12))):
+            pts = [(-d, -half), (d, -half), (d, half), (-d, half)]
+            slab([(w / 2 + p * c - q * s, h / 2 + p * s + q * c) for p, q in pts], z - 1.5, z + up, m, .5)
+
+
 def spark(k):
     """The burning end of the fuse round what is chosen."""
     def build(w, h):
@@ -473,7 +535,8 @@ def main():
     jobs = [("board", 72, 72, board, {}), ("plate", 40, 40, plate, {}),
             ("steel", 72, 56, steel, {}), ("hazard", 64, 64, hazard, {}), ("key", 24, 18, key, {}),
             ("crate", 144, 64, crate, {}), ("rays", 192, 192, rays, {}), ("letters", 11 * CELL_W, 4 * CELL_H, letters, {}),
-            ("falling", 32, 32, falling, {})]
+            ("falling", 32, 32, falling, {}),
+            ("cross", 32, 32, cross, {}), ("hazard-head", 158, 86, hazard, {})]
     jobs += [("button-" + s, 72, 36, button(s), {}) for s in STATES]
     jobs += [("drawer-" + s, 72, 38, drawer(s), {}) for s in STATES]
     jobs += [("value-" + s, 24, 24, value(s), {}) for s in ("rest", "off")]

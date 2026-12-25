@@ -417,8 +417,6 @@ def bomb(f):
     d.point((x0 + 4, y0 + h // 2 + 2), fill=lit)
     band = y0 + h // 2 + 2
     d.line([x0 + 2, band, x0 + w - 2, band], fill=lit)
-    for x in range(x0 + 5, x0 + w - 3, 4):
-        d.point((x, band + 2), fill=lit)
     d.line([cx + 3, y0 - 2, cx + 4, max(3, y0 - 4), cx + 6, max(4, y0 - 2)], fill=BK, width=2)
     sx, sy = cx + 6, max(6, y0 - 1)
     if not hot:
@@ -434,7 +432,18 @@ def bomb(f):
 # ---- marks: over a bomb, and on the floor
 
 def mark_rivets(o, colour):
-    """A plate with a stud for each place of the owner's colour."""
+    """A stud for each place of the owner's colour, under the strap and well
+    inside the ball: any lower and they cut its round bottom flat. On the one
+    white-hot frame their black bed shows."""
+    n = colour + 1
+    x = 11 - (3 * n - 1) // 2
+    o.d.rectangle([x - 1, 17, x + 3 * n - 1, 20], fill=BK)
+    for i in range(n):
+        o.d.rectangle([x + 3 * i, 18, x + 1 + 3 * i, 19], fill=WH)
+
+
+def mark_plate(o, colour):
+    """The same studs on a plate of their own, below the spark."""
     n = colour + 1
     x = (T - 4 * n) // 2
     o.d.rectangle([x - 1, 19, x + 4 * n, 23], fill=BK)
@@ -475,7 +484,7 @@ def mark_out(o, colour):
     o.d.ellipse([5, 2, 18, 15], fill=WH, outline=BK, width=2)
     o.d.rectangle([8, 6, 9, 10], fill=BK)
     o.d.rectangle([14, 6, 15, 10], fill=BK)
-    mark_rivets(o, colour)
+    mark_plate(o, colour)
 
 
 def mark_coming(o):
@@ -555,10 +564,22 @@ def off_maps():
 
 
 def empty_cup():
-    """A trophy still to be won: only its outline."""
+    """A trophy still to be won: every other dot of its outline, where the won
+    one is solid white in a black line."""
     ink = np.array([list(q + q[::-1]) for q in TROPHY]) != "."
-    a = np.where(edge_of(ink)[..., None], BK, (0, 0, 0, 0)).astype(np.uint8)
+    yy, xx = np.mgrid[0:T, 0:T]
+    line = edge_of(ink) & ((xx + yy) % 2 == 0) & (xx < T // 2)
+    line |= line[:, ::-1]                   # the same on both sides
+    a = np.where(line[..., None], BK, (0, 0, 0, 0)).astype(np.uint8)
     Image.fromarray(a, "RGBA").save(os.path.join(GFX, "se", "ui-cup.png"), optimize=True)
+
+
+def gifts():
+    """The six pick-ups at rest, for the help page."""
+    s = Image.new("RGBA", (T * A["ART_POWER_TYPES"], T), (0, 0, 0, 0))
+    for k in range(A["ART_POWER_TYPES"]):
+        s.paste(power(k, 2), (k * T, 0))
+    s.save(os.path.join(GFX, "se", "ui-gift.png"), optimize=True)
 
 
 def bombs():
@@ -664,14 +685,14 @@ def emblem(kind, f, y):
             core = [(10, 7), (12, 11), (15, 9), (16, 15), (13, 17), (10, 17), (7, 15), (8, 10)]
         black = _poly_mask(core, 0, y)
         white = _ellipse_mask([10, y + 13, 13, y + 16])
-    elif kind == A["ART_POWER_BOMB"]:      # a round token: little bomb and a plus
-        body = _ellipse_mask([2, y, 21, y + 19])
-        black = _ellipse_mask([5, y + 7, 14, y + 16])
-        black |= _bits(["..##", ".##.", "##.."], 11, y + 5)
-        black |= _bits([".##.", ".##.", "####", "####", ".##.", ".##."], 14, y + 10)
-        black &= ~_bits(["#..#", "....", "....", "....", "....", "#..#"], 14, y + 10)
-        white = _bits([".##", "#..", "#.."], 7, y + 9)
-        black |= _bits([["#.#", ".#.", "#.#"], [".#.", "###", ".#."]][f % 2], 14, y + 2)
+    elif kind == A["ART_POWER_BOMB"]:      # one bomb more: a small one and a fat plus
+        body = _ellipse_mask([1, y + 6, 14, y + 19]) | _bits(["####", "####"], 6, y + 4)
+        black = body.copy()
+        white = _bits([".###", "##..", "#...", "#..."], 4, y + 9)
+        plus = _bits(["...###...", "...###...", "...###...", "#########", "#########", "#########",
+                      "...###...", "...###...", "...###..."], 13, y)
+        body = (body & ~dilate(dilate(plus))) | plus
+        black = body.copy()
     elif kind == A["ART_POWER_SPEED"]:     # a bolt, solid
         body = _poly_mask(BOLT, 0, y)
         black = body.copy()
@@ -723,8 +744,9 @@ def power(kind, f):
     a[_erode(inner)] = WH
     a[black & inner] = BK
     a[white & inner] = WH
-    if kind == A["ART_POWER_SPEED"]:
-        a[black] = BK
+    if kind in (A["ART_POWER_SPEED"], A["ART_POWER_BOMB"]):
+        a[black & ~white] = BK
+        a[white] = WH
     ink = a[..., 3] > 0
     halo = dilate(ink) & ~ink
     a[halo] = WH
@@ -904,30 +926,30 @@ def fx():
 # The panel portraits and the trophy, pixel by pixel. Each row is the left half
 # of a 24 pixel line, mirrored: "#" black, "o" white, "." nothing. A white rim
 # is added round them. Faces first, no fuse: the four differ by head shape and
-# by how the eyes are drawn.
+# by how the eyes are drawn. On the chin, on Zig's hat, the studs of its bombs.
 PORTRAITS = [
     # Pip: round white head, ball antenna, black visor, white eyes
     ("............", "..........oo", ".........ooo", ".........ooo", "..........oo",
      "...........o", "...........o", "......######", "....##oooooo", "...#oooooooo",
      "..#ooooooooo", ".##oo#######", "#o#o########", "#o#o##ooo###", "#o#o##ooo###",
      "#o#o##ooo###", "#o#o########", ".##oo#######", "..#ooooooooo", "..#ooooooooo",
-     "...#oooooooo", "....##oooooo", "......######", "............"),
+     "...#ooooo##o", "....##ooo##o", "......######", "............"),
     # Rusty: black square head, big ears, white visor, black eyes
     ("............", ".##.........", ".###........", ".####.......", ".#o###......",
      ".#oo###.....", ".#ooo###....", ".###########", ".###########", ".###########",
      ".###oooooooo", ".##ooooooooo", ".##ooo###ooo", ".##ooo###ooo", ".##ooo###ooo",
-     ".##ooooooooo", ".###oooooooo", ".###########", ".###########", ".#####o#o#o#",
+     ".##ooooooooo", ".###oooooooo", ".###########", ".#######oo##", ".#######oo##",
      ".###########", "..##########", "............", "............"),
-    # Bolt: big white headphones round a white head, black visor, square eyes
-    ("............", "......oooooo", "....oooooooo", "...ooo######", "..ooo##ooooo",
-     "..oo##oooooo", "..oo#ooooooo", ".oooo#oooooo", ".oooo#oooooo", ".oooo#######",
-     ".oooo#######", ".oooo#oo####", ".oooo#oo####", ".oooo#######", ".oooo#######",
-     ".oooo#oooooo", ".oooo#oooooo", "..ooo#oooooo", "....#oooo###", ".....#oooooo",
-     "......######", "............", "............", "............"),
+    # Bolt: big black headphones round a white head, as on the field
+    ("............", "......######", "....########", "...#########", "..#####ooooo",
+     "..###ooooooo", "..##oooooooo", ".####ooooooo", ".####ooooooo", ".####oo#####",
+     ".####o######", ".####o#ooo##", ".####o#ooo##", ".####o#ooo##", ".####o######",
+     ".####oo#####", ".####ooooooo", "..###ooooooo", "....ooo##oo#", "....ooo##oo#",
+     ".....ooooooo", "......oooooo", "............", "............"),
     # Zig: tall striped cone with a brim, bare white face, tall black eyes
     ("...........o", "..........oo", "..........oo", "..........oo", ".........#oo",
      ".........###", "........#ooo", ".......#oooo", ".......#####", "......#ooooo",
-     ".....#oooooo", "....#ooooooo", ".###########", "..#ooooooooo", "..#ooooooooo",
+     ".....#o##o##", "....#oo##o##", ".###########", "..#ooooooooo", "..#ooooooooo",
      "..#ooo##oooo", "..#ooo##oooo", "..#ooo##oooo", "..#ooooooooo", "..#ooooooo##",
      "...#oooooooo", "....########", "............", "............"),
 ]

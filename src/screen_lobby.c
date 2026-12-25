@@ -525,7 +525,7 @@ static void Less(const View *v, int row, short dx, short dy)
  * the colour of the words on it. */
 static short Drawer(const View *v, int row, short dx, short dy)
 {
-    static const signed char kSign[ROWS] = { 0, 1, 5, 6, 0, 3, 4, 5 };
+    static const signed char kSign[ROWS] = { 0, 1, 7, 6, 0, 3, 4, 5 };
     short state = RowState(v, row);
     short ink = Ui_Ink(state);
     LayPlace d;

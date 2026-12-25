@@ -213,9 +213,11 @@ class Pose(object):
         self.turn = 0               # face sideways (looking round)
         self.lag = (0, 0)           # loose part
         self.feet = ((0, 0), (0, 0))  # (dx, lift) for left and right
-        self.hands = "down"         # down, up, out; limp, apart, clap
+        self.hands = "down"         # down, up, out; limp, apart, clap; or two places,
+                                    # from the middle of the head, in front of all
         self.hdy = 0                # the head alone, down
         self.swing = 0              # hand swing
+        self.ears = (0, 0)          # Rusty's, left and right: how far a tip hangs
         self.mood = "open"
         self.invert = False
         self.flick = 0              # which way the fuse sparks
@@ -311,7 +313,8 @@ def loose_behind(cv, c, cx, cy, a, b, p):
                 tip = (base - 2 + lx, top - 6 + ly)
             else:
                 base = cx + s * 5.5
-                tip = (cx + s * 8.5 + lx * 0.3, top - 6 + ly)
+                hang = p.ears[s > 0]
+                tip = (cx + s * (8.5 + hang * 0.35) + lx * 0.3, top - 6 + ly + hang)
             ear = polygon([(base - 4.5, top + 5), tip, (base + 4.5, top + 5)])
             cv.part(ear, "black", light=False)
     elif c == BOLT:                       # a heavy band over the top
@@ -362,8 +365,9 @@ def topper(cv, c, cx, top, p):
         x = cx + lx * 0.4
         fuse(cv, x, top - 1, 0, k)
     elif c == ZIG:                        # a tall cone, banded, the spark its tip
-        tip = (cx + max(-2.0, min(2.0, lx * 0.8)), max(3.0, top - 8 + ly))
+        # one height in every pose, however high the head: it is felt, no spyglass
         base_y = top + 3.0
+        tip = (cx + max(-2.0, min(2.0, lx * 0.8)), base_y - 10.0)
         cone = polygon([(cx - 7, base_y), (tip[0] - 1.0, tip[1]), (tip[0] + 1.0, tip[1]),
                         (cx + 7, base_y)])
         cv.paint(dilate(cone), False)
@@ -423,6 +427,8 @@ def figure(c, p):
         hands = [(3.6, cy - 5), (20.4, cy - 5)]
     elif p.hands == "out":
         hands = [(3.8, hy - 2), (20.2, hy - 2)]
+    elif not isinstance(p.hands, str):
+        hands = [(cx + p.hx + x, cy + p.hdy + y) for x, y in p.hands]
     elif p.hands == "limp":
         hands = [(5.0, hy + 1.0), (19.0, hy + 1.0)]
     elif p.hands == "apart":
@@ -437,9 +443,11 @@ def figure(c, p):
         for (x, y), s in zip(hands, (-1, 1)):
             cv.paint(line(12 + s * 5, bottom - 5, x, y, 3.0), True)
     head(cv, c, cx + p.hx, cy + p.hdy, p)
-    front = p.hands in ("apart", "clap")
+    front = p.hands in ("apart", "clap") or not isinstance(p.hands, str)
     for (x, y), s in zip(hands, (-1, 1)):
-        if front:                         # arms and a white rim, to part them from the body
+        if not isinstance(p.hands, str):  # on the head or beside it
+            cv.paint(superellipse(x, y, 3.0, 3.0, 2.0), False)
+        elif front:                       # arms and a white rim, to part them from the body
             cv.paint(line(12 + s * 6, bottom - 5, x, y, 3.4), False)
             cv.paint(line(12 + s * 6, bottom - 5, x, y, 2.0), True)
             cv.paint(superellipse(x, y, 3.8, 3.8, 2.0), False)
@@ -557,7 +565,8 @@ def heap(c, k):
     q = h.p
     if t < 2:                             # off, on its side, then turning over
         q = _unsquare(np.rot90(_square(q), -1 - t))
-        q = np.roll(np.roll(q, [-2, 2][t], 0), [-1, 0][t], 1)
+        aside = -3 if c == ZIG else -1        # his hat points out of the cell
+        q = np.roll(np.roll(q, [-2, 2][t], 0), [aside, 0][t], 1)
     else:
         q = np.roll(q, 7, 0)
     cv.p = np.where(q > 0, q, cv.p)
@@ -608,12 +617,12 @@ PODIUM = [
 ]
 
 
-def podium_image(c, col, scale=2):
+def podium_image(c, col, scale=2, **change):
     """A column of the big sheet: twice as fine as the game's own poses (three
     times for the title, which so shows the very robots that are played)."""
     set_scale(scale)
     try:
-        return figure(c, flicked(PODIUM[col], col)).image()
+        return figure(c, flicked(Pose(**dict(PODIUM[col].__dict__, **change)), col)).image()
     finally:
         set_scale(1)
 

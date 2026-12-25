@@ -23,7 +23,8 @@ RES = os.path.join(ROOT, 'resources')
 PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 402, 412),
          ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
          ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416),
-         ('shield', 309, 409, 417), ('marks', 311, 502, 512)]
+         ('shield', 309, 409, 417), ('marks', 311, 502, 512),
+         ('moods', 312, None, None), ('titlelife', 313, 504, None)]
 
 
 def ui_sheets():

@@ -122,7 +122,7 @@
 
 /* ---- Moods: a robot left standing, and one beside a lit bomb ----
  * One row a colour, cells T wide x 3T/2 tall like a player's, masked, seen from
- * the front: colour PICT 312, Mac SE PICT 503 and mask 513, sdl/moods.bmp.
+ * the front: colour PICT 312 and sdl/moods.bmp; the Mac SE has none.
  * The fidget is each robot's own and is played once through; the two worried
  * columns look to the left and to the right, a loop for a bomb on any side. */
 #define ART_MOOD_FIDGET         0
@@ -213,9 +213,7 @@
 /* The title's four robots shut their eyes: sheet titlelife, one row, a cell a
  * robot from left to right (Rusty, Pip, Bolt, Zig), copied plain to X, Y of the
  * window; drawing the same piece of the title opens them again. Colour PICT
- * 313, Mac SE PICT 504, sdl/titlelife.bmp. SDL has titlebreath.bmp too, the
- * same for the whole robot, a little lower: one breath out. Those cells reach
- * into each other, so draw all four at once. */
+ * 313, Mac SE PICT 504, sdl/titlelife.bmp. */
 #define ART_TITLE_LIFE_COLOUR_W   48
 #define ART_TITLE_LIFE_COLOUR_H   24
 #define ART_TITLE_LIFE_COLOUR_X0  36
@@ -246,16 +244,6 @@
 #define ART_TITLE_LIFE_SDL_Y2  582
 #define ART_TITLE_LIFE_SDL_X3  1102
 #define ART_TITLE_LIFE_SDL_Y3  516
-#define ART_TITLE_BREATH_SDL_W  232
-#define ART_TITLE_BREATH_SDL_H  300
-#define ART_TITLE_BREATH_SDL_X0 0
-#define ART_TITLE_BREATH_SDL_Y0 340
-#define ART_TITLE_BREATH_SDL_X1 160
-#define ART_TITLE_BREATH_SDL_Y1 410
-#define ART_TITLE_BREATH_SDL_X2 890
-#define ART_TITLE_BREATH_SDL_Y2 410
-#define ART_TITLE_BREATH_SDL_X3 1048
-#define ART_TITLE_BREATH_SDL_Y3 335
 
 /* The window is the 15 x 13 tile field plus a panel to its right: 5 tiles
  * wide, but 152 px on the Mac SE, where field and panel fill the 512 px

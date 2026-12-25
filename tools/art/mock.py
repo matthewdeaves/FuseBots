@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import icon_art
+import resources
 from common import GFX, ROOT, artdefs, player_cell
 
 OUT = os.path.join(ROOT, "notes", "art")
@@ -148,7 +149,8 @@ def panel(tier, img, x0):
 def contact(sub):
     """Every finished sheet of a tier but the two full screens, on one page."""
     parts = []
-    for n in ("tiles", "players", "bigbots", "bombs", "flame", "powerups", "shield", "icons", "fx", "marks"):
+    for n in ("tiles", "players", "bigbots", "bombs", "flame", "powerups", "shield", "icons", "fx", "marks") \
+            + (() if sub == "se" else ("moods",)):
         raw = Image.open(os.path.join(GFX, sub, n + (".bmp" if sub == "sdl" else ".png")))
         im = raw.convert("RGBA")
         if sub == "colour":              # index 1 is transparent
@@ -168,14 +170,14 @@ def contact(sub):
 
 
 def small_icon(rows, inverted=False):
-    """One drawing of icon_art.py; black and white ones can be shown selected."""
+    """One black and white drawing of icon_art.py, or as it looks selected."""
     ink = {"#": (0, 0, 0), "-": (255, 255, 255)}
     out = Image.new("RGBA", (len(rows), len(rows)), (0, 0, 0, 0))
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
             if ch == ".":
                 continue
-            c = ink[ch] if ch in ink else icon_art.INK[ch][0]
+            c = ink[ch]
             if inverted:
                 c = tuple(255 - v for v in c)
             out.putpixel((x, y), c + (255,))
@@ -188,8 +190,8 @@ def icons():
     master = Image.open(os.path.join(GFX, "icons", "FuseBots-512.png")).convert("RGBA")
     items = []
     for size in (32, 16):
-        mono, colour = getattr(icon_art, "MONO_%d" % size), getattr(icon_art, "COLOUR_%d" % size)
-        items += [small_icon(mono), small_icon(mono, True), small_icon(colour)]
+        mono = getattr(icon_art, "MONO_%d" % size)
+        items += [small_icon(mono), small_icon(mono, True), Image.fromarray(resources.small_rgba(size), "RGBA")]
     grounds = ((255, 255, 255), (128, 128, 128), (102, 51, 153))
     sheet = Image.new("RGB", (1240, 580), (176, 176, 184))
     x = 10

@@ -34,6 +34,7 @@ SHEETS = {
     "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_ROWS"]),
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
     "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
+    "moods": (1, 1.5, A["ART_MOOD_COLS"], COLOURS),
     "marks": (1, 1.0, 2 * A["ART_MARK_SIZES"] + 4, COLOURS),
 }
 # the order is the game's sheet number; fx and shield came later and take the

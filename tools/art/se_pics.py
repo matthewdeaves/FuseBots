@@ -4,13 +4,16 @@ a black stage (the game draws white text with a black edge on it), pixel art
 cast from the game's own sprites, and hard edges everywhere. The rectangle
 ART_TITLE_FREE_* of artdefs.h is left black for the menu.
 """
+import os
+
 import numpy as np
 from PIL import ImageFilter, Image, ImageDraw, ImageFont
 
 import se_actors
 import se_art
+from common import A
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "lato", "Lato-Black.ttf")
 WH, BK = (255, 255, 255, 255), (0, 0, 0, 255)
 
 
@@ -133,14 +136,17 @@ def sparkle(d, x, y, r, rays=8):
 
 def logo(img):
     """FUSEBOTS, with a lit fuse from the last letter to a bomb."""
-    word, font = "FUSEBOTS", ImageFont.truetype(FONT, 60)
+    word, font, gap = "FUSEBOTS", ImageFont.truetype(FONT, 64), 4
+    ends = np.cumsum([0] + [font.getlength(ch) + gap for ch in word])
     yy, xx = np.mgrid[0:img.size[1], 0:img.size[0]]
 
     def mask(at, grow=0):
         m = Image.new("L", img.size, 0)
         md = ImageDraw.Draw(m)
         md.fontmode = "1"
-        md.text(at, word, font=font, fill=255, anchor="mm", stroke_width=grow, stroke_fill=255)
+        for ch, x in zip(word, ends):        # apart, so that no rim runs into the next letter
+            md.text((at[0] - (ends[-1] - gap) / 2 + x, at[1]), ch, font=font, fill=255, anchor="lm", stroke_width=grow,
+                    stroke_fill=255)
         return np.asarray(m) > 127
 
     img = glow(img, 466, 78, 62, 62, 0.75)
@@ -190,7 +196,8 @@ def floor(img):
     return dither(img, light)
 
 
-def title(size):
+def title(size, **change):
+    """The picture; or with a change to all four robots."""
     w, h = size
     img = Image.new("RGBA", size, BK)
     stars(ImageDraw.Draw(img), w, h, 12, 150)
@@ -201,9 +208,20 @@ def title(size):
     for _, x, _ in cast:
         d.ellipse([x + 6, ground - 8, x + 66, ground + 4], fill=BK)     # their shadows
     for colour, x, col in cast:
-        bot = se_actors.podium_image(colour, col, 3)
+        bot = se_actors.podium_image(colour, col, 3, **change)
         top = ground - bot.getbbox()[3] + 1
         rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))      # a black gap to the floor
         img.paste(Image.new("RGBA", bot.size, BK), (x, top), rim)
         img.alpha_composite(bot, (x, top))
     return img
+
+
+def title_life(size):
+    """Their eyes shut: a cell a robot, left to right, to copy over the title."""
+    shut = title(size, mood="blink")
+    w, h = A["ART_TITLE_LIFE_SE_W"], A["ART_TITLE_LIFE_SE_H"]
+    out = Image.new("RGBA", (4 * w, h))
+    for k in range(4):
+        x, y = A["ART_TITLE_LIFE_SE_X%d" % k], A["ART_TITLE_LIFE_SE_Y%d" % k]
+        out.paste(shut.crop((x, y, x + w, y + h)), (k * w, 0))
+    return out
