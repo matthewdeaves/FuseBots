@@ -20,12 +20,14 @@ typedef struct {
     unsigned short row;
 } PlanSprite;                       /* two longs and a word: see Same */
 
-/* The tiles a sprite touches: bit c of cols for each column, in `rows` rows
- * from r0. No rows when none. */
+/* The tiles a sprite touches: bit c of cols for each column, and bit 15 when
+ * it is in more rows than one: `more` below the first, which begins `at`
+ * bytes into dirty[]. No cols when none. For Plan_Resolve's assembler. */
 typedef struct {
     TileBits cols;
-    unsigned char r0, rows;
+    unsigned char more, at;
 } PlanSpan;
+#define PLAN_TALL   0x8000
 
 typedef struct {
     short cols, rows, tile;
