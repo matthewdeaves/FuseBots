@@ -19,6 +19,7 @@
 #include <gk_full.h>
 #include <gk_time.h>
 #include <clog.h>
+#include <Devices.h>
 #include <Gestalt.h>
 #include <MixedMode.h>
 #include <Patches.h>
@@ -94,6 +95,7 @@ static void InitToolbox(void)
 
 #ifdef __m68k__
 #define rAlertMemory    128
+#define rAlertAbout     129
 
 /* A 1 MB Mac gives a heap of some 650 K: the program, and then neither the
  * art nor the network.  Say so before anything else. */
@@ -123,6 +125,7 @@ static void SetupMenus(void)
     MenuHandle appleMenu, fileMenu;
 
     appleMenu = NewMenu(rMenuApple, (ConstStr255Param)"\p\x14");
+    AppendMenu(appleMenu, (ConstStr255Param)"\pAbout FuseBots\xC9;(-");
     AppendResMenu(appleMenu, 'DRVR');
     InsertMenu(appleMenu, 0);
 
@@ -254,6 +257,13 @@ static void HandleMenuChoice(long menuChoice)
 
     if (menu == rMenuFile && item == 1) {
         gQuitting = TRUE;
+    } else if (menu == rMenuApple && item == 1) {
+        NoteAlert(rAlertAbout, NULL);
+    } else if (menu == rMenuApple) {
+        Str255 name;
+
+        GetMenuItemText(GetMenuHandle(rMenuApple), item, name);
+        (void)OpenDeskAcc(name);
     }
 
     HiliteMenu(0);
@@ -310,6 +320,16 @@ static long StaleTicks(void)
         ? STALE_KEY_TICKS : STALE_MENU_TICKS;
 }
 
+/* A desk accessory in front, on a System that runs it inside us.  The game
+ * draws straight onto the screen, so it holds still until the window is gone
+ * or behind. */
+static int DeskOpen(void)
+{
+    WindowPeek front = (WindowPeek)FrontWindow();
+
+    return front != NULL && front->windowKind < 0;
+}
+
 static void HandleKey(const EventRecord *event)
 {
     if (event->modifiers & cmdKey) {
@@ -357,6 +377,9 @@ static void HandleEvent(EventRecord *event)
                 BT_GetScreenBounds(&dragBounds);
                 DragWindow(whichWindow, event->where, &dragBounds);
             }
+            break;
+        case inSysWindow:
+            SystemClick(event, whichWindow);
             break;
         case inContent:
             /* a click on the black surround must not cover the game */
@@ -423,7 +446,7 @@ static void PumpEvents(long sleep)
     static long lastLook;
     short n;
 
-    if (gGame.currentScreen == SCREEN_GAME && !gSuspended) {
+    if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !DeskOpen()) {
         if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
             return;
         }
@@ -449,6 +472,7 @@ static void PumpEvents(long sleep)
 static void MainLoop(void)
 {
     int shown = -1;     /* the screen GkFull_Keep last saw to */
+    int covered = FALSE;    /* by a desk accessory */
     long currentTick;
     long elapsed;
 
@@ -463,7 +487,7 @@ static void MainLoop(void)
         Net_Poll();
         PROF_END(PROF_NET);
         PROF_BEGIN(PROF_INPUT);
-        if (!gSuspended) {
+        if (!gSuspended && !DeskOpen()) {
             Input_Poll();  /* key edges every iteration, not just per frame */
         }
         Sound_Idle();
@@ -494,7 +518,14 @@ static void MainLoop(void)
             }
             PROF_END(PROF_UPDATE);
             PROF_BEGIN(PROF_DRAW);
-            Screens_Draw();
+            if (DeskOpen()) {
+                SystemTask();
+                covered = TRUE;
+            } else {
+                if (covered) Screens_Redraw();
+                covered = FALSE;
+                Screens_Draw();
+            }
             PROF_END(PROF_DRAW);
             PROF_FRAME();
 

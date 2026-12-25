@@ -65,3 +65,44 @@ resource 'DITL' (128, purgeable) {
         }
     }
 };
+
+resource 'ALRT' (129, purgeable) {
+    { 60, 76, 206, 436 }, 129,
+    {
+        OK, visible, silent,
+        OK, visible, silent,
+        OK, visible, silent,
+        OK, visible, silent
+    },
+    alertPositionMainScreen
+};
+
+resource 'DITL' (129, purgeable) {
+    {
+        { 110, 270, 130, 340 }, Button { enabled, "OK" },
+        { 16, 76, 96, 340 }, StaticText {
+            disabled, "FuseBots\rBreak crates, lay bombs, be the last robot standing.\rPress H on the title page for help."
+        }
+    }
+};
+
+resource 'ALRT' (130, purgeable) {
+    { 60, 76, 186, 436 }, 130,
+    {
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1
+    },
+    alertPositionMainScreen
+};
+
+resource 'DITL' (130, purgeable) {
+    {
+        { 90, 270, 110, 340 }, Button { enabled, "Quit" },
+        { 16, 76, 74, 340 }, StaticText {
+            disabled, "Not enough memory. Close other programs, or "
+                      "give FuseBots more in Get Info."
+        }
+    }
+};
