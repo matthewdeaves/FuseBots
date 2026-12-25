@@ -2608,7 +2608,9 @@ static Piece *UiSheet(short i)
         else if (Room((long)kPiece[i].w[0] * kPiece[i].h[0] / 4))
             LoadPieceMono(i);
         p->tried = TRUE;
-        if (p->bits.baseAddr == NULL && p->gw == NULL)
+        /* one with no size here is not made for this Mac: lines do */
+        if (kPiece[i].w[gGame.isMacSE ? 0 : 1] != 0
+            && p->bits.baseAddr == NULL && p->gw == NULL)
             CLOG_WARN("No pieces %d", (int)i);
     }
     return (p->bits.baseAddr != NULL || p->gw != NULL) ? p : NULL;
@@ -2825,13 +2827,10 @@ static short Baseline(short size)
 
 static void UiPascal(const char *text, Str255 out)
 {
-    short n = 0;
-    /* cppcheck-suppress-begin arrayIndexOutOfBoundsCond; texts end with a 0 */
-    while (n < 255 && text[n] != 0) {
-        out[n + 1] = (unsigned char)text[n];
-        n++;
-    }
-    /* cppcheck-suppress-end arrayIndexOutOfBoundsCond */
+    size_t n = strlen(text);
+
+    if (n > 255) n = 255;
+    memcpy(out + 1, text, n);
     out[0] = (unsigned char)n;
 }
 
