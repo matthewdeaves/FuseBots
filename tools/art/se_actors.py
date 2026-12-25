@@ -637,14 +637,19 @@ PODIUM = [
 ]
 
 
-def podium_image(c, col, scale=2, **change):
-    """A column of the big sheet: twice as fine as the game's own poses (three
-    times for the title, which so shows the very robots that are played)."""
+def fine_image(c, pose, scale, flick=0, **change):
+    """A pose finer than the game's own: twice for the big sheet, three times for
+    the title, which so shows the very robots that are played."""
     set_scale(scale)
     try:
-        return figure(c, flicked(Pose(**dict(PODIUM[col].__dict__, **change)), col)).image()
+        return figure(c, flicked(Pose(**dict(pose.__dict__, **change)), flick)).image()
     finally:
         set_scale(1)
+
+
+def podium_image(c, col):
+    """A column of the big sheet."""
+    return fine_image(c, PODIUM[col], 2, col)
 
 
 def pose_image(c, pose):

@@ -237,7 +237,8 @@
 /* The title's four robots shut their eyes: sheet titlelife, one row, a cell a
  * robot from left to right (Rusty, Pip, Bolt, Zig), copied plain to X, Y of the
  * window; drawing the same piece of the title opens them again. Colour PICT
- * 313, Mac SE PICT 504, sdl/titlelife.bmp. */
+ * 313, Mac SE PICT 504, sdl/titlelife.bmp. On the SE every cell begins at a
+ * multiple of 16 dots, here and in the window: whole words. */
 #define ART_TITLE_LIFE_COLOUR_W   48
 #define ART_TITLE_LIFE_COLOUR_H   24
 #define ART_TITLE_LIFE_COLOUR_X0  36
@@ -248,16 +249,16 @@
 #define ART_TITLE_LIFE_COLOUR_Y2  291
 #define ART_TITLE_LIFE_COLOUR_X3  551
 #define ART_TITLE_LIFE_COLOUR_Y3  258
-#define ART_TITLE_LIFE_SE_W   40
+#define ART_TITLE_LIFE_SE_W   48
 #define ART_TITLE_LIFE_SE_H   18
-#define ART_TITLE_LIFE_SE_X0  20
-#define ART_TITLE_LIFE_SE_Y0  258
-#define ART_TITLE_LIFE_SE_X1  92
-#define ART_TITLE_LIFE_SE_Y1  254
-#define ART_TITLE_LIFE_SE_X2  380
-#define ART_TITLE_LIFE_SE_Y2  254
-#define ART_TITLE_LIFE_SE_X3  452
-#define ART_TITLE_LIFE_SE_Y3  259
+#define ART_TITLE_LIFE_SE_X0  16
+#define ART_TITLE_LIFE_SE_Y0  210
+#define ART_TITLE_LIFE_SE_X1  80
+#define ART_TITLE_LIFE_SE_Y1  233
+#define ART_TITLE_LIFE_SE_X2  368
+#define ART_TITLE_LIFE_SE_Y2  230
+#define ART_TITLE_LIFE_SE_X3  448
+#define ART_TITLE_LIFE_SE_Y3  185
 #define ART_TITLE_LIFE_SDL_W   96
 #define ART_TITLE_LIFE_SDL_H   48
 #define ART_TITLE_LIFE_SDL_X0  72

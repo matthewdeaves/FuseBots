@@ -502,6 +502,25 @@ def check_ring():
     assert not bad, bad
 
 
+def check_lids():
+    """The Mac SE copies whole words: the shut eyes begin at a multiple of 16
+    dots in their sheet and in the title, and change it."""
+    a = artdefs()
+    w, h = a['ART_TITLE_LIFE_SE_W'], a['ART_TITLE_LIFE_SE_H']
+    assert w % 16 == 0, w
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'title.png')) as im:
+        title = im.convert('L')
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'titlelife.png')) as im:
+        lids = im.convert('L')
+    assert lids.size == (4 * w, h)
+    for k in range(4):
+        x, y = a['ART_TITLE_LIFE_SE_X%d' % k], a['ART_TITLE_LIFE_SE_Y%d' % k]
+        assert x % 16 == 0 and x + w <= title.width, (k, x)
+        box = ImageChops.difference(title.crop((x, y, x + w, y + h)), lids.crop((k * w, 0, k * w + w, h))).getbbox()
+        # eyes, whole: the change ends inside the cell
+        assert box and box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, (k, box)
+
+
 def main():
     import tempfile
     failed = 0
@@ -520,6 +539,7 @@ def main():
                          ('Bolt and Zig are apart by outline', check_outlines),
                          ('the life of the border is seen', check_life),
                          ('the outer wall goes on from cell to cell', check_ring),
+                         ('the shut eyes of the SE title fall on whole words', check_lids),
                          ('icons are well formed', check_icons)):
             try:
                 fn()
