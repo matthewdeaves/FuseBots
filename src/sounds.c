@@ -15,9 +15,9 @@ const SoundKind kSounds[SND_COUNT] = {
 static const short kOfEvent[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
     SND_COUNTDOWN, SND_SHIELD,
-    SND_EXPLODE /* a burnt pickup goes with the bang */,
-    SND_KICK, SND_KICK /* a spark's shove */, SND_PLACE /* ... lands */,
-    SND_MENU_OK /* a taunt */ };
+    SND_BURNT /* a burnt pickup: after the bang, the file waits */,
+    SND_KICK, SND_SHOVE /* a spark's */, SND_LAND,
+    SND_TAUNT_PIP /* and the robots after him: screens.c picks */ };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kOfEvent) / sizeof(kOfEvent[0]) == EV_COUNT ? 1 : -1];

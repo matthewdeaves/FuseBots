@@ -450,13 +450,55 @@ static void FollowSession(void)
                                                     : SCREEN_LOBBY);
 }
 
+static unsigned long gHurryAt, gOverAt;     /* 0: not in this round */
+
+/* The event does not say who: the one who began last, in his own voice. */
+static short TaunterVoice(void)
+{
+    short i, who = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (Session_Taunting(i) && (!Session_Taunting(who) ||
+                                    gC->a[i].tauntAt > gC->a[who].tauntAt))
+            who = i;
+    }
+    return gC->a[who].colour;
+}
+
 static void EventSounds(void)
 {
     int i;
 
-    for (i = 0; i < EV_COUNT; i++)
-        if (gC->events & (1 << i)) Sound_Post(Sound_OfEvent(i));
+    for (i = 0; i < EV_COUNT; i++) {
+        short id = Sound_OfEvent((short)i);
+
+        if (!(gC->events & (1 << i))) continue;
+        if (i == EV_TAUNT) id = (short)(id + TaunterVoice());
+        if (i == EV_HURRY) gHurryAt = (unsigned long)App_Ticks();
+        Sound_Post(id);
+    }
     gC->events = 0;
+}
+
+/* The music of the moment.  The round's tune waits for "go" to end, the card
+ * for the jingle of the win or draw. */
+static short Track(void)
+{
+    unsigned long now = (unsigned long)App_Ticks();
+
+    if (gC->phase != PHASE_PLAY) gHurryAt = 0;
+    if (gC->phase <= PHASE_PLAY) gOverAt = 0;
+    if (gGame.currentScreen == SCREEN_LOADING) return MUS_NONE;
+    if (gC->phase <= PHASE_LOBBY) return MUS_TITLE;
+    if (gC->phase == PHASE_WAIT) return MUS_NONE;
+    if (gC->phase == PHASE_PLAY) {
+        if (gHurryAt)       /* after the alarm */
+            return now - gHurryAt >= 39 ? MUS_SUDDEN : MUS_GAME;
+        return gC->now - gC->playStart >= 36 ? MUS_GAME : MUS_NONE;
+    }
+    if (gC->matchOver) return MUS_MATCH;
+    if (!gOverAt) gOverAt = now;
+    return now - gOverAt >= 240 ? MUS_TITLE : MUS_NONE;
 }
 
 static void Sounds(void)
@@ -465,9 +507,7 @@ static void Sounds(void)
 
     if (gC->events) EventSounds();      /* in few frames */
     if (Anim_NearMiss()) Sound_Post(SND_WHISTLE);
-    track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
-                    gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
-                        ? MUS_GAME : MUS_TITLE);
+    track = Track();
     if (track != gMusic) {
         gMusic = track;
         Sound_Music(track);
