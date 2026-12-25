@@ -148,15 +148,25 @@ bt_test(test_anim anim.c nearmiss.c poses.c)
 bt_program(test_sim RULES)
 set(BT_SIM_SEEDS 800 CACHE STRING "Matches test_sim plays, in four parts")
 set(BT_SIM_FUZZ 200000 CACHE STRING "Messages it fuzzes, in two parts")
+set(BT_SIM_SERVED 300 CACHE STRING "Matches it plays with a server")
 math(EXPR quarter "${BT_SIM_SEEDS} / 4")
 math(EXPR half "${BT_SIM_FUZZ} / 2")
-set(parts known "fuzz 99 ${half}" "fuzz 7 ${half}")
+set(parts known "served 1 ${BT_SIM_SERVED}" "fuzz 99 ${half}" "fuzz 7 ${half}")
 foreach(i RANGE 3)
     math(EXPR first "${i} * ${quarter} + 1")
     list(APPEND parts "matches ${first} ${quarter}")
 endforeach()
 if(CMAKE_TEST_LAUNCHER)     # every mutant runs the tests: not these
     set(parts)
+endif()
+if(parts)
+    # with a long as short as a Mac's, whose clock runs over after 414 days
+    add_executable(test_sim32 tests/test_sim.c ${files})
+    bt_test_options(test_sim32)
+    target_compile_options(test_sim32 PRIVATE -fwrapv -Wno-format -include
+                           ${PROJECT_SOURCE_DIR}/tests/long32.h)
+    add_test(NAME sim_clock_over COMMAND test_sim32 wrapped 1 100)
+    set_tests_properties(sim_clock_over PROPERTIES COST 10)
 endif()
 foreach(part ${parts})
     string(REPLACE " " "_" name "sim_${part}")
@@ -214,12 +224,12 @@ endif()
 # ---- Health ----
 # Function sizes (lizard: complexity 15, 80 lines, 7 parameters), dead code and
 # other findings (cppcheck), clones of ten lines or more, renamed ones too
-# (jscpd: none), the shell scripts (shellcheck) and clang-tidy over the sources
+# (jscpd: none), the shell scripts (shellcheck), the Python ones (ruff) and clang-tidy over the sources
 # that need no SDL; tools/static-analysis.sh has it for the rest. A missing
 # tool fails the target. Off: variables declared at the top of a function,
 # functions that only a test calls too, and the types of PeerTalk's callbacks. A finding is mended, or excused where it stands.
 file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
-     build-all.sh tools/*.sh tools/art/*.sh tests/*.sh)
+     build-all.sh tools/*.sh tools/art/*.sh tests/*.sh server/*.sh)
 # One file a run: clang-tidy 18 invents a va_list finding in the second.
 set(tidy)
 foreach(file ${RULES} anim.c nearmiss.c poses.c blit1.c blit8.c frameplan.c sndres.c)
@@ -228,7 +238,7 @@ foreach(file ${RULES} anim.c nearmiss.c poses.c blit1.c blit8.c frameplan.c sndr
 endforeach()
 add_custom_target(health
     COMMAND lizard -C 15 -a 7 -T nloc=80 -W tools/lizard-whitelist.txt
-            --warnings_only src include
+            --warnings_only src include server
     COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --enable=unusedFunction
             --check-level=exhaustive --suppress=staticFunction
             -DBT_PROFILE -DBT_AUTOPLAY_TEXT=1 -D__m68k__=1 -Iinclude src
@@ -238,7 +248,14 @@ add_custom_target(health
             --suppress=variableScope --suppress=constParameterCallback
             --suppress=staticFunction -Iinclude src
     COMMAND jscpd --min-lines 10 --ignore-identifiers --reporters console
-            --threshold 0 src
+            --threshold 0 src server
+    COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --std=c99
+            --enable=warning,style,performance,portability
+            --check-level=exhaustive --suppress=missingIncludeSystem
+            --suppress=missingInclude --suppress=variableScope
+            --suppress=staticFunction --suppress=constParameterCallback
+            "-DPTS_USAGE=\"\"" "-DPTS_OPTIONS=\"\"" -Iinclude server
+    COMMAND ruff check --no-cache tools tests
     COMMAND shellcheck ${BT_SCRIPTS}
     ${tidy}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
