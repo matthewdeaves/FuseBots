@@ -184,6 +184,11 @@ short Renderer_ActorScale(short times);
 /* For a renderer with the big art (artdefs.h ART_BIG_*): the column that
  * shows a player pose in Renderer_DrawActorBig, or -1 where only the player
  * sheet has it. Shared code (poses.c), so every renderer animates alike. */
+/* The column of the tiles sheet (artdefs.h) that shows a place of the map.
+ * It hangs on that place, the row above and the two beside it. */
+short Renderer_TileColumn(const TileMap *map, short c, short r,
+                          short cols, short rows);
+
 short Renderer_BigColumn(short pose);
 /* The player sheet's pose that stands in for one only the big art has. */
 short Renderer_SmallPose(short pose);

@@ -46,7 +46,7 @@
 #define SHEET_FX        6
 #define SHEET_SHIELD    7
 #define SHEET_BIG       8       /* loaded only while a screen wants it */
-#define SHEET_MARKS     9       /* drawn as shapes: it has no picture */
+#define SHEET_MARKS     9
 #define SHEET_ARMED     10      /* 1-bit: the bombs with their marks on, */
 #define SHEET_COUNT     11      /* each cell made when first drawn */
 #define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
@@ -57,10 +57,12 @@
 #define ID_SE_MASK      410     /* + SHEET_* */
 #define ID_SE_OFFSET    100     /* a sheet's 1-bit picture after its colour one */
 #define ID_SE_BIG       419     /* the big bombers, which break that rule */
+#define ID_SE_MARKS     502     /* and the marks, whose rule's ids are taken */
+#define ID_SE_MARKS_MASK 512
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309, 310, 340, 341
+    300, 301, 302, 303, 304, 305, 308, 309, 310, 311, 341
 };
 
 #define SCREEN_BANDS    16
@@ -306,7 +308,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
     short l = x, t = y, r = (short)(x + u), b = (short)(y + u);
     int se = gGame.isMacSE;
 
-    if (col >= ART_TILE_CRUMBLE) {
+    if (col >= ART_TILE_CRUMBLE && col <= ART_TILE_FALLING) {
         short f = (short)(col - ART_TILE_CRUMBLE);
         short i;
         Ink(0x996633UL, 1);
@@ -327,11 +329,13 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
 
     switch (col) {
     case ART_TILE_BORDER:
+    case ART_TILE_BORDER_B:
     case ART_TILE_PILLAR:
+    case ART_TILE_PILLAR_B:
         Ink(kThemeWall[theme], 1);
         FillBox(l, t, r, b);
         Ink(0x333333UL, 0);
-        if (col == ART_TILE_PILLAR) {
+        if (col == ART_TILE_PILLAR || col == ART_TILE_PILLAR_B) {
             FrameBox((short)(x + U(3)), (short)(y + U(3)),
                      (short)(r - U(3)), (short)(b - U(3)));
         } else {
@@ -339,6 +343,8 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         }
         break;
     case ART_TILE_BLOCK:
+    case ART_TILE_BLOCK_B:
+    case ART_TILE_BLOCK_C:
         if (se) {
             ForeColor(blackColor);
             PatternBox(l, t, r, b, &qd.gray);
@@ -355,7 +361,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         Ink(col == ART_TILE_FLOOR_B ? kThemeFloorB[theme] : kThemeFloor[theme],
             0);
         FillBox(l, t, r, b);
-        if (col == ART_TILE_FLOOR_SHADE) {
+        if (col != ART_TILE_FLOOR_A && col != ART_TILE_FLOOR_B) {
             if (se) {
                 ForeColor(blackColor);
                 PatternBox(l, t, r, (short)(y + U(3)), &qd.gray);
@@ -1129,8 +1135,10 @@ static void LoadSheetMono(short which)
     short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(SheetRows(which) * s->cellH);
     short id = (short)(which == SHEET_BIG ? ID_SE_BIG
+                       : which == SHEET_MARKS ? ID_SE_MARKS
                        : kColourSheetId[which] + ID_SE_OFFSET);
-    short maskId = (short)(ID_SE_MASK + which);
+    short maskId = (short)(which == SHEET_MARKS ? ID_SE_MARKS_MASK
+                           : ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
     int art;
@@ -1580,22 +1588,6 @@ void Renderer_MarkDirty(short col, short row)
     gPlan->dirty[row] |= (TileBits)(1 << col);
 }
 
-static short TileColumn(const TileMap *map, short c, short r)
-{
-    unsigned char tile = map->tiles[r][c];
-
-    if (tile == TILE_WALL) {
-        return (short)((r == 0 || c == 0 || r == gRows - 1 || c == gCols - 1)
-                       ? ART_TILE_BORDER : ART_TILE_PILLAR);
-    }
-    if (tile == TILE_BLOCK) return ART_TILE_BLOCK;
-    if (r > 0 && (map->tiles[r - 1][c] == TILE_WALL
-                  || map->tiles[r - 1][c] == TILE_BLOCK)) {
-        return ART_TILE_FLOOR_SHADE;
-    }
-    return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
-}
-
 /* Cover the flowers of the garden border tile drawn at x, y
  * (ART_HEDGE_PICK), colour only; the background's port must be current. */
 static void CoverFlowers(short x, short y, short pick)
@@ -1643,7 +1635,7 @@ static void RebuildRow(const TileMap *map, short r)
     short c, col, ts = gGame.tileSize;
 
     for (c = 0; c < gCols; c++) {
-        col = TileColumn(map, c, r);
+        col = Renderer_TileColumn(map, c, r, gCols, gRows);
         if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
         gTileArt[r][c] = (unsigned char)(col + 1);
         DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts), (short)(r * ts),
