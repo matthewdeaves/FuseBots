@@ -1907,21 +1907,39 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
 }
 
 /* A blast lights some thirty tiles, and each is asked for in every frame. */
+/* DrawSprite() written out for a row of one sheet: a big blast has dozens. */
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
                          const unsigned char *frames)
 {
     short first = (short)(gGame.isMacSE ? ART_SE_FLAME_FIRST : 0);
-    short ts = gGame.tileSize, y = (short)(row * ts), x = 0, n, i, at;
+    short ts = gGame.tileSize, x, n, i, count = gPlan->count;
+    PlanSprite *q = gPlan->next, one;
 
-    for (n = 0; n < gCols; n = (short)(n + 4), left += 4, piece += 4,
-                           x = (short)(x + 4 * ts)) {
+    one.w = gCell[SHEET_FLAME].w;
+    one.h = gCell[SHEET_FLAME].h;
+    if (gScreenInWork || one.w == 0) return;
+    one.x = 0;
+    one.y = (short)(row * ts);
+    one.which = SHEET_FLAME;
+    one.col = 0;
+    one.row = 0;
+    for (n = gCols; n > 0; n = (short)(n - 4), left += 4, piece += 4) {
+        x = one.x;
+        one.x = (short)(x + 4 * ts);
         if (!ANY4(left)) continue;
-        for (i = 0, at = x; i < 4; i++, at = (short)(at + ts)) {
-            if (left[i]) DrawSprite(SHEET_FLAME, piece[i],
-                                    (short)(frames[left[i]] - first), at, y);
+        for (i = 0; i < 4; i++, x = (short)(x + ts)) {
+            if (!left[i] || count >= PLAN_SPRITES - 1) continue;
+            *q = one;
+            q->x = x;
+            q->col = piece[i];
+            q->row = (unsigned short)(frames[left[i]] - first);
+            q++;
+            count++;
         }
     }
+    gPlan->count = count;
+    gPlan->next = q;
 }
 
 /* Faint rather than gone, so the player can still be followed. */
