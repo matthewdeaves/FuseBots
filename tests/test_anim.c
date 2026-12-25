@@ -570,6 +570,44 @@ static void TestBombLook(void)
     }
 }
 
+/* The tiles of tools/art/mock.py's tile_for: the same place gives the same
+ * picture there and here. */
+static void TilesByPlace(void)
+{
+    static const char *const kMap[4] = {
+        "#######",
+        "#.#...#",
+        "#..*..#",
+        "#######"
+    };
+    static const unsigned char kWant[3][7] = {
+        { ART_TILE_BORDER, ART_TILE_BORDER, ART_TILE_BORDER,
+          ART_TILE_BORDER, ART_TILE_BORDER, ART_TILE_BORDER,
+          ART_TILE_BORDER },
+        { ART_TILE_BORDER_B, ART_TILE_FLOOR_SHADE, ART_TILE_PILLAR,
+          ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE,
+          ART_TILE_BORDER },
+        { ART_TILE_BORDER, ART_TILE_FLOOR_B, ART_TILE_SHADE_L,
+          ART_TILE_BLOCK, ART_TILE_FLOOR_A, ART_TILE_FLOOR_B,
+          ART_TILE_BORDER }
+    };
+    static TileMap map;
+    short c, r;
+
+    for (r = 0; r < 4; r++) {
+        for (c = 0; c < 7; c++) {
+            map.tiles[r][c] = (unsigned char)(kMap[r][c] == '#' ? TILE_WALL
+                : kMap[r][c] == '*' ? TILE_BLOCK : TILE_FLOOR);
+        }
+    }
+    for (r = 0; r < 3; r++) {
+        for (c = 0; c < 7; c++) {
+            CHECK(Renderer_TileColumn(&map, c, r, 7, 4) == kWant[r][c],
+                  "a place shows its picture");
+        }
+    }
+}
+
 int main(void)
 {
     printf("test_anim\n");
@@ -588,5 +626,6 @@ int main(void)
     TestShield();
     TestShieldMark();
     TestPodium();
+    TilesByPlace();
     return TEST_RESULT();
 }

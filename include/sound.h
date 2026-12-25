@@ -34,6 +34,8 @@ short Sound_NextTake(short id, short takes);
 #define MUS_NONE        0
 #define MUS_TITLE       1
 #define MUS_GAME        2
+#define MUS_SUDDEN      3   /* from sudden death to the round's end */
+#define MUS_MATCH       4   /* a match is won: played once */
 
 #define SND_VOLUME_MAX     10   /* steps of 10%, on top of the Mac's own */
 /* A test build plays itself, often at night: silent, but every sound is still

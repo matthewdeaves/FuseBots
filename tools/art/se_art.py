@@ -8,12 +8,13 @@ theme has its own marks and shapes.
 """
 import os
 import random
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 import flame
-from common import A, GFX, blank_sheet, cell, dilate, put
+from common import A, GFX, ROOT, blank_sheet, cell, dilate, put
 
 T = 24
 K, W = 0, 255
@@ -71,11 +72,14 @@ def floor(theme, variant):
     return img
 
 
-def shade(img):
-    """The floor under a wall or block: a dotted shadow along the top."""
+def shade(img, left=False, right=False):
+    """The floor under a wall or block: a dotted shadow along the top, cut
+    slantwise at a side where the next tile has none."""
     out = img.copy()
 
     def fn(x, y):
+        if (left and x < 2 + y) or (right and T - 1 - x < 2 + y):
+            return None
         if y < 3:
             return K if (x + y) % 2 == 0 else W
         if y < 6:
@@ -101,13 +105,18 @@ def border(theme):
         for x in range(0, T, 6):
             d.polygon([(x + 1, 16), (x + 3, 18), (x + 4, 16)], fill=K)
         dots(img, [(2, 21), (11, 20), (19, 22), (7, 22), (15, 21)], W)
-    elif theme == FACTORY:            # riveted steel plate
-        d.rectangle([2, 2, 21, 13], outline=W)
-        pattern(img, (4, 4, 20, 12), lambda x, y: W if (x + y) % 4 == 0 and y % 2 == 0 else None)
-        for x, y in ((4, 4), (18, 4), (4, 10), (18, 10)):
-            d.rectangle([x, y, x + 1, y + 1], fill=W)
-        d.line([0, 16, T - 1, 16], fill=W)
-        pattern(img, (0, 18, T, 23), lambda x, y: W if (x + y) % 8 < 3 else K)   # hazard stripes
+    elif theme == FACTORY:            # a pipe with two clamps over dark plates, brick below
+        d.line([11, 0, 11, 15], fill=W)
+        d.rectangle([0, 5, T - 1, 10], fill=W)
+        d.line([0, 8, T - 1, 8], fill=K)
+        for x in (4, 16):
+            d.rectangle([x - 1, 3, x + 3, 12], fill=K)
+            d.rectangle([x, 4, x + 2, 11], fill=W)
+            d.line([x + 2, 5, x + 2, 11], fill=K)
+        for y in (15, 19, 23):
+            d.line([0, y, T - 1, y], fill=W)
+        for x, y in ((5, 16), (17, 16), (11, 20), (23, 20)):
+            d.line([x, y, x, y + 2], fill=W)
     else:                             # ice wall: dark blocks, white cracks
         d.line([0, 0, T - 1, 0], fill=W)
         d.line([0, 8, T - 1, 8], fill=W)
@@ -122,33 +131,55 @@ def border(theme):
     return img
 
 
+def border_b(theme):
+    img = border(theme)
+    d = ImageDraw.Draw(img)
+    if theme == GARDEN:               # a flower in the hedge
+        d.rectangle([6, 3, 17, 12], fill=K)
+        for x, y in ((11, 4), (8, 7), (14, 7), (11, 10)):
+            d.rectangle([x, y, x + 1, y + 1], fill=W)
+            d.rectangle([x - 1 + (x < 11) * 1, y, x + 1, y + 1], fill=W)
+        d.rectangle([11, 7, 12, 8], fill=W)
+    elif theme == FACTORY:            # a valve wheel
+        d.rectangle([4, 1, 18, 13], fill=K)
+        d.ellipse([6, 2, 16, 12], outline=W, width=1)
+        d.line([7, 7, 15, 7], fill=W)
+        d.line([11, 3, 11, 11], fill=W)
+    else:                             # crystals
+        d.rectangle([4, 1, 19, 15], fill=K)
+        for x, y, h in ((7, 6, 8), (12, 2, 12), (16, 7, 7)):
+            d.polygon([(x - 2, y + 3), (x, y), (x + 2, y + 3), (x + 1, y + h), (x - 1, y + h)], fill=W)
+            d.line([x, y + 3, x, y + h - 1], fill=K)
+    return img
+
+
+# What stands and what breaks must be told apart at a glance, on every map:
+# what stands is a dark square, what breaks is light all over, slatted or
+# round, in thin lines. Solid black round white is for the robots alone. So
+# there is one pillar and two blocks a map here; colour has two and three.
+
 def pillar(theme):
     img, d = new()
-    if theme == GARDEN:               # stone planter with a flowering bush
-        d.rectangle([2, 13, 21, 22], fill=K)
-        d.rectangle([1, 11, 22, 14], fill=W, outline=K)
-        pattern(img, (4, 16, 20, 21), lambda x, y: W if x % 5 == 1 and y % 3 == 1 else None)
-        for x, y, r in ((7, 8, 5), (16, 8, 5), (12, 5, 5)):
-            d.ellipse([x - r, y - r, x + r, y + r], fill=K, outline=K)
-        for x, y in ((7, 7), (15, 9), (12, 3), (17, 5)):
+    d.rectangle([1, 1, 22, 22], fill=K)
+    d.line([1, 23, 22, 23], fill=K)
+    if theme == GARDEN:               # a clipped bush in a stone trough
+        for x, y in ((6, 6), (15, 4), (11, 10), (18, 10)):
             dots(img, [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], W)
-        d.line([2, 23, 21, 23], fill=K)
-    elif theme == FACTORY:            # steel column: bright cap, dark shaft
-        d.rectangle([1, 1, 22, 14], fill=W, outline=K, width=2)
-        for x, y in ((4, 4), (18, 4), (4, 10), (18, 10)):
-            d.rectangle([x, y, x + 1, y + 1], fill=K)
-        d.ellipse([8, 4, 15, 11], outline=K, width=2)
-        d.rectangle([1, 15, 22, 23], fill=K)
-        d.line([4, 17, 4, 21], fill=W)
-        d.line([6, 17, 6, 21], fill=W)
-        pattern(img, (16, 17, 21, 22), lambda x, y: W if (x + y) % 3 == 0 else None)
-    else:                             # snow-capped boulder
-        d.polygon([(1, 22), (2, 10), (7, 3), (17, 2), (22, 9), (22, 22)], fill=K)
-        d.polygon([(3, 10), (8, 4), (16, 3), (21, 9), (18, 12), (16, 9), (13, 13), (9, 9), (6, 12)], fill=W)
-        d.line([6, 15, 9, 20], fill=W)
-        d.line([15, 16, 18, 14], fill=W)
-        d.line([13, 19, 17, 21], fill=W)
-        d.line([1, 23, 22, 23], fill=K)
+        d.line([3, 15, 20, 15], fill=W)
+        pattern(img, (4, 17, 20, 22), lambda x, y: W if x % 5 == 1 and y % 3 == 1 else None)
+        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
+    elif theme == FACTORY:            # a steel plate with bolts, its foot in hazard stripes
+        d.line([2, 15, 21, 15], fill=W)
+        for x, y in ((3, 3), (18, 3), (3, 11), (18, 11)):
+            d.rectangle([x, y, x + 1, y + 1], fill=W)
+        d.line([8, 11, 15, 4], fill=W)
+        pattern(img, (2, 18, 22, 22), lambda x, y: W if (x + y) % 8 < 3 else None)
+    else:                             # a rock with a rim of snow
+        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
+        d.line([3, 9, 5, 5, 9, 3, 16, 3, 19, 5, 20, 8], fill=W, width=2)
+        d.line([6, 14, 9, 19], fill=W)
+        d.line([15, 13, 18, 11], fill=W)
+        d.line([13, 18, 17, 20], fill=W)
     return img
 
 
@@ -159,45 +190,68 @@ def block_art(theme):
     img, d = new()
     m = Image.new("L", (T, T), 0)
     dm = ImageDraw.Draw(m)
-    if theme == GARDEN:               # wooden crate with a cross brace
+    if theme == GARDEN:               # a crate of boards
         dm.rectangle([1, 1, 22, 22], fill=255)
         d.rectangle([1, 1, 22, 22], fill=W, outline=K)
-        d.rectangle([4, 4, 19, 19], outline=K)
-        d.line([5, 18, 18, 5], fill=K, width=2)
-        for x, y in ((3, 2), (20, 2), (3, 20), (20, 20)):
-            dots(img, [(x, y)])
-        d.rectangle([21, 3, 22, 22], fill=K)
-        d.rectangle([3, 21, 22, 22], fill=K)
-    elif theme == FACTORY:            # oil drum
-        dm.rectangle([3, 3, 20, 21], fill=255)
+        for y in range(5, 21, 4):
+            d.line([2, y, 21, y], fill=K)
+        for x in (4, 16):
+            d.rectangle([x, 2, x + 3, 21], fill=W)
+            d.line([x, 2, x, 21], fill=K)
+            d.line([x + 3, 2, x + 3, 21], fill=K)
+    elif theme == FACTORY:            # a drum with ribs
+        dm.rectangle([3, 3, 20, 20], fill=255)
         dm.ellipse([3, 0, 20, 7], fill=255)
-        dm.ellipse([3, 16, 20, 23], fill=255)
-        d.ellipse([3, 16, 20, 23], fill=K)
-        d.rectangle([3, 3, 20, 20], fill=W)
-        d.line([3, 3, 3, 20], fill=K, width=1)
-        d.rectangle([17, 3, 20, 20], fill=K)
-        d.line([15, 5, 15, 19], fill=K)
-        d.line([3, 9, 20, 9], fill=K, width=2)
-        d.line([3, 16, 20, 16], fill=K, width=2)
-        d.ellipse([3, 0, 20, 7], fill=W, outline=K, width=1)
-        d.ellipse([12, 2, 16, 4], fill=K)
-        d.line([6, 11, 6, 14], fill=K)
+        dm.ellipse([3, 15, 20, 22], fill=255)
+        for y in (15, 11, 7, 3, 0):
+            d.ellipse([3, y, 20, y + 7], fill=W, outline=K)
+        d.line([3, 3, 3, 18], fill=K)
+        d.line([20, 3, 20, 18], fill=K)
+        d.line([7, 3, 9, 3], fill=K)
     else:                             # ice cube
-        dm.rounded_rectangle([1, 1, 22, 22], 4, fill=255)
-        d.rounded_rectangle([1, 1, 22, 22], 4, fill=W, outline=K, width=1)
-        d.rounded_rectangle([4, 4, 19, 19], 3, outline=K)
-        d.line([4, 4, 1, 1], fill=K)
-        d.line([19, 19, 22, 22], fill=K)
-        d.line([7, 13, 13, 7], fill=K, width=2)
-        d.line([10, 16, 16, 10], fill=K)
-        pattern(img, (3, 20, 22, 23), lambda x, y: K if m.getpixel((x, y)) and (x + y) % 2 == 0 else None)
-        d.line([21, 5, 21, 20], fill=K, width=2)
+        dm.rounded_rectangle([1, 1, 22, 22], 5, fill=255)
+        d.rounded_rectangle([1, 1, 22, 22], 5, fill=W, outline=K)
+        d.rounded_rectangle([4, 4, 19, 16], 3, outline=K)
+        d.line([7, 13, 13, 7], fill=K)
+        d.line([10, 14, 16, 8], fill=K)
+        for y in (18, 20):
+            for x in range(4 + y % 4, 20, 3):
+                img.putpixel((x, y), K)
     return img, m
 
 
-def block(theme):
+def block_b(theme):
+    """Another to break, as light as the first."""
+    img, d = new()
+    m = Image.new("L", (T, T), 0)
+    dm = ImageDraw.Draw(m)
+    if theme == GARDEN:               # upright boards under two battens
+        dm.rectangle([1, 1, 22, 22], fill=255)
+        d.rectangle([1, 1, 22, 22], fill=W, outline=K)
+        for x in range(5, 21, 4):
+            d.line([x, 2, x, 21], fill=K)
+        for y in (4, 16):
+            d.rectangle([2, y, 21, y + 3], fill=W)
+            d.line([2, y, 21, y], fill=K)
+            d.line([2, y + 3, 21, y + 3], fill=K)
+    elif theme == FACTORY:            # a drum lying on its side
+        dm.rounded_rectangle([1, 3, 22, 20], 6, fill=255)
+        d.rounded_rectangle([1, 3, 22, 20], 6, fill=W, outline=K)
+        for x in range(10, 21, 4):
+            d.line([x, 4, x, 19], fill=K)
+        d.ellipse([1, 3, 7, 20], fill=W, outline=K)
+        d.line([4, 9, 4, 11], fill=K)
+    else:                             # ice with bubbles in it
+        dm.rounded_rectangle([1, 1, 22, 22], 5, fill=255)
+        d.rounded_rectangle([1, 1, 22, 22], 5, fill=W, outline=K)
+        for x, y, q in ((5, 12, 5), (13, 5, 4), (14, 13, 3), (7, 5, 3), (11, 10, 2), (17, 10, 2), (11, 18, 2)):
+            d.ellipse([x, y, x + q, y + q], outline=K)
+    return img, m
+
+
+def block(theme, art=block_art):
     img = floor(theme, 0)
-    b, m = block_art(theme)
+    b, m = art(theme)
     ring = dilate(np.asarray(m) > 0)
     a = np.asarray(img).copy()
     a[ring] = W
@@ -290,6 +344,7 @@ def _move(a, dx, dy):
 
 def tiles():
     s = blank_sheet("tiles", T)
+    # (the sheet may still be narrower than this one: the mark's column stays)
     drawn = Image.open(os.path.join(GFX, "se", "tiles.png")).convert("RGBA")
 
     def solid(img):
@@ -299,7 +354,11 @@ def tiles():
         a = floor(th, 0)
         cells = {A["ART_TILE_FLOOR_A"]: solid(a), A["ART_TILE_FLOOR_B"]: solid(floor(th, 1)),
                  A["ART_TILE_FLOOR_SHADE"]: solid(shade(a)), A["ART_TILE_BORDER"]: solid(border(th)),
-                 A["ART_TILE_PILLAR"]: solid(pillar(th)), A["ART_TILE_BLOCK"]: solid(block(th))}
+                 A["ART_TILE_PILLAR"]: solid(pillar(th)), A["ART_TILE_BLOCK"]: solid(block(th)),
+                 A["ART_TILE_SHADE_L"]: solid(shade(a, left=True)), A["ART_TILE_SHADE_R"]: solid(shade(a, right=True)),
+                 A["ART_TILE_SHADE_LR"]: solid(shade(a, True, True)), A["ART_TILE_BORDER_B"]: solid(border_b(th)),
+                 A["ART_TILE_PILLAR_B"]: solid(pillar(th)), A["ART_TILE_BLOCK_B"]: solid(block(th, block_b)),
+                 A["ART_TILE_BLOCK_C"]: solid(block(th))}
         for f in range(A["ART_CRUMBLE_FRAMES"]):
             cells[A["ART_TILE_CRUMBLE"] + f] = crumble(th, f)
         for col, im in cells.items():
@@ -370,6 +429,136 @@ def bomb(f):
         for x, y in ((2, 4), (4, 6), (2, 9)) if invert else ((20, 15), (21, 19), (1, 14), (2, 5)):
             d.line([x, y, x + 1, y - 1], fill=BK)
     return o.done()
+
+
+# ---- marks: over a bomb, and on the floor
+
+def mark_rivets(o, colour):
+    """A plate with a stud for each place of the owner's colour."""
+    n = colour + 1
+    x = (T - 4 * n) // 2
+    o.d.rectangle([x - 1, 19, x + 4 * n, 23], fill=BK)
+    for i in range(n):
+        o.d.rectangle([x + 1 + 4 * i, 20, x + 2 + 4 * i, 22], fill=WH)
+
+
+def mark_band(o, y):
+    """A white strap round the black bomb."""
+    o.d.rectangle([5, y - 1, 17, y + 2], fill=BK)
+    o.d.rectangle([5, y, 17, y + 1], fill=WH)
+
+
+def mark_arrow(o):
+    """What pierces: an arrow's head out on either side, for the fire goes both
+    ways; a white line keeps the ball a ball."""
+    for x, way in ((0, 1), (T - 1, -1)):
+        o.d.line([x + 4 * way, 8, x + 4 * way, 18], fill=WH)
+        for k in range(4):
+            o.d.line([x + k * way, 11 - k, x + k * way, 15 + k], fill=WH)
+            o.d.line([x + k * way, 13 - k, x + k * way, 13 + k], fill=BK)
+
+
+def mark_scorch(o):
+    for a, b in (((6, 6), (17, 17)), ((17, 6), (6, 17))):
+        o.d.line([a, b], fill=BK, width=3)
+
+
+def mark_puff(o):
+    for x, y, r in ((4, 18, 4), (19, 19, 4), (12, 21, 2)):
+        o.d.ellipse([x - r, y - r, x + r, min(23, y + r)], fill=WH, outline=BK)
+
+
+def mark_out(o, colour):
+    """The spark of one who is out, with a face; the studs tell whose it is."""
+    for a, b in (((11, 0), (11, 16)), ((3, 8), (20, 8)), ((5, 2), (18, 15)), ((18, 2), (5, 15))):
+        o.d.line([a, b], fill=BK, width=2)
+    o.d.ellipse([5, 2, 18, 15], fill=WH, outline=BK, width=2)
+    o.d.rectangle([8, 6, 9, 10], fill=BK)
+    o.d.rectangle([14, 6, 15, 10], fill=BK)
+    mark_rivets(o, colour)
+
+
+def mark_coming(o):
+    """The corners of the crate that will stand here."""
+    for x, dx in ((2, 1), (21, -1)):
+        for y, dy in ((2, 1), (21, -1)):
+            o.d.line([x, y, x + 6 * dx, y], fill=BK, width=2)
+            o.d.line([x, y, x, y + 6 * dy], fill=BK, width=2)
+    for a in (11, 12):
+        dots(o.img, [(a, 2), (a, 21), (2, a), (21, a)], BK)
+
+
+def mark(look, colour):
+    o, sizes = Obj(), A["ART_MARK_SIZES"]
+    if look >= 2 * sizes:
+        draw = (mark_scorch, mark_puff, lambda q: mark_out(q, colour), mark_coming)[look - 2 * sizes]
+        draw(o)
+        return o.done()
+    for y in ((), (12,), (10, 15))[look % sizes]:
+        mark_band(o, y)
+    if look >= sizes:
+        mark_arrow(o)
+    mark_rivets(o, colour)
+    return o.done(False)
+
+
+def marks():
+    s = blank_sheet("marks", T)
+    for c in range(A["ART_COLOURS"]):
+        for look in range(2 * A["ART_MARK_SIZES"] + 4):
+            put(s, "marks", T, look, c, mark(look, c))
+    return s
+
+
+# ---- the menus' pieces, off: the bare shape, no greys
+
+def edge_of(ink):
+    """The outline of everything that is not reached from outside."""
+    h, w = ink.shape
+    out = np.zeros((h + 2, w + 2), bool)
+    out[0, 0] = True
+    free = np.pad(~ink, 1, constant_values=True)
+    while True:
+        more = dilate(out) & free
+        if (more == out).all():
+            break
+        out = more
+    body = ~out
+    return (body & dilate(out))[1:-1, 1:-1]
+
+
+def off_signs():
+    path = os.path.join(GFX, "se", "ui-sign.png")
+    a = np.asarray(Image.open(path).convert("RGBA")).copy()
+    w = a.shape[1] // 2
+    for y in range(0, a.shape[0], w):
+        a[y:y + w, w:] = np.where(edge_of(a[y:y + w, :w, 3] > 127)[..., None], BK, (0, 0, 0, 0))
+    Image.fromarray(a.astype(np.uint8), "RGBA").save(path, optimize=True)
+
+
+def off_maps():
+    """White, with the walls alone as small black blocks in a thin frame."""
+    with open(os.path.join(ROOT, "src", "tilemap.c")) as f:
+        rows = re.findall(r'^ {8}"([#S.+]{15})"', f.read(), re.M)
+    path = os.path.join(GFX, "se", "ui-map.png")
+    a = np.asarray(Image.open(path).convert("RGBA")).copy()
+    h, w = a.shape[0] // 3, a.shape[1] // 2
+    for theme in range(3):
+        cell = np.ones((h, w), bool)
+        cell[1:-1, 1:-1] = False
+        for y in range(1, 12):
+            for x in range(1, 14):
+                if rows[theme * 13 + y][x] == "#":
+                    cell[y * 3:y * 3 + 2, x * 3:x * 3 + 2] = True
+        a[theme * h:(theme + 1) * h, w:] = np.where(cell[..., None], BK, WH)
+    Image.fromarray(a.astype(np.uint8), "RGBA").save(path, optimize=True)
+
+
+def empty_cup():
+    """A trophy still to be won: only its outline."""
+    ink = np.array([list(q + q[::-1]) for q in TROPHY]) != "."
+    a = np.where(edge_of(ink)[..., None], BK, (0, 0, 0, 0)).astype(np.uint8)
+    Image.fromarray(a, "RGBA").save(os.path.join(GFX, "se", "ui-cup.png"), optimize=True)
 
 
 def bombs():
@@ -561,42 +750,18 @@ def powerups():
     return s
 
 
-# ---- the shield: four heavy corner arcs and a glint, then it shatters.
-# A closed ring is as narrow as a bomber and merges with its outline, so the
-# corners of the cell, which no standing bomber reaches, carry the shield.
+# ---- the shield: a bubble round the bomber, then it shatters.
+# A closed ring is as narrow as a bomber and merges with its outline, so it is
+# four thin arcs, open where a bomber's sides and top are. A gleam runs round.
 
 SH = 36
-RIM = (12.0, 19.5, 11.2, 16.0)      # centre and radii the shards fly out from
-
-# The shield: a badge in the shape of a shield, at the bomber's lower right,
-# where it covers neither the face nor what tells the four apart. '#' black,
-# 'o' white.
-BADGE = ("#############",
-         "#ooooooooooo#",
-         "#ooooo#ooooo#",
-         "#ooo#####ooo#",
-         ".#ooo###ooo#.",
-         "..#ooo#ooo#..",
-         "...##ooo##...",
-         ".....###.....")
-BADGE_AT = (10, 28)
-# where the white gleam crosses the rim, frame by frame
-GLEAM = ((1, 0), (6, 0), (12, 1), (10, 5), (6, 7), (2, 5))
+RIM = (12.0, 18.4, 11.6, 17.4)      # centre and radii
 
 
 def arcs():
-    """The black pixels of the badge."""
-    return _badge()[0]
-
-
-def _badge():
-    a = np.array([list(row) for row in BADGE])
-    h, w = a.shape
-    x, y = BADGE_AT
-    black, white = np.zeros((SH, T), bool), np.zeros((SH, T), bool)
-    black[y:y + h, x:x + w] = a == "#"
-    white[y:y + h, x:x + w] = a == "o"
-    return black, white
+    """The black pixels of the four arcs."""
+    ring, at = _ring(1.0, 1.3)
+    return ring & (np.abs(np.sin(at)) > 0.42) & (np.abs(np.cos(at)) > 0.16)
 
 
 def _ring(k=1.0, width=1.0):
@@ -632,18 +797,14 @@ def shield_cell(frame):
         a[m] = BK
 
     if frame < A["ART_SHIELD_BREAK"]:
-        black, white = _badge()
-        a[black] = BK
-        a[white] = WH
-        x, y = GLEAM[frame % len(GLEAM)]
-        x, y = BADGE_AT[0] + x, BADGE_AT[1] + y
-        spot = np.zeros_like(black)
-        spot[max(0, y - 1):y + 1, x - 1:x + 1] = True
-        a[spot & black] = WH
+        black = arcs()
+        stroke(black, True)
+        at = np.angle(np.exp(1j * (_ring()[1] - (0.5 - frame) * np.pi / 3)))
+        a[black & (np.abs(at) < 0.24)] = WH
         return Image.fromarray(a, "RGBA")
-    if frame == A["ART_SHIELD_BREAK"]:   # the brackets flare and burst
+    if frame == A["ART_SHIELD_BREAK"]:   # the arcs flare and burst
         stroke(dilate(arcs()), True)
-        for x, y in ((11, 27), (19, 27)):
+        for x, y in ((4, 6), (19, 30)):
             _twinkle(a, x, y, 3)
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
@@ -825,4 +986,4 @@ def sheets():
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
             "powerups": powerups(), "icons": icons(), "fx": fx(), "shield": shield(),
-            "bigbots": bigbots()}
+            "bigbots": bigbots(), "marks": marks()}

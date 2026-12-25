@@ -39,7 +39,7 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
   cut off at the far end. Any size from 2C on.
 - **D sheets on the SE** hold only black dots. On something white draw them
   black (`srcOr`); on something black draw them white (`srcBic`).
-- Tiles have a column more, `ART_TILE_FALLING` (12), one a theme: the tile that
+- Column `ART_TILE_FALLING` (12) of the tiles is a piece too, one a theme: the tile that
   the next wall takes. Draw it where crumble frame 3 is drawn today.
 
 ## Words

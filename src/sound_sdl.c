@@ -37,7 +37,7 @@ typedef struct {
 static SDL_AudioDeviceID gDevice;
 static Clip  gClip[SND_FILES];       /* every take */
 static short gFirst[SND_COUNT];      /* a sound's first in gClip */
-static Clip  gMusicClip[3];         /* indexed by MUS_* */
+static Clip  gMusicClip[MUS_MATCH + 1];     /* indexed by MUS_* */
 static Voice gVoice[VOICES];
 static int   gEnabled = 1;
 static int   gAway;                  /* in the background: quiet, choice kept */
@@ -103,9 +103,10 @@ static int MusicSample(void)
     } else if (gMusicFade < RATE / 8) {
         gMusicFade++;
     }
-    if (m->data == NULL) return 0;      /* so is MUS_NONE's */
+    /* MUS_NONE has no data; a tune played once stays at its end */
+    if (m->data == NULL || gMusicPos >= m->len) return 0;
     s = m->data[gMusicPos] * MUSIC_GAIN / UNITY * gMusicFade / (RATE / 8);
-    if (++gMusicPos >= m->len) gMusicPos = 0;
+    if (++gMusicPos >= m->len && gMusicTrack != MUS_MATCH) gMusicPos = 0;
     return s;
 }
 
@@ -194,6 +195,8 @@ void Sound_Init(void)
     LoadTakes();
     LoadClip("mus_title", &gMusicClip[MUS_TITLE]);
     LoadClip("mus_game", &gMusicClip[MUS_GAME]);
+    LoadClip("mus_sudden", &gMusicClip[MUS_SUDDEN]);
+    LoadClip("mus_match", &gMusicClip[MUS_MATCH]);
 
     SDL_zero(want);
     want.freq = RATE;
@@ -292,7 +295,7 @@ void Sound_Post(short id)
 
 void Sound_Music(short track)
 {
-    if (track < MUS_NONE || track > MUS_GAME) track = MUS_NONE;
+    if (track < MUS_NONE || track > MUS_MATCH) track = MUS_NONE;
     if (gDevice == 0) return;
     SDL_LockAudioDevice(gDevice);
     gMusicWanted = track;

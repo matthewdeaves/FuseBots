@@ -30,7 +30,7 @@ static short gIrisShown;
 #define SPARK_TICKS_SE 16           /* some 57 ms of work each there */
 #define SPARK_CYCLE 10              /* the frames, then a rest */
 static const short kFuseSE[FUSES][2] = {
-    {43, 204}, {135, 204}, {419, 203}, {497, 207}, {484, 50}
+    {40, 237}, {135, 225}, {410, 219}, {492, 213}, {484, 50}
 };
 static const short kFuseColour[FUSES][2] = {
     {51, 189}, {161, 226}, {517, 225}, {616, 177}, {598, 67}
@@ -178,7 +178,10 @@ static void Button(short row, const char *words)
         Ui_Place(kBox[row], 0, 0, &at);
         Ui_Spark(&at);
     }
-    Ui_Words(kWords[row], 0, 0, words, Ui_Ink(state));
+    /* the doubled window's lettering hangs lower than the Mac's */
+    Ui_Words(kWords[row], 0,
+             (short)(row == MENU_PLAY && gGame.winWidth >= 1280 ? -5 : 0),
+             words, Ui_Ink(state));
 }
 
 static void Buttons(void)

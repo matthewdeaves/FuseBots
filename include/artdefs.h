@@ -20,7 +20,19 @@
 #define ART_TILE_CRUMBLE    6   /* 6..11: block breaking up, drawn over floor */
 #define ART_CRUMBLE_FRAMES  6
 #define ART_TILE_FALLING    12  /* the next wall comes down here */
-#define ART_TILE_COLS       13
+/* The same shaded floor where the shade ends: to the left, to the right, or
+ * both, the next tile is floor without shade. */
+#define ART_TILE_SHADE_L    13
+#define ART_TILE_SHADE_R    14
+#define ART_TILE_SHADE_LR   15
+/* More of a kind, to be picked from the place alone, so that every machine
+ * shows the same map. A block breaks up into the same pieces. The Mac SE has
+ * one pillar and two blocks: there PILLAR_B and BLOCK_C repeat the first. */
+#define ART_TILE_BORDER_B   16
+#define ART_TILE_PILLAR_B   17
+#define ART_TILE_BLOCK_B    18
+#define ART_TILE_BLOCK_C    19
+#define ART_TILE_COLS       20
 
 /* The garden's hedge is one tile with two flowers, which all round the field
  * read as ruled dots.  So each border tile keeps both, one or neither, chosen
@@ -108,7 +120,11 @@
 #define ART_SHIELD_BREAK_FRAMES  5
 #define ART_SHIELD_FRAMES       11
 
-/* ---- Marks: drawn over a bomb and on the floor, one row a colour ---- */
+/* ---- Marks: drawn over a bomb and on the floor, one row a colour ----
+ * Cells T x T, masked: colour PICT 311, Mac SE PICT 502 and mask 512,
+ * sdl/marks.bmp. The colour matters for the bombs' rivets and for the one who
+ * is out; the other marks are the same in every row. A piercing bomb has an
+ * arrow through it. The scorch and the crate to come lie on any floor. */
 #define ART_MARK_SIZES      3       /* reach 1 and 2, 3 and 4, 5 and more */
 #define ART_MARK_SCORCH     (ART_MARK_SIZES * 2)    /* after the piercing 3 */
 #define ART_MARK_PUFF       (ART_MARK_SCORCH + 1)

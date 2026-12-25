@@ -14,9 +14,9 @@ static void TestEvents(void)
         { EV_ROUND_START, SND_ROUND_START }, { EV_ROUND_WIN, SND_ROUND_WIN },
         { EV_DRAW, SND_DRAW }, { EV_HURRY, SND_HURRY },
         { EV_COUNTDOWN, SND_COUNTDOWN }, { EV_SHIELD_HIT, SND_SHIELD },
-        { EV_BURN, SND_EXPLODE }, { EV_KICK, SND_KICK },
-        { EV_SHOVE, SND_KICK }, { EV_LAND, SND_PLACE },
-        { EV_TAUNT, SND_MENU_OK }
+        { EV_BURN, SND_BURNT }, { EV_KICK, SND_KICK },
+        { EV_SHOVE, SND_SHOVE }, { EV_LAND, SND_LAND },
+        { EV_TAUNT, SND_TAUNT_PIP }
     };
     short i;
 
@@ -41,7 +41,8 @@ int main(void)
         int heard[8] = { 0 };
 
         files += k->takes;
-        CHECK(k->few >= 1 && k->few <= k->takes && k->takes <= 8,
+        CHECK((k->few >= 1 || id == SND_BURNT) && k->few <= k->takes
+                  && k->takes >= 1 && k->takes <= 8,
               "at least one take, and no more on a small Mac");
         CHECK(k->rank >= 1 && k->rank <= 9, "a rank");
         last = -1;

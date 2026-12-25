@@ -355,11 +355,12 @@ def topper(cv, c, cx, top, p):
         r = 3.2 if k else 2.7
         cv.paint(superellipse(x, y, r, r, 2.0), True)
         cv.paint(rect(x - 2, y - 2, x, y, 0), False)
-    elif c == RUSTY:                      # the ears are enough
-        pass
+        fuse(cv, cx + 4, top + 1, x - cx, k)
+    elif c == RUSTY:                      # the ears, and the fuse between them
+        fuse(cv, cx, top + 1, lx * 0.4, k, up=True)
     elif c == BOLT:                       # a small one on the band
         x = cx + lx * 0.4
-        spark(cv, x, max(4.0, top - 3 + ly * 0.5), k, small=True)
+        fuse(cv, x, top - 1, 0, k)
     elif c == ZIG:                        # a tall cone, banded, the spark its tip
         tip = (cx + max(-2.0, min(2.0, lx * 0.8)), max(3.0, top - 8 + ly))
         base_y = top + 3.0
@@ -371,13 +372,25 @@ def topper(cv, c, cx, top, p):
         cv.paint(cone & (Y > mid - 1.5) & (Y < mid + 1.5), True)
         cv.paint(rect(cx - 9, base_y - 1, cx + 9, base_y + 1.5, 1), True)
         spark(cv, tip[0], tip[1], 0)     # a pom: the same ball in every pose
+        fuse(cv, tip[0] + 3, tip[1] + 4, 0, k)
 
 
 SPARKS = [                     # '#' black: a solid ball, then a star
     [".###.", "#####", "#####", "#####", ".###."],
     ["..#..", "#####", ".###.", "#####", "..#.."],
 ]
-SMALL_SPARKS = [[".#.", "###", ".#."], ["###", "###", "###"]]
+SMALL_SPARKS = [[".#.", "###", ".#."], ["#.#", ".#.", "#.#"]]
+
+
+def fuse(cv, x, y, lean, k, up=False):
+    """The cord from (x, y), a pixel wide, up to the right or straight up, and
+    what burns at its end."""
+    y = max(7.0, y)
+    x = np.floor(min(x + max(-1.5, min(1.5, lean)), W - 6.0))
+    for n in range(3):
+        at = x + (0 if up else n)
+        cv.paint(rect(at, np.floor(y) - n - 1, at + 1, np.floor(y) - n), True)
+    spark(cv, x + (0.5 if up else 3.5), np.floor(y) - 4.5, k, small=True)
 
 
 def spark(cv, x, y, k, small=False):
@@ -490,11 +503,26 @@ def poof(cv, x, y, r):
     cv.part(superellipse(x, y, r, r, 2.0), "white", (x, y), light=(r > 2.5))
 
 
-def star(cv, x, y, r):
-    """A four-pointed sparkle with sharp arms."""
-    m = (np.sqrt(np.abs(X - x) / r) + np.sqrt(np.abs(Y - y) / r)) <= 1.12
-    cv.paint(dilate(m), True)
-    cv.paint(m, False)
+def tiny(cv, c):
+    """The bomber no bigger than its puff of smoke: a head, two eyes, and what
+    is on top."""
+    x, y = 12, 26
+    if c == PIP:
+        cv.paint(rect(x - 0.5, y - 9, x + 0.5, y - 4), True)
+        cv.paint(superellipse(x, y - 9, 2.2, 2.2, 2.0), True)
+    elif c == RUSTY:
+        for s in (-1, 1):
+            cv.paint(polygon([(x + s * 5, y - 9), (x + s * 5, y - 2), (x, y - 3)]), True)
+    elif c == ZIG:
+        cv.part(polygon([(x - 5, y - 3), (x, y - 11), (x + 5, y - 3)]), "white", light=False)
+        cv.paint(rect(x - 1, y - 12, x + 1, y - 9), True)
+    cv.part(superellipse(x, y, 5.5, 4.6, 3.0), "black" if c == RUSTY else "white", light=False)
+    if c == BOLT:
+        cv.paint(superellipse(x, y - 3, 6.5, 3.2, 2.0) & (Y < y - 2), True)
+        for s in (-1, 1):
+            cv.paint(rect(x + s * 5.5 - 1.5, y - 2, x + s * 5.5 + 1.5, y + 3), True)
+    for s in (-1, 1):
+        cv.paint(rect(x + s * 2 - 1, y - 1, x + s * 2 + 1, y + 2), c != RUSTY)
 
 
 def loose_part(cv, c, x, y):
@@ -514,38 +542,29 @@ def loose_part(cv, c, x, y):
 
 
 def heap(c, k):
-    """Death frames 3..7: the head tumbles down into a heap of parts."""
+    """Death frames 3..7, as in colour: the head flies off on its side, turns
+    over, falls on its neck and comes to rest among the parts."""
     cv = Layers()
     t = k - 3
     spread = [4, 6, 7, 8, 8][t]
-    fall = [-6, -1, 6, 7, 7][t]
-    pieces = [(12 - spread, 33 - [8, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [10, 7, 1, 0, 0][t], "hand"),
+    pieces = [(12 - spread, 33 - [2, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [3, 7, 1, 0, 0][t], "hand"),
               (12 - spread + 2, 34 - [2, 1, 0, 0, 0][t], "foot"), (12 + spread - 2, 34 - [3, 1, 0, 0, 0][t], "foot")]
     for x, y, what in pieces[2:]:
         foot(cv, x, y)
-    torso_y = [23, 25, 27, 28, 28][t]
-    cv.part(polygon([(8, torso_y), (16, torso_y - [3, 1, 0, 0, 0][t]), (18, torso_y + 6), (6, torso_y + 6)]),
-            FILL[c], (12, torso_y))
-    p = Pose(flick=k, mood="dead", sq=[0, 0, 5, -1, 1][t], lag=(0, [1, 2, -3, 1, 0][t]))
+    p = Pose(flick=k, mood="dead", sq=[5, 0, 5, -1, 1][t], lag=(0, [3, 2, -3, 1, 0][t]))
     h = Layers()
     head(h, c, 12, 18.5, p)
     q = h.p
-    if t == 0:                            # still on its spring, lolling away
-        q = np.roll(np.roll(q, -5, 0), 2, 1)
-        zig = [(12, torso_y), (9, torso_y - 2), (16, torso_y - 4), (11, torso_y - 6), (14, torso_y - 8)]
-        for (x0, y0), (x1, y1) in zip(zig, zig[1:]):
-            cv.paint(line(x0, y0, x1, y1, 3.6), False)
-            cv.paint(line(x0, y0, x1, y1, 1.8), True)
-    elif t == 1:                          # off, and turning over
-        q = _unsquare(np.rot90(_square(q), 2))
-        q = np.roll(q, -2, 0)
+    if t < 2:                             # off, on its side, then turning over
+        q = _unsquare(np.rot90(_square(q), -1 - t))
+        q = np.roll(np.roll(q, [-2, 2][t], 0), [-1, 0][t], 1)
     else:
-        q = np.roll(q, fall + [0, 0, 1, 0, 0][t], 0)
+        q = np.roll(q, 7, 0)
     cv.p = np.where(q > 0, q, cv.p)
     for x, y, what in pieces[:2]:
         hand(cv, x, y - 1, c)
     if t < 4:
-        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))):
+        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))[:2 if t == 0 else 4]):
             r = [4.2, 4.0, 3.6, 3.0][t] - (i > 1) * 0.6
             poof(cv, x, y - t, r)
     return cv
@@ -622,9 +641,9 @@ def pose_image(c, pose):
     k = pose - A["ART_POSE_SPAWN"]
     if k == 0:
         cv = Layers()
-        star(cv, 12, 24, 9)
-        for x, y in ((5, 17), (19, 16), (4, 31), (20, 30)):
-            star(cv, x, y, 3)
+        tiny(cv, c)
+        for x, y, r in ((4.5, 32, 3.6), (19.5, 32, 3.6), (12, 33, 3.0)):
+            poof(cv, x, y, r)
         return cv.image(thick=False)
     if k == 1:
         cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))

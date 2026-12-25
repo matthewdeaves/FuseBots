@@ -29,7 +29,7 @@
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
-    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_COUNT
+    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_MARKS, SHEET_COUNT
 };
 
 typedef struct {
@@ -53,7 +53,8 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_ROWS, 64, 64, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
-      ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 }
+      ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -791,13 +792,18 @@ static void ShapeTile(int tile, int col, int row)
         BgFill(col, row, f[0] * 9 / 10, f[1] * 9 / 10, f[2] * 9 / 10, 0);
         break;
     case ART_TILE_FLOOR_SHADE:
+    case ART_TILE_SHADE_L:
+    case ART_TILE_SHADE_R:
+    case ART_TILE_SHADE_LR:
         BgFill(col, row, f[0] * 7 / 10, f[1] * 7 / 10, f[2] * 7 / 10, 0);
         break;
     case ART_TILE_BORDER:
+    case ART_TILE_BORDER_B:
         BgFill(col, row, 40, 44, 56, 0);
         BgFill(col, row, 74, 80, 96, edge);
         break;
     case ART_TILE_PILLAR:
+    case ART_TILE_PILLAR_B:
         BgFill(col, row, 70, 74, 84, 0);
         BgFill(col, row, 132, 138, 150, edge);
         break;
@@ -807,22 +813,6 @@ static void ShapeTile(int tile, int col, int row)
         BgFill(col, row, 150, 94, 44, edge * 3);
         break;
     }
-}
-
-/* Which tile a map square shows: walls by where they stand, floor shaded
- * under anything solid. */
-static int TileFor(const TileMap *map, int c, int r, int cols, int rows)
-{
-    unsigned char t = map->tiles[r][c];
-    unsigned char above = r > 0 ? map->tiles[r - 1][c] : TILE_FLOOR;
-
-    if (t == TILE_WALL) {
-        return (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
-                   ? ART_TILE_BORDER : ART_TILE_PILLAR;
-    }
-    if (t == TILE_BLOCK) return ART_TILE_BLOCK;
-    if (above == TILE_WALL || above == TILE_BLOCK) return ART_TILE_FLOOR_SHADE;
-    return ((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A;
 }
 
 /* A surface of the map's size, made again when the map or scale changes. */
@@ -852,7 +842,8 @@ static void ComposeBackground(void)
 
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
-            int tile = TileFor(map, c, r, cols, rows);
+            int tile = Renderer_TileColumn(map, (short)c, (short)r, cols,
+                                           rows);
             if (gSheet[SHEET_TILES].scaled != NULL) BgTile(tile, c, r);
             else ShapeTile(tile, c, r);
         }
@@ -1324,6 +1315,7 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     int ts = gGame.tileSize;
 
     if (gSDL == NULL || look < 0 || look >= ART_MARK_COLS) return;
+    if (Blit(SHEET_MARKS, look, colour & 3, pixelX, pixelY, ts, ts)) return;
     if (look == ART_MARK_SCORCH) {
         PaintScorch(pixelX, pixelY, ts);
     } else if (look == ART_MARK_SPARK) {

@@ -1,0 +1,9 @@
+piece Knocked Out, for one small speaker
+; The fuse runs backwards. For machines where no tune plays under it.
+ticks 2 2
+bar 12
+sample
+part lead wire
+section a 1
+lead a5.1 g#5.2 f5.3 d5.4 r.2
+order a

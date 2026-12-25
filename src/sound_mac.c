@@ -667,6 +667,9 @@ void Sound_Post(short id)
 /* The only classic music is the title loop. */
 void Sound_Music(short track)
 {
+    /* classic has the title's loop only */
+    if (track == MUS_MATCH) track = MUS_TITLE;
+    if (track == MUS_SUDDEN) track = MUS_GAME;
     if (track == gTrack) return;
     gTrack = track;
     if (gMusicChan == NULL) return;

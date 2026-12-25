@@ -34,10 +34,11 @@ SHEETS = {
     "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_ROWS"]),
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
     "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
+    "marks": (1, 1.0, 2 * A["ART_MARK_SIZES"] + 4, COLOURS),
 }
 # the order is the game's sheet number; fx and shield came later and take the
 # next free resource ids (resources.py)
-SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"]
+SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield", "marks"]
 
 
 def player_put(sheet, t, colour, pose, cell):

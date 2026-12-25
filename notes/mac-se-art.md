@@ -16,6 +16,9 @@ The same tier serves any Mac with a 512 px wide screen or a screen set to black 
 - **Tell players apart without colour:** outline plus one body fill each: white, black, stripes, and dots or checks.
 - **Light from the top left**, as in the other versions: white edges on that side, black weight on the other.
 - **Themes differ by pattern and shape:** hedges and flowers, rivets and plates, ice cracks and snow.
+- **What stands is a dark square, what breaks is light all over**, slatted or round, in thin lines. Solid black round white is for the robots alone.
+  Shrunk to half and blurred, a map must still show the two classes: stones are 72 to 80 % black, blocks 22 to 37 %. So the SE has two walls, one pillar
+  and two blocks a map where colour has two, two and three; the sheet's columns `PILLAR_B` and `BLOCK_C` repeat the first of their kind.
 - **Pixels placed by script or by hand at final size.** Renders may guide a pose; they are never scaled down into sprites.
 - **Pictures** (the title): made at 512 x 312 with Atkinson dithering, crisp drawn outlines on top and clean areas behind text.
 - **Type:** Chicago and Geneva at their own sizes, black on white or reversed.

@@ -4,6 +4,9 @@ reduce.py -- turn the supersampled renders into the three tiers.
   resources/gfx/sdl/*.bmp      64 px, 32-bit with alpha
   resources/gfx/colour/*.png   32 px, the shared 8-bit palette, magenta = clear
   resources/gfx/se/*.png       24 px, one bit (drawn by script: se_art.py, se_actors.py)
+
+reduce.py makes them all, and a palette for the colour ones; reduce.py NAME...
+only these sheets, in the palette there is; reduce.py --se the Mac SE's.
 """
 import os
 import struct
@@ -67,14 +70,22 @@ def punch(img, contrast=1.12, colour=1.12, sharp=80):
     return out
 
 
-def shade_tile(floor):
-    """Floor lying below something solid: darker towards the top and left."""
-    a = np.asarray(floor).astype(np.float32)
-    t = a.shape[0]
-    y, x = np.mgrid[0:t, 0:t] / float(t)
-    k = 1.0 - 0.38 * np.clip((0.46 - y) / 0.46, 0, 1) ** 0.8 - 0.10 * np.clip((0.2 - x) / 0.2, 0, 1)
-    a[..., :3] *= k[..., None]
-    return Image.fromarray((a + 0.5).astype(np.uint8), "RGBA")
+def shade_tile(floor, left=False, right=False):
+    """The floor below a wall: its shadow lies along the top, and ends softly
+    at a side where the next tile has none."""
+    n = floor.width
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n
+    edge = np.ones((n, n))
+    if left:
+        edge = np.minimum(edge, x / 0.4)
+    if right:
+        edge = np.minimum(edge, (1 - x) / 0.4)
+    edge = np.clip(edge, 0, 1)
+    edge = edge * edge * (3 - 2 * edge)
+    dark = np.interp(y, (0, 0.30, 0.55), (0.40, 0.30, 0)) * edge
+    a = np.asarray(floor.convert("RGBA")).astype(np.float32)
+    a[..., :3] = a[..., :3] * (1 - dark)[..., None] + np.array((14, 18, 44)) * (dark * 0.5)[..., None]
+    return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
 def contact_shadow(size, cx, cy, rx, ry, alpha):
@@ -91,12 +102,15 @@ def rendered_tiles(t):
     soft = t >= 64
     for th in range(THEMES):
         cells = {}
-        for col in (0, 1, 3, 4, 5):
+        for col in (0, 1, 3, 4, 5, *range(A["ART_TILE_BORDER_B"], A["ART_TILE_COLS"])):
             im = resize(load_render("tile_%d_%d" % (th, col)), (t, t))
             im.putalpha(255)
             floor = col < 2
             cells[col] = punch(im, 1.0 if floor else 1.1, 1.05, 30 if floor else (60 if soft else 110))
-        cells[2] = shade_tile(cells[0])
+        cells[A["ART_TILE_FLOOR_SHADE"]] = shade_tile(cells[0])
+        cells[A["ART_TILE_SHADE_L"]] = shade_tile(cells[0], left=True)
+        cells[A["ART_TILE_SHADE_R"]] = shade_tile(cells[0], right=True)
+        cells[A["ART_TILE_SHADE_LR"]] = shade_tile(cells[0], left=True, right=True)
         for col, im in cells.items():
             put(s, "tiles", t, col, th, im)
         for f in range(A["ART_CRUMBLE_FRAMES"]):
@@ -170,7 +184,7 @@ def fitted_actor(c, pose):
     out.paste(big, (left, top))
     # a flame that would leave the cell burns at its edge instead
     edge = w / 16.0             # clear of the cell's sides and top
-    return out, [(min(max(left + x * kx, r * k + edge), w - r * k - edge), max(top + y * k, 1.6 * r * k + edge), r * k)
+    return out, [(min(max(left + x * kx, r * k + edge), w - r * k - edge), min(max(top + y * k, 1.6 * r * k + edge), h - 1.4 * r * k), r * k)
                  for x, y, r in flames]
 
 
@@ -333,155 +347,62 @@ def portrait(c, t):
     return burn(im, [(x - left, y - top, r) for x, y, r in flames], fitted, 11 + c, t >= 64)
 
 
-def flat_icon(kind, t):
-    """The trophy and the computer player: flat, bold shapes on a 24-unit grid,
-    which stay readable at the size the panels draw them."""
-    n = t * 8
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    u = n / 24.0
-    ink = (24, 18, 40, 255)
-
-    def q(*v):
-        return [c * u for c in v]
-
-    def rect(x0, y0, x1, y1, col, r=0.6):
-        d.rounded_rectangle(q(x0, y0, x1, y1), radius=r * u, fill=col)
-
-    def poly(pts, col):
-        d.polygon([(x * u, y * u) for x, y in pts], fill=col)
-
-    if kind == "trophy":
-        gold, light, dark = (248, 184, 32, 255), (255, 232, 130, 255), (188, 116, 16, 255)
-        for x0, a0, a1 in ((1.5, 60, 290), (14.0, 250, 120)):
-            d.arc(q(x0, 3.0, x0 + 8.5, 11.5), a0, a1, fill=gold, width=int(2.2 * u))
-        poly([(5.5, 3), (18.5, 3), (17.6, 9), (15, 12.6), (13, 13.6), (11, 13.6), (9, 12.6), (6.4, 9)], gold)
-        poly([(14.5, 4), (18.3, 4), (17.4, 9), (14.6, 12.4)], dark)
-        rect(4.5, 1.5, 19.5, 4.2, light, 1.0)
-        rect(7.6, 5.0, 9.6, 10.4, light, 1.0)
-        rect(10.4, 13, 13.6, 17.4, dark, 0.2)
-        rect(10.4, 13, 12.0, 17.4, gold, 0.2)
-        rect(7.0, 16.8, 17.0, 19.2, gold)
-        rect(5.0, 18.8, 19.0, 22.6, (120, 66, 30, 255), 0.8)
-        rect(9.0, 20.0, 15.0, 21.4, light, 0.3)
-    else:                       # a robot head with an antenna
-        shell, shade = (232, 240, 255, 255), (150, 168, 210, 255)
-        rect(10.9, 3.5, 13.1, 8, shade, 0.2)
-        d.ellipse(q(9.2, 0.8, 14.8, 6.4), fill=(255, 92, 60, 255))
-        for x in (1.2, 19.3):
-            rect(x, 11, x + 3.5, 17.5, (255, 196, 48, 255), 1.0)
-        rect(3.6, 7, 20.4, 22.4, shell, 3.5)
-        rect(3.6, 19, 20.4, 22.4, shade, 2.0)
-        for x in (6.0, 13.2):
-            d.ellipse(q(x, 10.2, x + 4.8, 15.4), fill=ink)
-            d.ellipse(q(x + 1.0, 11.0, x + 2.6, 12.6), fill=(90, 230, 255, 255))
-        rect(8, 17, 16, 18.8, ink, 0.6)
-    im = resize(im, (t, t))
-    return outline(im, 1.4) if t >= 64 else hard_outline(im)
-
-
 def rendered_icons(t):
     s = blank_sheet("icons", t)
     for i in range(A["ART_ICONS"]):
         if i < A["ART_COLOURS"]:
             im = portrait(i, t)
-        elif i in (A["ART_ICON_TROPHY"], A["ART_ICON_BOT"]):
-            im = flat_icon("trophy" if i == A["ART_ICON_TROPHY"] else "bot", t)
         else:
             im = finish(resize(load_render("icon_%d" % i), (t, t)), t)
         put(s, "icons", t, i, 0, im)
     return s
 
 
-# (light, dark) of a theme's smoke and chips: garden, factory, ice
-SMOKE_COLOURS = (((164, 158, 178), (104, 98, 116)), ((132, 122, 112), (62, 56, 58)),
-                 ((244, 250, 255), (180, 208, 232)))
-CHIP_COLOURS = (((226, 164, 92), (150, 96, 52)), ((88, 190, 140), (36, 104, 80)),
-                ((214, 248, 255), (78, 196, 224)))
-
-
-# effects are flat shapes, drawn at four times the size and averaged down
-def fx_frame(kind, f, n, theme=0):
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    u = f / (A["ART_FX_FRAMES"] - 1.0)
-    rng = np.random.RandomState(40 + kind)
-
-    def disc(x, y, r, col):
-        if r > 0.004:
-            d.ellipse([(x - r) * n, (y - r) * n, (x + r) * n, (y + r) * n], fill=col)
-
-    fade = int(255 * min(1.0, 1.6 - 1.45 * u))
-    if kind == A["ART_FX_DUST"]:
-        for side in (-1, 1):
-            for j in range(3):
-                x = 0.5 + side * (0.10 + (0.16 + 0.07 * j) * u)
-                y = 0.84 - 0.05 * j - 0.10 * u * j
-                r = (0.11 - 0.02 * j) * (0.55 + 0.9 * u) * (1.0 - 0.6 * u * u)
-                disc(x, y, r, (214, 200, 176, fade))
-                disc(x - 0.02, y - 0.02, r * 0.62, (244, 236, 218, fade))
-    elif kind == A["ART_FX_PICKUP"]:
-        for j in range(7):
-            a = j * 2 * np.pi / 7 + 0.3
-            rr = 0.10 + 0.34 * u
-            x, y = 0.5 + rr * np.cos(a), 0.5 + rr * np.sin(a) - 0.08 * u
-            s = (0.11 if j % 2 else 0.075) * (1.0 - 0.75 * u)
-            pts = []
-            for k in range(8):
-                ss = s if k % 2 == 0 else s * 0.28
-                pts.append(((x + ss * np.cos(k * np.pi / 4)) * n, (y + ss * np.sin(k * np.pi / 4)) * n))
-            d.polygon(pts, fill=(255, 230, 90, fade) if j % 2 else (255, 255, 255, fade))
-        if f < 2:
-            disc(0.5, 0.5, 0.13 - 0.05 * f, (255, 255, 236, 230))
-    elif kind == A["ART_FX_SMOKE"]:
-        for j in range(5):
-            x = 0.5 + (j - 2) * 0.14 + 0.05 * np.sin(j * 2.1 + f)
-            y = 0.62 - 0.36 * u - 0.10 * (j % 2)
-            r = (0.17 - 0.012 * j) * (0.75 + 0.5 * u) * (1.0 - 0.75 * u * u)
-            al = int(225 * (1.0 - 0.7 * u))
-            light, dark = SMOKE_COLOURS[theme]
-            disc(x, y, r, dark + (al,))
-            disc(x - 0.03, y - 0.03, r * 0.65, light + (al,))
-    else:
-        for j in range(8):
-            a = -np.pi * (0.08 + 0.84 * rng.rand())
-            v = 0.30 + 0.22 * rng.rand()
-            x = 0.5 + np.cos(a) * v * u * 1.3
-            y = 0.62 + np.sin(a) * v * u * 1.6 + 0.62 * u * u
-            s = (0.055 + 0.04 * rng.rand()) * (1.0 - 0.5 * u)
-            spin = rng.rand() * 6 + u * (6 if j % 2 else -6)
-            pts = [((x + s * (1 + 0.4 * (k % 2)) * np.cos(spin + k * np.pi / 2)) * n,
-                    (y + s * (1 + 0.4 * (k % 2)) * np.sin(spin + k * np.pi / 2)) * n) for k in range(4)]
-            d.polygon(pts, fill=CHIP_COLOURS[theme][0 if j % 2 else 1] + (fade,))
-    return img
-
-
 def rendered_fx(t):
     s = blank_sheet("fx", t)
-    rows = [(A["ART_FX_DUST"], 0), (A["ART_FX_PICKUP"], 0)]
-    rows += [(A[k], theme) for k in ("ART_FX_SMOKE", "ART_FX_CHIPS")
-             for theme in range(A["ART_THEMES"])]
-    for row, (k, theme) in enumerate(rows):
+    for row in range(A["ART_FX_ROWS"]):
         for f in range(A["ART_FX_FRAMES"]):
-            im = resize(fx_frame(k, f, t * 4, theme), (t, t))
-            if t < 64:
+            im = punch(resize(load_render("fx_%d_%d" % (row, f)), (t, t)), 1.06, 1.05, 50)
+            if t >= 64:                 # it thins out as it goes
+                fade = min(1.0, 1.55 - 1.15 * f / (A["ART_FX_FRAMES"] - 1.0))
+                im = outline(im, 1.0, (54, 42, 52), 0.5)
+                im.putalpha(im.getchannel("A").point(lambda v, k=fade: int(v * k)))
+            else:
                 im = hard_outline(im, (70, 54, 60))
             put(s, "fx", t, f, row, im)
     return s
 
 
+def mark(look, colour, t):
+    """One mark, out of its parts: a bomb's reach, what pierces, whose it is."""
+    sizes = A["ART_MARK_SIZES"]
+    if look >= 2 * sizes:
+        name = ("scorch", "puff", "out_%d" % colour, "coming")[look - 2 * sizes]
+        return finish(resize(load_render("mark_" + name), (t, t)), t, 1.2)
+    names = ["rivets_%d" % colour]
+    names += ["reach_%d" % (look % sizes)] if look % sizes else []
+    names += ["arrow"] if look >= sizes else []
+    out = Image.new("RGBA", (t, t), (0, 0, 0, 0))
+    for name in names:
+        out.alpha_composite(finish(resize(load_render("mark_" + name), (t, t)), t, 1.2))
+    return out
+
+
+def rendered_marks(t):
+    s = blank_sheet("marks", t)
+    for c in range(A["ART_COLOURS"]):
+        for look in range(2 * A["ART_MARK_SIZES"] + 4):
+            put(s, "marks", t, look, c, mark(look, c, t))
+    return s
+
+
+MAKE = {"tiles": rendered_tiles, "players": rendered_players, "bombs": rendered_bombs, "flame": flame.sheet,
+        "powerups": rendered_powerups, "icons": rendered_icons, "fx": rendered_fx, "shield": rendered_shield,
+        "bigbots": rendered_bigbots, "marks": rendered_marks}
+
+
 def rendered_sheets(t):
-    return {
-        "tiles": rendered_tiles(t),
-        "players": rendered_players(t),
-        "bombs": rendered_bombs(t),
-        "flame": flame.sheet(t, "soft" if t >= 64 else "hard"),
-        "powerups": rendered_powerups(t),
-        "icons": rendered_icons(t),
-        "fx": rendered_fx(t),
-        "shield": rendered_shield(t),
-        "bigbots": rendered_bigbots(t),
-    }
+    return {name: make(t) for name, make in MAKE.items()}
 
 
 # ---------------------------------------------------------------- shared palette
@@ -618,17 +539,30 @@ def dusk(field):
     return img
 
 
-def players_only():
-    """The robots in play alone, in the palette the other colour sheets already
-    have (with the shield that goes round them), so that nothing else changes."""
-    write_bmp(os.path.join(GFX, "sdl", "players.bmp"), rendered_players(64))
-    write_bmp(os.path.join(GFX, "sdl", "shield.bmp"), rendered_shield(64))
-    path = os.path.join(GFX, "colour", "players.png")
-    raw = Image.open(path).getpalette()
+def some(names):
+    """These sheets alone, in the palette the other colour sheets already have,
+    so that nothing else changes. Their renders are enough for it."""
+    raw = Image.open(os.path.join(GFX, "colour", "players.png")).getpalette()
     raw += [0] * (768 - len(raw))
     palette = [tuple(raw[i:i + 3]) for i in range(0, 768, 3)]
-    to_indexed(rendered_players(32), palette).save(path)
-    to_indexed(rendered_shield(32), palette).save(os.path.join(GFX, "colour", "shield.png"))
+    for name in names:
+        soft, hard = os.path.join(GFX, "sdl", name + ".bmp"), os.path.join(GFX, "colour", name + ".png")
+        sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name == "tiles" else 0.0)
+        if name == "tiles":         # the falling mark is a piece of the menus' (ui/): it stays
+            x = A["ART_TILE_FALLING"]
+            sdl.paste(Image.open(soft).convert("RGBA").crop((x * 64, 0, x * 64 + 64, THEMES * 64)), (x * 64, 0))
+            col.paste(Image.open(hard).crop((x * 32, 0, x * 32 + 32, THEMES * 32)), (x * 32, 0))
+        write_bmp(soft, sdl)
+        col.save(hard)
+
+
+def se_sheets():
+    for name, img in se_art.sheets().items():
+        img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
+    se_art.off_signs()
+    se_art.off_maps()
+    se_art.empty_cup()
+    se_pics.title((A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])).save(os.path.join(GFX, "se", "title.png"), optimize=True)
 
 
 def main():
@@ -651,12 +585,13 @@ def main():
         to_indexed(img, palette, 10.0 if name == "tiles" else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
     diffuse(pic, palette).save(os.path.join(GFX, "colour", "title.png"))
 
-    se = se_art.sheets()
-    for name, img in se.items():
-        img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
-    size = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
-    se_pics.title(size).save(os.path.join(GFX, "se", "title.png"), optimize=True)
+    se_sheets()
 
 
 if __name__ == "__main__":
-    players_only() if sys.argv[1:] == ["--players"] else main()
+    if sys.argv[1:] == ["--se"]:
+        se_sheets()
+    elif sys.argv[1:]:
+        some(sys.argv[1:])
+    else:
+        main()

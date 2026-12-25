@@ -23,7 +23,7 @@ RES = os.path.join(ROOT, 'resources')
 PICTS = [('tiles', 300, 400, 410), ('players', 301, 401, 411), ('bombs', 302, 402, 412),
          ('flame', 303, 403, 413), ('powerups', 304, 404, 414), ('icons', 305, 405, 415),
          ('title', 306, 406, None), ('backdrop', 307, 407, None), ('fx', 308, 408, 416),
-         ('shield', 309, 409, 417)]
+         ('shield', 309, 409, 417), ('marks', 311, 502, 512)]
 
 
 def ui_sheets():
@@ -135,12 +135,12 @@ def check_sounds():
             at += takes
         assert at <= base + 90, 'the numbers run into the title loop'
         # the SE's kick and takes of place are paid for by art it never draws
-        assert total < (200 if sub == '22k' else 53) * 1024, '%s: %d bytes' % (filename, total)
+        assert total < (265 if sub == '22k' else 68) * 1024, '%s: %d bytes' % (filename, total)
         if sub == '22k':
             samples, rate, start, end = decode_snd(res[('snd ', 1090)])
             assert (samples, rate) == wav('11k', 'mus_title') and start == 0 and end == len(samples)
             total += len(res[('snd ', 1090)])
-            assert total < 280 * 1024, 'colour sound total %d' % total
+            assert total < 345 * 1024, 'colour sound total %d' % total
 
 
 def se_size(name):
@@ -339,7 +339,7 @@ def check_sdl():
         with Image.open(path) as im:
             assert im.size == size, name
     files = ['%s-%d' % (name, n + 1) for name, takes, _ in SOUNDS for n in range(takes)]
-    for name in files + ['mus_title', 'mus_game']:
+    for name in files + ['mus_title', 'mus_game', 'mus_sudden', 'mus_match']:
         with wave.open(os.path.join(RES, 'sfx', 'sdl', name + '.wav'), 'rb') as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050), name
 
