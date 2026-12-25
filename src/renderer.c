@@ -1626,8 +1626,9 @@ static int RowChanged(const TileMap *map, short r)
     return changed;
 }
 
-/* The scorches in the background now. */
+/* The scorches in the background now, and the words on its top row. */
 static TileBits gStamped[MAX_GRID_ROWS];
+static struct { const char *text; short from, to; } gTopWords;  /* columns */
 
 /* The tiles of a row whose picture changed. */
 static void RebuildRow(const TileMap *map, short r)
@@ -1647,6 +1648,7 @@ static void RebuildRow(const TileMap *map, short r)
         }
         gPlan->dirty[r] |= (TileBits)(1 << c);
         gStamped[r] &= (TileBits)~(1 << c);    /* drawn over */
+        if (r == 0) gTopWords.text = NULL;
     }
 }
 
@@ -2906,6 +2908,40 @@ static void TextInPort(short x, short y, const char *text, short size,
     SetColour(kTextRGB[colour]);
     TextAt(x, base, (ConstStr255Param)s);
     NormalColours();
+}
+
+/* The tiles under the words are drawn anew, or marked as changed only. */
+static void TopTiles(int draw)
+{
+    short c, ts = gGame.tileSize;
+
+    for (c = gTopWords.from; c <= gTopWords.to; c++) {
+        if (draw)
+            DrawCell(SHEET_TILES, (short)(gTileArt[0][c] - 1), gTheme,
+                     (short)(c * ts), 0, INTO_BACKGROUND);
+        gPlan->dirty[0] |= (TileBits)(1 << c);
+        if (draw) gStamped[0] &= (TileBits)~(1 << c);
+    }
+}
+
+int Renderer_StampTop(const char *text)
+{
+    PortSave save;
+    short w, ts = gGame.tileSize, mid = (short)(gGame.playWidth / 2);
+
+    if (!gGame.isMacSE || !gReady || !gBgValid) return 0;
+    if (text == gTopWords.text) return 1;
+    if (gTopWords.text != NULL) TopTiles(TRUE);
+    gTopWords.text = text;
+    if (text == NULL) return 1;
+    w = (short)(Renderer_TextWidth(text, UI_NORMAL) / 2 + 2);
+    gTopWords.from = (short)(w < mid ? (mid - w) / ts : 0);
+    gTopWords.to = (short)(w < mid ? (mid + w) / ts : gCols - 1);
+    EnterBuffer(&save, TRUE);
+    TextInPort(mid, (short)(ts / 12), text, UI_NORMAL, UI_CENTRE, UI_WHITE);
+    RestorePort(&save);
+    TopTiles(FALSE);
+    return 1;
 }
 
 void Renderer_DrawText(short x, short y, const char *text, short size,

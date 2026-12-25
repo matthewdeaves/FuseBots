@@ -94,6 +94,9 @@ void Renderer_DrawFalling(short col, short row);
  * background, where one costs nothing until it goes.  0 where a tier does not
  * do that: draw them as sprites. */
 int Renderer_StampScorches(const TileBits *want);
+/* Words in the middle of the field's top row, or NULL for none; the text is
+ * known by its address. Before the frame's sprites, and 0, as above. */
+int Renderer_StampTop(const char *text);
 /* An ART_MARK_* cell on its own: a scorch or a puff. */
 void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour);
 /* ART_FX_*; pixel position of the cell's top left. */

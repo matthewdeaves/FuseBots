@@ -63,6 +63,7 @@ left are in the list below.
 | `gone & (1 << i)` in `session.c` | never seen as gone | `MemberGone` asks again and does nothing twice |
 | `InMatch() &&` before a question of the referee | left out | the caller has asked, or nobody is in the order of referees then |
 | `spark.c`: the corners of the rim (`pos < RIM_RIGHT`), `Less`, `Within`, `Short` | `<` to `<=` | both sides give the same tile, the same number, or a way as long |
+| `CountCompany` in `session.c` | `n++` to `n--` | only "are there any" is asked |
 | Seed mixing (winner of a draw, places of three) | another sum | another lot, as fair, and the same on every machine |
 | `frameplan.c`: the hash, "same place as before?", tables past 1024 pixels | another choice | the same picture; the bench would show the time |
 | `gC->colour` from the address | another colour | a first proposal; the seats sort out clashes |

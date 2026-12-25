@@ -1015,7 +1015,16 @@ static void TestDanger(void)
     CHECK_EQ(ends[9], (1 << 7) | (1 << 9), "both lower ends");
     CHECK_EQ(ends[7], (1 << 5) | (1 << 9) | (1 << 7) | (1 << 11), "across");
     CHECK_EQ(ends[1], 0, "not the one out of its reach");
-    CHECK(fire[7] & (1 << 9), "the second stands in the first's fire");
+    CHECK_EQ(fire[7], 0xFE0, "all of the row, 5 to 11");
+    for (r = 0; r < MAP_ROWS; r++) {
+        if (r == 7) continue;
+        CHECK_EQ(fire[r], r >= 5 && r <= 9 ? (1 << 7) | (1 << 9) : 0,
+                 "both columns");
+    }
+    gC->bombs[8].fuse = FUSE_TICKS;         /* now against the list's order */
+    gC->bombs[9].fuse = DANGER_TICKS;
+    Round_Danger(ends, fire);
+    CHECK_EQ(fire[7], 0xFE0, "the later one sets off the earlier");
 }
 
 /* The last card's awards: only to one who alone earned them. */
@@ -1035,6 +1044,9 @@ static void TestAwards(void)
     CHECK_EQ(Tally_Award(0), AWARD_BLASTER, "most knocked out");
     CHECK_EQ(Tally_Award(2), AWARD_CRATES, "most crates");
     CHECK_EQ(Tally_Award(1), AWARD_NONE, "second at both");
+    gC->tally.matchKnocks[1] = 3;
+    CHECK_EQ(Tally_Award(1), AWARD_NONE, "not with as many as the first");
+    gC->tally.matchKnocks[1] = 1;
     gC->tally.matchCrates[2] = 9;
     CHECK_EQ(Tally_Award(2), AWARD_GENTLE, "alone in harming nobody");
     gC->a[2].kind = KIND_NONE;

@@ -1561,6 +1561,12 @@ int Renderer_StampScorches(const TileBits *want)
     return 0;
 }
 
+int Renderer_StampTop(const char *text)
+{
+    (void)text;
+    return 0;
+}
+
 void Renderer_DrawFalling(short col, short row)
 {
     int ts = gGame.tileSize;
