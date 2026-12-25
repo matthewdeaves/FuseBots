@@ -443,22 +443,12 @@ static void FollowSession(void)
                                                     : SCREEN_LOBBY);
 }
 
-/* One per event, in EV_* order. */
-static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
-    SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
-    SND_COUNTDOWN, SND_SHIELD,
-    SND_EXPLODE /* a burnt pickup goes with the bang */,
-    SND_KICK, SND_KICK, SND_PLACE, SND_MENU_OK /* a taunt */ };
-/* does not compile when a new event has no sound */
-typedef char SoundForEveryEvent[
-    sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
-
 static void EventSounds(void)
 {
     short i;
 
     for (i = 0; i < EV_COUNT; i++)
-        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
+        if (gC->events & (1 << i)) Sound_Post(Sound_OfEvent(i));
     gC->events = 0;
 }
 

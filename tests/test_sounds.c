@@ -1,7 +1,33 @@
 /* test_sounds.c -- Which take of a sound comes next, and the list of them
  * (sounds.c). */
+#include "core.h"
 #include "sound.h"
 #include "test_util.h"
+
+/* What each thing that happens sounds like: said once more here, so that a
+ * table that slips by one is seen. */
+static void TestEvents(void)
+{
+    static const struct { short ev, snd; } kWant[] = {
+        { EV_PLACE, SND_PLACE }, { EV_EXPLODE, SND_EXPLODE },
+        { EV_DEATH, SND_DEATH }, { EV_PICKUP, SND_PICKUP },
+        { EV_ROUND_START, SND_ROUND_START }, { EV_ROUND_WIN, SND_ROUND_WIN },
+        { EV_DRAW, SND_DRAW }, { EV_HURRY, SND_HURRY },
+        { EV_COUNTDOWN, SND_COUNTDOWN }, { EV_SHIELD_HIT, SND_SHIELD },
+        { EV_BURN, SND_EXPLODE }, { EV_KICK, SND_KICK },
+        { EV_SHOVE, SND_KICK }, { EV_LAND, SND_PLACE },
+        { EV_TAUNT, SND_MENU_OK }
+    };
+    short i;
+
+    CHECK_EQ(sizeof(kWant) / sizeof(kWant[0]), EV_COUNT, "every event");
+    for (i = 0; i < EV_COUNT; i++) {
+        CHECK_EQ(kWant[i].ev, i, "in the events' order");
+        CHECK_EQ(Sound_OfEvent(i), kWant[i].snd, "its own sound");
+    }
+    CHECK_EQ(Sound_OfEvent(-1), -1, "no such event");
+    CHECK_EQ(Sound_OfEvent(EV_COUNT), -1, "nor such");
+}
 
 int main(void)
 {
@@ -9,6 +35,7 @@ int main(void)
     int i, files = 0;
 
     printf("test_sounds\n");
+    TestEvents();
     for (id = 0; id < SND_COUNT; id++) {
         const SoundKind *k = &kSounds[id];
         int heard[8] = { 0 };

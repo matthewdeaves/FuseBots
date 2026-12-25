@@ -2,6 +2,7 @@
  * sounds.c -- See sound.h. What both backends share: the list of the sounds,
  * and which take of one comes next.
  */
+#include "core.h"
 #include "sound.h"
 
 const SoundKind kSounds[SND_COUNT] = {
@@ -9,6 +10,22 @@ const SoundKind kSounds[SND_COUNT] = {
 #include "sounds.def"
 #undef SOUND
 };
+
+/* One per event, in EV_* order. */
+static const short kOfEvent[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
+    SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
+    SND_COUNTDOWN, SND_SHIELD,
+    SND_EXPLODE /* a burnt pickup goes with the bang */,
+    SND_KICK, SND_KICK /* a spark's shove */, SND_PLACE /* ... lands */,
+    SND_MENU_OK /* a taunt */ };
+/* does not compile when a new event has no sound */
+typedef char SoundForEveryEvent[
+    sizeof(kOfEvent) / sizeof(kOfEvent[0]) == EV_COUNT ? 1 : -1];
+
+short Sound_OfEvent(short ev)
+{
+    return (short)(ev >= 0 && ev < EV_COUNT ? kOfEvent[ev] : -1);
+}
 
 short Sound_NextTake(short id, short takes)
 {

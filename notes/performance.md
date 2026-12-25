@@ -18,7 +18,8 @@ PeerTalk and clog, on every supported machine and build. Then fix forward.
 A timing build (compiled out of releases) replays one fixed, seeded four-player
 round and logs, per phase: input, network, rules, bots, frame plan, draw, copy
 to screen, sound. For each: median, 95th percentile and worst. Also start-up
-time, time between rounds, heap and stack low-water marks, program size,
+time, time between rounds, heap and stack low-water marks (the bench marks a
+run FAILED above three quarters of the stack), program size,
 network bytes and messages per second.
 
 Built so far (`src/profile.c`): one scene, four players with long blasts and
