@@ -62,7 +62,7 @@ void HelpPage_Draw(void)
         { "Flame", "longer blasts" }, { "Bomb", "one more at a time" },
         { "Speed", "walk faster" }, { "Shield", "takes one hit" },
         { "Pierce", "blasts go through crates" },
-        { "Kick", "walk into a bomb: it slides" }
+        { "Kick", "walk into a bomb" }
     };
     char walk[KEYS_WALK_MAX], line[UI_WORDS_MAX];
     short i, n = 0, player;

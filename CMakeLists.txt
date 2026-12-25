@@ -92,7 +92,7 @@ else()
     message(STATUS "Fetching gamekit from GitHub")
     FetchContent_Declare(gamekit
         GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
-        GIT_TAG        72cc42020c5601d75f19b621a9ee3df6751d70e1
+        GIT_TAG        f3239459d26dae39e558931a976f896d78a01e38
     )
     FetchContent_MakeAvailable(gamekit)
 endif()
@@ -149,7 +149,8 @@ set_source_files_properties(src/round.c src/bot.c src/raycast.c
 # What waits for a key or runs once is made small: it stays in memory.
 set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
     src/page_keys.c src/ui.c src/layout.c src/keys.c src/evening.c src/choices.c
-    src/main.c PROPERTIES COMPILE_OPTIONS "-Os")
+    src/main.c src/session.c src/tally.c src/matchstat.c src/net.c src/sound_mac.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application

@@ -2141,7 +2141,9 @@ static void UsePalette(WindowPtr window)
     }
 }
 
-/* TRUE when the 8-bit screen holds exactly our colour table. */
+/* TRUE when the 8-bit screen holds our colour table. The upper 8 bits decide,
+ * more it cannot show: System 6 makes a 0 of the 1 a second black has, and every
+ * picture was translated dot by dot, seconds for a page on a Mac II. */
 static int DeviceHasOurColours(void)
 {
     CTabHandle dev;
@@ -2155,10 +2157,8 @@ static int DeviceHasOurColours(void)
         for (i = 0; gDeviceMatches && i <= (**gColours).ctSize; i++) {
             const RGBColor *a = &(**dev).ctTable[i].rgb;
             const RGBColor *b = &(**gColours).ctTable[i].rgb;
-            if (a->red != b->red || a->green != b->green
-                || a->blue != b->blue) {
-                gDeviceMatches = FALSE;
-            }
+            gDeviceMatches = (unsigned short)((a->red ^ b->red)
+                | (a->green ^ b->green) | (a->blue ^ b->blue)) < 256;
         }
     }
     return gDeviceMatches;
@@ -2580,6 +2580,7 @@ static const PieceInfo kPiece[UIS_SHEETS] = {
 typedef struct {
     BitMap    bits, mask;       /* Mac SE */
     GWorldPtr gw;               /* colour */
+    unsigned char clear;        /* colour: the pixel that is not drawn */
     char      tried;
 } Piece;
 
@@ -2638,6 +2639,7 @@ static void LoadPieceColour(short i)
         SetGWorld(p->gw, NULL);
         SetColour(0xFF00FFUL);      /* magenta is clear */
         PaintRect(&r);
+        p->clear = *(const unsigned char *)GetPixBaseAddr(WorldPixels(p->gw));
         NormalColours();
         DrawPicture(pic, &r);
         RestorePort(&save);
@@ -2685,34 +2687,58 @@ static void MonoSurf(Blit1Surf *out)
     out->height = gGame.winHeight;
 }
 
-/* Straight into the work buffer: a menu is hundreds of small pieces, and
- * CopyBits took seconds over them.  While patching, only inside the rects. */
-static void PieceMono(const Piece *p, short how, const Rect *from,
-                      const Rect *to, short ink)
+/* The Mac SE's sheet, one part of a piece. */
+static void PartMono(const Piece *p, short how, const Blit1Cut *cut,
+                     short x, short y, short ink)
 {
     Blit1Surf out;
     Blit1Image in;
-    Blit1Cut cut;
-    Rect r;
-    short i, op;
 
     MonoSurf(&out);
     in.bits = (const unsigned short *)p->bits.baseAddr;
     in.mask = (const unsigned short *)p->mask.baseAddr;
     in.rowWords = (short)(p->bits.rowBytes / 2);
-    op = (short)(how == HOW_P ? BLIT1_COPY
-                 : how == HOW_M ? BLIT1_MASKED
-                 : how == HOW_D && ink == UI_INK_WHITE ? BLIT1_BIC
-                 : BLIT1_OR);
+    Blit1_Part(&out, x, y, &in, cut,
+               (short)(how == HOW_P ? BLIT1_COPY
+                       : how == HOW_M ? BLIT1_MASKED
+                       : how == HOW_D && ink == UI_INK_WHITE ? BLIT1_BIC
+                       : BLIT1_OR));
+}
+
+static void PartColour(const Piece *p, const Blit1Cut *cut, short x, short y)
+{
+    PixMapHandle from = WorldPixels(p->gw), to = WorldPixels(gWorkWorld);
+    long fromRow = (**from).rowBytes & 0x3FFF, toRow = (**to).rowBytes & 0x3FFF;
+
+    Blit8_Keyed((unsigned char *)GetPixBaseAddr(to) + y * toRow + x, toRow,
+                (const unsigned char *)GetPixBaseAddr(from)
+                    + cut->sy * fromRow + cut->sx, fromRow,
+                cut->w, cut->h, p->clear);
+}
+
+/* Straight into the work buffer: a menu is hundreds of small pieces, and
+ * CopyBits took seconds over them, on a Mac SE and in colour on a Mac II.
+ * While patching, only inside the rects. */
+static void DrawPiece(const Piece *p, short how, const Rect *from,
+                      const Rect *to, short ink)
+{
+    Blit1Cut cut;
+    Rect r, all;
+    short i;
+
+    SetRect(&all, 0, 0, gGame.winWidth, gGame.winHeight);
     for (i = 0; i < (gPatchCount ? gPatchCount : 1); i++) {
         if (!gPatchCount) r = *to;
         else if (!Meets(to, &gPatch[i])
                  || !SectRect(&gPatch[i], to, &r)) continue;
+        /* the Mac SE's blitter sees to the window's edge itself */
+        if (!gGame.isMacSE && !SectRect(&all, &r, &r)) continue;
         cut.sx = (short)(from->left + r.left - to->left);
         cut.sy = (short)(from->top + r.top - to->top);
         cut.w = (short)(r.right - r.left);
         cut.h = (short)(r.bottom - r.top);
-        Blit1_Part(&out, r.left, r.top, &in, &cut, op);
+        if (gGame.isMacSE) PartMono(p, how, &cut, r.left, r.top, ink);
+        else PartColour(p, &cut, r.left, r.top);
     }
 }
 
@@ -2729,22 +2755,10 @@ static int Unseen(const Rect *to)
     return TRUE;
 }
 
-static void PieceColour(const Piece *p, const Rect *from, const Rect *to)
-{
-    static const RGBColor kClear = { 0xFFFF, 0, 0xFFFF };
-
-    ForeColor(blackColor);
-    RGBBackColor(&kClear);
-    CopyBits(WorldBits(p->gw), WorldBits(gWorkWorld), from, to, transparent,
-             NULL);
-    BackColor(whiteColor);
-}
-
 int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                     short ink)
 {
     const Piece *p;
-    PortSave save;
     Rect from, to;
 
     if (!gReady) return FALSE;
@@ -2758,13 +2772,7 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
         FinishSprites();
         Plan_MarkArea(gPlan, to.left, to.top, to.right, to.bottom);
     }
-    if (gGame.isMacSE) {
-        PieceMono(p, kPiece[sheet].how, &from, &to, ink);
-    } else {
-        EnterBuffer(&save, FALSE);
-        PieceColour(p, &from, &to);
-        RestorePort(&save);
-    }
+    DrawPiece(p, kPiece[sheet].how, &from, &to, ink);
     return TRUE;
 }
 
@@ -3288,9 +3296,7 @@ static int PanelPiece(short sheet, short row, short x, short y, short height,
     SetRect(&from, 0, (short)(row * cell.ch), cell.cw,
             (short)(row * cell.ch + height));
     SetRect(&to, x, y, (short)(x + cell.cw), (short)(y + height));
-    if (gGame.isMacSE) PieceMono(p, kPiece[sheet].how, &from, &to, ink);
-    else PieceColour(p, &from, &to);
-    NormalColours();
+    DrawPiece(p, kPiece[sheet].how, &from, &to, ink);
     return TRUE;
 }
 

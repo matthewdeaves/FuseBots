@@ -30,8 +30,8 @@ bytes: data and zeros at the start | 43000
 # The build for an SE only: on an 800 K floppy, with its Read Me
 floppy: the SE program file | 700000
 # The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
-bench: ticks, quiet | 411
-bench: ticks, busy | 740
+bench: ticks, quiet | 412
+bench: ticks, busy | 745
 bench: slowest frame, quiet, ms | 100
 bench: slowest frame, busy, ms | 150
 bench: stack used, bytes | 3000

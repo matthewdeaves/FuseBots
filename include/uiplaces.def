@@ -60,7 +60,7 @@ UI_TEXT(TITLE_PLAY_T, C, B,   256,151,140,   320,209,160)
 UI_TEXT(TITLE_VOLUME_T, L, N, 208,200,112,   272,262,126)
 UI_TEXT(TITLE_MARKS_T, C, N,  256,236,160,   320,304,180)
 UI_TEXT(TITLE_QUIT_T, C, N,   256,272,136,   320,346,150)
-UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   136,378,368, 36)   /* ui-steel; none on the SE */
+UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   120,378,400, 36)   /* ui-steel; none on the SE */
 UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top */
 
 /* ==== help, over the title ==== */
