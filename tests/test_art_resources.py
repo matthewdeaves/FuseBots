@@ -459,6 +459,49 @@ def check_life():
                 before = now
 
 
+def apart(im, one, two):
+    """How far two strips of a picture are apart, a dot on average."""
+    dots = ImageChops.difference(im.crop(one), im.crop(two)).convert('L').histogram()
+    return sum(v * n for v, n in enumerate(dots)) / float(sum(dots))
+
+
+def check_ring():
+    """The outer wall goes on from cell to cell, down the sides and round the
+    corners: across a seam the picture changes hardly more than it does somewhere
+    inside the two cells (a hedge's leaves lie as they fall). And a side is not
+    the picture from the top."""
+    a = artdefs()
+    col = {k[9:]: v for k, v in a.items() if k.startswith('ART_TILE_')}
+    down = [(p + s, q + s) for s in 'LR' for p, q in (
+        ('SIDE_', 'SIDE_'), ('CORNER_T', 'SIDE_'), ('SIDE_', 'CORNER_B'))]
+    down += [('SIDE_' + s, 'SIDE_%s_B' % s) for s in 'LR'] + [('SIDE_%s_B' % s, 'SIDE_' + s) for s in 'LR']
+    along = [('CORNER_TL', 'BORDER'), ('BORDER', 'CORNER_TR'), ('CORNER_BL', 'BOTTOM'),
+             ('BOTTOM', 'CORNER_BR'), ('BOTTOM', 'BOTTOM'), ('BOTTOM', 'BOTTOM_B'), ('BOTTOM_B', 'BOTTOM')]
+    bad = []
+    for sub, t, ext in (('sdl', 64, 'bmp'), ('colour', 32, 'png'), ('se', 24, 'png')):
+        with Image.open(os.path.join(RES, 'gfx', sub, 'tiles.' + ext)) as im:
+            sheet = im.convert('RGB')
+        for theme in range(a['ART_THEMES']):
+            def tile(name, theme=theme, t=t, sheet=sheet):
+                x = col[name] * t
+                return sheet.crop((x, theme * t, x + t, theme * t + t))
+            if not ImageChops.difference(tile('SIDE_L'), tile('BORDER')).getbbox():
+                bad.append((sub, theme, 'a side like the top'))
+            for pairs, turn in ((down, 0), (along, 1)):
+                for one, two in pairs:
+                    both = Image.new('RGB', (t, 2 * t))
+                    for k, name in enumerate((one, two)):
+                        cell = tile(name)
+                        both.paste(cell.transpose(Image.TRANSPOSE) if turn else cell, (0, k * t))
+                    # a side ends at the wall along the bottom, but for its top
+                    x0, x1 = {'SIDE_LCORNER_BL': (0, t * 5 // 8), 'SIDE_RCORNER_BR': (t * 3 // 8, t)}.get(one + two, (0, t))
+                    steps = [apart(both, (x0, y, x1, y + 1), (x0, y + 1, x1, y + 2)) for y in range(2 * t - 1)]
+                    seam = steps.pop(t - 1)
+                    if seam > max(steps) * 1.5:
+                        bad.append((sub, theme, one, two, round(seam), round(max(steps))))
+    assert not bad, bad
+
+
 def main():
     import tempfile
     failed = 0
@@ -476,6 +519,7 @@ def main():
                          ('no bomb, shield or debris is cut by its cell', check_edges),
                          ('Bolt and Zig are apart by outline', check_outlines),
                          ('the life of the border is seen', check_life),
+                         ('the outer wall goes on from cell to cell', check_ring),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

@@ -14,7 +14,7 @@
 #define ART_TILE_FLOOR_A    0
 #define ART_TILE_FLOOR_B    1
 #define ART_TILE_FLOOR_SHADE 2  /* floor directly below a wall or block */
-#define ART_TILE_BORDER     3   /* outer wall */
+#define ART_TILE_BORDER     3   /* outer wall, along the top */
 #define ART_TILE_PILLAR     4   /* inner wall */
 #define ART_TILE_BLOCK      5
 #define ART_TILE_CRUMBLE    6   /* 6..11: block breaking up, drawn over floor */
@@ -32,7 +32,24 @@
 #define ART_TILE_PILLAR_B   17
 #define ART_TILE_BLOCK_B    18
 #define ART_TILE_BLOCK_C    19
-#define ART_TILE_COLS       20
+/* The outer wall down the sides (L: at the window's left), its corners (top
+ * left, top right, bottom left, bottom right) and along the bottom. A side's
+ * cell goes on in the next one above and below, a corner in both its
+ * neighbours. _B is a second of its kind, for about every fifth. BORDER and
+ * BORDER_B are the top's alone; only BORDER_B stirs (life) and only BORDER has
+ * flowers (below). */
+#define ART_TILE_SIDE_L     20
+#define ART_TILE_SIDE_R     21
+#define ART_TILE_SIDE_L_B   22
+#define ART_TILE_SIDE_R_B   23
+#define ART_TILE_CORNER_TL  24
+#define ART_TILE_CORNER_TR  25
+#define ART_TILE_CORNER_BL  26
+#define ART_TILE_CORNER_BR  27
+#define ART_TILE_BOTTOM     28
+#define ART_TILE_BOTTOM_B   29
+/* 1920 pixels wide at 64: no column more, old graphics cards end at 2048 */
+#define ART_TILE_COLS       30
 
 /* The garden's hedge is one tile with two flowers, which all round the field
  * read as ruled dots.  So each border tile keeps both, one or neither, chosen
