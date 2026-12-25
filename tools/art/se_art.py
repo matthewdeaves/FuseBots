@@ -131,26 +131,47 @@ def border(theme):
     return img
 
 
-def border_b(theme):
+def border_b(theme, stir=0):
+    """The second wall; stir 1 to 3 as it moves (artdefs.h, ART_LIFE_*)."""
     img = border(theme)
     d = ImageDraw.Draw(img)
     if theme == GARDEN:               # a flower in the hedge
         d.rectangle([6, 3, 17, 12], fill=K)
+        lean = (0, 2, 0, -2)[stir]
         for x, y in ((11, 4), (8, 7), (14, 7), (11, 10)):
-            d.rectangle([x, y, x + 1, y + 1], fill=W)
-            d.rectangle([x - 1 + (x < 11) * 1, y, x + 1, y + 1], fill=W)
-        d.rectangle([11, 7, 12, 8], fill=W)
+            x, y = x + (lean if y < 10 else 0), y - (stir == 2)
+            d.rectangle([x - 1 + (x - lean < 11) * 1, y, x + 1, y + 1], fill=W)
+        d.rectangle([11 + lean, 7, 12 + lean, 8], fill=W)
     elif theme == FACTORY:            # a valve wheel
         d.rectangle([4, 1, 18, 13], fill=K)
         d.ellipse([6, 2, 16, 12], outline=W, width=1)
-        d.line([7, 7, 15, 7], fill=W)
-        d.line([11, 3, 11, 11], fill=W)
+        for x, y in (((4, 0), (0, 4)), ((4, 2), (-2, 4)), ((3, 3), (-3, 3)), ((2, 4), (-4, 2)))[stir]:
+            d.line([11 - x, 7 - y, 11 + x, 7 + y], fill=W)
+        for x, y, r, b in ((), ((20, 2, 21, 3),), ((20, 0, 21, 0), (19, 1, 22, 2)), ((21, 0, 23, 1), (17, 0, 18, 0)))[stir]:
+            d.rectangle([x, y, r, b], fill=W)         # steam
     else:                             # crystals
         d.rectangle([4, 1, 19, 15], fill=K)
         for x, y, h in ((7, 6, 8), (12, 2, 12), (16, 7, 7)):
             d.polygon([(x - 2, y + 3), (x, y), (x + 2, y + 3), (x + 1, y + h), (x - 1, y + h)], fill=W)
             d.line([x, y + 3, x, y + h - 1], fill=K)
+        if stir:                      # a glint goes from tip to tip
+            x, y = ((7, 6), (12, 3), (16, 7))[stir - 1]
+            d.rectangle([x - 3, y - 3, x + 3, y + 3], fill=K)
+            d.line([x - 3, y, x + 3, y], fill=W)
+            d.line([x, y - 3, x, y + 3], fill=W)
     return img
+
+
+def life():
+    """The second wall as it stirs, less what is the same as in the tile."""
+    s = blank_sheet("life", T)
+    for th in range(A["ART_THEMES"]):
+        still = np.asarray(border_b(th).convert("RGBA")).astype(int)
+        for f in range(A["ART_LIFE_FRAMES"]):
+            a = np.asarray(border_b(th, f + 1).convert("RGBA")).copy()
+            a[..., 3] = np.where((a.astype(int) != still).any(axis=2), 255, 0)
+            put(s, "life", T, f, th, Image.fromarray(a, "RGBA"))
+    return s
 
 
 # What stands and what breaks must be told apart at a glance, on every map:
@@ -1010,4 +1031,4 @@ def sheets():
     players = se_actors.players()
     return {"tiles": tiles(), "players": players, "bombs": bombs(), "flame": flames(),
             "powerups": powerups(), "icons": icons(), "fx": fx(), "shield": shield(),
-            "bigbots": bigbots(), "marks": marks()}
+            "bigbots": bigbots(), "marks": marks(), "life": life()}

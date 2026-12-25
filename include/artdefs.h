@@ -47,6 +47,13 @@
 #define ART_HEDGE_PICK(c, r) \
     ((((c) * (c) * 5 + (c) * 3 + (r) * (r) * 7 + (r) * 11) >> 1) & 3)
 
+/* life: what stirs on BORDER_B, one row per theme, cells T x T, masked: only
+ * the dots that differ from the tile. The tile alone is the first picture, then
+ * the tile with cell 0, 1 and 2 over it, round and round. Garden: the flowers
+ * nod; factory: the valve turns, steam; ice: a glint. Colour PICT 314, Mac SE
+ * PICT 505 and mask 515, sdl/life.bmp. */
+#define ART_LIFE_FRAMES     3
+
 /* players: cells T wide x 3T/2 tall, feet on the cell bottom; the top T/2
  * overlaps the tile above. Masked. The poses of one colour fill ART_POSE_ROWS
  * rows of ART_POSE_COLS, so the 64 px sheet stays under 2048 px wide, the

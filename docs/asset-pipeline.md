@@ -20,7 +20,7 @@ is `reduce.py --again`, which is that same command for all of them, in the
 palette as the menus left it. `reduce.py title` makes the title and its robots'
 shut eyes.
 Checked on 25 December 2026 by checksum, one command a sheet: tiles, players,
-bombs, flame, powerups, icons, fx, shield, bigbots, marks, moods and title.
+bombs, flame, powerups, icons, fx, shield, bigbots, marks, moods, life and title.
 
 `build.sh` works in four steps: the sheets in the art container (Blender 4.3,
 python3, Pillow, numpy, DejaVu fonts), the menus' pieces (`ui/ui.sh
@@ -52,8 +52,8 @@ then run `ui.sh pieces tools/art/out/ui`, `reduce.py --again` and
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311, moods 312, titlelife 313 and the menus 320 on, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419, marks 502 and titlelife 504, masks 410-415, fx 416, shield 417, bigbots 418, marks 512 (black = draw); the menus 420 on, masks 440 on |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311, moods 312, titlelife 313, life 314 and the menus 320 on, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419, marks 502 and titlelife 504, life 505, masks 410-415, fx 416, shield 417, bigbots 418, marks 512, life 515 (black = draw); the menus 420 on, masks 440 on |
 | Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
@@ -74,6 +74,10 @@ floor. The Mac SE ones are drawn by `se_actors.py` at twice the scale with
 dithered shading. In memory the colour sheet and its mask take about 300 KB and
 the SE ones about 50 KB, only while the lobby or card is up; without them those
 screens show the player sprites.
+
+The life sheet is what stirs on the second wall of each map: the flowers nod, the valve turns and
+steams, a light goes over the crystals. A cell holds only the dots that differ from the tile
+(`artdefs.h`, `ART_LIFE_*`); the SE's are drawn by `se_art.py` after the renders.
 
 The moods sheet (colour and SDL) has a row for each robot: four frames of a fidget of its own (Pip
 scratches his head, Rusty twitches one ear and the other, Bolt nods to his

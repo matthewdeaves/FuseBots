@@ -33,7 +33,8 @@ RES = os.path.join(ROOT, "resources")
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
          ("shield", 309, 409, 417), ("bigbots", 310, 419, 418),
-         ("marks", 311, 502, 512), ("moods", 312, None, None), ("titlelife", 313, 504, None)]
+         ("marks", 311, 502, 512), ("moods", 312, None, None), ("titlelife", 313, 504, None),
+         ("life", 314, 505, 515)]
 
 
 def ui_sheets():

@@ -888,29 +888,45 @@ def block_parts(theme):
     return obs
 
 
+# What stirs on the second wall (artdefs.h, ART_LIFE_*): 0 is the tile itself,
+# 1 to 3 the frames that follow, round and round.
+STIR = [0]
+
+
 def border_b(theme):
     """The same wall, with something of its own now and then."""
     border(theme)
+    stir = STIR[0]
+    sway = (0.0, 1.0, 0.0, -1.0)[stir]
     if theme == 0:       # red berries and one tall sprig
         for i, (x, y) in enumerate(((-0.30, -0.12), (-0.24, -0.05), (0.10, 0.10), (0.17, 0.05), (0.33, -0.16))):
-            sphere(0.042, (x, y, 0.43), mat("d8402c" if i % 2 else "ef5a3a", 0.35), seg=12)
+            lean = sway * (0.055 if i % 2 else 0.04)
+            sphere(0.042, (x + lean, y + (0.03 if stir == 2 else 0.0), 0.43), mat("d8402c" if i % 2 else "ef5a3a", 0.35), seg=12)
         for i in range(9):
-            rock(0.05, (-0.05 + 0.03 * math.sin(i * 2.4), -0.18 + 0.03 * math.cos(i * 2.4), 0.42 + i * 0.012),
+            rock(0.05, (-0.05 + 0.03 * math.sin(i * 2.4) + sway * 0.0125 * i, -0.18 + 0.03 * math.cos(i * 2.4), 0.42 + i * 0.012),
                  mat("5aa648", 0.85), 0.25, i, (1, 1, 0.8))
     elif theme == 1:     # a valve wheel on the pipe
         y, z = MID_Y - 0.02, 0.62
         cyl(0.035, 0.14, (0, y, 0.58), mat("8992a6", 0.3, 0.8))
         wheel = mat("d8402c", 0.35, 0.2)
-        ring = [(0.15 * math.cos(math.tau * i / 16), y + 0.15 * math.sin(math.tau * i / 16), z) for i in range(17)]
+        turned = [math.tau * (i + stir) / 16 for i in range(17)]     # four turns bring the next spoke round
+        ring = [(0.15 * math.cos(a), y + 0.15 * math.sin(a), z) for a in turned]
         for a, b in zip(ring, ring[1:]):
             rod(a, b, 0.028, wheel)
         for i in range(0, 16, 4):
             rod((0, y, z), ring[i], 0.022, wheel)
         sphere(0.05, (0, y, z), mat("f2bc18", 0.4), seg=14)
+        steam = mat("f6f9ff", 0.9, emit=1.3)     # out of the clamp
+        for dx, dy, r in ((), ((0.01, 0.10, 0.045), (0.05, 0.14, 0.035)),
+                          ((0.02, 0.15, 0.06), (0.08, 0.20, 0.05), (-0.03, 0.22, 0.04)),
+                          ((0.05, 0.25, 0.045), (0.12, 0.29, 0.03)))[stir]:
+            sphere(r, (0.25 + dx, y + dy, 0.62), steam, seg=14)
     else:                # crystals grow through it
-        for x, y, r, h, tilt in ((-0.13, 0.02, 0.085, 0.30, -0.35), (0.02, 0.05, 0.11, 0.42, 0.0), (0.16, 0.00, 0.08, 0.28, 0.4),
-                                 (0.06, -0.09, 0.06, 0.18, 0.2)):
-            lathe([(r, 0), (r * 0.9, h * 0.6), (0.001, h)], (x, MID_Y + y, 0.40), mat("58c4e8", 0.12), 6,
+        # a light goes from one to the next
+        for i, (x, y, r, h, tilt) in enumerate(((-0.13, 0.02, 0.085, 0.30, -0.35), (0.02, 0.05, 0.11, 0.42, 0.0), (0.16, 0.00, 0.08, 0.28, 0.4),
+                                                (0.06, -0.09, 0.06, 0.18, 0.2))):
+            ice = mat("8df0ff", 0.12, emit=0.75) if i == stir - 1 else mat("58c4e8", 0.12)
+            lathe([(r, 0), (r * 0.9, h * 0.6), (0.001, h)], (x, MID_Y + y, 0.40), ice, 6,
                   rot=(0.25, tilt, 0), smooth=False)
         for i, x in enumerate((-0.36, -0.12, 0.12, 0.40)):
             lathe([(0.001, -0.17 - 0.05 * (i % 2)), (0.034, 0.0)], (x, FRONT_Y - 0.02, 0.36), mat("d8f2ff", 0.15), 12)
@@ -1051,6 +1067,16 @@ def tile_job(theme, col):
             floor(theme, 0)
         {3: border, 4: pillar, 5: block_parts,
          16: border_b, 17: pillar_b, 18: block_b, 19: block_c}[col](theme)
+    return build
+
+
+def stir_job(theme, frame):
+    def build():
+        STIR[0] = frame
+        try:
+            tile_job(theme, 16)()
+        finally:
+            STIR[0] = 0
     return build
 
 
@@ -1537,7 +1563,9 @@ def title(change=None, who=None):
 
 
 # what the title's robots do while nobody plays
-TITLE_LIFE = (("blink", dict(mood="blink")),)
+TITLE_LIFE = (("blink", dict(mood="blink")),
+              ("breath0", dict(squash=0.985, headoff=(0, 0, -0.010), lag=(0.0, 0.0, 0.012))),
+              ("breath1", dict(squash=0.965, headoff=(0, 0, -0.022), lag=(0.0, 0.0, 0.026))))
 
 
 def rope(pts, r, m):
@@ -1589,6 +1617,8 @@ def main():
             job("tile_%d_%d" % (t, col), tile_job(t, col))
         for f in range(6):
             job("crumble_%d_%d" % (t, f), crumble_job(t, f))
+        for f in (1, 2, 3):
+            job("stir_%d_%d" % (t, f), stir_job(t, f))
     for c in range(4):
         for p in range(50):
             job("actor_%d_%02d" % (c, p), actor(c, p))
