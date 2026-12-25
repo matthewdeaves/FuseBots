@@ -310,6 +310,16 @@ static void TestMoments(void)
     CHECK_EQ(Anim_Score(&c, 2, &lift), 1, "then the new one");
     CHECK(lift > 0, "with a bounce");
 
+    /* two against two: the mate's cup comes with the winner's */
+    c.mTeams = 1;
+    c.scores[3] = 1;
+    c.scores[0] = 1;
+    CHECK_EQ(Anim_Score(&c, 3, &lift), 1, "the mate counts too");
+    CHECK(lift > 0, "and hops");
+    CHECK_EQ(Anim_Score(&c, 0, &lift), 1, "the other side as before");
+    CHECK_EQ(lift, 0, "and stands");
+    c.mTeams = 0;
+
     Anim_OpenScreen();
     Anim_Tick(NULL, 1);
     CHECK_EQ(Anim_Iris(&x, &y, &step), ANIM_IRIS_CENTRE, "a screen opens");

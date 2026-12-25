@@ -864,7 +864,10 @@ int Anim_Score(const Core *c, int slot, short *lift)
     int score = c->scores[slot];
 
     *lift = 0;
-    if (c->winner != slot || !score) return score;
+    /* two against two: both of a side count and hop together */
+    if (c->winner >= MAX_PLAYERS || !score
+        || (slot >> c->mTeams) != (c->winner >> c->mTeams))
+        return score;
     if (g.cardT < COUNT_AT) return score - 1;
     *lift = (short)Anim_Arc(g.cardT - COUNT_AT, LIFT_TICKS, UNIT / 4);
     return score;
