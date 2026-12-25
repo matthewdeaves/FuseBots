@@ -86,24 +86,19 @@ static void SpanOf(const FramePlan *p, const PlanSprite *q, PlanSpan *s)
     Rows(s, gTileOf[t], gTileOf[b - 1]);
 }
 
-/* TRUE when that makes a tile dirty that was not. */
-/* cppcheck-suppress constParameterPointer; row writes into it */
-static int MarkSpan(FramePlan *p, const PlanSpan *s)
+/* Sets a span's tiles in a grid of them. */
+static void MarkSpan(TileBits *grid, const PlanSpan *s)
 {
-    TileBits *row = FIRST(p->dirty, s);
-    TileBits cols = (TileBits)(s->cols & ~PLAN_TALL), fresh = 0;
+    TileBits *row = FIRST(grid, s);
+    TileBits cols = (TileBits)(s->cols & ~PLAN_TALL);
     short r;
 
-    for (r = s->more; r >= 0; r--, row++) {
-        fresh |= (TileBits)(cols & ~*row);
-        *row |= cols;
-    }
-    return fresh != 0;
+    for (r = s->more; r >= 0; r--) *row++ |= cols;
 }
 
-static int SpanDirty(const FramePlan *p, const PlanSpan *s)
+static int SpanMeets(const TileBits *grid, const PlanSpan *s)
 {
-    const TileBits *row = FIRST(p->dirty, s);
+    const TileBits *row = FIRST(grid, s);
     TileBits cols = (TileBits)(s->cols & ~PLAN_TALL);
     short r;
 
@@ -324,7 +319,7 @@ static void Pair(FramePlan *p)
             at.like++;
             old--;
         } else if (old > 0 && Moved(at.q, at.like, p->tile)) {
-            MarkSpan(p, at.was++);
+            MarkSpan(p->dirty, at.was++);
             at.like++;
             old--;
             SpanOf(p, at.q, at.is);
@@ -334,27 +329,27 @@ static void Pair(FramePlan *p)
             chained = 1;
             k = Find(prev, at.q, next);
             if (k >= 0) {
-                for (; next < k; next++) MarkSpan(p, at.was++);     /* gone */
+                for (; next < k; next++) MarkSpan(p->dirty, at.was++);     /* gone */
                 at.like = prev + k;
                 old = (short)(p->prevCount - k);
                 continue;                   /* and these two are the same */
             }
             SpanOf(p, at.q, at.is);                                 /* new */
         }
-        MarkSpan(p, at.is);
+        MarkSpan(p->dirty, at.is);
         p->draw[p->count - left] = 1;
         left--;
         at.q++;
         at.is++;
     }
-    for (; old > 0; old--) MarkSpan(p, at.was++);
+    for (; old > 0; old--) MarkSpan(p->dirty, at.was++);
 }
 
 /* Steps over the sprites that need no second look, n at most: those to be
- * drawn anyway, and those on one row of tiles none of which is dirty. Returns
- * how many of the n are left: the first of them may be on a dirty tile. */
+ * drawn anyway, and those on one row of tiles none of which is set. Returns
+ * how many of the n are left: the first of them may be on a set tile. */
 #if defined(__GNUC__) && defined(__mc68000__)
-static __inline__ short NoLook(const TileBits *dirty,
+static __inline__ short NoLook(const TileBits *grid,
                                const unsigned char **draw,
                                const PlanSpan **s, short n)
 {
@@ -370,7 +365,7 @@ static __inline__ short NoLook(const TileBits *dirty,
         "bra.s 5f\n"
         "3: move.l (%[s])+,%[span]\n\t"
         "bmi.s 4f\n\t"
-        "move.w 0(%[dirty],%[span].w),%[row]\n\t"
+        "move.w 0(%[grid],%[span].w),%[row]\n\t"
         "swap %[span]\n\t"
         "and.w %[span],%[row]\n\t"
         "beq.s 2b\n"
@@ -379,17 +374,17 @@ static __inline__ short NoLook(const TileBits *dirty,
         "5:"
         : [draw] "+a" (*draw), [s] "+a" (*s), [n] "+d" (n),
           [span] "=&d" (span), [row] "=&d" (row)
-        : [dirty] "a" (dirty)
+        : [grid] "a" (grid)
         : "cc", "memory");
     return (short)(n + 1);
 }
 #else
-static short NoLook(const TileBits *dirty, const unsigned char **draw,
+static short NoLook(const TileBits *grid, const unsigned char **draw,
                     const PlanSpan **s, short n)
 {
     for (; n > 0; n--, (*draw)++, (*s)++) {
         if (**draw) continue;
-        if (((*s)->cols & PLAN_TALL) || (*FIRST(dirty, *s) & (*s)->cols)) break;
+        if (((*s)->cols & PLAN_TALL) || (*FIRST(grid, *s) & (*s)->cols)) break;
     }
     return n;
 }
@@ -397,34 +392,26 @@ static short NoLook(const TileBits *dirty, const unsigned char **draw,
 
 void Plan_Resolve(FramePlan *p)
 {
-    const PlanSpan *s;
-    const unsigned char *draw;
-    short n, end, last = p->count;
+    const PlanSpan *s = p->span[p->now];
+    const unsigned char *draw = p->draw;
+    TileBits look[MAX_GRID_ROWS];
+    short n = p->count;
 
     Pair(p);
-    /* whatever stands on a tile to be restored is drawn again, and so its
-     * own tiles are restored too, which may be under yet another: under one
-     * before it, for which there is another turn, up to the last that did
-     * so and on to the end only when it finds one more */
-    do {
-        n = end = last;
-        last = 0;
-        draw = p->draw;
-        s = p->span[p->now];
-        while (n > 0 && (n = NoLook(p->dirty, &draw, &s, n)) > 0) {
-            if (SpanDirty(p, s)) {
-                p->draw[end - n] = 1;
-                if (MarkSpan(p, s)) {
-                    last = (short)(end - n);
-                    n = (short)(n + p->count - end);
-                    end = p->count;
-                }
-            }
-            n--;
-            draw++;
-            s++;
+    memcpy(look, p->dirty, sizeof(look));
+    /* Whatever stands on a tile to be restored is drawn again. Where such a
+     * one hangs over other tiles too, it draws what is there already, so
+     * they need not be restored nor shown: only what was drawn over it there
+     * is under it now, and drawn again in its turn. */
+    while (n > 0 && (n = NoLook(look, &draw, &s, n)) > 0) {
+        if (SpanMeets(look, s)) {
+            p->draw[p->count - n] = 1;
+            MarkSpan(look, s);
         }
-    } while (last > 0);
+        n--;
+        draw++;
+        s++;
+    }
 }
 
 const PlanSprite *Plan_Sprites(const FramePlan *p)

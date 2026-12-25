@@ -83,7 +83,8 @@ static void RefResolve(TileBits d[MAX_GRID_ROWS],
 {
     const PlanSprite *cur = plan.list[plan.now];
     const PlanSprite *prev = plan.list[plan.now ^ 1];
-    int i, j, c, r, again, dirty, next = 0;
+    TileBits look[MAX_GRID_ROWS];
+    int i, j, c, r, again, next = 0;
     RefSpan s;
 
     for (i = 0; i < plan.count; i++) {
@@ -105,19 +106,16 @@ static void RefResolve(TileBits d[MAX_GRID_ROWS],
         }
     }
     while (next < plan.prevCount) RefMark(d, &prev[next++]);
-    do {
+    memcpy(look, d, sizeof(look));
+    for (i = 0; i < plan.count; i++) {
+        if (draw[i] || !RefTiles(&cur[i], &s)) continue;
         again = 0;
-        for (i = 0; i < plan.count; i++) {
-            if (draw[i] || !RefTiles(&cur[i], &s)) continue;
-            dirty = 0;
-            for (r = s.r0; r <= s.r1; r++)
-                for (c = s.c0; c <= s.c1; c++) dirty |= d[r] >> c & 1;
-            if (!dirty) continue;
-            draw[i] = 1;
-            RefMark(d, &cur[i]);
-            again = 1;
-        }
-    } while (again);
+        for (r = s.r0; r <= s.r1; r++)
+            for (c = s.c0; c <= s.c1; c++) again |= look[r] >> c & 1;
+        if (!again) continue;
+        draw[i] = 1;
+        RefMark(look, &cur[i]);
+    }
 }
 
 static void Resolve(void)
