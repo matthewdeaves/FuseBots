@@ -421,10 +421,7 @@ static void HandleEvent(EventRecord *event)
     }
 }
 
-/* WaitNextEvent during a round: on an SE, and elsewhere.  Under Mac OS 9 the
- * system's queue does not show us a waiting key, so there a tap that GetKeys
- * missed waits for this: it must come before STALE_KEY_TICKS. */
-#define ROUND_EVENT_TICKS (gGame.isMacSE ? 30 : 15)
+#define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
 
 /* Is a key press waiting? Only reads the system's queue: no time is given away. */
 static int KeyWaiting(void)
@@ -442,22 +439,22 @@ static int KeyWaiting(void)
 /*
  * Every WaitNextEvent hands time to other programs: some 20 ms a pass on a real
  * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from
- * GetKeys(), so the queue is only looked at two or four times a second, and
- * then emptied, which is soon enough for update and suspend events, or at once
- * when a key press waits. Auto-key events are left out: a held key would never
- * let the queue run dry.
+ * GetKeys(), so the queue is only looked at twice a second, and then emptied,
+ * which is soon enough for update and suspend events, or at once when a key
+ * press waits. Auto-key events are left out: a held key would never let the
+ * queue run dry.
  */
 static void PumpEvents(long sleep)
 {
     EventRecord event;
-    static long nextLook;       /* worked out once: every pass asks */
+    static long lastLook;
     short n;
 
     if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !gDeskOpen) {
-        if ((long)(TickCount() - nextLook) < 0 && !KeyWaiting()) {
+        if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
             return;
         }
-        nextLook = TickCount() + ROUND_EVENT_TICKS;
+        lastLook = TickCount();
         for (n = 0; n < 8; n++) {
             if (!WaitNextEvent(everyEvent & ~autoKeyMask, &event, 0L, NULL)) {
                 break;

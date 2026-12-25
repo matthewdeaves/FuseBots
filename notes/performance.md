@@ -456,7 +456,7 @@ tick is one. Each step alone, quiet / busy:
 | The panel as a list, the background as above | 415 / 747 |
 | Panel items without `memset` and `SetRect`; its places asked for only when due | 413 / 744 |
 | Words that begin at their place are not measured | 412 / 743 |
-| `sprintf` for whole numbers alone, the events' next look worked out once | 412 / 743 |
+| `sprintf` for whole numbers alone | 412 / 743 |
 
 That `sprintf` is newlib's own; the usual one brings code and tables for numbers
 with a fraction. Without it the code is 33 K smaller, data and zeros 940 bytes, and
