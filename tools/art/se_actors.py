@@ -410,7 +410,23 @@ def spark(cv, x, y, k, small=False):
     cv.paint(ink, True)
 
 
+def too_high(cv):
+    """By how much, in design units, the ink pokes out of the cell's top."""
+    ys = np.nonzero((cv.p == 1).any(axis=1))[0]
+    return max(0, PAD + 1 - ys.min()) / float(S) if len(ys) else 0
+
+
 def figure(c, p):
+    """The robot in this pose. One too tall for the cell (Zig in his hat) rises
+    less, on feet that stay on the ground: moved down whole, he lost them."""
+    cv, low = standing(c, p), 0
+    while too_high(cv):
+        low += too_high(cv)
+        cv = standing(c, Pose(**dict(p.__dict__, dy=p.dy + low)))
+    return cv
+
+
+def standing(c, p):
     cv = Layers()
     ground = 35
     cx = 12
@@ -569,6 +585,10 @@ def heap(c, k):
         q = np.roll(np.roll(q, [-2, 2][t], 0), [aside, 0][t], 1)
     else:
         q = np.roll(q, 7, 0)
+    h.p = q
+    foot_of_it = np.nonzero((q == 1).any(axis=1))[0].max() - (PAD + 34)
+    # into the cell, the head alone: the feet lie on the ground
+    q = np.roll(q, int(too_high(h) * S) - max(0, foot_of_it), 0)
     cv.p = np.where(q > 0, q, cv.p)
     for x, y, what in pieces[:2]:
         hand(cv, x, y - 1, c)
@@ -642,7 +662,7 @@ def pose_image(c, pose):
             return figure(c, Pose(flick=pose, mood="dead", hands="out", sq=5, lag=(0, -3))).image(thick=False)
         if k == 2:
             cv = figure(c, Pose(flick=pose, mood="dead", hands="up", sq=-3, dy=-4, lag=(2, 2),
-                                feet=((-2, 1), (2, 1))))
+                                feet=((-2, 5), (2, 5))))
             return cv.image(thick=False)
         return heap(c, k).image(thick=False)
     if pose < A["ART_POSE_SPAWN"]:
@@ -651,11 +671,11 @@ def pose_image(c, pose):
     if k == 0:
         cv = Layers()
         tiny(cv, c)
-        for x, y, r in ((4.5, 32, 3.6), (19.5, 32, 3.6), (12, 33, 3.0)):
+        for x, y, r in ((4.5, 31.4, 3.5), (19.5, 31.4, 3.5), (12, 32.5, 2.5)):
             poof(cv, x, y, r)
         return cv.image(thick=False)
     if k == 1:
-        cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
+        cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 4), (-1, 4))))
         for x, y in ((4.0, 32), (20.0, 32)):
             poof(cv, x, y, 2.8)
         return cv.image(thick=False)
@@ -666,7 +686,7 @@ def pose_image(c, pose):
 
 # The SE's draw time follows the bytes a sprite covers, a byte to each 8 pixels
 # of a row. These (colour, pose) cells have a ceiling; a sliver of halo goes.
-CEILING = {(PIP, 41): 96, (ZIG, 24): 93, (ZIG, 34): 87, (ZIG, 35): 95}
+CEILING = {(PIP, 41): 96, (ZIG, 35): 95}
 
 
 def trim(img, ceiling):

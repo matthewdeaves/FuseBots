@@ -261,6 +261,35 @@ def check_se_pom():
     assert not bad, 'no pom in poses %s' % bad
 
 
+def check_se_feet():
+    """On the Mac SE nobody is cut at the cell's foot (its last row stays free
+    of ink), and nobody who is whole has a foot apart from his body: the ink of
+    the lowest row leads up to the head. Zig, tall in his hat, lost his twice a
+    step. In the heap after a death and in the puff of an arrival parts lie
+    about on purpose."""
+    a = artdefs()
+    pieces = [*range(a['ART_POSE_DEATH'] + 3, a['ART_POSE_WIN']), a['ART_POSE_SPAWN']]
+    solid = solid_pixels('se', 'players', 'png', 128)
+    bad = []
+    for colour in range(a['ART_COLOURS']):
+        for pose in range(a['ART_POSES']):
+            x = pose % a['ART_POSE_COLS'] * 24
+            y = (colour * a['ART_POSE_ROWS'] + pose // a['ART_POSE_COLS']) * 36
+            ink = solid.crop((x, y, x + 24, y + 36)).load()
+            dots = {(i, j) for j in range(36) for i in range(24) if ink[i, j]}
+            low = max(j for _, j in dots)
+            todo = [d for d in dots if d[1] == low]
+            seen = set(todo)
+            while todo:
+                i, j = todo.pop()
+                near = {(i + u, j + v) for u in (-1, 0, 1) for v in (-1, 0, 1)} & dots - seen
+                seen |= near
+                todo += near
+            if low > 34 or (pose not in pieces and min(j for _, j in seen) > 20):
+                bad.append((colour, pose, low))
+    assert not bad, 'cut or loose feet (robot, pose, last row): %s' % bad[:12]
+
+
 def solid_pixels(sub, name, ext, alpha):
     """Where a sheet draws: black ink for the SE (its white halo may be cut),
     every index but the transparent one for colour."""
@@ -443,6 +472,7 @@ def main():
                          ('no bomber is cut off by its cell', check_fit),
                          ('the SE shield leaves the bomber clear', check_se_shield),
                          ('the SE Zig wears its pom', check_se_pom),
+                         ('the SE robots have their feet', check_se_feet),
                          ('no bomb, shield or debris is cut by its cell', check_edges),
                          ('Bolt and Zig are apart by outline', check_outlines),
                          ('the life of the border is seen', check_life),
