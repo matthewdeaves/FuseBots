@@ -125,6 +125,10 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
   (`PT_MAC_MAX_PEERS` in PeerTalk 1.x), so a ninth does not reach it. PeerTalk 2.0.0
   joins them by one computer that passes messages on; until the game is on it, this stays.
 - The PowerPC part of the Mac app is built and started by hand only: docs/building.md.
+- The memory sizes in `resources/fusebots_size.r` are measured under System 6 with
+  MultiFinder. Under System 7.0 the game was started from an emulated SE's start-up
+  floppy, which has no partitions and no MacTCP: it plays, but that says nothing
+  about the sizes. A System 7 with its Finder on a hard disk is still to be tried.
 - `books/` is no longer in the public repo: a local folder that git ignores.
 
 Animation: see [animation.md](animation.md). Its frame counts replace any smaller ones above.
