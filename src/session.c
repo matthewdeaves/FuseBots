@@ -51,10 +51,10 @@
 #define END_BASE    35              /* then the tally (tally.h) */
 #define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
-#define LANE_BYTES  16
-#define SYNC_LANE   (2 + MASK_BYTES * 2)
+#define LAID_BYTES  (2 * (MAP_ROWS - 2))
+#define SYNC_LAID   (2 + MASK_BYTES * 2)
 #define SYNC_HEAD   \
-    (SYNC_LANE + LANE_BYTES + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
+    (SYNC_LAID + LAID_BYTES + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
 #define NO_ELAPSED  0xFFFF
 #define CLOCK_SLACK 30      /* ticks: half a second */
 #define WATCH_FLAG  0x80
@@ -284,34 +284,28 @@ static void ApplyDestroyed(const unsigned char *mask, int authority)
     }
 }
 
-/* Where sparks put crates the round did not begin with: the outermost rings,
- * a bit a tile that has one or had, in reading order. */
-static void LaneMask(unsigned char *mask)
+/* The tiles that have a crate or had one, a bit a tile, a word a row between
+ * the rims: sparks add some the round did not begin with. */
+static void PutLaid(unsigned char *p)
 {
-    int c, r, bit = 0;
+    int r;
 
-    memset(mask, 0, LANE_BYTES);
-    for (r = 1; r <= MAP_ROWS - 2; r++) {
-        for (c = 1; c <= MAP_COLS - 2; c++) {
-            if (!Spark_Lands(c, r)) continue;
-            if (Map_HasBlock(c, r)) MASK_SET(mask, bit);
-            bit++;
-        }
-    }
+    for (r = 1; r <= MAP_ROWS - 2; r++, p += 2) NetWire_PutU16(p, gC->laid[r]);
 }
 
 /* The referee's word on them, both ways: two that each began a match may have
  * told me of different crates under one round's number. */
-static void ApplyLane(const unsigned char *mask)
+static void ApplyLaid(const unsigned char *p)
 {
-    int c, r, bit = -1;
+    int c, r;
+    unsigned short differ, theirs;
 
-    for (r = 1; r <= MAP_ROWS - 2; r++) {
-        for (c = 1; c <= MAP_COLS - 2; c++) {
-            if (!Spark_Lands(c, r)) continue;
-            bit++;
-            if (MASK_GET(mask, bit) == Map_HasBlock(c, r)) continue;
-            if (MASK_GET(mask, bit)) Round_Lay(c, r);
+    for (r = 1; r <= MAP_ROWS - 2; r++, p += 2) {
+        theirs = NetWire_GetU16(p);
+        differ = (unsigned short)(theirs ^ gC->laid[r]);
+        for (c = 0; differ; c++, differ >>= 1) {
+            if (!(differ & 1) || !Spark_Lands(c, r)) continue;
+            if (theirs >> c & 1) Round_Lay(c, r);
             else Round_Unlay(c, r);
         }
     }
@@ -713,8 +707,8 @@ void Session_SendSync(unsigned long ip)
     NetWire_PutU16(m, gC->round);
     DestroyedMask(m + 2);
     memcpy(m + 2 + MASK_BYTES, gC->taken, MASK_BYTES);
-    LaneMask(m + SYNC_LANE);
-    p = m + SYNC_LANE + LANE_BYTES;
+    PutLaid(m + SYNC_LAID);
+    p = m + SYNC_LAID + LAID_BYTES;
     *p++ = DeadMask();
     *p++ = (unsigned char)gC->closed;
     *p++ = gC->closeFrom;
@@ -1540,7 +1534,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
     unsigned char dead, closed;
 
     if (!ValidSync(m, len)) return;
-    if (authority) ApplyLane(m + SYNC_LANE);
+    if (authority) ApplyLaid(m + SYNC_LAID);
     ApplyDestroyed(m + 2, authority);
     for (i = 0; i < MASK_BYTES; i++) {
         unsigned char t = m[2 + MASK_BYTES + i];
@@ -1552,7 +1546,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
         gC->taken[i] = t;
         gC->takenSeq++;
     }
-    p = m + SYNC_LANE + LANE_BYTES;
+    p = m + SYNC_LAID + LAID_BYTES;
     dead = *p++;
     closed = *p++;
     if (!gC->closed && *p < CLOSE_WAYS) {

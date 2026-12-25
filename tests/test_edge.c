@@ -27,8 +27,8 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* ---- A SYNC as the layout in session.c has it ---- */
 
 #define TAKEN_AT  (2 + MASK_BYTES)
-#define LANES_AT  (2 + 2 * MASK_BYTES)
-#define DEAD_AT   (LANES_AT + 16)
+#define LAID_AT  (2 + 2 * MASK_BYTES)
+#define DEAD_AT   (LAID_AT + 2 * (MAP_ROWS - 2))
 #define POWERS_AT (DEAD_AT + 5)
 #define COUNT_AT  (POWERS_AT + 4 * 6)
 #define BOMBS_AT  (COUNT_AT + 1)
@@ -36,19 +36,12 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* What the referee knows, as it stands at the start of a round */
 static void PutSync(unsigned char *m)
 {
-    int i, bit = 0;
+    int i;
 
     memset(m, 0, MSG_MAXLEN);
     NetWire_PutU16(m, ROUND);
-    /* the crates it began with, on all but the 5 x 3 tiles in the middle */
-    for (i = 0; i < MAP_CELLS; i++) {
-        int c = i % MAP_COLS, r = i / MAP_COLS;
-
-        if (c < 1 || r < 1 || c > 13 || r > 11 ||
-            (c >= 5 && c <= 9 && r >= 5 && r <= 7)) continue;
-        if (Map_HasBlock(c, r)) MASK_SET(m + LANES_AT, bit);
-        bit++;
-    }
+    for (i = 1; i <= MAP_ROWS - 2; i++)
+        NetWire_PutU16(m + LAID_AT + 2 * (i - 1), gC->laid[i]);
     NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
     for (i = 0; i < MAX_PLAYERS; i++)
         m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;

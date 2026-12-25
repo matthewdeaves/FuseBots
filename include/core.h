@@ -153,7 +153,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_SLIDE   0x1E   /* from the referee: where a bomb slid to */
 #define MSG_SHOVE   0x1F   /* a crate from the rim: spark.h */
 #define MSG_LAST    MSG_SHOVE
-#define MSG_MAXLEN  258
+#define MSG_MAXLEN  264
 /* BLAST: 11 bytes, then a byte for each tile whose pickup it destroys */
 #define BLAST_HEAD  11
 #define BLAST_MAX   (BLAST_HEAD + 1 + 4 * RANGE_MAX)

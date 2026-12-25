@@ -357,7 +357,7 @@ static void TestLateJoiner(void)
     CHECK(NetWire_GetU16(m) == ROUND, "round");
     CHECK(MASK_GET(m + 2, MAP_COLS + 4) && !MASK_GET(m + 2, MAP_COLS + 5), "crates broken");
     CHECK(MASK_GET(m + 2 + MASK_BYTES, 33), "pickups taken");
-    m += 2 + 2 * MASK_BYTES + 16;
+    m += 2 + 2 * MASK_BYTES + 2 * (MAP_ROWS - 2);
     CHECK_EQ(m[0], 1 << SLOT_HIM, "who is out");
     CHECK(m[1] == 1 && m[2] == 0, "walls, and where they began");
     CHECK_EQ(NetWire_GetU16(m + 3), now - gC->playStart, "the clock");
