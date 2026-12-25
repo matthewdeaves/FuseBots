@@ -24,7 +24,7 @@ ifneq ($(wildcard $(ROOT)/../gamekit/CMakeLists.txt),)
 export GAMEKIT_DIR ?= $(ROOT)/../gamekit
 endif
 JOBS ?= 2
-TOOLS = lizard cppcheck jscpd shellcheck clang-tidy
+TOOLS = lizard cppcheck jscpd shellcheck clang-tidy ruff
 
 all: check
 
