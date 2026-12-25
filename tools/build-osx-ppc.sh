@@ -88,7 +88,7 @@ if [ ! -f /out/sdl2/lib/libSDL2.a ] ||
   echo "$SDL_ID" > /out/sdl2/source-commit
 fi
 
-FLAGS="-mmacosx-version-min=10.3 -mcpu=750 -isysroot $PPC_SDK_103 -O2 -std=gnu89"
+FLAGS="-mmacosx-version-min=10.3 -mcpu=750 -isysroot $PPC_SDK_103 -O2 -fwrapv -std=gnu89"
 INCS="-I/bt/include -I/peertalk/include -I/peertalk/src/core -isystem /clog/include -I/gamekit/src/core -I/gamekit/src/platform -isystem /out/sdl2/include -isystem /out/sdl2/include/SDL2 -D_THREAD_SAFE"
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
