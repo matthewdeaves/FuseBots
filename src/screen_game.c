@@ -681,6 +681,71 @@ static void DrawWallsToCome(void)
     }
 }
 
+/* The first time somebody at this computer picks a power-up up, it is named
+ * at the top of the field for a while; once a run of the program each. */
+#define TIP_TICKS 150
+#define TIPS      6
+
+static const char *gTip;
+static const char *gTipNow;         /* the one to show, or NULL */
+static short gTipT;
+static int gTipFlat;
+
+/* What actor a holds, in PW_* order from PW_FLAME. */
+static void Holds(const Actor *a, unsigned char *n)
+{
+    n[0] = a->range;
+    n[1] = a->bombsMax;
+    n[2] = a->speed;
+    n[3] = a->shields;
+    n[4] = a->pierce;
+    n[5] = a->kick;
+}
+
+/* Sees to it; gTipFlat: the words are in the background, not to be drawn. */
+static void ShowTip(void)
+{
+    static const char *const kTip[TIPS] = {
+        "FLAME: longer blasts", "BOMB: one more at a time",
+        "SPEED: walk faster", "SHIELD: takes one hit",
+        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
+    };
+    static unsigned char was[MAX_PLAYERS][TIPS], told;
+    short i, k;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        unsigned char now[TIPS];
+
+        if (!HereAs(&gC->a[i])) continue;
+        Holds(&gC->a[i], now);
+        for (k = 0; k < TIPS; k++) {
+            /* a round's start only takes away: no tip for that */
+            if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
+                !(told & (1 << k))) {
+                told |= (unsigned char)(1 << k);
+                gTip = kTip[k];
+                gTipT = TIP_TICKS;
+            }
+            was[i][k] = now[k];
+        }
+    }
+    if (gTipT > 0 && gC->phase == PHASE_PLAY) {
+        gTipT = (short)(gTipT - gGame.deltaTicks);
+        gTipNow = gTip;
+    } else {
+        gTipNow = NULL;
+    }
+    gTipFlat = Renderer_StampTop(gTipNow);
+}
+
+static void DrawTip(void)
+{
+    if (gTipNow == NULL || gTipFlat) return;
+    Renderer_DrawText((short)(gGame.playWidth / 2),
+                      (short)(gGame.tileSize / 12), gTipNow,
+                      UI_NORMAL, UI_CENTRE, UI_WHITE);
+}
+
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
@@ -695,6 +760,7 @@ static void DrawFloor(void)
     if (gC->closeFrom != CLOSE_UNSET) DrawWallsToCome();
     DrawComing();
     DrawScorches();
+    ShowTip();
 }
 
 /* This frame's bombs, listed once: they are drawn, and then every player is
@@ -814,58 +880,6 @@ static void DrawTags(void)
                      UI_BTN_REST);
         Renderer_DrawText(x, y, tag, UI_NORMAL, UI_CENTRE, UI_WHITE);
     }
-}
-
-/* The first time somebody at this computer picks a power-up up, it is named
- * at the top of the field for a while; once a run of the program each. */
-#define TIP_TICKS 150
-#define TIPS      6
-
-static const char *gTip;
-static short gTipT;
-
-/* What actor a holds, in PW_* order from PW_FLAME. */
-static void Holds(const Actor *a, unsigned char *n)
-{
-    n[0] = a->range;
-    n[1] = a->bombsMax;
-    n[2] = a->speed;
-    n[3] = a->shields;
-    n[4] = a->pierce;
-    n[5] = a->kick;
-}
-
-static void DrawTip(void)
-{
-    static const char *const kTip[TIPS] = {
-        "FLAME: longer blasts", "BOMB: one more at a time",
-        "SPEED: walk faster", "SHIELD: takes one hit",
-        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
-    };
-    static unsigned char was[MAX_PLAYERS][TIPS], told;
-    short i, k;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        unsigned char now[TIPS];
-
-        if (!HereAs(&gC->a[i])) continue;
-        Holds(&gC->a[i], now);
-        for (k = 0; k < TIPS; k++) {
-            /* a round's start only takes away: no tip for that */
-            if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
-                !(told & (1 << k))) {
-                told |= (unsigned char)(1 << k);
-                gTip = kTip[k];
-                gTipT = TIP_TICKS;
-            }
-            was[i][k] = now[k];
-        }
-    }
-    if (gTipT <= 0 || gC->phase != PHASE_PLAY) return;
-    gTipT = (short)(gTipT - gGame.deltaTicks);
-    Renderer_DrawText((short)(gGame.playWidth / 2),
-                      (short)(gGame.tileSize / 12), gTip,
-                      UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
 static void DrawPuff(void)

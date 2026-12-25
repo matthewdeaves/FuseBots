@@ -348,3 +348,34 @@ Tried and dropped:
 - Four tiles side by side copied in one: 410 / 724 against 407 / 720.
 - Both ways to look for a sprite out of `Pair()`: 412 / 729 against 410 / 724.
 - The tile copies in one piece of assembler: 411 / 727 against 408 / 724.
+
+## Budget round, 25 December 2026 (emulated)
+
+Ticks for the 200 frames, quiet / busy; the matches are the same in every row.
+
+| Step | After it |
+|---|---|
+| The round's start | 405 / 725 |
+| GameKit's speed branch, nothing of ours changed | 405 / 725 |
+| `-fwrapv`: clocks may run over their end | 401 / 724 |
+| Fire marked for every bomb, power-ups named when first picked up | 501 / 788 |
+| The name stamped into the top row, once, not drawn in each frame | 411 / 740 |
+
+Without the names it is 408 / 736: the other 7 / 12 are what the marks for every
+bomb cost. The names were outlined words, for which QuickDraw takes 25 ms a
+frame. Kept as a picture and put on in each frame they still took 451 / 761.
+
+Tried and dropped:
+
+- `GkBits1_Packed` for `Blit1_DrawList`: 405 / 727 against 405 / 725, and again
+  412 / 745 against 411 / 740.
+- `GkWire` for `net_wire.c`: 384 cycles for 16 bits written and 318 read, against
+  200 and 170. Our messages are read at fixed places, `GkWire` minds the end of
+  the message at each. `OnPos` and the like check the length once.
+
+`-fno-fold-mem-offsets` (a pass of GCC 16.1 that writes to wrong addresses on a
+68000) costs nothing: 451 / 761 with it, 451 / 760 without.
+
+What it may cost is in `tests/budget.txt` now: cycles of ten routines and of the
+rules on a simulated 68000, and the program's size, by `ctest` in the 68k build;
+the bench by `tools/bench-se.sh`.
