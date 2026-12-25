@@ -93,7 +93,7 @@ map, Ready, the plate with the words.
 - The plate: status, note, keys. One player: [Arrows] move [Space] bomb
   [Return] ready [Esc] menu. Two: 1: [Arrows] [Space] 2: [WASD] [Tab]
   [Return] ready [Esc] menu.
-- "Rusty is taken: you play Zig" is a note, no longer part of the value.
+- "Rusty is taken, so you play Zig." is a note, no longer part of the value.
 
 **Round won, match won.** Players stand a step apart, all together centred
 (the first at window middle - (n - 1) * step / 2). When a match is won the
@@ -106,9 +106,9 @@ winner changes places with the player in place (n - 1) / 2.
 - The reason stands in the strip, with its mark 4 pixels before it (6 in colour);
   measure the words, mark and words are centred together (the SDL mock-ups use the
   colour widths, so there the mark stands too far left):
-  burst "Walled in: Rusty knocked out more than Bolt, 2 to 1"; crate "Walled in:
-  Rusty broke more crates than Bolt, 14 to 9"; dice "Walled in, all even: Rusty
-  wins by lot"; tick "Last one standing". A won match has no strip.
+  burst "The walls closed in. Rusty beat Bolt on knockouts, 2 to 1."; crate "The walls closed in. Rusty
+  beat Bolt on crates, 14 to 9."; dice "The walls closed in, all even.
+  Rusty won by luck."; tick "Last one standing". A won match has no strip.
 - A plate: name, who, a trophy for each win needed (`CARD_CUP`'s step, the row
   centred; not won yet: `ui-cup`), burst and knocked out, crate and crates.
   Both counts always; the one that decided stands on yellow `ffcc22`, on the SE
