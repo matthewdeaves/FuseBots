@@ -145,7 +145,7 @@ static int Item(int want, int *col, int *row)
     for (seed = 1; seed < 500; seed++) {
         Use(0);
         gC->seed = seed;
-        Round_PlaceShields();
+        Round_HidePowerups();
         for (r = 1; r < MAP_ROWS - 1; r++) {
             for (c = 1; c < MAP_COLS - 1; c++) {
                 if (!Map_HasBlock(c, r) || MASK_GET(gC->taken,
@@ -154,7 +154,7 @@ static int Item(int want, int *col, int *row)
                 for (i = 0; i < 2; i++) {
                     Use(i);
                     gC->seed = seed;
-                    Round_PlaceShields();
+                    Round_HidePowerups();
                 }
                 *col = c;
                 *row = r;
@@ -210,7 +210,7 @@ static void test_drop_rates(void)
     }
     for (seed = 1; seed <= TIMES(3000); seed++) {
         gC->seed = (unsigned long)seed * 2654435761UL;
-        Round_PlaceShields();
+        Round_HidePowerups();
         shields = 0;
         for (r = 0; r < MAP_ROWS; r++) {
             for (c = 0; c < MAP_COLS; c++) {
@@ -979,6 +979,7 @@ static void test_same_everywhere(void)
         gC->seed = want[n].seed;
         gC->shieldAt[0] = gC->shieldAt[1] = -1;
         memset(gC->drop, 0, sizeof(gC->drop));
+        memset(gC->roll, 0, sizeof(gC->roll));
         memset(gC->taken, 0, sizeof(gC->taken));
         for (cell = 0, seen = 0, wrong = 0; cell < MAP_CELLS; cell++) {
             int c = cell % MAP_COLS, r = cell / MAP_COLS;

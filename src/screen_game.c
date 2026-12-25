@@ -32,12 +32,6 @@ typedef struct {
     short pose[MAX_PLAYERS], left[MAX_PLAYERS];
 } Card;
 
-/* a cell of the floor with something to draw in it */
-typedef struct {
-    unsigned char c, r, power;   /* PW_*, PW_NONE if it only crumbles */
-    unsigned char phase;         /* how many pictures ahead of tile 0, 0 */
-} FloorCell;
-
 /* What the floor list was made from: it is made again when this changes. */
 typedef struct {
     unsigned long seed;
@@ -460,17 +454,24 @@ static void DrawBanner(int banner, short lift)
 static void ListFloor(void)
 {
     FloorCell *f = gFloor;
+    const unsigned char *drop = gC->drop;
     int c, r, p;
 
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gC->map.tiles[r][c] != TILE_FLOOR) continue;
+        const unsigned char *tile = gC->map.tiles[r];
+        const unsigned char *crumble = gC->crumbleT[r];
+
+        for (c = 0; c < MAP_COLS; c++, tile++, crumble++, drop++) {
+            if (*tile != TILE_FLOOR) continue;
+            if (*drop == PW_NONE + 1 && !*crumble) continue; /* known bare */
             p = Round_Powerup(c, r);
-            if (p == PW_NONE && !gC->crumbleT[r][c]) continue;
+            if (p == PW_NONE && !*crumble) continue;
             f->c = (unsigned char)c;
             f->r = (unsigned char)r;
             f->power = (unsigned char)p;
             f->phase = (unsigned char)((c * 2 + r) % ART_POWER_FRAMES);
+            f->x = (short)(c * gGame.tileSize);
+            f->y = (short)(r * gGame.tileSize);
             f++;
         }
     }
@@ -630,13 +631,10 @@ static void DrawRim(void)
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
-    short n, first = (short)Anim_PowerFrame(0, 0), frame;
+    short n;
 
-    for (n = gFloorCount; n > 0; n--, f++) {
-        frame = (short)(first + f->phase);      /* Anim_PowerFrame(c, r) */
-        if (frame >= ART_POWER_FRAMES) frame -= ART_POWER_FRAMES;
-        if (f->power != PW_NONE)
-            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1), frame);
+    Renderer_DrawPowerups(gFloor, gFloorCount, (short)Anim_PowerFrame(0, 0));
+    for (n = gC->lit ? gFloorCount : 0; n > 0; n--, f++) {
         if (gC->crumbleT[f->r][f->c])
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));

@@ -677,7 +677,7 @@ static void TestShieldCrates(void)
         for (i = 0; i < 2; i++) {
             gC->a[SLOT_HIM].kind = (unsigned char)(i ? KIND_HUMAN : KIND_NONE);
             gC->a[SLOT_BOT].kind = KIND_NONE;
-            Round_PlaceShields();
+            Round_HidePowerups();
             at[0] = gC->shieldAt[0];
             at[1] = gC->shieldAt[1];
             CHECK(Map_HasBlock(at[0] % MAP_COLS, at[0] / MAP_COLS), "a crate");

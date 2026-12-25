@@ -66,11 +66,14 @@ static void PairsStraight(const unsigned int *pair, unsigned short *d,
                           long step, short n)
 {
     unsigned int m;
-    long skip = (short)((BLIT1_PACK_H - n) * 10);  /* bytes: a row is five words */
+    unsigned short left = (unsigned short)(BLIT1_PACK_H - n);
+    unsigned short skip = (unsigned short)((left << 3) + (left << 1));
+
+    /* skip: bytes, a row is five words of code */
 
     /* 60 cycles a row and none for a loop */
     __asm__ volatile(
-        "jmp 1f(%%pc,%[skip].l)\n"
+        "jmp 1f(%%pc,%[skip].w)\n"
         "1:\n\t"
         ".rept " QUOTE(BLIT1_PACK_H) "\n\t"
         "move.l (%[pair])+,%[m]\n\t"
@@ -319,36 +322,42 @@ static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
 #define TileLong(d, s)  TileBytes(d, SE_ROW, s, SE_ROW, 4)
 #endif
 
+/* On to the next set tile of a row, which must have one: *at, the byte its
+ * pixels start at, from that of the tile before. Returns the tiles after it.
+ * Nine in ten are not set, so passing one over is what counts. */
+static __inline__ TileBits NextTile(TileBits left, short *at)
+{
+#if defined(__GNUC__) && defined(__mc68000__)
+    __asm__("1: addq.w #3,%1\n\t" "lsr.w #1,%0\n\t" "bcc.s 1b"
+            : "+d" (left), "+d" (*at) : : "cc");
+    return left;
+#else
+    for (*at = (short)(*at + 3); !(left & 1); left >>= 1)
+        *at = (short)(*at + 3);
+    return (TileBits)(left >> 1);
+#endif
+}
+
 void Copy_Tiles(unsigned char *dst, short dstRowBytes,
                 const unsigned char *src, short srcRowBytes,
                 const TileBits *grid, short rows)
 {
     long dstDown = (long)dstRowBytes * SE_TILE;
     long srcDown = (long)srcRowBytes * SE_TILE;
-    unsigned char *d;
-    const unsigned char *s;
     TileBits left;
-    short odd, wide;
+    short at;
 
     for (; rows > 0; rows--, dst += dstDown, src += srcDown) {
-        left = *grid++;
-        for (d = dst, s = src, odd = 0; left; ) {
-            wide = 1;
-            if ((left & 3) == 3) {
-                TileTwo(d, dstRowBytes - 6L, s, srcRowBytes - 6L, odd);
-                wide = 2;
-            } else if (left & 1) {
-                TileOne(d, dstRowBytes - 3L, s, srcRowBytes - 3L, odd);
-            }
-            if (wide == 2) {
-                d += 6;
-                s += 6;
-                left >>= 2;
-            } else {
-                d += 3;
-                s += 3;
+        for (left = *grid++, at = -3; left; ) {
+            left = NextTile(left, &at);
+            if (left & 1) {
+                TileTwo(dst + at, dstRowBytes - 6L, src + at,
+                        srcRowBytes - 6L, (short)(at & 1));
                 left >>= 1;
-                odd ^= 1;
+                at = (short)(at + 3);
+            } else {
+                TileOne(dst + at, dstRowBytes - 3L, src + at,
+                        srcRowBytes - 3L, (short)(at & 1));
             }
         }
     }
@@ -357,26 +366,22 @@ void Copy_Tiles(unsigned char *dst, short dstRowBytes,
 void Show_Tiles(unsigned char *dst, const unsigned char *src,
                 const TileBits *grid, short rows)
 {
-    unsigned char *d;
-    const unsigned char *s;
     TileBits left;
-    short odd;
+    short at, even;
 
     for (; rows > 0; rows--, dst += SE_ROW * SE_TILE, src += SE_ROW * SE_TILE) {
-        for (left = *grid++, d = dst, s = src, odd = 0; left; ) {
-            if ((left & 3) == 3) {
-                TileTwo(d, SE_ROW - 6L, s, SE_ROW - 6L, odd);
-                d += 6;
-                s += 6;
-                left >>= 2;
-                continue;
+        for (left = *grid++, at = -3; left; ) {
+            left = NextTile(left, &at);
+            if (left & 1) {
+                TileTwo(dst + at, SE_ROW - 6L, src + at, SE_ROW - 6L,
+                        (short)(at & 1));
+                left >>= 1;
+                at = (short)(at + 3);
+            } else {
+                /* an odd one starts on an odd byte: from the one before it */
+                even = (short)(at & ~1);
+                TileLong(dst + even, src + even);
             }
-            /* an odd one starts on an odd byte: from the one before it */
-            if (left & 1) TileLong(d - odd, s - odd);
-            d += 3;
-            s += 3;
-            left >>= 1;
-            odd ^= 1;
         }
     }
 }

@@ -698,12 +698,6 @@ int Anim_Puff(short *x, short *y)
     return 1;
 }
 
-int Anim_FlameFrame(int left)
-{
-    if (left <= 0) return -1;
-    return gFlameFrame[left < FLAME_TICKS ? left : FLAME_TICKS];
-}
-
 const unsigned char *Anim_FlameFrames(void)
 {
     return gFlameFrame;

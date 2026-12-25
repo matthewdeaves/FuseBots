@@ -206,6 +206,7 @@ static void Pretend(int count, int ready)
         Peer *p = &gC->peers[i];
 
         p->used = 1;
+        gC->peerEnd = MAX_PEERS;
         p->ip = 0xC0000215UL + (unsigned long)i;   /* documentation range */
         p->lastHeard = p->lobbyAt = gC->now ? gC->now : 1;
         p->version = BT_PROTOCOL_VERSION;

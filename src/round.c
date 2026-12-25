@@ -144,6 +144,18 @@ static int ShutAhead(int next, int lane, int dx)
     return dx ? Blocked(next, lane / UNIT) : Blocked(lane / UNIT, next);
 }
 
+/* The first tile ahead that something at pos is not on yet. */
+static int TileAhead(int pos, int dir)
+{
+    return dir > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+}
+
+/* How far off a corridor may be to be slid to. */
+static int SlideReach(const Actor *a)
+{
+    return a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH;
+}
+
 /* Blocked straight ahead with a free corridor within reach: slide to it.  The
  * nearer of the two it overlaps if that one is free, so it never turns back. */
 static void CornerSlide(Actor *a, int dx, int dy, int s)
@@ -154,15 +166,13 @@ static void CornerSlide(Actor *a, int dx, int dy, int s)
     int target, next, amount;
 
     if (off == 0) return;
-    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    next = TileAhead(pos, dx ? dx : dy);
     target = off <= UNIT / 2 ? cross - off : cross + (UNIT - off);
     if (ShutAhead(next, target, dx)) {
         target = off <= UNIT / 2 ? target + UNIT : target - UNIT;
         if (ShutAhead(next, target, dx)) return;
     }
-    if (Apart(target, cross) >
-        (a->kind == KIND_BOT || gC->autopilot ? NUDGE : SLIDE_REACH))
-        return;
+    if (Apart(target, cross) > SlideReach(a)) return;
 
     amount = target - cross;
     if (amount > s) amount = s;
@@ -183,7 +193,7 @@ static void Kick(Actor *a, int dx, int dy)
     if (Apart(cross, line * UNIT) > NUDGE ||
         gC->now - a->kickAt < KICK_RETRY_TICKS)
         return;
-    next = (dx ? dx : dy) > 0 ? pos / UNIT + 1 : (pos + UNIT - 1) / UNIT - 1;
+    next = TileAhead(pos, dx ? dx : dy);
     col = dx ? next : line;
     row = dx ? line : next;
     if (!gC->bombGrid[row][col]) return;    /* the border keeps it inside */
@@ -622,6 +632,7 @@ void Round_Lay(int col, int row)
         /* new: what it hides is drawn now */
         gC->laid[row] |= (TileBits)(1 << col);
         gC->drop[row * MAP_COLS + col] = 0;
+        gC->roll[row * MAP_COLS + col] = 0;
     }
     gC->map.tiles[row][col] = TILE_BLOCK;
     gC->tileSeq++;
@@ -801,7 +812,7 @@ static const unsigned char kDrop[PW_KICK] = { 12, 12, 8, 0, 3, 4 };
 
 /* Which crates hold this round's shields: one for a duel, two for more.
  * From the seed, the map and the roster, so every machine agrees. */
-void Round_PlaceShields(void)
+static void PlaceShields(void)
 {
     static unsigned char crate[MAP_CELLS];  /* cells, in reading order */
     int i, c, r, players = 0, crates = 0, first, second;
@@ -817,7 +828,6 @@ void Round_PlaceShields(void)
         }
     }
     gC->shieldAt[0] = gC->shieldAt[1] = -1;
-    memset(gC->drop, 0, sizeof(gC->drop));
     if (!crates) return;
     first = (int)((h >> 16) % (unsigned long)crates);
     gC->shieldAt[0] = crate[first];
@@ -834,7 +844,6 @@ static int RollPowerup(int col, int row)
     unsigned long h;
     int r, i;
 
-    if (!Map_HasBlock(col, row)) return PW_NONE;
     r = row * MAP_COLS + col;
     if (r == gC->shieldAt[0] || r == gC->shieldAt[1]) return PW_SHIELD;
     h = (gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) *
@@ -849,13 +858,39 @@ static int RollPowerup(int col, int row)
     return PW_NONE;
 }
 
-/* What lies under a tile.  Every robot asks about every tile it searches. */
+/* What a crate hides, rolled once: 190 us on a Mac SE. */
+static unsigned char Rolled(int col, int row)
+{
+    unsigned char *roll = &gC->roll[row * MAP_COLS + col];
+
+    if (!*roll) *roll = (unsigned char)(RollPowerup(col, row) + 1);
+    return *roll;
+}
+
+void Round_HidePowerups(void)
+{
+    int c, r;
+
+    PlaceShields();
+    memset(gC->drop, 0, sizeof(gC->drop));
+    memset(gC->roll, 0, sizeof(gC->roll));
+    /* all of them now: a chain opens a dozen crates in one frame */
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(c, r)) Rolled(c, r);
+        }
+    }
+}
+
+/* What lies under a tile.  Every robot asks about every tile it searches.
+ * drop[] knows only of tiles that were asked about, so of no crate's. */
 static int PowerupAt(int col, int row)
 {
     int cell = row * MAP_COLS + col;
 
     if (!gC->drop[cell])
-        gC->drop[cell] = (unsigned char)(RollPowerup(col, row) + 1);
+        gC->drop[cell] = (unsigned char)(Map_HasBlock(col, row)
+                                         ? Rolled(col, row) : PW_NONE + 1);
     return gC->drop[cell] - 1;
 }
 
@@ -1135,7 +1170,7 @@ void Round_Setup(void)
     memset(gC->chain, CAUGHT_NONE, sizeof(gC->chain));
     gC->bombSeq = 0;
     gC->liveOk = 0;
-    Round_PlaceShields();
+    Round_HidePowerups();
     for (i = 0; i < MAX_PLAYERS; i++) {
         Actor *a = &gC->a[i];
         short place = (short)Round_Place(i);
@@ -1299,26 +1334,22 @@ static void RefereeResult(void)
 static int FadeRow(unsigned char *flame, unsigned char *crumble, short dt)
 {
     unsigned char left = 0;
-    short i;
+    short four, i;
 
-    for (i = ROW_BYTES; i > 0; i--, flame++, crumble++) {
-        if (!(i & 3) && !ANY4(flame) && !ANY4(crumble)) {
-            i -= 3;                         /* nearly every tile */
-            flame += 3;
-            crumble += 3;
-            continue;
+    for (four = ROW_BYTES / 4; four > 0; four--, flame += 4, crumble += 4) {
+        if (!ANY4(flame) && !ANY4(crumble)) continue;   /* nearly always */
+        for (i = 0; i < 4; i++) {
+            /* one lit since the last frame is seen at least once */
+            if (flame[i]) {
+                flame[i] = (unsigned char)(flame[i] > dt ? flame[i] - dt :
+                                           flame[i] == FLAME_TICKS);
+                if (!flame[i]) gC->dangerKind = 0;      /* bots look again */
+            }
+            if (crumble[i])
+                crumble[i] = (unsigned char)(crumble[i] > dt ? crumble[i] - dt :
+                                             crumble[i] == CRUMBLE_TICKS);
+            left |= (unsigned char)(flame[i] | crumble[i]);
         }
-        if (!(*flame | *crumble)) continue;
-        /* one lit since the last frame is seen at least once */
-        if (*flame) {
-            *flame = (unsigned char)(*flame > dt ? *flame - dt :
-                                     *flame == FLAME_TICKS);
-            if (!*flame) gC->dangerKind = 0;    /* the bots look again */
-        }
-        if (*crumble)
-            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt :
-                                       *crumble == CRUMBLE_TICKS);
-        left |= (unsigned char)(*flame | *crumble);
     }
     return left != 0;
 }

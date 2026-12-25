@@ -1215,6 +1215,9 @@ static void AllocArmed(void)
 }
 
 /* The bomb's frame with the mark of this row (colour, look) on it. */
+#ifdef __GNUC__
+__attribute__((noinline))       /* its frame would be made for every bomb */
+#endif
 static void ArmCell(short frame, short row)
 {
     const Sheet *bomb = &gSheet[SHEET_BOMBS], *mark = &gSheet[SHEET_MARKS];
@@ -1927,24 +1930,39 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
 }
 
 /* A blast lights some thirty tiles, and each is asked for in every frame. */
+/* DrawSprite() written out for a row of one sheet: a big blast has dozens. */
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
                          const unsigned char *frames)
 {
     short first = (short)(gGame.isMacSE ? ART_SE_FLAME_FIRST : 0);
-    short ts = gGame.tileSize, y = (short)(row * ts), x = 0, n;
+    short ts = gGame.tileSize, x, n, i, count = gPlan->count;
+    PlanSprite *q = gPlan->next, one;
 
-    for (n = 0; n < gCols; n++, left++, piece++, x = (short)(x + ts)) {
-        if (!(n & 3) && !ANY4(left)) {
-            n = (short)(n + 3);
-            left += 3;
-            piece += 3;
-            x = (short)(x + 3 * ts);
-            continue;
+    one.w = gCell[SHEET_FLAME].w;
+    one.h = gCell[SHEET_FLAME].h;
+    if (gScreenInWork || one.w == 0) return;
+    one.x = 0;
+    one.y = (short)(row * ts);
+    one.which = SHEET_FLAME;
+    one.col = 0;
+    one.row = 0;
+    for (n = gCols; n > 0; n = (short)(n - 4), left += 4, piece += 4) {
+        x = one.x;
+        one.x = (short)(x + 4 * ts);
+        if (!ANY4(left)) continue;
+        for (i = 0; i < 4; i++, x = (short)(x + ts)) {
+            if (!left[i] || count >= PLAN_SPRITES - 1) continue;
+            *q = one;
+            q->x = x;
+            q->col = piece[i];
+            q->row = (unsigned short)(frames[left[i]] - first);
+            q++;
+            count++;
         }
-        if (*left) DrawSprite(SHEET_FLAME, *piece,
-                              (short)(frames[*left] - first), x, y);
     }
+    gPlan->count = count;
+    gPlan->next = q;
 }
 
 /* Faint rather than gone, so the player can still be followed. */
@@ -1983,6 +2001,31 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
         kind = (short)(ART_FX_ROW_SMOKE + gTheme);
     }
     DrawSprite(SHEET_FX, frame, kind, pixelX, pixelY);
+}
+
+void Renderer_DrawPowerups(const FloorCell *f, short n, short first)
+{
+    PlanSprite *q = gPlan->next;
+    short frame, count = gPlan->count, w = gCell[SHEET_POWER].w;
+    short h = gCell[SHEET_POWER].h;
+
+    if (gScreenInWork || w == 0) return;
+    for (; n > 0 && count < PLAN_SPRITES - 1; n--, f++) {
+        if (!f->power) continue;
+        frame = (short)(first + f->phase);      /* Anim_PowerFrame(c, r) */
+        if (frame >= ART_POWER_FRAMES) frame -= ART_POWER_FRAMES;
+        q->x = f->x;
+        q->y = f->y;
+        q->w = (unsigned char)w;
+        q->h = (unsigned char)h;
+        q->which = SHEET_POWER;
+        q->col = (unsigned char)(f->power - 1);
+        q->row = (unsigned short)frame;
+        q++;
+        count++;
+    }
+    gPlan->count = count;
+    gPlan->next = q;
 }
 
 void Renderer_DrawCrumble(short col, short row, short frame)
@@ -3378,7 +3421,7 @@ void Renderer_DrawHud(const HudState *hud)
     any = part[0] = gPlan->hudValid ? HeaderParts(hud, &gHud) : PANEL_ALL;
     for (i = 0; i < MAX_PLAYERS; i++) {
         part[1 + i] = !gPlan->hudValid ? PANEL_ALL
-                      : hud->changed & (1 << i)
+                      : (hud->changed & (1 << i))
                           ? SlotParts(&hud->slot[i], &gHud.slot[i]) : 0;
         any |= part[1 + i];
     }

@@ -36,6 +36,12 @@ static void Setup(int tier)
     Anim_Tick(&c, 1);
 }
 
+/* What a tile with so many ticks left shows; -1: no flame. */
+static int FlameFrame(int left)
+{
+    return left > 0 ? Anim_FlameFrames()[left] : -1;
+}
+
 static int PoseOk(int pose) { return pose >= -1 && pose < ART_POSES; }
 
 static void TestWalk(void)
@@ -226,7 +232,7 @@ static void TestFlame(void)
     Setup(ANIM_TIER_FULL);
     for (t = 0; t <= FLAME_TICKS; t++) {
         c.flameT[3][3] = (unsigned char)t;
-        f = Anim_FlameFrame(c.flameT[3][3]);
+        f = FlameFrame(c.flameT[3][3]);
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
         CHECK(f <= ART_FLAME_DIE, "no frame past the dying one");
     }
@@ -234,27 +240,27 @@ static void TestFlame(void)
      * pale enough to read as smoke */
     Setup(ANIM_TIER_SE);
     for (t = FLAME_TICKS, burn = 0, k = -1; t > 0; t--) {
-        f = Anim_FlameFrame(t);
+        f = FlameFrame(t);
         CHECK(f >= 0 && f <= ART_FLAME_BURN, "SE shows fire while it kills");
         CHECK(f >= k, "SE flame never goes back a frame");
         if (f != k) burn++;
         k = f;
     }
     CHECK_EQ(burn, 2, "two pictures to a flame on the SE");
-    CHECK_EQ(Anim_FlameFrame(0), -1, "dead flame is not drawn on the SE");
+    CHECK_EQ(FlameFrame(0), -1, "dead flame is not drawn on the SE");
     Setup(ANIM_TIER_FULL);
     /* the same, counted down as round.c does it */
     for (k = 0; k < 8; k++) {
         c.flameT[3][3] = FLAME_TICKS;
         burn = 0;
         while (c.flameT[3][3]) {
-            f = Anim_FlameFrame(c.flameT[3][3]);
+            f = FlameFrame(c.flameT[3][3]);
             CHECK(f >= 0, "live flame is drawn");
             if (f >= ART_FLAME_BURN && f < ART_FLAME_DIE) burn = 1;
             c.flameT[3][3] = (unsigned char)
                 (c.flameT[3][3] > kDt[k] ? c.flameT[3][3] - kDt[k] : 0);
         }
-        CHECK_EQ(Anim_FlameFrame(c.flameT[3][3]), -1, "dead flame is not drawn");
+        CHECK_EQ(FlameFrame(c.flameT[3][3]), -1, "dead flame is not drawn");
         if (k < 4) CHECK(burn, "the burn frames are reached");
     }
     for (t = 0; t <= CRUMBLE_TICKS; t++) {

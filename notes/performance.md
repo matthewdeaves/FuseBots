@@ -308,3 +308,38 @@ Ticks for the 200 frames, quiet / busy:
 `Prof_Clock` called `TickCount()`, a trap, twice a phase: the measuring costs
 less. Compare later figures with 489 / 762, never with those above. The bench
 played alone, so PeerTalk had no messages to deliver. A tick either way is noise.
+
+## Speed round, 25 December 2026 (emulated)
+
+Ticks for the 200 frames, quiet / busy. The order in which robots move now goes
+round from tick to tick, so other matches are played than before: compare from
+477 / 853 on.
+
+| Step | After it |
+|---|---|
+| The round's start; then the moving order goes round | 481 / 823; 477 / 853 |
+| Pickups taken are looked at only when one goes | 468 / 846 |
+| Bombs from the rules' list; panel and near misses only on a change | 458 / 838 |
+| Sound filler without a wait, 12 words of lead in place of 18 | 450 / 819 |
+| No long multiplies in a step; a bare tile told by one byte | 443 / 813 |
+| Frame plan: runs of sprites that stayed, in one short loop | 437 / 798 |
+| Danger kept as which blast comes first, not as times | 429 / 775 |
+| A sprite with a new picture in its old place in the short loop too | 426 / 768 |
+| Flames, then pickups, listed in one loop | 423 / 745 |
+| Loops over other machines end at the last there has been | 417 / 739 |
+| Tiles that are not set passed over three times as fast | 409 / 723 |
+| Bare floor passed over, pickups rolled as the round is set up | 406 / 720 |
+
+That is 29.5 and 16.7 frames a second on the emulator; the slowest busy frame
+fell from 166 to 133 ms (the clock counts in steps of 16.7). In it every row is
+on fire at once: 26 ms go into the sprites' rows, 16 into tiles and 12 into the
+plan. The timing itself costs about 2 ms a frame, which a release does not pay.
+None of it was measured on a real SE. Listen there for clicks: the filler runs
+closer behind the sound hardware than before.
+
+Tried and dropped:
+
+- The robots' maps cleared eight longs a turn: 442 / 812 against 443 / 813.
+- Four tiles side by side copied in one: 410 / 724 against 407 / 720.
+- Both ways to look for a sprite out of `Pair()`: 412 / 729 against 410 / 724.
+- The tile copies in one piece of assembler: 411 / 727 against 408 / 724.

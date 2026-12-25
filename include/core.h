@@ -251,7 +251,8 @@ typedef struct {
     unsigned char press;         /* this search is out to finish a rival */
     long          began;         /* gC->now when the search started */
     short         age;           /* ticks since, counted on slow machines */
-    unsigned char danger[MAP_CELLS];  /* 0 safe, else fuse/4 + 1 */
+    unsigned char danger[MAP_CELLS];  /* 0 safe, else its place in due[]: */
+    unsigned char due[256];           /* Core's two, as the search began */
     unsigned char prev[MAP_CELLS];
     unsigned char dist[MAP_CELLS];
     unsigned char queue[MAP_CELLS];
@@ -279,6 +280,7 @@ typedef struct {
     /* a server is on the network, and it says it has no room for me */
     unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
+    short         peerEnd;      /* none from here on has been used */
 
     /* my lobby choices */
     unsigned char ready, colour, nlocal, mapId, bestOf, bots, botLevel;
@@ -350,6 +352,7 @@ typedef struct {
     unsigned char inBomb[2];
 
     short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char roll[MAP_CELLS];  /* RollPowerup + 1 of a crate; 0 not yet */
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned char turns;         /* whose turn it is to move first (round.c) */
@@ -363,6 +366,7 @@ typedef struct {
     unsigned char danger[MAP_CELLS];  /* blasts to come: which is first there,
                                        * as its place in due[] (bot.c) */
     unsigned char due[256];           /* fuse / 4 + 1 of each; 0: none */
+    short         dues;               /* how many places are taken */
     short         ranFuse[MAX_BOMBS]; /* the live bombs', when danger was made */
     unsigned char rank[MAX_BOMBS];    /* and their places in due[] */
     unsigned char dangerKind;         /* how danger was made: DANGER_* */
@@ -432,7 +436,7 @@ void Session_EndRound(int winner);
 
 /* ---- round.c ---- */
 void Round_Setup(void);
-void Round_PlaceShields(void);   /* from the seed, map and roster */
+void Round_HidePowerups(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_RemoveBomb(int id);   /* gone without a blast */

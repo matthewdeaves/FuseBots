@@ -24,6 +24,7 @@ typedef unsigned short TileBits;
 #define ROW_BYTES       16
 #ifdef __GNUC__
 typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
+/* NOLINTNEXTLINE(bugprone-casting-through-void) ; as the type allows */
 #define ANY4(p)         (*(const FourTiles *)(const void *)(p) != 0)
 #else
 #define ANY4(p)         ((p)[0] | (p)[1] | (p)[2] | (p)[3])

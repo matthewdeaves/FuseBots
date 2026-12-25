@@ -144,7 +144,7 @@ static void Begin(int refereeMe)
     while (gC->phase == PHASE_WAIT && now < 11000) Tick(1);
     CHECK_EQ(gC->phase, PHASE_PLAY, "the round is played");
     TileMap_Load(0, 0);         /* a crate in every place, as in the text */
-    Round_PlaceShields();
+    Round_HidePowerups();
     for (i = 0; i < MAP_CELLS; i++) (void)Round_Powerup(i % MAP_COLS, i / MAP_COLS);
     nSent = 0;
     gC->events = 0;
