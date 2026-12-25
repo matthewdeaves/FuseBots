@@ -204,6 +204,13 @@ if(NOT CMAKE_CROSSCOMPILING)
         sh ${PROJECT_SOURCE_DIR}/tests/test_macfile.sh $<TARGET_FILE:macfile>)
 endif()
 
+# A test that hangs fails: the longest takes three minutes on a busy computer.
+# Mutants have a limit of their own.
+if(NOT CMAKE_TEST_LAUNCHER)
+    get_property(tests DIRECTORY PROPERTY TESTS)
+    set_tests_properties(${tests} PROPERTIES TIMEOUT 1800)
+endif()
+
 # ---- Health ----
 # Function sizes (lizard: complexity 15, 80 lines, 7 parameters), dead code and
 # other findings (cppcheck), clones of ten lines or more, renamed ones too

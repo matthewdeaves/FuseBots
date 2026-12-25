@@ -53,6 +53,7 @@ if(SERVER_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/fusebots-server.service
         ${HUB_DIR}/systemd/peertalk-hub.service
         ${CMAKE_CURRENT_BINARY_DIR}/hub/peertalk-hub)
+    set_tests_properties(unit_file PROPERTIES TIMEOUT 300)
     add_executable(test_server test_server.c ${HUB_DIR}/tests/lan.c)
     target_include_directories(test_server PRIVATE ${HUB_DIR}/tests)
     target_compile_definitions(test_server PRIVATE
