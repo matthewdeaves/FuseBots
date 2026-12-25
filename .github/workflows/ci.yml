@@ -35,6 +35,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
             -DFUSEBOTS_SE_ONLY=ON
           cmake --build build-68k-se
+          tools/budget.sh floppy build-68k-se/FuseBots.bin
 
       # The Mac SE build stands in for the two PowerPC ones: this tries the
       # packing, not the programs.

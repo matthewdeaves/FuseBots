@@ -59,6 +59,9 @@ and quits.
 | **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
 | **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
 
+On a Mac SE take the SE file, not the 68K one: it leaves out the colour pictures
+and sounds, which an SE cannot use, and so fits on a floppy.
+
 The Mac OS X app is one download for all three kinds of Mac, and Apple has
 notarised it. The `.bin` files are the programs in MacBinary form. The floppy
 holds just the game, so start the Mac from its own disk.

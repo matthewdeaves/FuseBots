@@ -2,6 +2,7 @@
 # budget.sh cycles FILE     what tests/cycles.c said
 # budget.sh size BIN ELF    a 68k build: its FuseBots.bin and .code.bin.gdb;
 #                           SIZE is the toolchain's `size`
+# budget.sh floppy BIN      the FuseBots.bin of the build for an SE only
 # budget.sh bench FILE      the file "FuseBots Bench" of a timing build
 # Compares with tests/budget.txt and fails when something is over its most (or
 # under its least) or missing.
@@ -14,6 +15,7 @@ size)
     "${SIZE:-size}" "$3" | awk 'NR == 2 {
         print "bytes: code: " $1; print "bytes: data and zeros at the start: " $2 + $3 }'
     ;;
+floppy) echo "floppy: the SE program file: $(($(wc -c < "$2")))" ;;
 bench)
     tr '\r' '\n' < "$2" | awk '
         /^normal:/ { print "bench: slowest frame, quiet, ms: " $(NF - 1) }
@@ -22,7 +24,7 @@ bench)
         /^stack used/ { print "bench: stack used, bytes: " $3 }
         /^free memory/ { print "bench: free memory, K: " $3 }'
     ;;
-*) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+*) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac | awk -v kind="$([ "$1" = size ] && echo bytes || echo "$1")" '
     NR == FNR {
         if (/^#/ || !NF) next

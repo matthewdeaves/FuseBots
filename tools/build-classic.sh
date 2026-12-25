@@ -19,7 +19,7 @@
 #   PREFIX                   put before each target's folder name
 #   CMAKE_ARGS               extra arguments, e.g. -DFUSEBOTS_DEBUG=OFF
 #   CHECK                    1: also the 68k build's tests: the assembler on a
-#                            simulated 68000, and tests/budget.txt
+#                            simulated 68000; and tests/budget.txt
 #   JOBS                     make jobs per target (default 2)
 set -euo pipefail
 
@@ -98,6 +98,9 @@ make -j"$jobs" >make.log 2>&1 &&
         head -40 || true
     [ $rc -eq 0 ] && ls -l "$build"/FuseBots.bin "$build"/FuseBots.dsk
     if [ -s "$build/ctest.log" ]; then tail -40 "$build/ctest.log"; fi
+    if [ $rc -eq 0 ] && [ "$target" = 68k-se ] && [ -n "${CHECK:-}" ]; then
+        "$SRC/tools/budget.sh" floppy "$build/FuseBots.bin" || rc=1
+    fi
     [ $rc -eq 0 ] || status=1
 done
 exit $status
