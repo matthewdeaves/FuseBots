@@ -1,9 +1,9 @@
 piece Knocked Out
 ; The fuse runs backwards. For machines where no tune plays under it.
 ticks 2 2
-bar 12
+bar 16
 sample
 part lead reed
 section a 1
-lead a5.1 g#5.2 f5.3 d5.4 r.2
+lead a5.2 g#5.3 f5.4 d5.6 r.1
 order a

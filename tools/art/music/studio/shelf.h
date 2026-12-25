@@ -14,7 +14,7 @@
 #include <stdatomic.h>
 #include "studio.h"
 
-#define SHELF_PIECES 64
+#define SHELF_PIECES 64         /* more do not build: gk_music() */
 
 typedef struct {
     atomic_int want;                    /* 0: not; the highest is made first */

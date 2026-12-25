@@ -31,8 +31,8 @@ instrument wire   harmonics 1 .8 .9 .6 .6 .35 .35 .2 .2 .1
   attack 8 fall .3 hold 11 release 3 gate 1 vibrato 7 delay 14
 instrument pluck  harmonics 1 .5 .7 .2 .4 .3 .1 .15
   attack 15 fall .5 hold 2 release 2 gate 0
-instrument string harmonics .35 .8 1 .9 .8 .65 .55 .5 .4 .35 .3 .25 .2 .2 .15 .15 .1 .1
-  attack 15 fall .4 hold 6 release 4 gate 1
+instrument string harmonics .35 1 .95 .7 .5 .32 .2 .12 .08
+  attack 15 fall .5 hold 4 release 4 gate 1
 
 drum kick  from 170 to 50   bend .05 tone 1   noise .12 dull .6 length .15
 drum snare from 230 to 170  bend .03 tone .4  noise .75 dull .2 length .12 room .3
@@ -44,7 +44,7 @@ drum thud  from 620 to 210  bend .03 tone .9  noise .25 dull .5 length .06
 drum snap  from 900 to 700  bend .02 tone .3  noise .8  dull .1 length .07
 
 ; The room modern computers play it in: how long it rings (0 to .9), how dull.
-ring .74  damp .45
+ring .60  damp .55
 
 ; ---- events: a few notes over the triad that sounds, lengths in ticks ----
 ; R T V Q S: root, third, sharp fourth, fifth, flat seventh.
@@ -56,18 +56,18 @@ figure out     reed -1  Q4.2 V4.4 T4.6 R4.10
 ; ---- how loud: this table and nothing else ----
 ; loud: dB(A) of the whole piece, for the modern version and for samples;
 ; then each part, in steps of 2 dB.
-mix title      loud -21  lead 0 alto -2 up -4 dn -4 bass -1 drum 0 pad -5 glit -5
-mix title.se             lead 0 sec -1 bass -1 drum 0
+mix title      loud -21  lead 0 alto -2 up -3 dn -3 bass -2 drum 0 pad -5 glit -5
+mix title.se             lead 0 sec -2 bass -1 drum 0
 mix lobby      loud -24  lead -2 alto -2 up -5 dn -5 bass -1 drum 0 pad -6
 mix lobby.se             lead -2 sec -1 bass -2 drum 0
-mix go         loud -13  lead 0 alto 0 bass 0 drum 0
-mix go.se      loud -13  lead 0 sec 0 drum 0
-mix play       loud -25  lead -2 alto -3 up -5 dn -5 bass -1 drum 0 pad -6
-mix hurry      loud -11  lead 0 alto 0 drum 0
-mix hurry.se   loud -11  lead 1 drum 0
-mix sudden     loud -21  lead -3 alto -3 up -5 dn -5 bass -2 drum 0 pad -6
-mix wincard    loud -13  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
-mix wincard.se loud -13  lead 0 sec 0 bass -1 drum 0
+mix go         loud -14  lead 0 alto 0 bass 0 drum 0
+mix go.se      loud -14  lead 0 sec 0 drum 0
+mix play       loud -25  lead -1 call -2 alto -3 up -4 dn -4 bass -2 drum 0 pad -6
+mix hurry      loud -12  lead 0 alto 0 drum 0
+mix hurry.se   loud -12  lead 1 drum 0
+mix sudden     loud -21  lead -1 alto -2 up -4 dn -4 bass -4 drum 0 pad -6
+mix wincard    loud -14  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
+mix wincard.se loud -14  lead 0 sec 0 bass -1 drum 0
 mix cheer      loud -13  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
 mix drawcard   loud -16  lead -1 alto -1 bass -1 drum 0
 mix drawcard.se loud -16 lead -1 sec 0 drum 0
@@ -78,7 +78,7 @@ mix lose.se              lead -1 bass -1 drum 0
 mix draw       loud -21  lead -1 alto -1 bass -1 drum 0
 mix draw.se              lead -1 sec 0 drum 0
 mix match      loud -20  lead -1 alto -3 up -6 dn -6 bass -3 drum 0 pad -5
-mix match.se             lead 0 sec -1 bass -1 drum 0
+mix match.se             lead 0 sec -2 bass -1 drum 0
 mix chain      loud -14  lead 0
 mix chain.se   loud -14  lead 0
 mix gain       loud -15  lead 0

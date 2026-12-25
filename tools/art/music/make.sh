@@ -18,7 +18,7 @@ out=$(cd "$1" && pwd)
 docker run --rm --network none --cpus 2 --cpu-shares 64 --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$here:/music:ro" -v "$out:/out" -w /music --entrypoint sh "${CC_IMAGE:-home-server/retro-ci:1}" -euc '
     cc -O2 -Wall -Wextra -o /tmp/foley sounds/foley.c compose/measure.c -lm
-    cc -O2 -Wall -Wextra -o /tmp/compose compose/*.c studio/*.c player/tune.c -lm
+    cc -O2 -Wall -Wextra -Iplayer -o /tmp/compose compose/*.c studio/*.c player/tune.c -lm
     mkdir -p /out/sounds/modern /out/sounds/mac22 /out/sounds/mac11 /out/sounds/macse /out/tunes /out/heard
     /tmp/foley sounds/fusebots.txt /out/sounds /out/heard/sounds > /out/sounds.txt || { cat /out/sounds.txt; exit 1; }
     /tmp/compose scores /out/tunes /out/heard fusebots > /out/tunes.txt || { grep WRONG /out/tunes.txt; exit 1; }

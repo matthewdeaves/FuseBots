@@ -112,17 +112,18 @@ static void Put_Instrument(Bytes *b, const Instrument *in, int wave, int low, in
 
 static void Put_Drums(Bytes *b, Bytes *hits, const Bank *k, const Band *band, double rate)
 {
+    static const double kSoft[3] = { 1, .631, .398 };       /* 4 and 8 dB: a plain one is 2 under full */
     int i, d;
 
-    for (d = 0; d < band->drums; d++) {
+    for (d = 0; d < 3 * band->drums; d++) {
         float *x;
         int n;
 
-        if (k->drum[d] < 0) continue;
-        n = (int)Studio_DrumSamples(&band->drum[d], rate, &x);
+        if (k->drum[d / 3][d % 3] < 0) continue;
+        n = (int)Studio_DrumSamples(&band->drum[d / 3], rate, &x);
         Put16(b, (int)(hits->size / 2));
         Put16(b, n);
-        for (i = 0; i < n; i++) Put8(hits, (int)floor(x[i] * HIT + 0.5) & 255);
+        for (i = 0; i < n; i++) Put8(hits, (int)floor(x[i] * HIT * kSoft[d % 3] + 0.5) & 255);
         if (n & 1) Put8(hits, 0);
         free(x);
     }
@@ -140,7 +141,12 @@ static void Put_Figure(Bytes *b, const Bank *k, const Figure *f)
     }
 }
 
-static int Drum_Used(const Score *s, int scores, int se, int drum)
+static int Soft_Drum(int touch)
+{
+    return touch & TOUCH_SOFT ? touch & TOUCH_FULL ? 2 : 1 : 0;
+}
+
+static int Drum_Used(const Score *s, int scores, int se, int drum, int soft)
 {
     int i, n, p, q;
 
@@ -150,7 +156,8 @@ static int Drum_Used(const Score *s, int scores, int se, int drum)
             if (s[q].part[p].instrument >= 0 || s[q].part[p].modern_only) continue;
             for (i = 0; i < s[q].sections; i++)
                 for (n = 0; n < s[q].section[i].notes[p]; n++)
-                    if (s[q].section[i].note[p][n].pitch == drum) return 1;
+                    if (s[q].section[i].note[p][n].pitch == drum && Soft_Drum(s[q].section[i].note[p][n].touch) == soft)
+                        return 1;
         }
     }
     return 0;
@@ -183,7 +190,7 @@ void Pack_Bank(Bank *k, const Band *b, const Score *s, int scores, int se, int w
         }
         Put_Instrument(&heads, &b->instrument[i], first, low, k->waves - first);
     }
-    for (i = 0; i < b->drums; i++) k->drum[i] = Drum_Used(s, scores, se, i) ? drums++ : -1;
+    for (i = 0; i < 3 * b->drums; i++) k->drum[i / 3][i % 3] = Drum_Used(s, scores, se, i / 3, i % 3) ? drums++ : -1;
     Put_Drums(&list, &hits, k, b, rate);
     Put_All(&k->bytes, "TB\2", 3);
     Put8(&k->bytes, wide);
@@ -210,17 +217,35 @@ static void Put_Triads(Bytes *b, const Section *sec)
     }
 }
 
+/* 3 where a note is soft or short: then a length has 6 bits. */
+static int Version(const Score *s)
+{
+    int i, p, n;
+
+    for (i = 0; i < s->sections; i++)
+        for (p = 0; p < s->parts; p++)
+            for (n = 0; n < s->section[i].notes[p]; n++)
+                if (!s->part[p].modern_only && s->section[i].note[p][n].pitch >= 0
+                    && s->section[i].note[p][n].touch & (s->part[p].instrument < 0 ? 0 : TOUCH_SOFT | TOUCH_BRIEF)) return 3;
+    return 2;
+}
+
 static void Put_Events(Bytes *b, const Bank *k, const Score *s, const Section *sec, int part)
 {
+    const int three = Version(s) == 3;
     const int drums = s->part[part].instrument < 0;
     int n;
 
     for (n = 0; n < sec->notes[part]; n++) {
         const Note *q = &sec->note[part][n];
-        const int code = q->pitch < 0 ? 0 : drums ? k->drum[q->pitch] + 1 : q->pitch - 24 + 1;
+        const int code = q->pitch < 0 ? 0 : drums ? k->drum[q->pitch][Soft_Drum(q->touch)] + 1 : q->pitch - 24 + 1;
 
-        Put8(b, code | (q->accent && code ? 128 : 0));
-        Put8(b, q->steps);
+        const int touch = code && !drums ? q->touch : 0;
+
+        if (drums && q->touch & TOUCH_BRIEF) Fail("%s: a drum is as short as it is", s->file);
+        if (three && q->steps > 63) Fail("%s: %d steps; beside soft notes one has at most 63", s->file, q->steps);
+        Put8(b, code | (code && q->touch & TOUCH_FULL && (!drums || !(q->touch & TOUCH_SOFT)) ? 128 : 0));
+        Put8(b, q->steps | (touch & TOUCH_SOFT ? 128 : 0) | (touch & TOUCH_BRIEF ? 64 : 0));
     }
 }
 
@@ -235,7 +260,8 @@ void Pack_Tune(Bytes *t, const Bank *k, const Score *s)
         if (i == s->gives_way) gives_way = parts;
         part[parts++] = i;
     }
-    Put_All(t, "TU\2", 3);
+    Put_All(t, "TU", 2);
+    Put8(t, Version(s));
     Put8(t, k->wide);
     Put8(t, parts);
     Put8(t, s->loops);

@@ -21,9 +21,13 @@ typedef StudioInstrument Instrument;
 typedef StudioDrum Drum;
 typedef StudioFigure Figure;
 
+enum { TOUCH_FULL = STUDIO_FULL, TOUCH_SOFT = STUDIO_SOFT, TOUCH_BRIEF = STUDIO_BRIEF };
+enum { FREE_NOT, FREE_PASSING, FREE_LEANING };      /* ~ on its way; > leans on the beat, then resolves */
+
 typedef struct {
     int pitch;                              /* MIDI; -1 a rest; or the drum */
-    int steps, accent, passing;
+    int steps, touch;                       /* TOUCH_ */
+    int free;                               /* foreign to its triad: FREE_ */
 } Note;
 
 typedef struct {

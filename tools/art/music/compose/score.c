@@ -245,14 +245,14 @@ typedef struct {
     int notes, steps;
 } Writer;
 
-static void Put(Writer *w, int pitch, int steps, int accent, int passing)
+static void Put(Writer *w, int pitch, int steps, int touch, int free_)
 {
     if (w->notes == MOST_NOTES) Fail("too many notes");
     if (steps < 1 || steps > 255) Fail("a note of %d steps", steps);
     w->note[w->notes].pitch = pitch;
     w->note[w->notes].steps = steps;
-    w->note[w->notes].passing = passing;
-    w->note[w->notes++].accent = accent;
+    w->note[w->notes].free = free_;
+    w->note[w->notes++].touch = touch;
     w->steps += steps;
 }
 
@@ -275,9 +275,11 @@ static int Pitch(const char **p)
 
 static void Notes(Writer *w, const char *text, int up, int depth);
 
+/* c4.2 and then: ! loud, p soft, pp hardly there; ' short; ~ passes, > leans. The rest of
+ * them stand between: 0, 2, 6 and 10 dB under the part's level. */
 static void Tail(Writer *w, const char *q, int pitch, const char *token)
 {
-    int accent = 0, passing = 0;
+    int touch = 0, free_ = FREE_NOT;
 
     if (*q == '.') {
         char *end;
@@ -285,12 +287,14 @@ static void Tail(Writer *w, const char *q, int pitch, const char *token)
         w->last = (int)strtol(q + 1, &end, 10);
         q = end;
     }
-    for (; *q == '!' || *q == '~'; q++) {
-        if (*q == '!') accent = 1;
-        else passing = 1;
+    for (; *q && strchr("!p'~>", *q); q++) {
+        if (*q == '!') touch |= TOUCH_FULL;
+        else if (*q == 'p') touch |= touch & TOUCH_SOFT ? TOUCH_FULL : TOUCH_SOFT;
+        else if (*q == '\'') touch |= TOUCH_BRIEF;
+        else free_ = *q == '~' ? FREE_PASSING : FREE_LEANING;
     }
     if (*q) Fail("what is %s?", token);
-    Put(w, pitch, w->last, accent, passing);
+    Put(w, pitch, w->last, touch, free_);
 }
 
 const Triad *Section_Triad(const Section *sec, int step)

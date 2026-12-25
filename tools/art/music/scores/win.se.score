@@ -7,8 +7,8 @@ part drum drums
 section a 2
 walk Bbm.6 H=D.26
 voices bb4 db5 f5
-lead bb4.2 db5.1 e5.1 f5.1 r.1 d6.2! d6.2 f#6.2 e6.1 f#6.1 r.2 | a5.10! r.6
-sec  r.6 a5.2 a5.2 a5.2 g5.1 a5.1 r.2 | d5.1 f#5.1 a5.1 d6.1 f#5.1 a5.1 d6.1 f#6.1 r.8
+lead bb4.2p db5.1 e5.1 f5.1 r.1 d5.2! d5.2 f#5.2 e5.1 f#5.1 r.2 | a5.10! r.6
+sec  r.6 a4.2 a4.2 a4.2 g4.1 a4.1 r.2 | d5.1 f#5.1 a5.1 d6.1 f#5.1 a5.1 d6.1 f#6.1 r.8
 bass bb3.5 r.1 d3.2 d4.2 a3.2 c4.1 d4.1 r.2 | d3.10 r.6
 drum tick.1 tick.1 tick.1 tick.1 r.2 snap.4 snap.2 thud.1 thud.1 r.2 | snap.16
 order a

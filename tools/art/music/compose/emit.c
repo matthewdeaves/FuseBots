@@ -29,7 +29,7 @@ static void Section_Of(const Section *sec, int parts, StudioSection *out)
 
         for (i = 0; i < sec->notes[p]; i++) {
             q[i].pitch = (signed char)sec->note[p][i].pitch;
-            q[i].accent = (unsigned char)sec->note[p][i].accent;
+            q[i].touch = (unsigned char)sec->note[p][i].touch;
             q[i].steps = (short)sec->note[p][i].steps;
         }
         list[p] = q;
@@ -152,7 +152,7 @@ static void Emit_Section(FILE *f, const StudioPiece *piece, int n, int s)
     for (p = 0; p < piece->parts; p++) {
         fprintf(f, "static const StudioNote kN%d_%d_%d[] = {\n ", n, s, p);
         for (i = 0; i < sec->notes[p]; i++) {
-            fprintf(f, "{%d,%d,%d}", sec->note[p][i].pitch, sec->note[p][i].accent, sec->note[p][i].steps);
+            fprintf(f, "{%d,%d,%d}", sec->note[p][i].pitch, sec->note[p][i].touch, sec->note[p][i].steps);
             Next(f, i, 12);
         }
         fputs(sec->notes[p] ? "};\n" : "{-1,0,0} };\n", f);
