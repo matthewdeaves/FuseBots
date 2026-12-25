@@ -195,13 +195,14 @@ static void TestLimits(void)
 {
     unsigned char m[8];
     static const unsigned char kPos[8] = { ROUND >> 8, ROUND & 255, SLOT_HER,
-                                           3 | POS_WALKS, 14, 0, 12, 0 };
+                                           3 | POS_WALKS, MAP_COLS - 2, 0,
+                                           MAP_ROWS - 2, 0 };
 
     Begin(0);
     memcpy(m, kPos, 8);
     Hear(HER, MSG_POS, m, 8);
-    CHECK_EQ(gC->a[SLOT_HER].tx, 14 * UNIT, "x");
-    CHECK_EQ(gC->a[SLOT_HER].ty, 12 * UNIT, "y");
+    CHECK_EQ(gC->a[SLOT_HER].tx, (MAP_COLS - 2) * UNIT, "x");
+    CHECK_EQ(gC->a[SLOT_HER].ty, (MAP_ROWS - 2) * UNIT, "y");
     CHECK_EQ(gC->a[SLOT_HER].facing, 3, "which way");
     CHECK_EQ(gC->a[SLOT_HER].walks, 1, "walking");
     m[4] = 9;
@@ -211,8 +212,26 @@ static void TestLimits(void)
     CHECK_EQ(gC->a[SLOT_HER].tx, 9 * UNIT + 1, "x");
     CHECK_EQ(gC->a[SLOT_HER].facing, 3, "still that way");
     CHECK_EQ(gC->a[SLOT_HER].walks, 0, "standing");
-    m[4] = 14;
-    CHECK(!Changes(HER, MSG_POS, m, 8), "a unit beyond the map");
+    m[4] = MAP_COLS - 2;
+    CHECK(!Changes(HER, MSG_POS, m, 8), "a unit onto the right rim");
+    m[4] = 0;
+    m[5] = 255;
+    CHECK(!Changes(HER, MSG_POS, m, 8), "a unit onto the left one");
+    m[4] = 9;
+    m[5] = 1;
+    m[6] = 0;
+    CHECK(!Changes(HER, MSG_POS, m, 8), "the top one: it would walk off it");
+    m[6] = MAP_ROWS - 2;
+    m[7] = 1;
+    CHECK(!Changes(HER, MSG_POS, m, 8), "and the bottom one");
+    m[7] = 0;
+    /* shown far behind, it goes along with its walk, but not off the field */
+    gC->a[SLOT_HER].x = 0;
+    gC->a[SLOT_HER].tx = 3 * UNIT;
+    gC->a[SLOT_HER].facing = DIR_LEFT;
+    gC->a[SLOT_HER].walks = 1;
+    Tick(1);
+    CHECK(gC->a[SLOT_HER].x >= 0, "on it");
     m[4] = 5;
     m[2] = SLOT_HIM;
     Hear(HER, MSG_POS, m, 8);

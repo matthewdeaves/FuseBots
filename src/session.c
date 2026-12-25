@@ -1509,7 +1509,9 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
         return;
     }
     if (!gC->a[slot].alive) return;
-    if (x > (MAP_COLS - 1) * UNIT || y > (MAP_ROWS - 1) * UNIT) return;
+    /* nobody stands on the rim: WalkOn would lead off the field from there */
+    if (x < UNIT || x > (MAP_COLS - 2) * UNIT ||
+        y < UNIT || y > (MAP_ROWS - 2) * UNIT) return;
     a = &gC->a[slot];
     a->tx = (short)x;
     a->ty = (short)y;
