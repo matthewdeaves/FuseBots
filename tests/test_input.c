@@ -26,7 +26,7 @@ void GetKeys(KeyMap keys)
     memcpy(keys, gDown, sizeof(gDown));
 }
 
-long TickCount(void)
+unsigned long TickCount(void)
 {
     static long now;
 

@@ -3,5 +3,7 @@
 #define TOOLBOX_CLOG_H
 
 #define CLOG_DEBUG(...) ((void)0)
+#define CLOG_INFO(...)  ((void)0)
+#define CLOG_WARN(...)  ((void)0)
 
 #endif
