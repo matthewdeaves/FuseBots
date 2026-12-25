@@ -30,7 +30,7 @@ enum {
 
 /* The lobby's choices, in the order up and down go through them: the left
  * column, the middle, the right. */
-enum { ROW_ROBOT, ROW_PLAYERS, ROW_VOLUME, ROW_MAP, ROW_READY, ROW_BOTS,
+enum { ROW_ROBOT, ROW_PLAYERS, ROW_HEAD, ROW_MAP, ROW_READY, ROW_BOTS,
        ROW_LEVEL, ROW_BESTOF, ROWS };
 
 /* The size of words set in the sheet of heading letters (ui.h). */

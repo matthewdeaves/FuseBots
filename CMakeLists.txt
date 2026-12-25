@@ -92,7 +92,7 @@ else()
     message(STATUS "Fetching gamekit from GitHub")
     FetchContent_Declare(gamekit
         GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
-        GIT_TAG        72cc42020c5601d75f19b621a9ee3df6751d70e1
+        GIT_TAG        f3239459d26dae39e558931a976f896d78a01e38
     )
     FetchContent_MakeAvailable(gamekit)
 endif()
@@ -146,6 +146,11 @@ endforeach()
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
     src/screen_game.c src/anim.c src/nearmiss.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
+# What waits for a key or runs once is made small: it stays in memory.
+set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
+    src/page_keys.c src/ui.c src/layout.c src/keys.c src/evening.c src/choices.c
+    src/main.c src/session.c src/tally.c src/matchstat.c src/net.c src/sound_mac.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
@@ -177,10 +182,8 @@ configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
 
 # The README and the licence travel in every copy of the program, a MacBinary
 # file having no room beside it: as text a Mac can read, lines ending in CR.
-file(READ resources/README.txt BT_TEXT)
+file(READ resources/README-CLASSIC.txt BT_TEXT)
 string(REPLACE "@VERSION@" "${BT_VERSION}" BT_TEXT "${BT_TEXT}")
-# (a classic Mac's copy says nothing of Linux)
-string(REGEX REPLACE "\nLinux: .*\nPLAYING\n" "\nPLAYING\n" BT_TEXT "${BT_TEXT}")
 string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/README "${BT_TEXT}")
 file(READ LICENSE BT_TEXT)

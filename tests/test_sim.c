@@ -62,6 +62,8 @@ static int nm, cur;
 /* Clocks and round numbers run over early in the match; the clocks only where
  * a long has 32 bits (tests/long32.h). */
 static int wrapped;
+static long tStill;                 /* matches without one, by early crashes */
+static long posSent;                /* POS messages in this match */
 static long tOver;
 static long tServed; /* ... and its rounds */
 static int served;   /* the last machine is a server, which has no seat */
@@ -160,6 +162,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (d = 0; d < nm; d++) {
         if (d == cur || !alive[d] || !linked[cur][d]) continue;
         if (ip && ip != Ip(d)) continue;
+        posSent += type == MSG_POS;
         if (counting) {
             nMsg[cur][d][type]++;
             nByte[cur][d] += len;
@@ -853,7 +856,9 @@ static void RunMatch(unsigned long seed)
         period[i] = IsServer(i) ? 1 : Rnd(3) == 0 ? 6 + Rnd(5)
                                 : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
-        if (wrapped) offset[i] = (long)(0x7FFFFFFFUL - Rnd(4000));
+        /* the clocks run over in the match, or have before it */
+        if (wrapped) offset[i] = (long)((seed & 1 ? 0x7FFFFFFFUL
+                                                  : 0x80010000UL) - Rnd(4000));
         if (longFrames && i == 0) period[i] = 18 + Rnd(13);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
@@ -919,6 +924,7 @@ static void RunMatch(unsigned long seed)
         readyAt[i] = t_now + 150 + Rnd(100);
     }
     firstRound = (unsigned short)!wrapped;
+    posSent = 0;
 
     limit = 1000 + MATCH_LIMIT;
     memset(startedAt, 0, sizeof(startedAt));
@@ -1044,6 +1050,7 @@ static void RunMatch(unsigned long seed)
     tMatches++;
     tLatePlayed += latePlayed;
     CHECK(started, "match started");
+    tStill += !posSent;
     if (regroup && !seated && t_now < limit) {
         g_fails++;
         printf("  FAIL: seed %lu regroup:", seed);
@@ -1226,7 +1233,7 @@ static void TestDiscoveryRetry(void)
 
 static void Lobby(unsigned long from, unsigned long you)
 {
-    unsigned char m[17];
+    unsigned char m[LOBBY_LEN];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -1312,6 +1319,7 @@ static void TestQuietAtStart(void)
 static void TestIdenticalSync(void)
 {
     static Core once;
+    unsigned long referee;
     int k;
 
     while (cores[1].phase != PHASE_PLAY && t_now < 3000) {
@@ -1324,13 +1332,16 @@ static void TestIdenticalSync(void)
     }
     CHECK_EQ(cores[1].phase, PHASE_PLAY, "in play");
     nq = 0;
-    Use(0);
+    referee = cores[1].order[cores[1].refIdx];
+    CHECK(referee == Ip(2), "the fastest");
+    Use(2);
+    CHECK(Session_IsReferee(), "it knows");
     Session_SendSync(Ip(1));
     CHECK(nq == 1 && queue[0].type == MSG_SYNC, "a SYNC");
     Use(1);
     for (k = 0; k < 2; k++) {
         memcpy(&once, gC, sizeof(once));
-        Session_Message(Ip(0), MSG_SYNC, queue[0].data, queue[0].len, t_now);
+        Session_Message(referee, MSG_SYNC, queue[0].data, queue[0].len, t_now);
     }
     CHECK(!memcmp(&once, gC, sizeof(once)), "the second SYNC changes nothing");
     nq = 0;
@@ -1801,6 +1812,40 @@ static void TestTraffic(void)
     Traffic(1, 0, "fast to referee", 3600);
     CHECK(in <= 8.0, "few datagrams into a slow Mac");
     CHECK(out <= 4.0, "few datagrams out of a slow Mac");
+    nq = 0;
+}
+
+/* All of a machine's traffic, from the others or to them (tests/budget.txt). */
+static void Whole(int m, int out, const char *what, long ticks)
+{
+    long msgs = 0, bytes = 0;
+    int i, t;
+
+    for (i = 0; i < nm; i++) {
+        int from = out ? m : i, to = out ? i : m;
+
+        if (i == m) continue;
+        for (t = 0; t <= MSG_LAST; t++) msgs += nMsg[from][to][t];
+        bytes += nByte[from][to];
+    }
+    printf("traffic: datagrams a second, %s: %ld\n", what,
+           (msgs * 60 + ticks - 1) / ticks);
+    printf("traffic: bytes a second, %s: %ld\n", what,
+           (bytes * 60 + ticks - 1) / ticks);
+}
+
+/* Four people, each at his own computer, one of them a Mac SE. */
+static void TestTrafficFour(void)
+{
+    StartRound(4, 0);
+    counting = 1;
+    Stroll(3600);
+    counting = 0;
+    CHECK_EQ(cores[3].phase, PHASE_PLAY, "still in play");
+    Whole(3, 0, "into an SE", 3600);
+    Whole(3, 1, "out of an SE", 3600);
+    Whole(0, 0, "into the referee", 3600);
+    Whole(0, 1, "out of the referee", 3600);
     nq = 0;
 }
 
@@ -2278,6 +2323,7 @@ static void Cases(void)
     TestKnockCredit();
     TestPlaces();
     TestTraffic();
+    TestTrafficFour();
     TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
@@ -2315,13 +2361,13 @@ static void TestDigest(void)
     static const struct { unsigned long seed, digest; } kKnown[] = {
         { 24, 0x5C6C435FUL },       /* nobody leaves */
         { 12, 0x6CE80997UL },       /* the referee crashes */
-        { 33, 0x50F63A75UL },       /* one joins late; sudden death */
-        { 46, 0xD60A8E85UL },       /* one walks out, a link is cut */
-        { 3, 0xD9411CC9UL }         /* one crashes and comes back */
+        { 33, 0xF650234EUL },       /* one joins late; sudden death */
+        { 46, 0xD5CCA566UL },       /* one walks out, a link is cut */
+        { 3, 0x0935B58CUL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
         0x9FADB6F0UL, 0x24469EFDUL, 0xAD5402E2UL,       /* easy to hard */
-        0x2777BABEUL, 0xAFDF5034UL, 0x304DD715UL        /* on an SE */
+        0x2777BABEUL, 0x424AC9CCUL, 0x304DD715UL        /* on an SE */
     };
     int i;
 
@@ -2385,6 +2431,7 @@ static void Totals(void)
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
     if (tMatches < 100) return;
+    CHECK(tStill * 10 <= tMatches, "who walks is seen to walk");
     if (wrapped && sizeof(long) == 4) CHECK(tOver > 0, "they did run over");
     if (served) CHECK(tServed > tRounds / 2, "the server refereed");
     CHECK(tWarned > 0, "sudden death was marked");

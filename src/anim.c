@@ -15,6 +15,10 @@
 #define IDLE_AFTER      180     /* three seconds */
 #define IDLE_STEP       12
 #define IDLE_LOOP       (8 * IDLE_STEP)
+#define MOOD_LOOP       (3 * IDLE_LOOP)     /* one fidget in each */
+#define FIDGET_STEP     8
+#define WORRY_STEP      10
+#define WORRY_TILES     2       /* a lit bomb so near, in his row or column */
 #define LOOP            3072    /* every shared loop's period divides this */
 #define SPAWN_STEP      6
 #define SPAWN_STAGGER   6
@@ -340,7 +344,7 @@ static void TrackPlayer(const Core *c, int i, short dt)
         }
     } else {
         long s = (long)p->still + dt;
-        while (s >= IDLE_AFTER + IDLE_LOOP) s -= IDLE_LOOP;
+        while (s >= IDLE_AFTER + MOOD_LOOP) s -= MOOD_LOOP;
         p->still = (short)s;
         if (p->still >= STOP_TICKS) p->walked = 0;
     }
@@ -597,6 +601,46 @@ static int Dying(int ticks)
                                   ART_DEATH_FRAMES - 1);
 }
 
+/* The moods are not for a Mac SE: a look round for bombs for each robot in
+ * every picture, and 14 K of sheets.
+ * Stands in reach of a lit bomb: walls between them do not calm him. */
+static int Worried(const Core *c, const Actor *a)
+{
+    int i, col = (a->x + UNIT / 2) / UNIT;
+    int row = (a->y + UNIT / 2) / UNIT, dc, dr;
+
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (!c->bombs[i].on) continue;
+        dc = c->bombs[i].col - col;
+        dr = c->bombs[i].row - row;
+        if ((dc == 0 && dr <= WORRY_TILES && dr >= -WORRY_TILES) ||
+            (dr == 0 && dc <= WORRY_TILES && dc >= -WORRY_TILES)) return 1;
+    }
+    return 0;
+}
+
+/* Standing a while: each robot's own habit once, then breathing. */
+static int Standing(int slot, int still)
+{
+    if (still < ART_MOOD_FIDGET_FRAMES * FIDGET_STEP &&
+        g.tier != ANIM_TIER_SE)
+        return ART_POSE_MOOD + ART_MOOD_FIDGET + still / FIDGET_STEP;
+    return Idle(slot, still);
+}
+
+/* On the spot, while he lives. */
+static int Still(const Core *c, int slot)
+{
+    const Track *p = &g.p[slot];
+
+    if (g.tier != ANIM_TIER_SE && c->phase == PHASE_PLAY &&
+        Worried(c, &c->a[slot]))
+        return ART_POSE_MOOD + ART_MOOD_WORRY +
+               (DIV16(g.loop, WORRY_STEP) & 1);
+    if (p->still >= IDLE_AFTER) return Standing(slot, p->still - IDLE_AFTER);
+    return ART_POSE_STAND(c->a[slot].facing);
+}
+
 /* The first that fits, in this order */
 int Anim_PlayerPose(const Core *c, int slot)
 {
@@ -620,8 +664,7 @@ int Anim_PlayerPose(const Core *c, int slot)
         if (t < ART_SPAWN_FRAMES * SPAWN_STEP)
             return ART_POSE_SPAWN + (t < 0 ? 0 : t / SPAWN_STEP);
     }
-    if (p->still >= IDLE_AFTER) return Idle(slot, p->still - IDLE_AFTER);
-    return ART_POSE_STAND(a->facing);
+    return Still(c, slot);
 }
 
 int Anim_ShieldFrame(const Core *c, int slot)

@@ -7,6 +7,7 @@
 #define APP_H
 
 #include "coredefs.h"
+#include "keys.h"
 
 #ifndef TRUE
 #define TRUE    1
@@ -30,6 +31,14 @@
 #define KEY_D           0x02
 #define KEY_TAB         0x30
 #define KEY_H           0x04    /* help */
+#define KEY_K           0x28    /* the page of keys */
+#define KEY_DELETE      0x33
+#define KEY_1           0x12    /* 1 to 5: a word to the others; 0: none */
+#define KEY_2           0x13
+#define KEY_3           0x14
+#define KEY_4           0x15
+#define KEY_5           0x17
+#define KEY_0           0x1D
 #define KEY_M           0x2E    /* sound on/off */
 #define KEY_T           0x11    /* taunt, alone at the keyboard */
 #define KEY_PERIOD      0x2F    /* taunt, player 1 */
@@ -65,6 +74,7 @@ extern GameState gGame;
 void Game_RequestQuit(void);
 
 long App_Ticks(void);               /* 60ths of a second */
+unsigned long App_Hour(void);       /* by the computer's own calendar */
 long Game_Clock(void);              /* less those the game stood still: the
                                      * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
@@ -76,9 +86,14 @@ const char *App_Autoplay(void);
 typedef struct {
     unsigned char sound, volume, marks;
     unsigned char colour, nlocal, map, bestOf, bots, level, teams;
+    unsigned char head, words;      /* words: 1, others' are shown */
+    unsigned char keys[KEYS_LEN];
+    /* the evening: matches each robot has won, and when the last was */
+    unsigned char won[MAX_PLAYERS];
+    unsigned long hour;
 } Choices;
 
-#define CHOICES_LEN 13
+#define CHOICES_LEN (15 + KEYS_LEN + MAX_PLAYERS + 4)
 void Choices_Pack(const Choices *c, unsigned char *bytes);
 /* What the n bytes hold laid over c, which keeps what they do not say; 0, c
  * untouched, where they are no record of ours. */

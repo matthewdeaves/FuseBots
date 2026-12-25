@@ -48,7 +48,7 @@ short Renderer_TileColumn(const TileMap *map, short c, short r,
     short pick;
 
     if (tile != TILE_WALL && tile != TILE_BLOCK) return Floor(map, c, r, plain);
-    pick = (short)(plain ? 0 : MOD16(r * 7 + c * 5 + r * c, 5));
+    pick = (short)MOD16(r * (c + 2), 5);
     if (tile == TILE_WALL) {
         if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
             return (short)(pick == 2 ? ART_TILE_BORDER_B : ART_TILE_BORDER);
@@ -76,5 +76,10 @@ short Renderer_BigColumn(short pose)
 
 short Renderer_SmallPose(short pose)
 {
+    /* a mood without its art: breathing, or just standing */
+    if (pose >= ART_POSE_MOOD)
+        return (short)(pose - ART_POSE_MOOD < ART_MOOD_WORRY
+                       ? ART_POSE_IDLE + (pose - ART_POSE_MOOD) % ART_IDLE_FRAMES
+                       : ART_POSE_STAND(DIR_DOWN));
     return (short)(pose >= ART_CARD_LOSE ? ART_POSE_DEATH + 1 : pose);
 }

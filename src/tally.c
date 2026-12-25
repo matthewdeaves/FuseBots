@@ -35,6 +35,9 @@ int Tally_Award(int i)
     }
     if (Alone(knocks, i)) return AWARD_BLASTER;
     if (Alone(t->matchCrates, i)) return AWARD_CRATES;
+    if (t->first == i + 1) return AWARD_FIRST;
+    for (k = 0; k < MAX_PLAYERS; k++) knocks[k] = t->matchOwn[k];
+    if (knocks[i] > 1 && Alone(knocks, i)) return AWARD_OWN;
     return Alone(gentle, i) ? AWARD_GENTLE : AWARD_NONE;
 }
 
@@ -52,6 +55,7 @@ void Tally_Close(int winner)
         t->matchKnocks[i] = (unsigned char)(t->matchKnocks[i] + gC->knocks[i]);
         t->matchCrates[i] =
             (unsigned short)(t->matchCrates[i] + gC->crates[i]);
+        t->matchOwn[i] = (unsigned char)(t->matchOwn[i] + (t->by[i] == i));
     }
     t->why = (unsigned char)Round_Why(winner);
     i = t->why ? Round_RivalSlot(winner) : -1;
@@ -74,6 +78,8 @@ void Tally_Put(unsigned char *m)
     m[MAX_PLAYERS * 5 + 1] = t->than;
     memcpy(m + MAX_PLAYERS * 5 + 2, t->by, MAX_PLAYERS);
     memcpy(m + MAX_PLAYERS * 6 + 2, t->chain, MAX_PLAYERS);
+    memcpy(m + MAX_PLAYERS * 7 + 2, t->matchOwn, MAX_PLAYERS);
+    m[MAX_PLAYERS * 8 + 2] = t->first;
 }
 
 void Tally_Get(const unsigned char *m)
@@ -90,8 +96,22 @@ void Tally_Get(const unsigned char *m)
     if (t->why > WHY_LOT) t->why = WHY_NONE;
     t->rival = (unsigned char)((m[MAX_PLAYERS * 5] >> 4) % MAX_PLAYERS);
     t->than = m[MAX_PLAYERS * 5 + 1];
+    memcpy(t->matchOwn, m + MAX_PLAYERS * 7 + 2, MAX_PLAYERS);
+    t->first = (unsigned char)(m[MAX_PLAYERS * 8 + 2] % (MAX_PLAYERS + 1));
     for (i = 0; i < MAX_PLAYERS; i++) {
         t->by[i] = (unsigned char)Round_Caught(m[MAX_PLAYERS * 5 + 2 + i]);
         t->chain[i] = (unsigned char)Round_Caught(m[MAX_PLAYERS * 6 + 2 + i]);
     }
+}
+
+void Tally_Holds(int slot, unsigned char *v)
+{
+    const Actor *a = &gC->a[slot];
+
+    v[0] = a->range;
+    v[1] = a->bombsMax;
+    v[2] = a->speed;
+    v[3] = a->shields;
+    v[4] = a->pierce;
+    v[5] = a->kick;
 }

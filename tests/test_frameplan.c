@@ -355,7 +355,7 @@ static void TestCrowd(int tile)
             p.col = (unsigned char)(rand() % 3);
             switch (rand() % 5) {
             case 0: if (n < most) s[n++] = p; break;
-            case 1: if (n) s[n] = s[i], n += n < most - 1; break;
+            case 1: if (n && n < most) s[n++] = s[i]; break;
             case 2: if (n) s[i] = s[--n]; break;
             case 3: if (n) s[i] = p; break;
             default: if (n) s[i].col = p.col; break;

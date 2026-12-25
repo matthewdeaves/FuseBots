@@ -137,6 +137,45 @@ static void TestPacked(void)
     CHECK(Blit1_DrawList(&s, sheets, &plan, 2) == 2);
 }
 
+/* Pictures that end where their memory ends: the address sanitizer sees a word
+ * read after them (cmake/host.cmake). */
+static void TestEnds(void)
+{
+    unsigned short screen[4 * 4];
+    Blit1Surf s;
+    Blit1Cut cut;
+    Blit1Image img;
+    int words, how, x, w, sx;
+
+    s.base = screen;
+    s.rowWords = 4;
+    s.width = 64;
+    s.height = 4;
+    memset(screen, 0, sizeof(screen));
+    for (words = 1; words < 4; words++) {
+        size_t size = (size_t)words * 4 * sizeof(unsigned short);
+        unsigned short *bits = (unsigned short *)malloc(size);
+
+        if (!bits) return;
+        memset(bits, 0xFF, size);
+        img.bits = img.mask = bits;
+        img.rowWords = (short)words;
+        cut.sy = 0;
+        cut.h = 4;
+        for (sx = 0; sx < words * 16; sx++) {
+            for (w = 1; w <= words * 16 - sx; w++) {
+                for (x = 0; x < 16; x++) {
+                    how = (x + w) & 3;
+                    cut.sx = (short)sx;
+                    cut.w = (short)w;
+                    Blit1_Part(&s, (short)x, 0, &img, &cut, how);
+                }
+            }
+        }
+        free(bits);
+    }
+}
+
 #define PART_SRC 6              /* words a row of the part's picture */
 #define PART_ROWS 20
 
@@ -517,6 +556,7 @@ static void TestRepeat(void)
 int main(void)
 {
     TestPart();
+    TestEnds();
     TestRepeat();
     TestPacked();
     TestCopyTiles();

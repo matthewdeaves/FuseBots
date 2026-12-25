@@ -191,12 +191,16 @@ static Ptr gDriverFill;         /* the driver's own; NULL: never replaced */
 /* It uses more registers than a C function may. */
 static void DriverFill(void)
 {
-    __asm__ volatile ("jsr (%0)" : : "a" (gDriverFill)
-                      : "d0", "d1", "d2", "d3", "a1", "a2", "a3",
+    __asm__ volatile ("move.l %0,%%a0\n\t"
+                      "jsr (%%a0)" : : "g" (gDriverFill)
+                      : "d0", "d1", "d2", "d3", "a0", "a1", "a2", "a3",
                         "cc", "memory");
 }
 
-/* VBL task, at interrupt level. */
+/* VBL task, at interrupt level, and at times while another program is in front:
+ * a5 is then that one's. Nothing here goes by a5: Retro68 gives globals and
+ * functions their address when the program is loaded, as a disassembly of this
+ * routine shows (movea.l address,a0; jsr address). */
 static void Fill(void)
 {
     const Ptr dce = DRV_DCE;
@@ -442,10 +446,7 @@ static int HaveSoundManager(void)
 
 static int System7(void)
 {
-    long version = 0;
-
-    return Gestalt(gestaltSystemVersion, &version) == noErr
-        && version >= 0x0700;
+    return Mac_Version(gestaltSystemVersion) >= 0x0700;
 }
 
 /*
@@ -506,7 +507,7 @@ static int ChooseOutput(short *voices, short *base)
 static int OpenVoice(Voice *v)
 {
     v->chan = NULL;
-    v->start = v->end = 0;
+    v->start = v->end = TickCount();
     v->id = -1;
     v->priority = 0;
     if (gDriver) return TRUE;
@@ -606,7 +607,7 @@ static void StartMusic(void)
 void Sound_Idle(void)
 {
     if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
-    if (TickCount() >= gMusicEnd) StartMusic();
+    if ((long)(TickCount() - gMusicEnd) >= 0) StartMusic();
 }
 
 /* All busy: the least important one that id may interrupt. */
@@ -619,7 +620,7 @@ static Voice *StealVoice(short id)
         Voice *v = &gVoice[i];
         if (v->priority > kSounds[id].rank) continue;
         if (pick == NULL || v->priority < pick->priority
-            || (v->priority == pick->priority && v->end < pick->end)) {
+            || (v->priority == pick->priority && (long)(v->end - pick->end) < 0)) {
             pick = v;
         }
     }
@@ -634,8 +635,8 @@ static Voice *PickVoice(short id, unsigned long now)
 
     for (i = 0; i < gVoices; i++) {
         Voice *v = &gVoice[i];
-        if (now >= v->end) {
-            if (pick == NULL || now < pick->end) pick = v;
+        if ((long)(now - v->end) >= 0) {
+            if (pick == NULL) pick = v;
         } else if (v->id == id && now - v->start < RETRIGGER_TICKS) {
             return NULL;
         }
@@ -690,7 +691,7 @@ static void Follow(int was)
     }
     for (i = 0; i < gVoices; i++) {
         StopVoice(&gVoice[i]);
-        gVoice[i].end = 0;
+        gVoice[i].end = TickCount();
     }
     if (gMusicChan != NULL) Silence(gMusicChan);
     if (gDriver) DriverLevelBack();

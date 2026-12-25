@@ -25,6 +25,8 @@
 #include "coredefs.h"
 #include "app.h"
 
+long Mac_Version(OSType what);      /* asks Gestalt; 0: no answer (main.c) */
+
 /* ---- Low memory (main.c) ---- */
 #define LOW_HEAP_WARNING_BYTES   262144L /* 256KB threshold for heap warning */
 #define HEAP_CHECK_INTERVAL_TICKS  1800 /* ~30s between periodic heap checks */

@@ -241,6 +241,24 @@ static void TestRefused(void)
         Spark_RefShove(SLOT_ME, kCell[i]);
         CHECK(!gC->shove[SLOT_ME].mark && !nSent, "not beside the rim");
     }
+    /* the walls come in: the next tile inwards is within reach, and only it */
+    Bare(6, 1);
+    Bare(6, 2);
+    Bare(6, 3);
+    gC->map.tiles[1][6] = TILE_WALL;
+    Spark_RefShove(SLOT_ME, MAP_COLS * 3 + 6);
+    CHECK(!gC->shove[SLOT_ME].mark, "not past an open tile");
+    Spark_RefShove(SLOT_ME, MAP_COLS * 2 + 6);
+    CHECK_EQ(gC->shove[SLOT_ME].cell, MAP_COLS * 2 + 6, "beside the wall");
+    gC->shove[SLOT_ME].mark = 0;
+    COOL_OVER(SLOT_ME);
+    nSent = 0;
+    gC->map.tiles[1][6] = gC->map.tiles[2][6] = gC->map.tiles[3][6] =
+        gC->map.tiles[4][6] = TILE_WALL;
+    Bare(6, 5);
+    Spark_RefShove(SLOT_ME, MAP_COLS * 5 + 6);
+    CHECK(!gC->shove[SLOT_ME].mark, "nor into the middle of the field");
+    gC->map.tiles[1][6] = TILE_BLOCK;
     Spark_RefShove(SLOT_ME, MAP_COLS + 6);
     CHECK(!gC->shove[SLOT_ME].mark, "a crate is there");
     Bare(6, 1);
@@ -309,7 +327,16 @@ static void TestAsks(void)
     m[3] = MAP_COLS * 6 + 7;
     Bare(7, 6);
     Hear(HER, MSG_SHOVE, m, 5);
-    CHECK_EQ(gC->map.tiles[6][7], TILE_FLOOR, "never in the middle");
+    CHECK_EQ(gC->map.tiles[6][7], TILE_FLOOR, "never in the very middle");
+    m[3] = MAP_COLS * 4 + 7;
+    Bare(7, 4);
+    Hear(HER, MSG_SHOVE, m, 5);
+    CHECK_EQ(gC->map.tiles[4][7], TILE_BLOCK, "her walls may be ahead of mine");
+    m[3] = MAP_COLS * MAP_ROWS;
+    Hear(HER, MSG_SHOVE, m, 5);
+    m[3] = MAP_COLS * 6;
+    Hear(HER, MSG_SHOVE, m, 5);
+    CHECK_EQ(gC->map.tiles[6][0], TILE_WALL, "never on the rim or beyond");
 }
 
 /* She is out and asks me, the referee. */

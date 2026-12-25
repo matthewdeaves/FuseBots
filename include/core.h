@@ -14,7 +14,7 @@
 
 #include "coredefs.h"
 
-#define BT_PROTOCOL_VERSION 9
+#define BT_PROTOCOL_VERSION 10
 
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
@@ -56,15 +56,15 @@
 #define SUDDEN_DEATH_TICKS  4800
 #define CLOSE_TICKS         15
 #define CLOSE_WARN          60   /* the first walls are marked, then fall */
-#define CLOSE_REST          900  /* the middle field stands this long */
+#define CLOSE_REST          600  /* the middle field stands this long */
 #define CLOSE_AHEAD         4    /* walls to mark: half a second and more
                                   * whatever the time between them */
 #define CLOSE_UNSET         0xFF
 /* with a person out: the most left before sudden death, the same with two
  * out.  The walls themselves keep their pace: at ten ticks they, not the
  * players, ended more than a third of the rounds */
-#define OUT_FIRST_TICKS     2100
-#define OUT_MORE_TICKS      1500
+#define OUT_FIRST_TICKS     900
+#define OUT_MORE_TICKS      600
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
 #define POS_SEND_TICKS      12
@@ -104,14 +104,14 @@ enum { PHASE_OFF = 0, PHASE_LOBBY, PHASE_WAIT, PHASE_PLAY, PHASE_SCORE,
        PHASE_MATCH };
 /* notes/powerups.md */
 enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
-       PW_KICK };
+       PW_KICK, PW_COUNT };
 
 #define WINNER_DRAW 0xFF
 /* The speed class of fusebots-server: it referees with no seat */
 #define CLASS_SERVER 255
 /* START, beside the referee's index: the sender referees with no seat */
 #define START_NOSEAT 0x80
-#define LOBBY_LEN    17
+#define LOBBY_LEN    18
 /* LOBBY's ready byte: 0 or 1; LOBBY_FULL from a server to one Mac more than
  * it has room for; and above those the seconds until it starts all the same */
 #define LOBBY_FULL   2
@@ -130,9 +130,10 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_SHOVE,        /* a spark pushes a crate: gC->shove, marked */
        EV_LAND,         /* ... and it stands */
        EV_TAUNT,        /* somebody taunts: Session_Taunting */
+       EV_SAY,          /* somebody says a word: Session_Said */
        EV_COUNT };      /* how many there are */
 
-/* Protocol 9 message types. LOBBY and POS are fast (UDP), the rest
+/* Protocol 10 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
 #define MSG_LOBBY   0x10
 #define MSG_START   0x11
@@ -152,7 +153,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 #define MSG_SLIDE   0x1E   /* from the referee: where a bomb slid to */
 #define MSG_SHOVE   0x1F   /* a crate from the rim: spark.h */
 #define MSG_LAST    MSG_SHOVE
-#define MSG_MAXLEN  256
+#define MSG_MAXLEN  264
 /* BLAST: 11 bytes, then a byte for each tile whose pickup it destroys */
 #define BLAST_HEAD  11
 #define BLAST_MAX   (BLAST_HEAD + 1 + 4 * RANGE_MAX)
@@ -161,9 +162,10 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
 /* A place in a round, as START hands them out. */
 typedef struct {
     unsigned long ip;
-    unsigned char localIdx, kind, colour, cls;
+    unsigned char localIdx, kind, colour, cls, head;
 } Seat;
 
+/* 64 bytes on a 68000, which finds one of them with a shift and no multiply. */
 typedef struct {
     unsigned long ip;
     long          lastHeard;
@@ -173,7 +175,7 @@ typedef struct {
     unsigned char toldPhase;     /* the phase my last LOBBY to it said */
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
-    unsigned char teams;
+    unsigned char teams, head;
     unsigned char full;          /* a server that has no room for me */
     unsigned char startsIn;      /* seconds, as of lobbyAt; 0 = not counting */
     long          waitFrom;      /* the server seats who has waited longest */
@@ -181,6 +183,12 @@ typedef struct {
     unsigned short readyRound;   /* last MSG_READY */
     char          name[NAME_LEN];
 } Peer;
+
+/* The words a peer says, beside it: see Peer's size. */
+typedef struct {
+    long          at;            /* 0: nothing yet */
+    unsigned char said, word;    /* as LOBBY has it; the last taken from it */
+} Talk;
 
 /* 68 bytes on a 68000, which finds one of them with shifts and no multiply:
  * NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding) */
@@ -276,11 +284,14 @@ typedef struct {
     unsigned char by[MAX_PLAYERS], chain[MAX_PLAYERS];
     unsigned short matchCrates[MAX_PLAYERS];
     unsigned char why, than, rival;     /* rival: the slot of `than` */
+    unsigned char matchOwn[MAX_PLAYERS];    /* out by his own bomb */
+    unsigned char first;                /* slot + 1: first to knock one out */
 } Tally;
 
 typedef struct {
     /* identity */
     unsigned char netPending;    /* discovery not up yet */
+    unsigned char noNet;         /* there is no network on this computer */
     long          netRetryAt;
     unsigned long myIp;
     unsigned char myClass;
@@ -288,11 +299,15 @@ typedef struct {
     /* a server is on the network, and it says it has no room for me */
     unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
+    Talk          talk[MAX_PEERS];
     short         peerEnd;      /* none from here on has been used */
 
     /* my lobby choices */
     unsigned char ready, colour, nlocal, mapId, bestOf, bots, botLevel;
     unsigned char teams;         /* 1: two against two */
+    unsigned char head;          /* head starts: Head_Allowed */
+    unsigned char said;          /* my last word, and a count << 3; 0: none */
+    long          saidAt;
     unsigned char autopilot;     /* local humans are played by the bot brain */
 
     /* match */
@@ -315,6 +330,7 @@ typedef struct {
     Actor         a[MAX_PLAYERS];
     CBomb         bombs[MAX_BOMBS];
     Spark         spark[MAX_PLAYERS];
+    unsigned char ahead[MAX_PLAYERS];   /* the head start of each seat */
     Shove         shove[MAX_PLAYERS];
     TileMap       map;
     TileBits      laid[MAP_ROWS];  /* a crate stands here, or did */
@@ -395,10 +411,26 @@ extern Core gCore;
 #define gC (&gCore)
 #endif
 
+/* A head start: none, a blast one tile longer, and one more bomb as well.
+ * Everybody chooses his own; the two of one computer stand in four bits. */
+#define HEAD_MASK 3
+#define HEAD_MOST 2
+int  Head_Allowed(int head);
+
 /* Supplied by the platform (net.c) or the test harness. ip 0 = everyone. */
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len);
 
+#define GAME_NAME "FuseBots"
+
 /* ---- session.c ---- */
+/* A match of best of 1, 3 or 5: the wins that take it, and the rounds after
+ * which it ends, drawn ones being nobody's. */
+int  Match_WinsNeeded(int bestOf);
+int  Match_RoundsMost(int bestOf);
+/* What someone called this computer, or NULL if only the game named it, or
+ * nothing is known of it. */
+const char *Peer_OwnName(const Peer *p);
+const char *Peer_NameAt(unsigned long ip);
 void Session_Init(unsigned long myIp, const char *name, int speedClass,
                   unsigned long seed);
 void Session_Tick(long now, short dt);
@@ -431,6 +463,13 @@ int  Session_AtCard(void);     /* a machine is still on the winner's card */
 int  Session_OtherVersion(void);
 /* Seconds until the match starts without those who are not ready, or 0. */
 int  Session_StartsIn(void);
+/* A word for the others, 1 to SAY_WORDS: at most one in three seconds, 0 if
+ * it was too soon.  And what a computer says now, 0 for nothing. */
+#define SAY_WORDS 5
+#define SAY_WAIT  180
+#define SAY_SHOWN 210
+int  Session_Say(int word);
+int  Session_Said(unsigned long ip);
 /* A server only: the LOBBY that tells a Mac there is no room, LOBBY_LEN bytes
  * into m. */
 void Session_PutFull(unsigned char *m);

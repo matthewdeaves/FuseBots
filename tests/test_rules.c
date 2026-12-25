@@ -857,6 +857,18 @@ static void TestClockCaps(void)
     }
 }
 
+/* What one does is told, however late the clock. */
+static void TestPositionsGo(void)
+{
+    int i;
+
+    Open(0);
+    nSent = 0;
+    Session_Taunt(0);
+    for (i = 0; i < 40; i++) Tick(1);
+    CHECK(Count(MSG_POS, HER) + Count(MSG_POS, HIM) > 0, "told where");
+}
+
 /* One left: a second and a half for what is still burning, then the point. */
 static void TestWinner(void)
 {
@@ -1053,6 +1065,12 @@ static void TestAwards(void)
     CHECK_EQ(Tally_Award(2), AWARD_NONE, "not playing");
     gC->tally.matchKnocks[1] = 3;
     CHECK_EQ(Tally_Award(0), AWARD_NONE, "a tie earns nothing");
+    gC->tally.first = 2;
+    CHECK_EQ(Tally_Award(1), AWARD_FIRST, "first blood");
+    gC->tally.matchOwn[0] = 1;
+    CHECK_EQ(Tally_Award(0), AWARD_NONE, "once by his own bomb is no habit");
+    gC->tally.matchOwn[0] = 2;
+    CHECK_EQ(Tally_Award(0), AWARD_OWN, "twice is");
     Tally_New();
 }
 
@@ -1141,6 +1159,11 @@ int main(void)
     TestMiddle();
     TestCorner();
     TestClockCaps();
+    TestPositionsGo();
+    clockFrom = LATE;
+    TestClockCaps();
+    TestPositionsGo();
+    clockFrom = 10000;
     TestWinner();
     TestWalledWhom();
     TestTeams();

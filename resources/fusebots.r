@@ -66,6 +66,7 @@ resource 'DITL' (128, purgeable) {
     }
 };
 
+/* About: its words, with the version, are in fusebots_version.r.in. */
 resource 'ALRT' (129, purgeable) {
     { 60, 76, 206, 436 }, 129,
     {
@@ -75,15 +76,6 @@ resource 'ALRT' (129, purgeable) {
         OK, visible, silent
     },
     alertPositionMainScreen
-};
-
-resource 'DITL' (129, purgeable) {
-    {
-        { 110, 270, 130, 340 }, Button { enabled, "OK" },
-        { 16, 76, 96, 340 }, StaticText {
-            disabled, "FuseBots\rBreak crates, lay bombs, be the last robot standing.\rPress H on the title page for help."
-        }
-    }
 };
 
 resource 'ALRT' (130, purgeable) {

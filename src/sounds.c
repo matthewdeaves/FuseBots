@@ -17,7 +17,8 @@ static const short kOfEvent[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
     SND_COUNTDOWN, SND_SHIELD,
     SND_BURNT /* a burnt pickup: after the bang, the file waits */,
     SND_KICK, SND_SHOVE /* a spark's */, SND_LAND,
-    SND_TAUNT_PIP /* and the robots after him: screens.c picks */ };
+    SND_TAUNT_PIP /* and the robots after him: screens.c picks */,
+    SND_MENU_MOVE };
 /* does not compile when a new event has no sound */
 typedef char SoundForEveryEvent[
     sizeof(kOfEvent) / sizeof(kOfEvent[0]) == EV_COUNT ? 1 : -1];

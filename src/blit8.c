@@ -105,3 +105,31 @@ void Blit8_Masked(unsigned char *dst, long dstRowBytes, const Blit8Src *src,
         mask += src->maskRowBytes;
     }
 }
+
+static void KeyedRow(unsigned char *dst, const unsigned char *src, short w,
+                     unsigned char clear, Four clear4)
+{
+    short n;
+
+    for (; w >= 4; w = (short)(w - 4), dst += 4, src += 4) {
+        Four v = LOAD4(src), x = v ^ clear4;
+
+        /* no byte of x is 0: nothing here is clear */
+        if (((x - 0x01010101U) & ~x & 0x80808080U) == 0) {
+            STORE4(dst, v);
+        } else if (x != 0) {
+            for (n = 0; n < 4; n++) if (src[n] != clear) dst[n] = src[n];
+        }
+    }
+    for (n = 0; n < w; n++) if (src[n] != clear) dst[n] = src[n];
+}
+
+void Blit8_Keyed(unsigned char *dst, long dstRowBytes,
+                 const unsigned char *src, long srcRowBytes,
+                 short w, short h, unsigned char clear)
+{
+    Four clear4 = clear * 0x01010101U;
+
+    for (; h > 0; h--, dst += dstRowBytes, src += srcRowBytes)
+        KeyedRow(dst, src, w, clear, clear4);
+}

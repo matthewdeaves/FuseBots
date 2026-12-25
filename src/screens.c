@@ -6,6 +6,8 @@
 #include "renderer.h"
 #include "anim.h"
 #include "core.h"
+#include "tally.h"
+#include "evening.h"
 #include "input.h"
 #include "sound.h"
 #include "bt_profile.h"
@@ -16,7 +18,7 @@
 static short gMusic = -1;
 static unsigned short gLoggedRound = 0;
 
-#define HITS_MAX 12
+#define HITS_MAX 20
 
 typedef struct {
     UiRect r;
@@ -73,6 +75,19 @@ void Screens_AddHit(short id, short x, short y, short w, short h)
     t->r.bottom = (short)(y + h);
 }
 
+void Screens_DropHits(short x, short y, short w, short h)
+{
+    short i, n = 0;
+
+    for (i = 0; i < gHits; i++) {
+        const UiRect *r = &gHit[i].r;
+
+        if (r->left < x || r->left >= x + w || r->top < y || r->top >= y + h)
+            gHit[n++] = gHit[i];
+    }
+    gHits = n;
+}
+
 int Screens_HasClick(void)
 {
     return gScreensClicked;
@@ -115,6 +130,7 @@ int Screens_WantsPointer(void)
 
 static unsigned char gKept[CHOICES_LEN];
 static unsigned char gMarks = 1;
+static unsigned char gWords = 1;    /* those of others are shown */
 
 int Screens_BlastMarks(void)
 {
@@ -138,6 +154,10 @@ static void NowChosen(Choices *c)
     c->bots = gC->bots;
     c->level = gC->botLevel;
     c->teams = gC->teams;
+    c->head = gC->head;
+    c->words = gWords;
+    memcpy(c->keys, gKeys, KEYS_LEN);
+    Evening_Get(c->won, &c->hour);
 }
 
 static void PackChoices(unsigned char *b)
@@ -183,6 +203,11 @@ static void LoadChoices(void)
     gC->bots = c.bots;
     gC->botLevel = c.level;
     gC->teams = c.teams;
+    gC->head = (unsigned char)Head_Allowed(c.nlocal > 1 ? c.head
+                                                        : c.head & HEAD_MASK);
+    gWords = c.words;
+    (void)Keys_Take(c.keys);
+    Evening_Set(c.won, c.hour);
     PackChoices(gKept);
 }
 
@@ -296,6 +321,52 @@ const char *Screens_RobotName(short colour)
     return kName[colour & 3];
 }
 
+static const char *const kWord[SAY_WORDS] = {
+    "Ready!", "Again!", "Well played!", "Nice one!", "Oops!"
+};
+
+const char *Screens_Word(unsigned long ip)
+{
+    int word = Session_Said(ip);
+
+    return word && (gWords || ip == gC->myIp) ? kWord[word - 1] : NULL;
+}
+
+void Screens_WordKeys(void)
+{
+    static const unsigned char kKey[SAY_WORDS] = {
+        KEY_1, KEY_2, KEY_3, KEY_4, KEY_5
+    };
+    int i;
+
+    if (Session_Alone()) return;
+    for (i = 0; i < SAY_WORDS; i++)
+        if (Input_WasKeyPressed(kKey[i])) (void)Session_Say(i + 1);
+    if (Input_WasKeyPressed(KEY_0)) gWords = (unsigned char)!gWords;
+}
+
+int Screens_WordsShown(void)
+{
+    return gWords;
+}
+
+/* A match has ended: once each, it counts for the evening. */
+static void KeepEvening(void)
+{
+    static int counted;
+    int over = gC->phase >= PHASE_SCORE && gC->matchOver;
+    int who, i, colours = 0;
+
+    if (over == counted) return;
+    counted = over;
+    if (!over || gC->watching) return;
+    who = Match_Winners();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (who & (1 << i)) colours |= 1 << gC->a[i].colour;
+    Evening_Won(colours, App_Hour());
+    Screens_KeepChoices();
+}
+
 /* One line per finished round: what every machine must agree on. */
 static void LogResult(void)
 {
@@ -314,18 +385,6 @@ static void LogResult(void)
               gC->scores[0], gC->scores[1], gC->scores[2], gC->scores[3],
               gC->matchOver, blocks, gC->a[0].kind, gC->a[1].kind,
               gC->a[2].kind, gC->a[3].kind);
-}
-
-void Screens_Holds(int slot, unsigned char *v)
-{
-    const Actor *a = &gC->a[slot];
-
-    v[0] = a->range;
-    v[1] = a->bombsMax;
-    v[2] = a->speed;
-    v[3] = a->shields;
-    v[4] = a->pierce;
-    v[5] = a->kick;
 }
 
 /* One line per pickup and per shield break, so that a match between real
@@ -351,7 +410,7 @@ static void LogPowers(void)
 
         if (!fresh && now == sum[slot]) continue;       /* nearly always */
         sum[slot] = now;
-        Screens_Holds(slot, v);
+        Tally_Holds(slot, v);
         v[6] = a->broken;
         for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
@@ -374,15 +433,22 @@ static int AutoValue(const char *env, const char *key, int fallback)
     return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
+/* The same from 0 to most; what is beyond is not said. */
+static int AutoUpTo(const char *env, const char *key, int fallback, int most)
+{
+    int v = AutoValue(env, key, fallback);
+
+    return v < 0 || v > most ? fallback : v;
+}
+
 /* The unattended player's way from the menu into the lobby. */
 static void AutoEnter(const char *env)
 {
     gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
-    gC->bots = (unsigned char)AutoValue(env, "bots", 0);
-    gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
-    gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
-    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) %
-                                (MAP_ALL + 1));
+    gC->bots = (unsigned char)AutoUpTo(env, "bots", 0, MAX_PLAYERS - 1);
+    gC->bestOf = (unsigned char)(AutoUpTo(env, "bestof", 3, 5) | 1);
+    gC->botLevel = (unsigned char)AutoUpTo(env, "level", 1, 2);
+    gC->mapId = (unsigned char)AutoUpTo(env, "map", 0, MAP_ALL);
     Session_EnterLobby();
     Screens_TransitionTo(SCREEN_LOBBY);
 }
@@ -460,7 +526,7 @@ static short TaunterVoice(void)
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (Session_Taunting(i) && (!Session_Taunting(who) ||
-                                    gC->a[i].tauntAt > gC->a[who].tauntAt))
+                                    gC->a[i].tauntAt - gC->a[who].tauntAt > 0))
             who = i;
     }
     return gC->a[who].colour;
@@ -475,6 +541,7 @@ static void EventSounds(void)
 
         if (!(gC->events & (1 << i))) continue;
         if (i == EV_TAUNT) id = (short)(id + TaunterVoice());
+        if (i == EV_SAY && !gWords) continue;
         if (i == EV_HURRY) gHurryAt = (unsigned long)App_Ticks();
         Sound_Post(id);
     }
@@ -561,6 +628,7 @@ void Screens_Update(void)
     PROF_SCENE();
     Session_Tick(PROF_TICKS(Game_Clock()), gGame.deltaTicks);
     LogResult();
+    KeepEvening();
     LogPowers();
     FollowSession();
     Sounds();

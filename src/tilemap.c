@@ -217,7 +217,6 @@ int Map_CloseCount(void)
 }
 
 /* The middle field: what the outer CLOSE_RINGS rings leave. */
-#define CLOSE_RINGS 3
 
 int Map_CloseField(void)
 {

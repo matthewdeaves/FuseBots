@@ -30,7 +30,7 @@ Environment variables:
 - `RETRO68_TOOLCHAIN` — `~/Retro68-build/toolchain` (required)
 - `PEERTALK_DIR` — local peertalk checkout (optional; fetched from GitHub if omitted)
 - `CLOG_DIR` — local clog checkout (optional; fetched from GitHub if omitted)
-- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with 72cc420, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
+- `GAMEKIT_DIR` — local GameKit checkout (optional; fetched from GitHub if omitted). Built with f323945, the `GIT_TAG` in `CMakeLists.txt`: move both together, and run the bench
 
 ```bash
 # 68k MacTCP (build-68k/) — Mac SE, System 6
@@ -192,7 +192,7 @@ cmake --build build-tests --target mutants   # hours: do the tests notice a brok
 ```
 
 Small and quick, one rule each: `test_rules.c` (limits of a round), `test_edge.c` (outside input),
-`test_tilemap.c` (fair maps), `test_powerups.c`, `test_cases` (the situations in `test_sim.c`).
+`test_tilemap.c` (fair maps), `test_powerups.c`, `test_tips.c` (what a player is told), `test_cases` (the situations in `test_sim.c`).
 `test_digest` keeps numbers for whole matches and robots: if you change a rule or a robot on purpose, write
 down the new ones it prints, and say so in the commit; if not on purpose, it has found a fault.
 
@@ -203,7 +203,7 @@ checks that they agree every round. `SIM_SEED`/`SIM_SEEDS` choose seeds; `SIM_TR
 client play a match unattended and log `RESULT` lines.
 
 The `health` target runs lizard (15 branches, 80 lines, 7 parameters; exceptions in
-`tools/lizard-whitelist.txt`), cppcheck, jscpd for clones, shellcheck, and clang-tidy (`.clang-tidy`) on
+`tools/lizard-whitelist.txt`), cppcheck, jscpd for clones, shellcheck, ruff for the Python, and clang-tidy (`.clang-tidy`) on
 the files that need no SDL. The others and scan-build need its headers: `tools/static-analysis.sh`. A
 finding is mended, or excused with its reason where it stands.
 
@@ -217,6 +217,8 @@ other programs. What is Python, and why it stays:
   output, so they are ported only together with new art.
 - `tests/test_art_resources.py`, `tests/test_png2pict.py`: read that output back, with Pillow.
 - `tools/make-sdl-font.py`: draws the font once, with Pillow.
+- `tools/lacking.py`: takes resources out of a program, for `tools/smoke-lacking.sh`; it runs beside the emulators, in a
+  container without a C compiler.
 - `notes/council/score.py`: adds up a review's answers; no build or test uses it.
 
 ## Code Style

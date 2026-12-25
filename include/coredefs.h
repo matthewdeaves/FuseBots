@@ -13,8 +13,8 @@
 /* ---- Grid Constants ---- */
 #define MAP_COLS        15
 #define MAP_ROWS        13
-#define MAX_GRID_COLS   31
-#define MAX_GRID_ROWS   25
+#define MAX_GRID_COLS   16      /* MAP_COLS and one: a row is found with a shift */
+#define MAX_GRID_ROWS   MAP_ROWS
 
 /* A row of the map as bits: bit c is column c. MAP_COLS must fit. */
 typedef unsigned short TileBits;
@@ -60,6 +60,7 @@ typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
 
 /* ---- Player / Bomb Limits ---- */
 #define MAX_PLAYERS     4
+#define CLOSE_RINGS     3   /* walled first; then the middle field rests */
 #define MAX_BOMBS       32  /* bomb id = slot * 8 + n */
 
 /* ---- Tile grid ---- */

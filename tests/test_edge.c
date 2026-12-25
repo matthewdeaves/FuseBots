@@ -27,25 +27,11 @@ static int Changes(unsigned long from, int type, const unsigned char *m, int len
 /* ---- A SYNC as the layout in session.c has it ---- */
 
 #define TAKEN_AT  (2 + MASK_BYTES)
-#define LANES_AT  (2 + 2 * MASK_BYTES)
-#define DEAD_AT   (LANES_AT + 6)
+#define LAID_AT  (2 + 2 * MASK_BYTES)
+#define DEAD_AT   (LAID_AT + 2 * (MAP_ROWS - 2))
 #define POWERS_AT (DEAD_AT + 5)
 #define COUNT_AT  (POWERS_AT + 4 * 6)
 #define BOMBS_AT  (COUNT_AT + 1)
-
-/* The i-th tile of the outer lanes, in reading order: 13 above, two in each of
- * nine rows, 13 below. */
-static int LaneRow(int i)
-{
-    return i < 13 ? 1 : i < 31 ? 2 + (i - 13) / 2 : MAP_ROWS - 2;
-}
-
-static int LaneCol(int i)
-{
-    if (i < 13) return 1 + i;
-    if (i >= 31) return i - 30;
-    return (i - 13) % 2 ? MAP_COLS - 2 : 1;
-}
 
 /* What the referee knows, as it stands at the start of a round */
 static void PutSync(unsigned char *m)
@@ -54,9 +40,8 @@ static void PutSync(unsigned char *m)
 
     memset(m, 0, MSG_MAXLEN);
     NetWire_PutU16(m, ROUND);
-    for (i = 0; i < 44; i++) {              /* the crates it began with */
-        if (Map_HasBlock(LaneCol(i), LaneRow(i))) MASK_SET(m + LANES_AT, i);
-    }
+    for (i = 1; i <= MAP_ROWS - 2; i++)
+        NetWire_PutU16(m + LAID_AT + 2 * (i - 1), gC->laid[i]);
     NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(now - gC->playStart));
     for (i = 0; i < MAX_PLAYERS; i++)
         m[POWERS_AT + 6 * i] = m[POWERS_AT + 6 * i + 1] = 1;
@@ -494,7 +479,7 @@ static void TestLobby(void)
         { 7, 1, 1 }, { 7, 3, 3 }, { 7, 5, 5 }, { 7, 0, 3 }, { 7, 4, 3 },
         { 8, 3, 3 }, { 8, 4, 3 }, { 9, 2, 2 }, { 9, 3, 2 }      /* bots */
     };
-    unsigned char m[17];
+    unsigned char m[LOBBY_LEN];
     int i;
 
     for (i = 0; i < (int)(sizeof(kField) / sizeof(kField[0])); i++) {
@@ -505,9 +490,9 @@ static void TestLobby(void)
         memset(m, 0, sizeof(m));
         m[0] = BT_PROTOCOL_VERSION;
         m[kField[i].at] = kField[i].sent;
-        Hear(HER, MSG_LOBBY, m, 15);
+        Hear(HER, MSG_LOBBY, m, LOBBY_LEN - 1);
         CHECK_EQ(p->lobbyAt, 0, "one byte short");
-        Hear(HER, MSG_LOBBY, m, 17);
+        Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
         CHECK_EQ(p->lobbyAt, now, "heard");
         switch (kField[i].at) {
         case 1:  kept = p->ready;    break;
@@ -525,17 +510,17 @@ static void TestLobby(void)
     Wait();
     m[0] = BT_PROTOCOL_VERSION + 1;
     m[1] = 1;
-    Hear(HER, MSG_LOBBY, m, 17);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     CHECK(Session_OtherVersion(), "another version is told of");
     CHECK_EQ(gC->peers[0].ready, 0, "and nothing else taken from it");
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU16(m + 14, 40000U);
-    Hear(HER, MSG_LOBBY, m, 17);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     CHECK_EQ(gC->highRound, 0, "a number half way round is an old one");
     NetWire_PutU16(m + 14, 700);
-    Hear(HER, MSG_LOBBY, m, 17);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     NetWire_PutU16(m + 14, 699);
-    Hear(HER, MSG_LOBBY, m, 17);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     CHECK_EQ(gC->highRound, 700, "the highest round heard of");
     Hear(HIM, 1, 0, 0);
     CHECK(gC->peers[1].lobbyAt == now && gC->peers[1].version == 0,
@@ -545,8 +530,89 @@ static void TestLobby(void)
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
     NetWire_PutU32(m + 10, STRANGER);
-    Hear(HER, MSG_LOBBY, m, 17);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     CHECK(gC->myIp == ME, "mine");
+}
+
+/* ---- Words, and head starts ---- */
+
+/* What HER machine's LOBBY says of its last word and its head starts. */
+static void HearLobby(int said, int head)
+{
+    unsigned char m[LOBBY_LEN];
+
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = (unsigned char)(2 | head << 2);
+    m[5] = PHASE_LOBBY;
+    m[17] = (unsigned char)said;
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
+}
+
+static void TestWords(void)
+{
+    int i, n;
+
+    Wait();
+    HearLobby(1 << 3 | 4, 0);
+    CHECK_EQ(Session_Said(HER), 0, "said before we met");
+    HearLobby(1 << 3 | 4, 0);
+    CHECK_EQ(Session_Said(HER), 0, "and again");
+    gC->events = 0;
+    HearLobby(2 << 3 | 4, 0);
+    CHECK_EQ(Session_Said(HER), 4, "a word");
+    CHECK(gC->events & (1 << EV_SAY), "heard");
+    HearLobby(3 << 3 | 5, 0);
+    CHECK_EQ(Session_Said(HER), 4, "not two at once");
+    Tick(SAY_SHOWN);
+    CHECK_EQ(Session_Said(HER), 0, "it goes");
+    HearLobby(4 << 3 | 7, 0);
+    CHECK_EQ(Session_Said(HER), 0, "no such word");
+    HearLobby(5 << 3, 0);
+    CHECK_EQ(Session_Said(HER), 0, "nor this");
+    HearLobby(6 << 3 | 1, 0);
+    CHECK_EQ(Session_Said(HER), 1, "the next");
+
+    CHECK(!Session_Say(0) && !Session_Say(SAY_WORDS + 1), "mine neither");
+    CHECK_EQ(Session_Said(ME), 0, "none yet");
+    for (i = n = 0; i < 4 * SAY_WAIT; i++) {
+        n += Session_Say(2);
+        Tick(1);
+    }
+    CHECK_EQ(n, 4, "one in three seconds");
+    CHECK_EQ(Session_Said(ME), 2, "mine");
+    CHECK_EQ(Last(MSG_LOBBY)->data[17], 4 << 3 | 2, "told, with their number");
+    for (i = 0; i < 40; i++) {      /* the count goes round, and none is 0 */
+        Tick(SAY_WAIT);
+        CHECK(Session_Say(1) && gC->said, "said");
+    }
+}
+
+/* Each has the head start he chose, everybody sees it, and none other. */
+static void TestHeadStart(void)
+{
+    Seat s[MAX_PLAYERS];
+    unsigned char m[START_BYTES];
+
+    Wait();
+    gC->head = 1;
+    HearLobby(0, 2 << 2);
+    Session_LobbySeats(s);
+    CHECK(s[0].ip == ME && s[0].head == 1, "mine");
+    CHECK(s[1].ip == HER && s[1].head == 0, "her first player has none");
+    CHECK(s[2].ip == HER && s[2].head == 2, "her second has more");
+    HearLobby(0, 3 | 3 << 2);
+    CHECK_EQ(gC->peers[0].head, 0, "no such head start");
+    PutStartOf(m, ROUND, 0);
+    m[SEATS_AT + 4] = 2 << 1;
+    m[SEATS_AT + 8 + 4] = 1 << 1;
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK(gC->a[0].range == 2 && gC->a[0].bombsMax == 2, "both");
+    CHECK(gC->a[1].range == 2 && gC->a[1].bombsMax == 1, "the longer blast");
+    CHECK(gC->a[2].range == 1 && gC->a[2].bombsMax == 1, "none");
+    m[SEATS_AT + 4] = 3 << 1;
+    NetWire_PutU16(m + 1, ROUND + 1);
+    CHECK(!Changes(HER, MSG_START, m, START_BYTES), "none beyond");
 }
 
 /* ---- SYNC ---- */
@@ -705,6 +771,8 @@ int main(void)
     TestNextStart();
     TestTwoStarts();
     TestLobby();
+    TestWords();
+    TestHeadStart();
     TestSync();
     TestClock();
     return TEST_RESULT();

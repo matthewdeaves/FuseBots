@@ -74,17 +74,44 @@ static int Way(int place, int dx, int dy)
     return 0;
 }
 
-/* The tile a crate from this place comes to rest on, or -1 from a corner. */
+/* The tile a crate from this place comes to rest on: the first, going in,
+ * that is no wall.  At first that is on the lane beside the rim; as the walls
+ * come in it is ever further, so that a spark has something to do till the
+ * end.  -1 from a corner, or if all are walls. */
 static int Beside(int place)
 {
-    short c, r;
+    short c, r, dc, dr, in;
 
     Spark_RimCell(place, &c, &r);
-    if ((c == 0 || c == MAP_COLS - 1) && (r == 0 || r == MAP_ROWS - 1))
-        return -1;
-    c = (short)(c + (c == 0) - (c == MAP_COLS - 1));
-    r = (short)(r + (r == 0) - (r == MAP_ROWS - 1));
-    return r * MAP_COLS + c;
+    dc = (short)((c == 0) - (c == MAP_COLS - 1));
+    dr = (short)((r == 0) - (r == MAP_ROWS - 1));
+    if (dc && dr) return -1;
+    for (in = 0; in < SPARK_RINGS; in++) {
+        c = (short)(c + dc);
+        r = (short)(r + dr);
+        if (gC->map.tiles[r][c] != TILE_WALL) return r * MAP_COLS + c;
+    }
+    return -1;
+}
+
+int Spark_Lands(int c, int r)
+{
+    int in = SPARK_RINGS;
+
+    return c >= 1 && r >= 1 && c <= MAP_COLS - 2 && r <= MAP_ROWS - 2 &&
+           (c <= in || r <= in || c >= MAP_COLS - 1 - in ||
+            r >= MAP_ROWS - 1 - in);
+}
+
+int Spark_Reaches(int cell)
+{
+    int c = cell % MAP_COLS, r = cell / MAP_COLS;
+
+    /* from above, the right, below, the left */
+    return cell >= 0 && cell < MAP_COLS * MAP_ROWS &&
+           (Beside(c) == cell || Beside(RIM_RIGHT + r) == cell ||
+            Beside(RIM_LEFT - c) == cell ||
+            Beside((RIM_CELLS - r) % RIM_CELLS) == cell);
 }
 
 /* Is there room on this tile for a crate, and none on its way there? */
@@ -171,19 +198,10 @@ static void Tell(int slot, int cell, int what)
     Session_Tell(0, MSG_SHOVE, slot, cell, what);
 }
 
-/* A tile of the lanes beside the rim? */
-static int OnLane(int cell)
-{
-    int c = cell % MAP_COLS, r = cell / MAP_COLS;
-
-    return c >= 1 && r >= 1 && c <= MAP_COLS - 2 && r <= MAP_ROWS - 2 &&
-           (c == 1 || r == 1 || c == MAP_COLS - 2 || r == MAP_ROWS - 2);
-}
-
 void Spark_RefShove(int slot, int cell)
 {
     if (!Spark_On(slot) || gC->spark[slot].cool > 0 || gC->settleAt ||
-        !OnLane(cell) || !Free(cell))
+        !Spark_Reaches(cell) || !Free(cell))
         return;
     Tell(slot, cell, SHOVE_COMES);
 }
@@ -210,7 +228,8 @@ void Spark_Shove(int slot, int cell, int what)
 {
     Shove *v = &gC->shove[slot];
 
-    if (!OnLane(cell)) return;
+    /* the referee's walls may be ahead of ours, or behind: inside will do */
+    if (!Spark_Lands(cell % MAP_COLS, cell / MAP_COLS)) return;
     v->cell = (short)cell;
     v->mark = (short)(what == SHOVE_COMES ? SHOVE_MARK : 0);
     if (what == SHOVE_COMES) {

@@ -375,7 +375,7 @@ static int BuildReport(const Scene *s)
             (int)ScreenBits(),
             (int)gGame.winWidth, (int)gGame.winHeight);
     AddLine(text);
-    Gestalt(gestaltSystemVersion, &version);
+    version = Mac_Version(gestaltSystemVersion);
     sprintf(text, "System %lx.%lx.%lx, %d frames a scene",
             (version >> 8) & 0xFF, (version >> 4) & 0xF, version & 0xF,
             BENCH_FRAMES);

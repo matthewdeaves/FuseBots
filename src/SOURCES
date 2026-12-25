@@ -10,12 +10,16 @@ main      both     choices.c
 screens   both     screens.c
 screens   both     screen_loading.c
 screens   both     screen_menu.c
+screens   both     page_help.c
+screens   both     page_keys.c
 screens   both     screen_lobby.c
 screens   both     screen_game.c
 screens   both     layout.c
 screens   both     ui.c
 screens   both     anim.c
 screens   both     nearmiss.c
+screens   both     tips.c
+screens   both     evening.c
 rules     both     tilemap.c
 rules     both     session.c
 rules     both     round.c
@@ -29,6 +33,7 @@ backends  classic  blit8.c
 backends  classic  frameplan.c
 backends  both     poses.c
 rules     both     movement.c
+backends  both     keys.c
 backends  classic  input.c
 network   both     net.c
 rules     both     net_wire.c

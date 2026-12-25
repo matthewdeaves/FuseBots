@@ -14,6 +14,9 @@
 #include "artdefs.h"
 #include "anim.h"
 #include "tally.h"
+#include "tips.h"
+#include "evening.h"
+#include "keys.h"
 #include "input.h"
 #include "sound.h"
 #include <ctype.h>
@@ -29,6 +32,7 @@ typedef struct {
 typedef struct {
     short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short watching, seatFree, asked;
+    const char *said[MAX_PLAYERS];      /* a word of whoever plays it */
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
     short pose[MAX_PLAYERS], left[MAX_PLAYERS];
 } Card;
@@ -168,6 +172,7 @@ static int Commands(void)
     if (Input_WasKeyPressed(KEY_PERIOD) ||
         (Input_WasKeyPressed(KEY_T) && gC->nlocal < 2)) Session_Taunt(0);
     if (Input_WasKeyPressed(KEY_E) && gC->nlocal > 1) Session_Taunt(1);
+    if (Game_CardUp()) Screens_WordKeys();
     if (Input_WasKeyPressed(KEY_RETURN)) {
         if (Asked()) Stay();            /* Stay is what is chosen */
         else GoOn();
@@ -319,7 +324,7 @@ static void PanelName(int i, char *out)
     else if (bot) strcat(out, " (bot)");
 }
 
-enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK };
+enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY };
 
 /* Nobody at this computer is still in the round. */
 static int OutHere(void)
@@ -335,11 +340,15 @@ static int OutHere(void)
 
 static void NoteText(HudState *h, int state, int who)
 {
-    strcpy(h->note, state == NOTE_OUT ? "Bomb: push crate" :
-                    state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
+    const char *key = Keys_Name(gKeys[(who == 2 ? ACTS : 0) + ACT_BOMB]);
+
+    strcpy(h->note, state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
+    if (state == NOTE_OUT) sprintf(h->note, "%s: push crate", key);
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",
                 Screens_RobotName(gC->a[who].colour));
+    if (state == NOTE_KEY)
+        sprintf(h->note, "%s: lay a bomb", key);
     if (state == NOTE_WATCH) {
         strcpy(h->title, "Watching, Esc: leave");
         strcpy(h->note, Session_SeatFree() ? "You play next round"
@@ -347,7 +356,8 @@ static void NoteText(HudState *h, int state, int who)
     }
 }
 
-/* What the line under the clock is about.  *who: the one waited for. */
+/* What the line under the clock is about.  *who: the one waited for, or whose
+ * key it is. */
 static int NoteState(int asked, int *who)
 {
     *who = Session_Awaited();
@@ -355,7 +365,9 @@ static int NoteState(int asked, int *who)
     if (gC->phase >= PHASE_PLAY && !gC->watching && *who < 0 && OutHere())
         return NOTE_OUT;
     if (gC->watching) return NOTE_WATCH;
-    return *who >= 0 ? NOTE_WAIT : NOTE_PLAY;
+    if (*who >= 0) return NOTE_WAIT;
+    *who = Tips_Key();
+    return *who ? NOTE_KEY : NOTE_PLAY;
 }
 
 /* The header's lines, written again only when they would differ. */
@@ -378,17 +390,18 @@ static void HeaderText(HudState *h)
     key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 8L *
           (state == NOTE_WAIT ? gC->a[who].colour :
            state == NOTE_WATCH ? Session_SeatFree() :
-           state == NOTE_ASK ? Game_Stands() : 0)));
+           state == NOTE_ASK ? Game_Stands() :
+           state == NOTE_KEY ? who : 0)));
     if (key == was) return;
     was = key;
     h->textSeq++;
     h->ask = (short)(state == NOTE_ASK);
     if (h->ask)
-        strcpy(h->title, Game_Stands() ? "Paused, Return: on"
+        strcpy(h->title, Game_Stands() ? "Paused. Return: play"
                                        : "Leave? Play goes on");
     else
         sprintf(h->title, "Round %d, first to %d", gC->matchRound,
-                gC->mBestOf / 2 + 1);
+                Match_WinsNeeded(gC->mBestOf));
     NoteText(h, state, who);
 }
 
@@ -627,7 +640,9 @@ static void DrawScorches(void)
         shown = n;
         memset(gEnds, 0, sizeof(gEnds));
         memset(gFire, 0, sizeof(gFire));
-        if (n && key.lit) Round_Danger(gEnds, gFire);
+        /* a bomb set off by another flashes with it, marks or none */
+        if (key.lit) Round_Danger(gEnds, gFire);
+        if (!n) memset(gEnds, 0, sizeof(gEnds));
         for (any = 0, r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
     }
     if (!any && !had) return;   /* most frames */
@@ -721,58 +736,27 @@ static void DrawWallsToCome(void)
     }
 }
 
-/* The first time somebody at this computer picks a power-up up, it is named
- * at the top of the field for a while; once a run of the program each. */
-#define TIP_TICKS 150
-#define TIPS      6
+/* What a player here is told (tips.h), at the top of the field. */
+static const char *gTipNow;         /* the line to show, or NULL */
+static int gTipFlat;        /* it is in the background, not to be drawn */
 
-static const char *gTip;
-static const char *gTipNow;         /* the one to show, or NULL */
-static short gTipT;
-static int gTipFlat;
-
-/* Sees to it; gTipFlat: the words are in the background, not to be drawn. */
 static void ShowTip(void)
 {
-    static const char *const kTip[TIPS] = {
-        "FLAME: longer blasts", "BOMB: one more at a time",
-        "SPEED: walk faster", "SHIELD: takes one hit",
-        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
-    };
-    static unsigned char was[MAX_PLAYERS][TIPS], told;
-    short i, k;
-
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        unsigned char now[TIPS];
-
-        if (!HereAs(&gC->a[i])) continue;
-        Screens_Holds(i, now);
-        for (k = 0; k < TIPS; k++) {
-            /* a round's start only takes away: no tip for that */
-            if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
-                !(told & (1 << k))) {
-                told |= (unsigned char)(1 << k);
-                gTip = kTip[k];
-                gTipT = TIP_TICKS;
-            }
-            was[i][k] = now[k];
-        }
-    }
-    if (gTipT > 0 && gC->phase == PHASE_PLAY) {
-        gTipT = (short)(gTipT - gGame.deltaTicks);
-        gTipNow = gTip;
-    } else {
-        gTipNow = NULL;
-    }
+    gTipNow = Tips_Step(gGame.deltaTicks);
     gTipFlat = Renderer_StampTop(gTipNow);
 }
 
 static void DrawTip(void)
 {
+    short mid = (short)(gGame.playWidth / 2), w;
+
     if (gTipNow == NULL || gTipFlat) return;
-    Renderer_DrawText((short)(gGame.playWidth / 2),
-                      (short)(gGame.tileSize / 12), gTipNow,
-                      UI_NORMAL, UI_CENTRE, UI_WHITE);
+    /* on a box of its own: words alone are lost on the ice */
+    w = (short)(Renderer_TextWidth(gTipNow, UI_NORMAL) + 12);
+    Renderer_DrawBox(UI_BOX_FRAME, (short)(mid - w / 2), 0, w,
+                     (short)(Renderer_LineHeight(UI_NORMAL) + 2),
+                     UI_BTN_REST);
+    Renderer_DrawText(mid, 1, gTipNow, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
 static void DrawFloor(void)
@@ -959,9 +943,9 @@ static int WonByLeaving(void)
 {
     int i;
 
-    if (!gC->matchOver || gC->matchRound >= gC->mBestOf + 4) return 0;
+    if (!gC->matchOver || gC->matchRound >= Match_RoundsMost(gC->mBestOf)) return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->scores[i] >= gC->mBestOf / 2 + 1) return 0;
+        if (gC->scores[i] >= Match_WinsNeeded(gC->mBestOf)) return 0;
     }
     return 1;
 }
@@ -1027,6 +1011,8 @@ static void CardNow(Card *now)
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
         now->left[i] = (short)Session_SlotLeft(i);
+        if (gC->a[i].kind == KIND_HUMAN && !gC->a[i].localIdx)
+            now->said[i] = Screens_Word(gC->a[i].ip);
         now->pose[i] = (short)(Won(i, winner)
             ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
     }
@@ -1036,6 +1022,16 @@ static void CardNow(Card *now)
     now->confetti = (short)Anim_ConfettiStep();
     for (i = 0; i < MAX_PLAYERS; i++)
         now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
+}
+
+/* What the winner did to the match: how it was won is in the words. */
+static const char *Feat(void)
+{
+    static const char *const kFeat[3] = {
+        "WINS THE MATCH!", "SWEEPS THE MATCH!", "WINS BY A WHISKER!"
+    };
+
+    return kFeat[Match_How()];
 }
 
 /* The heading, on a sign as wide as its words. */
@@ -1071,7 +1067,7 @@ static short Reason(short winner, char *out)
     }
     if (winner >= MAX_PLAYERS) {
         sprintf(out, "Round %d, first to %d", gC->matchRound,
-                gC->mBestOf / 2 + 1);
+                Match_WinsNeeded(gC->mBestOf));
         return -1;
     }
     name = Screens_RobotName(gC->a[winner].colour);
@@ -1129,12 +1125,17 @@ static void CardTitle(int over, short winner)
                 over ? "MATCH!" : "ROUND");
     } else if (winner < MAX_PLAYERS) {
         Shout(winner, name);
-        sprintf(text, "%s WINS THE %s", name, over ? "MATCH!" : "ROUND");
+        sprintf(text, "%s %s", name, over ? Feat() : "WINS THE ROUND");
     } else {
         strcpy(text, over ? "THE MATCH IS DRAWN" : "THE ROUND IS DRAWN");
     }
     if (over) {
         CardSign(UI_MATCH_SIGN, UI_MATCH_SIGN_T, text);
+        Evening_Say(text);
+        if (text[0]) {
+            Ui_Box(UI_MATCH_TONIGHT, 0, 0, UIS_STEEL, 0);
+            Ui_Words(UI_MATCH_TONIGHT_T, 0, 0, text, UI_WHITE | UI_PLAIN);
+        }
         return;
     }
     CardSign(UI_CARD_SIGN, UI_CARD_SIGN_T, text);
@@ -1186,7 +1187,7 @@ static short CardMiddle(short k, short n)
 /* A trophy for each win the match takes, those not yet won as places. */
 static void CardCups(int i, short mid, short top, const Card *now)
 {
-    short need = (short)(gC->mBestOf / 2 + 1);
+    short need = (short)(Match_WinsNeeded(gC->mBestOf));
     short k, x;
     LayPlace cup;
 
@@ -1239,19 +1240,13 @@ static const char *CardWho(int i, int left)
         "Bot, easy", "Bot, normal", "Bot, hard"
     };
     const Actor *a = &gC->a[i];
-    int p;
+    const char *name;
 
     if (left) return "Left the match";
     if (a->kind == KIND_BOT) return kBot[gC->mBotLevel % 3];
     if (a->ip == gC->myIp) return a->localIdx ? "You, player 2" : "You";
-    for (p = 0; p < MAX_PEERS; p++) {
-        const Peer *peer = &gC->peers[p];
-
-        if (peer->used && peer->ip == a->ip && peer->name[0] &&
-            strcmp(peer->name, "FuseBots") != 0)
-            return peer->name;
-    }
-    return "Another player";
+    name = Peer_NameAt(a->ip);
+    return name ? name : "Another player";
 }
 
 /* Who or what put them out, or NULL. */
@@ -1276,7 +1271,8 @@ static const char *CaughtBy(int i)
 static const char *Award(int i)
 {
     static const char *const kText[] = {
-        NULL, "Top blaster", "Crate king", "Gentle soul"
+        NULL, "Top blaster", "Crate king", "First blood", "Own worst enemy",
+        "Gentle soul"
     };
 
     return kText[Tally_Award(i)];
@@ -1300,6 +1296,7 @@ static void CardPlate(int i, short mid, short top, int won, const Card *now)
         if (HereAs(a)) strcat(name, HereAs(a) == 2 ? " (you 2)" : " (you)");
         who = caught;
     }
+    if (now->said[i]) who = now->said[i];
 
     Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
     Ui_Words(UI_CARD_NAME, mid, top, name, UI_INK);
@@ -1395,6 +1392,8 @@ static void CardButtons(int over)
     Ui_Button(HIT_LEAVE, UI_CARD_LEAVE, 0, 0, UI_BTN_REST);
     Ui_Cap(UI_CARD_LEAVE_CAP, "Esc");
     Ui_Words(UI_CARD_LEAVE_T, 0, 0, over ? "Title" : "Leave", UI_INK);
+    if (!Session_Alone())
+        Ui_Words(UI_CARD_SAY, 0, 0, "1 to 5: say", UI_WHITE);
 }
 
 /* The question, in the buttons' place. */
@@ -1463,7 +1462,7 @@ static void CupsRect(short i, short mid, int won, const Card *now,
                      UiRect *out)
 {
     LayPlace at, cup;
-    short need = (short)(gC->mBestOf / 2 + 1);
+    short need = (short)(Match_WinsNeeded(gC->mBestOf));
     short lift = now->lift[i] > gCard.lift[i] ? now->lift[i] : gCard.lift[i];
 
     Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
@@ -1472,6 +1471,19 @@ static void CupsRect(short i, short mid, int won, const Card *now,
     out->right = (short)(Ui_Scaled(mid) + need * cup.w / 2 + Ui_Scaled(2));
     out->top = (short)(cup.y - Pixels(lift));
     out->bottom = (short)(cup.y + cup.h);
+}
+
+/* The line a word is said on. */
+static void WordRect(short mid, int won, UiRect *out)
+{
+    LayPlace at, who;
+
+    Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
+    Ui_Place(UI_CARD_WHO, mid, at.y, &who);
+    out->left = (short)(who.x - who.w / 2);
+    out->right = (short)(who.x + who.w / 2);
+    out->top = who.y;
+    out->bottom = (short)(who.y + Renderer_LineHeight(UI_SMALL));
 }
 
 /* The players' columns that differ from the card shown, as rects. */
@@ -1483,17 +1495,20 @@ static short ColumnChanges(const Card *now, short winner, UiRect *out)
     for (k = 0; k < players; k++) {
         short i = slot[k];
         short mid = CardMiddle(k, players);
+        int won = Won(i, winner);       /* two, with two against two */
 
-        if (winner == i && now->trophy != gCard.trophy) {
+        if (won && now->trophy != gCard.trophy) {
             ColumnRect(k, players, &out[n]);
             out[n++].top = 0;           /* it drops from the very top */
             continue;
         }
         if (now->pose[i] != gCard.pose[i])
-            RobotRect(mid, winner == i, &out[n++]);
+            RobotRect(mid, won, &out[n++]);
+        if (now->said[i] != gCard.said[i])
+            WordRect(mid, won, &out[n++]);
         if (now->score[i] != gCard.score[i] ||
             now->lift[i] != gCard.lift[i])
-            CupsRect(i, mid, winner == i, now, &out[n++]);
+            CupsRect(i, mid, won, now, &out[n++]);
     }
     return n;
 }
@@ -1510,6 +1525,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
     short i, n = 0, pieces;
     int confetti = !gCardShown || now->confetti != gCard.confetti;
 
+    memcpy(same.said, gCard.said, sizeof(same.said));
     memcpy(same.pose, gCard.pose, sizeof(same.pose));
     same.trophy = gCard.trophy;
     same.confetti = gCard.confetti;
@@ -1528,7 +1544,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
 
 static void DrawCard(void)
 {
-    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 2];
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3];
     short count;
     short players, winner;
     Card now;

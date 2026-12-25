@@ -99,11 +99,10 @@ NumVersion SndSoundManagerVersion(void)
     return v;
 }
 
-OSErr Gestalt(OSType what, long *answer)
+long Mac_Version(OSType what)
 {
     CHECK_EQ(what, gestaltSystemVersion, "asked for");
-    *answer = gManager == 3 ? 0x0755 : 0x0607;
-    return noErr;
+    return gManager == 3 ? 0x0755 : 0x0607;
 }
 
 /* The Sound Driver: here only that it is asked for no more than it was given */
@@ -124,9 +123,17 @@ static void Start(int manager, int channels, long memory)
 }
 
 /* What a match does with it, every sound included; how many were played. */
-static int Use(void)
+static int Plays(void)
 {
     int i, plays = 0;
+
+    for (i = 0; i < 4; i++) plays += gChan[i].plays;
+    return plays;
+}
+
+static int Use(void)
+{
+    int i;
 
     Sound_Music(MUS_TITLE);
     for (i = 0; i < SND_COUNT; i++) {
@@ -142,8 +149,7 @@ static int Use(void)
     Sound_SetEnabled(0);
     Sound_SetEnabled(1);
     Sound_Music(MUS_NONE);
-    for (i = 0; i < 4; i++) plays += gChan[i].plays;
-    return plays;
+    return Plays();
 }
 
 static void End(void)
@@ -173,6 +179,19 @@ int main(void)
 
     Start(3, 1, 4000L * 1024);          /* others have the rest */
     CHECK_EQ(Use(), SND_COUNT, "one channel plays them all, no title");
+    End();
+
+    /* the Mac's clock begins anew while the title is played: it is not begun
+     * at every turn until then */
+    Start(3, 4, 4000L * 1024);
+    gNow = -1;
+    Sound_Music(MUS_TITLE);
+    all = Plays();
+    Sound_Idle();
+    CHECK_EQ(Plays(), all, "it goes on");
+    gNow = 1000;
+    Sound_Idle();
+    CHECK_EQ(Plays(), all + 1, "and again at its end");
     End();
 
     gHas22 = 0;                         /* the other rate stands in */

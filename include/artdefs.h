@@ -137,6 +137,8 @@
 #define ART_MOOD_WORRY          4
 #define ART_MOOD_WORRY_FRAMES   2
 #define ART_MOOD_COLS           6
+/* as a pose, + ART_MOOD_*: beyond every other */
+#define ART_POSE_MOOD           64
 
 /* ---- Marks: drawn over a bomb and on the floor, one row a colour ----
  * Cells T x T, masked: colour PICT 311, Mac SE PICT 502 and mask 512,

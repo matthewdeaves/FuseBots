@@ -9,6 +9,7 @@
 
 #include "input.h"
 #include "input_order.h"
+#include "keys.h"
 #include "game.h"
 #include <clog.h>
 
@@ -40,8 +41,8 @@ void Input_Poll(void)
     KeyMap newKeys;
     const KeyWord *nw;
     short i;
-    static long sLogTick = 0;
-    long now;
+    static unsigned long sLogTick = 0;
+    unsigned long now;
 
     GetKeys(newKeys);
     nw = (const KeyWord *)newKeys;
@@ -151,11 +152,31 @@ void Input_SetLocalPlayers(short count)
 
 static KeyOrder gArrows, gLetters;
 
+/* The keys as somebody has chosen them. */
+static int HeldBy(int player)
+{
+    const unsigned char *k = gKeys + player * ACTS;
+
+    return HELD(k[ACT_UP], k[ACT_DOWN], k[ACT_LEFT], k[ACT_RIGHT]);
+}
+
+static void OwnKeys(short localIdx, InputIntent *out)
+{
+    ReadDirs(out, HeldBy(localIdx), localIdx ? &gLetters : &gArrows);
+    if (localIdx == 0 && gLocalPlayers < 2)
+        ReadDirs(out, HeldBy(1), &gLetters);
+    out->bomb = Input_WasKeyPressed(gKeys[localIdx * ACTS + ACT_BOMB]);
+}
+
 void Input_GetIntent(short localIdx, InputIntent *out)
 {
     out->dx = 0;
     out->dy = 0;
     out->bomb = 0;
+    if (gKeysOwn && localIdx < 2) {
+        OwnKeys(localIdx, out);
+        return;
+    }
     if (localIdx == 0) {
         ReadDirs(out, HELD_ARROWS, &gArrows);
         if (gLocalPlayers < 2) ReadDirs(out, HELD_WASD, &gLetters);

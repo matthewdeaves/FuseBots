@@ -16,7 +16,7 @@ static void TestEvents(void)
         { EV_COUNTDOWN, SND_COUNTDOWN }, { EV_SHIELD_HIT, SND_SHIELD },
         { EV_BURN, SND_BURNT }, { EV_KICK, SND_KICK },
         { EV_SHOVE, SND_SHOVE }, { EV_LAND, SND_LAND },
-        { EV_TAUNT, SND_TAUNT_PIP }
+        { EV_TAUNT, SND_TAUNT_PIP }, { EV_SAY, SND_MENU_MOVE }
     };
     short i;
 

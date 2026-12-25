@@ -29,7 +29,8 @@
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
-    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_MARKS, SHEET_COUNT
+    SHEET_ICONS, SHEET_FX, SHEET_SHIELD, SHEET_BIG, SHEET_MARKS,
+    SHEET_MOODS, SHEET_COUNT
 };
 
 typedef struct {
@@ -54,7 +55,8 @@ static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 },
     { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
       ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, NULL, NULL, NULL, 0, 0 }
+    { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/moods.bmp",    ART_MOOD_COLS,    ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 }
 };
 
 typedef struct {
@@ -63,8 +65,11 @@ typedef struct {
     SDL_Texture *tex;
 } Picture;
 
-static Picture gPic[ART_PICS] = {
-    { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL }
+#define PIC_LIFE ART_PICS       /* the title's robots with their eyes shut */
+#define PICS     (ART_PICS + 1)
+static Picture gPic[PICS] = {
+    { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL },
+    { "gfx/sdl/titlelife.bmp", NULL, NULL }
 };
 
 /* pose or shield -1: none of that to draw */
@@ -182,7 +187,8 @@ static Uint32 Get32(const Uint8 *p) { return Get16(p) | (Get16(p + 2) << 16); }
 static Uint8 Channel(Uint32 v, Uint32 mask)
 {
     if (mask == 0) return 255;
-    while (!(mask & 1)) { mask >>= 1; v >>= 1; }
+    /* and no more than 24 bits, or the product is too long */
+    while (!(mask & 1) || mask > 0xFFFFFFu) { mask >>= 1; v >>= 1; }
     return (Uint8)((v & mask) * 255 / mask);
 }
 
@@ -217,6 +223,7 @@ static int BmpHeader(SDL_RWops *rw, BmpInfo *b)
     b->h = (int)Get32(head + 22);
     b->bpp = (int)Get16(head + 28);
     comp = Get32(head + 30);
+    if (b->h < -4096) return 0;         /* the least has no opposite */
     b->topDown = b->h < 0;
     if (b->topDown) b->h = -b->h;
     if (!BmpFits(b, comp)) return 0;
@@ -379,7 +386,7 @@ static void LoadArt(void)
         }
         if (sh->src == NULL) CLOG_WARN("No %s; drawing shapes", sh->file);
     }
-    for (i = 0; i < ART_PICS; i++) {
+    for (i = 0; i < PICS; i++) {
         gPic[i].src = LoadBmp(gPic[i].file);
     }
     gFontSrc = LoadBmp("font/ui.bmp");
@@ -470,7 +477,7 @@ static void BuildPictures(void)
     int w = (gGame.winWidth / gGame.tileSize) * gS;
     int h = (gGame.winHeight / gGame.tileSize) * gS;
 
-    for (i = 0; i < ART_PICS; i++) {
+    for (i = 0; i < PICS; i++) {
         Picture *p = &gPic[i];
         SDL_Surface *s;
         int tw = w, th = h;
@@ -654,7 +661,7 @@ void Renderer_Shutdown(void)
 
     FreeSheets();
     FreePieces();
-    for (i = 0; i < ART_PICS; i++) {
+    for (i = 0; i < PICS; i++) {
         if (gPic[i].tex) SDL_DestroyTexture(gPic[i].tex);
         if (gPic[i].src) SDL_FreeSurface(gPic[i].src);
         gPic[i].tex = NULL;
@@ -1082,6 +1089,7 @@ static void FadeSheet(int sheet, int alpha)
 
 static void PaintBody(const QueuedActor *a)
 {
+    short pose = a->pose;
     int ts = gGame.tileSize;
     SDL_Color body = kBodyColour[a->colour & 3];
     SDL_Color dark = { 24, 24, 32, 255 };
@@ -1092,11 +1100,17 @@ static void PaintBody(const QueuedActor *a)
         body.g = (Uint8)(128 + body.g / 2);
         body.b = (Uint8)(128 + body.b / 2);
     }
+    if (pose >= ART_POSE_MOOD) {
+        FadeSheet(SHEET_MOODS, a->faint ? FAINT_ALPHA : 255);
+        if (Blit(SHEET_MOODS, pose - ART_POSE_MOOD, a->colour & 3,
+                 a->x, a->y - ts / 2, ts, ts * 3 / 2)) return;
+        pose = Renderer_SmallPose(pose);
+    }
     FadeSheet(SHEET_PLAYERS, a->faint ? FAINT_ALPHA : 255);
-    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(a->pose),
-              ART_PLAYER_ROW(a->colour & 3, a->pose),
+    if (!Blit(SHEET_PLAYERS, ART_PLAYER_COL(pose),
+              ART_PLAYER_ROW(a->colour & 3, pose),
               a->x, a->y - ts / 2, ts, ts * 3 / 2))
-        ShapeActor(a->x, a->y, a->pose, &body, &dark, &skin);
+        ShapeActor(a->x, a->y, pose, &body, &dark, &skin);
     FadeSheet(SHEET_PLAYERS, 255);
 }
 
@@ -1140,7 +1154,7 @@ static void QueueActor(short colour, short pixelX, short pixelY, short pose,
     a.colour = colour;
     a.x = pixelX;
     a.y = pixelY;
-    a.pose = (pose >= 0 && pose < ART_POSES) ? pose : 0;
+    a.pose = (pose >= 0 && pose < ART_POSE_MOOD + ART_MOOD_COLS) ? pose : 0;
     a.shield = -1;
     a.faint = faint;
     Shadow(a.x + ts / 2, a.y + ts * 7 / 8, ts * 7 / 8, ts * 3 / 8);
@@ -1970,6 +1984,41 @@ void Renderer_DrawPicture(short pic)
     }
 }
 
+/* ART_TITLE_LIFE_* are for a picture 1280 wide. */
+static const short kLidSDL[ART_COLOURS][2] = {
+    { ART_TITLE_LIFE_SDL_X0, ART_TITLE_LIFE_SDL_Y0 },
+    { ART_TITLE_LIFE_SDL_X1, ART_TITLE_LIFE_SDL_Y1 },
+    { ART_TITLE_LIFE_SDL_X2, ART_TITLE_LIFE_SDL_Y2 },
+    { ART_TITLE_LIFE_SDL_X3, ART_TITLE_LIFE_SDL_Y3 }
+};
+
+void Renderer_TitleLids(short robot, UiRect *at)
+{
+    int wide = gGame.winWidth;
+
+    at->left = (short)(kLidSDL[robot][0] * wide / 1280);
+    at->top = (short)(kLidSDL[robot][1] * wide / 1280);
+    at->right = (short)(at->left + ART_TITLE_LIFE_SDL_W * wide / 1280);
+    at->bottom = (short)(at->top + ART_TITLE_LIFE_SDL_H * wide / 1280);
+}
+
+void Renderer_DrawTitleLids(short robot)
+{
+    SDL_Rect from, to;
+    UiRect at;
+    int w, h;
+
+    if (gSDL == NULL || gPic[PIC_LIFE].tex == NULL ||
+        SDL_QueryTexture(gPic[PIC_LIFE].tex, NULL, NULL, &w, &h) != 0) return;
+    Renderer_TitleLids(robot, &at);
+    from.x = robot * w / ART_COLOURS;
+    from.y = 0;
+    from.w = w / ART_COLOURS;
+    from.h = h;
+    to = MapRect(at.left, at.top, at.right - at.left, at.bottom - at.top);
+    SDL_RenderCopy(gSDL, gPic[PIC_LIFE].tex, &from, &to);
+}
+
 static void IconAt(int x, int y, int size, short icon)
 {
     SDL_Color c = { 200, 200, 210, 255 };
@@ -2092,18 +2141,6 @@ static void PanelHeader(void)
     }
 }
 
-/* A cross over who is out. */
-static void CrossOut(const LayPlace *face)
-{
-    int k;
-
-    for (k = 0; k < face->w - 6; k += 2) {
-        Fill(face->x + k, face->y + k, 4, 4, 255, 122, 102, 255);
-        Fill(face->x + face->w - 4 - k, face->y + k, 4, 4,
-             255, 122, 102, 255);
-    }
-}
-
 /* Held is its mark, not held a dot; lit behind while it is won or lost. */
 static void PanelMarks(const HudSlot *s, short top)
 {
@@ -2141,7 +2178,7 @@ static void PanelSlotTop(const HudSlot *s, short top)
         PanelMarks(s, top);
         return;
     }
-    if (!s->left) CrossOut(&face);      /* gone is not dead: no cross */
+    if (!s->left) PanelCell(UIS_CROSS, 0, face.x, face.y);   /* gone is not dead: no cross */
     HudWords(UI_HUD_GONE, top, s->left ? "Left" : "Out", UI_WARN | UI_PLAIN);
 }
 

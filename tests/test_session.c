@@ -9,7 +9,7 @@
 /* A LOBBY as `from` would send it */
 static void HearLobby(unsigned long from, int ready, int phase, int cls)
 {
-    unsigned char m[17];
+    unsigned char m[LOBBY_LEN];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -19,7 +19,7 @@ static void HearLobby(unsigned long from, int ready, int phase, int cls)
     m[4] = (unsigned char)cls;
     m[5] = (unsigned char)phase;
     m[7] = 3;
-    Hear(from, MSG_LOBBY, m, 17);
+    Hear(from, MSG_LOBBY, m, LOBBY_LEN);
 }
 
 /* ---- In the lobby ---- */
@@ -43,7 +43,7 @@ static void TestLobbySent(void)
     Session_Changed();
     CHECK(Count(MSG_LOBBY, HER) == 1 && Count(MSG_LOBBY, HIM) == 1, "to each");
     s = Last(MSG_LOBBY);
-    CHECK(s->len == 17 && s->data[16] == 1 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
+    CHECK(s->len == LOBBY_LEN && s->data[16] == 1 && s->data[0] == BT_PROTOCOL_VERSION && s->data[1] == 1 &&
           s->data[2] == 3 && s->data[3] == 2 && s->data[4] == 1 &&
           s->data[5] == PHASE_LOBBY && s->data[6] == 2 && s->data[7] == 5 &&
           s->data[8] == 1 && s->data[9] == 2, "my choices");
@@ -357,7 +357,7 @@ static void TestLateJoiner(void)
     CHECK(NetWire_GetU16(m) == ROUND, "round");
     CHECK(MASK_GET(m + 2, MAP_COLS + 4) && !MASK_GET(m + 2, MAP_COLS + 5), "crates broken");
     CHECK(MASK_GET(m + 2 + MASK_BYTES, 33), "pickups taken");
-    m += 2 + 2 * MASK_BYTES + 6;
+    m += 2 + 2 * MASK_BYTES + 2 * (MAP_ROWS - 2);
     CHECK_EQ(m[0], 1 << SLOT_HIM, "who is out");
     CHECK(m[1] == 1 && m[2] == 0, "walls, and where they began");
     CHECK_EQ(NetWire_GetU16(m + 3), now - gC->playStart, "the clock");
@@ -1073,7 +1073,7 @@ static void TestServerIdle(void)
 static void TestLeaderIdle(void)
 {
     unsigned long idle = ME - 1;
-    unsigned char m[17];
+    unsigned char m[LOBBY_LEN];
     const Sent *s;
     int i;
 
@@ -1088,7 +1088,7 @@ static void TestLeaderIdle(void)
     m[7] = 5;
     nSent = 0;
     for (i = 0; i < 2 * START_IDLE_TICKS; i++) {
-        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, 17);
+        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, LOBBY_LEN);
         if (i % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 1);
         if (i % 60 == 0) HearLobby(HIM, 0, PHASE_LOBBY, 1);
         Tick(1);
@@ -1096,7 +1096,7 @@ static void TestLeaderIdle(void)
     }
     CHECK(gC->phase == PHASE_LOBBY && !gC->idleAt, "one alone waits");
     for (i = 0; i < 2 * START_IDLE_TICKS && gC->phase == PHASE_LOBBY; i++) {
-        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, 17);
+        if (i % 60 == 0) Hear(idle, MSG_LOBBY, m, LOBBY_LEN);
         if (i % 60 == 0) HearLobby(HER, 0, PHASE_LOBBY, 1);
         if (i % 60 == 0) HearLobby(HIM, 1, PHASE_LOBBY, 1);
         nSent = 0;
@@ -1157,6 +1157,29 @@ static void TestServerSeats(void)
     CHECK_EQ(robots, 1, "up to three");
 }
 
+/* One player tells the server that its address is that of another, who comes
+ * after: he is let in all the same. */
+static void TestServerAddress(void)
+{
+    unsigned char m[LOBBY_LEN];
+    int i, in = 0;
+
+    now = 10000;
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    Session_PeerUp(HER, "her", now);
+    Session_EnterLobby();
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = 1;
+    m[5] = PHASE_LOBBY;
+    NetWire_PutU32(m + 10, HIM);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
+    Session_PeerUp(HIM, "him", now);
+    for (i = 0; i < MAX_PEERS; i++)
+        in += gC->peers[i].used && gC->peers[i].ip == HIM;
+    CHECK_EQ(in, 1, "he is in");
+}
+
 static void TestServes(void)
 {
     const Sent *s;
@@ -1206,8 +1229,18 @@ static void TestServerEmptied(void)
     CHECK_EQ(gC->phase, PHASE_LOBBY, "back to waiting");
 }
 
+/* Without an address of its own a computer says so, and still plays. */
+static void TestNoNetwork(void)
+{
+    Session_Init(0, "me", 1, 7);
+    CHECK(gC->noNet && gC->myIp != 0, "no network here");
+    Session_Init(ME, "me", 1, 7);
+    CHECK(!gC->noNet && gC->myIp == ME, "there is one");
+}
+
 int main(void)
 {
+    TestNoNetwork();
     TestTaunt();
     TestTeamSeats();
     TestLobbySent();
@@ -1238,6 +1271,7 @@ int main(void)
     TestServerIdle();
     TestLeaderIdle();
     TestServerSeats();
+    TestServerAddress();
     TestServes();
     TestServerEmptied();
     return TEST_RESULT();

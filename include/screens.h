@@ -28,6 +28,8 @@ void Screens_ClearHits(void);
 void Screens_KeepHits(void);        /* with Renderer_KeepScreen */
 void Screens_RecallHits(void);
 void Screens_AddHit(short id, short x, short y, short w, short h);
+/* What begins in there goes, before that part is drawn with others. */
+void Screens_DropHits(short x, short y, short w, short h);
 short Screens_Clicked(short *part);
 /* The raw click, for the field; 0 if there was none. */
 extern int gScreensClicked;   /* asked each frame, so no call */
@@ -64,10 +66,14 @@ void Screens_SoundOff(void);
 int  Screens_BlastMarks(void);
 void Screens_ToggleBlastMarks(void);
 
+/* What the computer at this address says now, or NULL; 1 to 5 say something
+ * and 0 stops showing what others say (lobby and cards ask for the keys). */
+const char *Screens_Word(unsigned long ip);
+void Screens_WordKeys(void);
+int  Screens_WordsShown(void);
+
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
-/* What a slot holds of the six power-ups, in PW_* order from PW_FLAME. */
-void Screens_Holds(int slot, unsigned char *v);
 
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);
@@ -79,6 +85,7 @@ void Menu_Init(void);
 void Menu_Update(void);
 void Menu_Draw(void);
 void Menu_Redraw(void);
+void Menu_OpenPage(int keys);       /* the page of help, or that of keys */
 
 void Lobby_Init(void);
 void Lobby_Update(void);

@@ -189,8 +189,7 @@ short Renderer_ActorScale(short times);
  * sheet has it. Shared code (poses.c), so every renderer animates alike. */
 /* The column of the tiles sheet (artdefs.h) that shows a place of the map.
  * It hangs on that place, the row above and the two beside it. plain: one
- * picture of a kind and one shadow, for the Mac SE, where the pick and the
- * shadow's ends cost a crate's blast a tick or two. */
+ * shadow, for the Mac SE, where its ends cost a crate's blast a tick or two. */
 short Renderer_TileColumn(const TileMap *map, short c, short r,
                           short cols, short rows, int plain);
 
@@ -272,6 +271,9 @@ void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
 short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 
 void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
+/* The title's robots, from left to right, with their eyes shut, and where. */
+void  Renderer_DrawTitleLids(short robot);
+void  Renderer_TitleLids(short robot, UiRect *at);
 void  Renderer_DrawIcon(short x, short y, short icon); /* top left */
 void  Renderer_DrawText(short x, short y, const char *text, short size,
                         short align, short colour);    /* y = top of line */

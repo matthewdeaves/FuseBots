@@ -563,7 +563,7 @@ static void PartCopy(unsigned short *d, const unsigned short *s,
     unsigned short first = r->first, last = r->last;
     short n = (short)(r->words - 1), at = r->at, i;
     short back = (short)(16 - r->shift);
-    int more = n <= r->rowWords - at - 1;   /* a word after the last one */
+    int more = n < r->rowWords - at - 1;   /* a word after the last one */
     const unsigned short *p;
     unsigned short *q;
     unsigned long two;

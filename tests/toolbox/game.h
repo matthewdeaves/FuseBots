@@ -28,6 +28,7 @@ typedef DriverRequest *ParmBlkPtr;
 #define PBWriteAsync  DriverWrite
 OSErr DriverWrite(ParmBlkPtr p);
 OSErr PBControlImmed(ParmBlkPtr p);
+long Mac_Version(OSType what);
 UInt8 LMGetSdVolume(void);
 long FreeMem(void);
 #else
