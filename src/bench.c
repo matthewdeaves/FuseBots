@@ -114,7 +114,7 @@ static void StackUsed(long *used, long *size)
 /* The deepest the game itself went, around the system's update drawing. */
 static long gPlayUsed = 0;
 
-/* cppcheck-suppress unusedFunction ; main.c: PROF_SYSTEM_DRAW */
+/* cppcheck-suppress unusedFunction ; a build that counts a match has none */
 void Prof_SystemDraw(short begin)
 {
     long used, size;
