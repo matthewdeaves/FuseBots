@@ -1101,6 +1101,7 @@ static void TestLeaderIdle(void)
         if (i % 60 == 0) HearLobby(HIM, 1, PHASE_LOBBY, 1);
         nSent = 0;
         Tick(1);
+        if (i == 600) CHECK_EQ(Session_StartsIn(), 10, "half of the time");
     }
     CHECK_EQ(i, START_IDLE_TICKS + 1, "two do not");
     s = Last(MSG_START);
@@ -1111,6 +1112,47 @@ static void TestLeaderIdle(void)
     for (i = 0; i < 61; i++) Tick(1);
     CHECK_EQ(Session_StartsIn(), 19, "another's count is seen, and goes on");
     CHECK(gC->peers[1].ready, "and he is ready");
+    Session_PeerDown(HIM);
+    CHECK(!Session_StartsIn(), "it goes with him");
+}
+
+/* It starts nothing for nobody, and robots only bring the seats taken up to
+ * the number it was given. When all were ready and one no longer is, the whole
+ * time runs. */
+static void TestServerSeats(void)
+{
+    const Sent *s;
+    int i, robots = 0;
+
+    now = 10000;
+    nSent = 0;
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    Session_EnterLobby();
+    for (i = 0; i < 1000; i++) Tick(1);
+    CHECK(gC->phase == PHASE_LOBBY, "nobody is there");
+    Serve();
+    s = Last(MSG_START);
+    for (i = 0; s && i < MAX_PLAYERS; i++)
+        robots += s->data[SEATS_AT + i * 8 + 5] == KIND_BOT;
+    CHECK_EQ(robots, 2, "with two players two robots");
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    gC->bots = 3;
+    nSent = 0;
+    Session_PeerUp(HER, "her", now);
+    Session_PeerUp(HIM, "him", now);
+    Session_EnterLobby();
+    HearLobby(HER, 1, PHASE_LOBBY, 2);
+    HearLobby(HIM, 1, PHASE_LOBBY, 1);
+    Tick(1);
+    HearLobby(HER, 0, PHASE_LOBBY, 2);
+    Tick(1);
+    CHECK_EQ(Session_StartsIn(), 20, "she needs a moment more");
+    HearLobby(HER, 1, PHASE_LOBBY, 2);
+    for (i = 0; i < 1000 && !Last(MSG_START); i++) Tick(1);
+    s = Last(MSG_START);
+    for (robots = i = 0; s && i < MAX_PLAYERS; i++)
+        robots += s->data[SEATS_AT + i * 8 + 5] == KIND_BOT;
+    CHECK_EQ(robots, 1, "up to three");
 }
 
 static void TestServes(void)
@@ -1193,6 +1235,7 @@ int main(void)
     TestServerRound();
     TestServerIdle();
     TestLeaderIdle();
+    TestServerSeats();
     TestServes();
     TestServerEmptied();
     return TEST_RESULT();
