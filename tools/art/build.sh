@@ -4,6 +4,7 @@
 #
 #   tools/art/build.sh              everything, run from the repository root or anywhere
 #   tools/art/build.sh --no-render  reuse the Blender frames in tools/art/out
+#   tools/art/build.sh --resources  only the .r files again, from the sheets
 #
 # Needs Blender 4.3, python3 with Pillow and numpy, and the DejaVu fonts (the
 # SDL font's Lato is in tools/art/sources/lato). When
@@ -17,6 +18,8 @@ cd "$(dirname "$0")/../.."
 # music, sheets, pieces, sheets in the final palette, resources.
 if ! command -v blender >/dev/null 2>&1; then
     : "${GAME_ART:?blender not found: set GAME_ART to the game-art.sh wrapper}"
+    # the last step alone: it must not reach the renders, which --sheets removes
+    [ "${1:-}" != "--resources" ] || exec bash "$GAME_ART" -C . sh tools/art/build.sh --resources
     sh tools/art/music/make.sh tools/art/out/music
     CPUS="${CPUS:-2}" bash "$GAME_ART" -C . sh tools/art/build.sh --sheets "$@"
     [ "${1:-}" = "--no-render" ] || tools/art/ui/ui.sh render tools/art/out/ui
