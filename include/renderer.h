@@ -135,7 +135,8 @@ typedef struct {
     char    title[24];  /* the header's two lines: the match, and what */
     char    note[24];   /* the player should know (Esc, out, waiting) */
     short   textSeq;    /* changes whenever either line does */
-    short   secondsLeft; /* -1 = sudden death */
+    short   secondsLeft; /* -1: sudden death; -1 - n: the middle
+                          * stands n seconds yet */
     short   muted;       /* sound off: a sign beside the clock */
     short   ask;         /* leaving is being asked: a question's frame */
     short   changed;     /* a bit for each slot not as at the last call */

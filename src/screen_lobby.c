@@ -313,6 +313,9 @@ static int Others(View *v)
     /* two against two says who is with whom; a server says itself */
     if (!others && !v->teams && !gC->serverHere)
         strcpy(v->note, "Run FuseBots on another computer to join in");
+    /* no address: the network did not open, and no one is to be had */
+    if (!gC->myIp)
+        strcpy(v->note, "No network here: check the network settings");
     if (gC->serverFull)
         strcpy(v->note,
                "When somebody leaves you get the place by itself");
@@ -627,20 +630,15 @@ static void DrawRow(const View *v, int row)
 static void DrawFooter(const View *v)
 {
     static const UiKey kOne[] = {
-        { "Arrows", "move", HIT_NONE },
-        { "Space", "bomb", HIT_NONE },
+        { "Arrows", "choose", HIT_NONE },
         { "Return", "ready", ROW_READY },
-        { "Esc", "menu", HIT_BACK }
+        { "Esc", "Title", HIT_BACK }
     };
     static const UiKey kTwo[] = {
-        { "", "1:", HIT_NONE },
-        { "Arrows", "", HIT_NONE },
-        { "Space", "", HIT_NONE },
-        { "", "2:", HIT_NONE },
-        { "WASD", "", HIT_NONE },
-        { "Tab", "", HIT_NONE },
+        { "Arrows Space", "1st", HIT_NONE },
+        { "WASD Tab", "2nd", HIT_NONE },
         { "Return", "ready", ROW_READY },
-        { "Esc", "menu", HIT_BACK }
+        { "Esc", "Title", HIT_BACK }
     };
 
     Ui_Box(UI_LOBBY_NOTE, 0, 0, UIS_STEEL, 0);

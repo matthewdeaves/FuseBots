@@ -679,6 +679,44 @@ void Round_Arms(int col, int row, int range, int pierce, unsigned char *arm)
         (short)(most < MAP_COLS - 1 - col ? most : MAP_COLS - 1 - col), pierce);
 }
 
+/* One bomb of Round_Danger: its arms' ends, and the tiles they burn. */
+static void Burns(const CBomb *b, TileBits *fire, TileBits *ends)
+{
+    unsigned char arm[4];
+    int r, col = b->col, row = b->row;
+
+    Round_Arms(col, row, b->range, b->pierce, arm);
+    if (arm[0]) ends[row - arm[0]] |= (TileBits)(1 << col);
+    if (arm[1]) ends[row + arm[1]] |= (TileBits)(1 << col);
+    if (arm[2]) ends[row] |= (TileBits)(1 << (col - arm[2]));
+    if (arm[3]) ends[row] |= (TileBits)(1 << (col + arm[3]));
+    fire[row] |= (TileBits)((2u << (col + arm[3])) - (1u << (col - arm[2])));
+    for (r = row - arm[0]; r <= row + arm[1]; r++)
+        fire[r] |= (TileBits)(1 << col);
+}
+
+void Round_Danger(TileBits *ends, TileBits *fire)
+{
+    unsigned char done[MAX_BOMBS];
+    int k, more, n = Round_LiveBombs();
+
+    memset(ends, 0, MAP_ROWS * sizeof(*ends));
+    memset(fire, 0, MAP_ROWS * sizeof(*fire));
+    memset(done, 0, (size_t)n);
+    do {                            /* a chain may run against the list */
+        more = 0;
+        for (k = 0; k < n; k++) {
+            const CBomb *b = &gC->bombs[gC->live[k]];
+
+            if (done[k] || (b->fuse > DANGER_TICKS &&
+                            !(fire[b->row] & (1 << b->col)))) continue;
+            done[k] = 1;
+            more = 1;
+            Burns(b, fire, ends);
+        }
+    } while (more);
+}
+
 int Round_Reach(int col, int row, int d, int range, int pierce)
 {
     static const short kStep[4] = { -MAX_GRID_COLS, MAX_GRID_COLS, -1, 1 };

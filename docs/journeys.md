@@ -67,7 +67,7 @@ Wants: to be playing in seconds and to learn by doing.
 | Player does | Player sees and understands |
 |---|---|
 | Opens the game, Return, Return | A match against a bot; the keys were on the lobby screen |
-| Drops a first bomb | How far it reaches (the bomb's bands: none 1-2 tiles, one 3-4, two 5 and more; spikes pierce), and that it can kill him: a scorch at the end of each arm in the last second |
+| Drops a first bomb | How far it reaches (the bomb's bands: none 1-2 tiles, one 3-4, two 5 and more; spikes pierce), and that it can kill him: a scorch at the end of each arm in the last second, also of bombs that one will set off, which flash already |
 | Sees other bombs | Whose each is: as many rivets as on that robot's face in the panel, in its colour |
 | Gets away just in time | A puff, a whistle and a hop: that was close |
 | Dies | What killed him; the next round comes soon |

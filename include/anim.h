@@ -35,6 +35,8 @@ void Anim_Tick(const Core *c, short dt);
 int Anim_PlayerPose(const Core *c, int slot);
 /* 0 .. ART_BOMB_FRAMES - 1 */
 int Anim_BombFrame(const CBomb *b);
+/* of one that another's fire will set off before its own time */
+int Anim_BombDue(const CBomb *b);
 /* ART_MARK_* look of a bomb: how far it reaches, and whether it pierces. */
 int Anim_BombLook(const CBomb *b);
 /* For 1 to FLAME_TICKS ticks of flame left on a tile: 0 .. ART_FLAME_FRAMES

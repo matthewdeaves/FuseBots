@@ -655,6 +655,11 @@ int Anim_Blink(const Core *c, int slot)
            (DIV16(a->safeT - 1, BLINK_TICKS) & 1);
 }
 
+int Anim_BombDue(const CBomb *b)
+{
+    return ART_BOMB_HOT + (b->fuse > 0 ? DIV16(b->fuse, BOMB_FLASH) & 1 : 0);
+}
+
 int Anim_BombFrame(const CBomb *b)
 {
     int age;

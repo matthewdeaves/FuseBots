@@ -11,6 +11,33 @@ void Tally_New(void)
     memset(&gC->tally, 0, sizeof(gC->tally));
 }
 
+/* Is slot i the only one of those who play with the most of n? */
+static int Alone(const unsigned short *n, int i)
+{
+    int k;
+
+    if (!n[i]) return 0;
+    for (k = 0; k < MAX_PLAYERS; k++)
+        if (k != i && gC->a[k].kind != KIND_NONE && n[k] >= n[i]) return 0;
+    return 1;
+}
+
+int Tally_Award(int i)
+{
+    const Tally *t = &gC->tally;
+    unsigned short knocks[MAX_PLAYERS], gentle[MAX_PLAYERS];
+    int k;
+
+    if (gC->a[i].kind == KIND_NONE) return AWARD_NONE;
+    for (k = 0; k < MAX_PLAYERS; k++) {
+        knocks[k] = t->matchKnocks[k];
+        gentle[k] = (unsigned short)!t->matchKnocks[k];
+    }
+    if (Alone(knocks, i)) return AWARD_BLASTER;
+    if (Alone(t->matchCrates, i)) return AWARD_CRATES;
+    return Alone(gentle, i) ? AWARD_GENTLE : AWARD_NONE;
+}
+
 void Tally_Close(int winner)
 {
     Tally *t = &gC->tally;

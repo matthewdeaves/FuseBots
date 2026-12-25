@@ -13,6 +13,7 @@
 #include "renderer.h"
 #include "artdefs.h"
 #include "anim.h"
+#include "tally.h"
 #include "input.h"
 #include "sound.h"
 #include <ctype.h>
@@ -430,6 +431,14 @@ static void UpdateHud(void)
             gClock = (short)left;
     }
     h.secondsLeft = gClock;
+    /* the walls rest before they take the middle: say for how long */
+    if (gClock < 0 && gC->closed && gC->closed == Map_CloseField()) {
+        short rest = (short)Round_ClosingIn(0);
+
+        if (rest > CLOSE_WARN)
+            h.secondsLeft = (short)(-1 - (short)((unsigned short)(rest + 59)
+                                                 / 60U));
+    }
     /* the renderer works out what of it changed */
     Renderer_DrawHud(&h);
 }
@@ -528,83 +537,84 @@ static void MarkAll(void)
     }
 }
 
-#define SCORCH_TICKS 60         /* the last second of a fuse */
-
-/* How far each arm of a bomb goes, kept: the rules walk the field for it. */
-typedef struct {
-    unsigned short tiles, bombs;    /* gC->tileSeq, bombSeq: then it holds */
-    unsigned char  col, row, range, arm[4];
-} Reach;
-
-static const unsigned char *ArmsOf(int id)
-{
-    static Reach kept[MAX_BOMBS];
-    const CBomb *b = &gC->bombs[id];
-    Reach *k = &kept[id];
-
-    if (k->tiles != gC->tileSeq || k->bombs != gC->bombSeq ||
-        k->col != b->col || k->row != b->row || k->range != b->range) {
-        k->tiles = gC->tileSeq;
-        k->bombs = gC->bombSeq;
-        k->col = b->col;
-        k->row = b->row;
-        k->range = b->range;
-        Round_Arms(b->col, b->row, b->range, b->pierce, k->arm);
-    }
-    return k->arm;
-}
-
-/* Where the fire of a bomb will end, a bit a tile. */
-static void Scorch(int id, TileBits *want)
-{
-    static const signed char kStep[4][2] = {
-        { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }
-    };
-    const CBomb *b = &gC->bombs[id];
-    const unsigned char *arm = ArmsOf(id);
-    short d;
-
-    for (d = 0; d < 4; d++) {
-        if (arm[d])
-            want[b->row + kStep[d][1] * arm[d]] |=
-                (TileBits)(1 << (b->col + kStep[d][0] * arm[d]));
-    }
-}
-
 static void ScorchSprite(short col, short row)
 {
     Renderer_DrawMarks((short)(col * gGame.tileSize),
                        (short)(row * gGame.tileSize), ART_MARK_SCORCH, 0);
 }
 
-/* For each bomb a player at this computer laid, in the last second of its
- * fuse.  Where they are stamped into the floor, what lies on it (a power-up,
- * say) would hide one: that tile has it drawn on top as well. */
+/* What the ends of the fire to come hang on: cheap to take, each frame. */
+typedef struct {
+    unsigned short tiles, bombs, lit, at;   /* lit: in their last second */
+} DangerKey;
+
+static DangerKey DangerNow(void)
+{
+    DangerKey key;
+    short k, n = (short)Round_LiveBombs();
+
+    key.tiles = gC->tileSeq;
+    key.bombs = gC->bombSeq;
+    key.lit = key.at = 0;
+    for (k = 0; k < n; k++) {
+        const CBomb *b = &gC->bombs[gC->live[k]];
+
+        if (b->fuse <= DANGER_TICKS) key.lit++;
+        key.at = (unsigned short)(key.at * 3 + b->col + b->row * MAP_COLS);
+    }
+    return key;
+}
+
+/* Where the fire about to come will end, anybody's bomb.  Where that is
+ * stamped into the floor, what lies on it (a power-up, say) would hide one:
+ * that tile has it drawn on top as well. */
+static TileBits gEnds[MAP_ROWS];     /* where the fire to come will end */
+static TileBits gFire[MAP_ROWS];     /* and all it will burn */
+
 static void DrawScorches(void)
 {
-    TileBits want[MAP_ROWS];
-    short k, r, c, n = (short)Round_LiveBombs();
+    static DangerKey was;
+    static int any, shown = -1;
+    DangerKey key = DangerNow();
+    short r, c, n = (short)Screens_BlastMarks();
     const FloorCell *f = gFloor;
+    int had = any;
 
-    memset(want, 0, sizeof(want));
-    for (k = 0; k < n && Screens_BlastMarks(); k++) {
-        short id = gC->live[k];
-        const CBomb *b = &gC->bombs[id];
-        const Actor *a = &gC->a[id / BOMBS_PER_SLOT];
-
-        if (b->fuse > 0 && b->fuse <= SCORCH_TICKS && HereAs(a) &&
-            a->kind == KIND_HUMAN) Scorch(id, want);
+    if (shown != n || memcmp(&key, &was, sizeof(key)) != 0) {
+        was = key;
+        shown = n;
+        memset(gEnds, 0, sizeof(gEnds));
+        memset(gFire, 0, sizeof(gFire));
+        if (n && key.lit) Round_Danger(gEnds, gFire);
+        for (any = 0, r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
     }
-    if (Renderer_StampScorches(want)) {
+    if (!any && !had) return;   /* most frames */
+    if (Renderer_StampScorches(gEnds)) {
         for (n = gFloorCount; n > 0; n--, f++) {
-            if (want[f->r] & (1 << f->c)) ScorchSprite(f->c, f->r);
+            if (gEnds[f->r] & (1 << f->c)) ScorchSprite(f->c, f->r);
         }
         return;
     }
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; want[r] && c < MAP_COLS; c++) {
-            if (want[r] & (1 << c)) ScorchSprite(c, r);
+        for (c = 0; gEnds[r] && c < MAP_COLS; c++) {
+            if (gEnds[r] & (1 << c)) ScorchSprite(c, r);
         }
+    }
+}
+
+/* A robot played here would hide the mark it stands on: draw it again. */
+static void DrawUnderFeet(void)
+{
+    short i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        short c, r;
+
+        if (!a->alive || !HereAs(a)) continue;
+        c = (short)((a->x + UNIT / 2) / UNIT);
+        r = (short)((a->y + UNIT / 2) / UNIT);
+        if (gEnds[r] & (1 << c)) ScorchSprite(c, r);
     }
 }
 
@@ -649,6 +659,28 @@ static void DrawRim(void)
 
 /* What is set into the floor: power-ups, crumbling blocks and the mark of
  * the next wall. */
+/* The tiles the walls take next, marked: and all through their rest before
+ * the middle, where they will start on it. */
+static void DrawWallsToCome(void)
+{
+    short n;
+    int rest = gC->closed == Map_CloseField() &&
+               Round_ClosingIn(0) > CLOSE_WARN;
+
+    for (n = 0; n < CLOSE_AHEAD; n++) {
+        short wc, wr;
+        int c, r;
+
+        if (rest) {
+            Map_CloseCell(gC->closeFrom, gC->closed + n, &c, &r);
+            if (gC->map.tiles[r][c] != TILE_WALL)
+                Renderer_DrawFalling((short)c, (short)r);
+        } else if (Round_ClosingAt(n, &wc, &wr)) {
+            Renderer_DrawFalling(wc, wr);
+        }
+    }
+}
+
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
@@ -660,13 +692,7 @@ static void DrawFloor(void)
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
-    if (gC->closeFrom != CLOSE_UNSET) {
-        for (n = 0; n < CLOSE_AHEAD; n++) { /* the walls to come */
-            short wc, wr;
-
-            if (Round_ClosingAt(n, &wc, &wr)) Renderer_DrawFalling(wc, wr);
-        }
-    }
+    if (gC->closeFrom != CLOSE_UNSET) DrawWallsToCome();
     DrawComing();
     DrawScorches();
 }
@@ -697,7 +723,8 @@ static void DrawBombs(void)
             s->px = (short)(s->px - b->slideC * back);
             s->py = (short)(s->py - b->slideR * back);
         }
-        s->frame = (short)Anim_BombFrame(b);
+        s->frame = (short)(gFire[b->row] & (1 << b->col)
+                               ? Anim_BombDue(b) : Anim_BombFrame(b));
         s->look = (short)Anim_BombLook(b);
         s->colour = gC->a[*live++ / BOMBS_PER_SLOT].colour;
         Renderer_DrawBombFrame(s->px, s->py, s->frame, s->look, s->colour);
@@ -789,6 +816,58 @@ static void DrawTags(void)
     }
 }
 
+/* The first time somebody at this computer picks a power-up up, it is named
+ * at the top of the field for a while; once a run of the program each. */
+#define TIP_TICKS 150
+#define TIPS      6
+
+static const char *gTip;
+static short gTipT;
+
+/* What actor a holds, in PW_* order from PW_FLAME. */
+static void Holds(const Actor *a, unsigned char *n)
+{
+    n[0] = a->range;
+    n[1] = a->bombsMax;
+    n[2] = a->speed;
+    n[3] = a->shields;
+    n[4] = a->pierce;
+    n[5] = a->kick;
+}
+
+static void DrawTip(void)
+{
+    static const char *const kTip[TIPS] = {
+        "FLAME: longer blasts", "BOMB: one more at a time",
+        "SPEED: walk faster", "SHIELD: takes one hit",
+        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
+    };
+    static unsigned char was[MAX_PLAYERS][TIPS], told;
+    short i, k;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        unsigned char now[TIPS];
+
+        if (!HereAs(&gC->a[i])) continue;
+        Holds(&gC->a[i], now);
+        for (k = 0; k < TIPS; k++) {
+            /* a round's start only takes away: no tip for that */
+            if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
+                !(told & (1 << k))) {
+                told |= (unsigned char)(1 << k);
+                gTip = kTip[k];
+                gTipT = TIP_TICKS;
+            }
+            was[i][k] = now[k];
+        }
+    }
+    if (gTipT <= 0 || gC->phase != PHASE_PLAY) return;
+    gTipT = (short)(gTipT - gGame.deltaTicks);
+    Renderer_DrawText((short)(gGame.playWidth / 2),
+                      (short)(gGame.tileSize / 12), gTip,
+                      UI_NORMAL, UI_CENTRE, UI_WHITE);
+}
+
 static void DrawPuff(void)
 {
     short x, y;
@@ -815,12 +894,14 @@ static void DrawField(void)
     DrawEffects(TRUE);
     DrawThings();
     DrawPlayers();
+    DrawUnderFeet();
     DrawEffects(FALSE);
     DrawPuff();
     DrawRim();
     Renderer_EndSpriteDraw();
     DrawBanner(banner, lift);
     DrawTags();
+    DrawTip();
     UpdateHud();
     Screens_DrawIris();
     Renderer_EndFrame();
@@ -1148,6 +1229,16 @@ static const char *CaughtBy(int i)
     return text;
 }
 
+/* The match's award of slot i, or NULL. */
+static const char *Award(int i)
+{
+    static const char *const kText[] = {
+        NULL, "Top blaster", "Crate king", "Gentle soul"
+    };
+
+    return kText[Tally_Award(i)];
+}
+
 /* The crate a player stands on, the winner's higher, and on its front their
  * name, wins and counts.  `top` is the crate's, in the table's pixels. */
 static void CardPlate(int i, short mid, short top, int won, const Card *now)
@@ -1155,11 +1246,12 @@ static void CardPlate(int i, short mid, short top, int won, const Card *now)
     int why = won ? gC->tally.why : WHY_NONE;
     int over = now->over;
     const char *who = CardWho(i, now->left[i]);
-    const char *caught = over || now->left[i] ? NULL : CaughtBy(i);
+    /* on that line: how they went, or at the end their award */
+    const char *caught = now->left[i] ? NULL : over ? Award(i) : CaughtBy(i);
     char name[UI_WORDS_MAX];
     const Actor *a = &gC->a[i];
 
-    /* how they went takes the line of who plays: that goes by the name */
+    /* which takes the line of who plays: that goes by the name */
     strcpy(name, Screens_RobotName(a->colour));
     if (caught) {
         if (HereAs(a)) strcat(name, HereAs(a) == 2 ? " (you 2)" : " (you)");

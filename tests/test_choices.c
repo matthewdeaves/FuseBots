@@ -43,10 +43,33 @@ void App_DropOldChoices(void)
     gOldLen = 0;
 }
 
+/* Every choice comes back as it was chosen. */
+static void TestRecord(void)
+{
+    static const Choices kChosen = { 1, 5, 0, 2, 2, 1, 5, 3, 2, 1 };
+    Choices c, old = { 0, 0, 1, 0, 1, 0, 3, 0, 0, 0 };
+    unsigned char b[CHOICES_LEN];
+
+    Choices_Pack(&kChosen, b);
+    memset(&c, 0, sizeof(c));
+    CHECK(Choices_Unpack(b, CHOICES_LEN, &c), "read");
+    CHECK(memcmp(&c, &kChosen, sizeof(c)) == 0, "all of it, teams too");
+    c = old;
+    CHECK(Choices_Unpack(b, 11, &c), "an old record");
+    CHECK_EQ(c.marks, 1, "keeps the marks");
+    CHECK_EQ(c.teams, 0, "and no teams");
+    c = old;
+    CHECK_EQ(Choices_Unpack(b, 10, &c), 0, "too short");
+    b[2] = 2;
+    CHECK_EQ(Choices_Unpack(b, CHOICES_LEN, &c), 0, "another version");
+    CHECK(memcmp(&c, &old, sizeof(c)) == 0, "left alone");
+}
+
 int main(void)
 {
     unsigned char b[4];
 
+    TestRecord();
     CHECK_EQ(App_ReadChoices(b, 4), 0, "nothing kept");
     CHECK_EQ(gNewLen, 0, "and nothing written");
 

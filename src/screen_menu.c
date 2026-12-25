@@ -1,5 +1,6 @@
 /*
- * screen_menu.c -- Main menu: Play, Volume, Blast marks or Quit. Redrawn when it changes;
+ * screen_menu.c -- Main menu: Play, Volume, Blast marks or Quit, and the page
+ * of help. Redrawn when it changes;
  * the sparks on the title's fuses redraw only their own small squares.
  */
 #include "screens.h"
@@ -13,9 +14,11 @@
 #include <string.h>
 
 enum { MENU_PLAY, MENU_VOLUME, MENU_MARKS, MENU_QUIT, MENU_ROWS };
+#define HIT_HELP MENU_ROWS      /* no row of the menu: the key hint */
 
 static short gSelection = MENU_PLAY;
 static int gDirty = TRUE;
+static int gHelp;               /* the page of help is up */
 static short gSoundShown = -1;
 static short gIrisShown;
 
@@ -38,6 +41,7 @@ static short gSpark, gSparkShown;   /* 0 .. SPARK_CYCLE - 1 */
 void Menu_Init(void)
 {
     gSelection = MENU_PLAY;
+    gHelp = FALSE;
     gDirty = TRUE;
 }
 
@@ -104,6 +108,11 @@ static void Clicks(void)
     short part, row = Screens_Clicked(&part);
 
     if (row == HIT_NONE) return;
+    if (row == HIT_HELP) {
+        gHelp = TRUE;
+        gDirty = TRUE;
+        return;
+    }
     gSelection = row;
     gDirty = TRUE;
     if (row != MENU_VOLUME) Activate();
@@ -119,6 +128,23 @@ void Menu_Update(void)
     while (gSparkTicks >= step) {
         gSparkTicks = (short)(gSparkTicks - step);
         gSpark = (short)((gSpark + 1) % SPARK_CYCLE);
+    }
+    if (gHelp) {                /* any of the keys that act leaves it */
+        short part;
+        int leave = Screens_Clicked(&part) != HIT_NONE;
+
+        leave |= Input_WasKeyPressed(KEY_H) | Input_WasKeyPressed(KEY_ESCAPE);
+        leave |= Input_WasKeyPressed(KEY_RETURN) |
+                 Input_WasKeyPressed(KEY_SPACE);
+        if (leave) {
+            gHelp = FALSE;
+            gDirty = TRUE;
+        }
+        return;
+    }
+    if (Input_WasKeyPressed(KEY_H)) {
+        gHelp = TRUE;
+        gDirty = TRUE;
     }
     if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(MENU_ROWS - 1);
     if (Input_WasKeyPressed(KEY_DOWN_ARROW)) Select(1);
@@ -157,8 +183,9 @@ static void Button(short row, const char *words)
 
 static void Buttons(void)
 {
-    static const UiKey kKeys[2] = {
-        { "Arrows", "choose", HIT_NONE }, { "Return", "go on", HIT_NONE }
+    static const UiKey kKeys[3] = {
+        { "Arrows", "choose", HIT_NONE }, { "Return", "go on", HIT_NONE },
+        { "H", "help", HIT_HELP }
     };
     LayPlace keys;
     char volume[32];
@@ -178,7 +205,40 @@ static void Buttons(void)
     Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
     if (keys.w)                 /* none on the SE: its picture is calm there */
         Ui_Box(UI_TITLE_KEYS, 0, 0, UIS_STEEL, 0);
-    Ui_Keys(UI_TITLE_HINT, kKeys, 2);
+    Ui_Keys(UI_TITLE_HINT, kKeys, 3);
+}
+
+/* Everything a player is not told by what he sees, on one page. */
+static void Help(void)
+{
+    static const char *const kLines[] = {
+        "The last robot standing wins the round.",
+        "Arrows walk, Space lays a bomb.",
+        "Two at one computer: the second has W A S D and Tab.",
+        "Period taunts (second player: E).  M: sound.  Esc: leave.",
+        "Crates hide power-ups:",
+        "   Flame: longer blasts.   Bomb: one more at a time.",
+        "   Speed: walk faster.     Shield: takes one hit.",
+        "   Pierce: blasts go through crates, up to a wall.",
+        "   Kick: walk into a bomb and it slides away.",
+        "A blast sets off any bomb it reaches.",
+        "A marked tile: fire will reach that far within a second.",
+        "Knocked out, you are a spark: push crates at the others.",
+        "Late in a round walls close in. Their marks come first.",
+        "New here? Choose Easy for the robots in the lobby."
+    };
+    LayPlace box, step;
+    short i;
+
+    Layout_At(Ui_Size(), UI_HELP_STEP, 0, 0, &step);
+    Ui_Box(UI_HELP, 0, 0, UIS_STEEL, 0);
+    Ui_Words(UI_HELP_HEAD, 0, 0, "HOW TO PLAY", UI_WHITE);
+    for (i = 0; i < (short)(sizeof(kLines) / sizeof(kLines[0])); i++) {
+        Ui_Words(UI_HELP_LINE, 0, (short)(i * step.y), kLines[i],
+                 UI_WHITE | UI_PLAIN);
+    }
+    Ui_Place(UI_HELP, 0, 0, &box);
+    Screens_AddHit(HIT_HELP, box.x, box.y, box.w, box.h);
 }
 
 void Menu_Draw(void)
@@ -189,6 +249,7 @@ void Menu_Draw(void)
     short i, fx, fy, only, patch;
 
     only = !gDirty && gSoundShown == SoundShown() && iris == gIrisShown;
+    if (gHelp && only) return;
     if (only && gSpark == gSparkShown) return;
     gSparkShown = gSpark;
     for (i = 0; i < FUSES; i++) {
@@ -206,6 +267,13 @@ void Menu_Draw(void)
     if (!patch) Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
+    if (gHelp) {
+        Screens_ClearHits();
+        Help();
+        Screens_DrawIris();
+        Renderer_EndScreenDraw();
+        return;
+    }
     DrawSparks();
     if (patch) {                /* no fuse reaches the buttons */
         Screens_DrawIris();

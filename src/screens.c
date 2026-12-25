@@ -113,9 +113,6 @@ int Screens_WantsPointer(void)
            (gC->phase > PHASE_PLAY && Game_CardUp());
 }
 
-/* What is kept: a mark and a version, then one byte a choice. */
-#define CHOICES_LEN 12
-#define CHOICES_OLD 11          /* as kept before there were blast marks */
 static unsigned char gKept[CHOICES_LEN];
 static unsigned char gMarks = 1;
 
@@ -129,20 +126,26 @@ void Screens_ToggleBlastMarks(void)
     gMarks = (unsigned char)!gMarks;
 }
 
+static void NowChosen(Choices *c)
+{
+    c->sound = (unsigned char)Sound_IsEnabled();
+    c->volume = (unsigned char)Sound_Volume();
+    c->marks = gMarks;
+    c->colour = gC->colour;
+    c->nlocal = gC->nlocal;
+    c->map = gC->mapId;
+    c->bestOf = gC->bestOf;
+    c->bots = gC->bots;
+    c->level = gC->botLevel;
+    c->teams = gC->teams;
+}
+
 static void PackChoices(unsigned char *b)
 {
-    b[0] = 'F';
-    b[1] = 'B';
-    b[2] = 1;
-    b[3] = (unsigned char)Sound_IsEnabled();
-    b[4] = (unsigned char)Sound_Volume();
-    b[5] = gC->colour;
-    b[6] = gC->nlocal;
-    b[7] = gC->mapId;
-    b[8] = gC->bestOf;
-    b[9] = gC->bots;
-    b[10] = gC->botLevel;
-    b[11] = gMarks;
+    Choices c;
+
+    NowChosen(&c);
+    Choices_Pack(&c, b);
 }
 
 /* Unattended and timed runs start the same every time: nothing is read or
@@ -159,23 +162,27 @@ static int Unattended(void)
 static void LoadChoices(void)
 {
     unsigned char b[CHOICES_LEN];
+    Choices c;
     int n;
 
     /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
     if (Unattended()) return;
-    PackChoices(gKept);
+    NowChosen(&c);
     n = App_ReadChoices(b, CHOICES_LEN);
-    if (n < CHOICES_OLD || b[0] != 'F' || b[1] != 'B' || b[2] != 1)
+    if (!Choices_Unpack(b, n, &c)) {
+        gC->botLevel = 0;       /* a first evening: Easy robots */
         return;
-    if (n == CHOICES_LEN) gMarks = (unsigned char)(b[11] != 0);
-    Sound_SetVolume(b[4]);
-    Sound_SetEnabled(b[3] != 0);
-    gC->colour = (unsigned char)(b[5] & 3);
-    gC->nlocal = (unsigned char)(b[6] == 2 ? 2 : 1);
-    gC->mapId = (unsigned char)(b[7] % (MAP_ALL + 1));
-    gC->bestOf = (unsigned char)(b[8] == 1 || b[8] == 5 ? b[8] : 3);
-    gC->bots = (unsigned char)(b[9] & 3);
-    gC->botLevel = (unsigned char)(b[10] > 2 ? 2 : b[10]);
+    }
+    gMarks = c.marks;
+    Sound_SetVolume(c.volume);
+    Sound_SetEnabled(c.sound);
+    gC->colour = c.colour;
+    gC->nlocal = c.nlocal;
+    gC->mapId = c.map;
+    gC->bestOf = c.bestOf;
+    gC->bots = c.bots;
+    gC->botLevel = c.level;
+    gC->teams = c.teams;
     PackChoices(gKept);
 }
 
