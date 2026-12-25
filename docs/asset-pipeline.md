@@ -15,15 +15,23 @@ its sheet in the palette there is, and the resources:
     game-art.sh python3 tools/art/reduce.py marks      # or --se for all the Mac SE's
     game-art.sh sh tools/art/build.sh --resources
 
-`build.sh` works in three steps: the sheets in the art container (Blender 4.3,
+This gives exactly the committed sheets: the last thing `build.sh` does to them
+is `reduce.py --again`, which is that same command for all of them, in the
+palette as the menus left it. `reduce.py title` makes the title and its robots'
+shut eyes.
+Checked on 25 December 2026 by checksum, one command a sheet: tiles, players,
+bombs, flame, powerups, icons, fx, shield, bigbots, marks, moods and title.
+
+`build.sh` works in four steps: the sheets in the art container (Blender 4.3,
 python3, Pillow, numpy, DejaVu fonts), the menus' pieces (`ui/ui.sh
-pieces`: ImageMagick, a C compiler with zlib), the resources. Where `blender` is
-on the PATH it makes only the first; then run `ui.sh pieces tools/art/out/ui`
-and `build.sh --resources`.
+pieces`: ImageMagick, a C compiler with zlib), the sheets again in the final
+palette, the resources. Where `blender` is on the PATH it makes only the first;
+then run `ui.sh pieces tools/art/out/ui`, `reduce.py --again` and
+`build.sh --resources`.
 
 | Script | Makes |
 |---|---|
-| `scene.py` | Blender scenes: bombers, tiles, bombs, power-ups, icons, title |
+| `scene.py` | Blender scenes: bombers and their moods, tiles, bombs, power-ups, icons (the Finder's 32 and 16 pixel ones too), title. The logo is Lato Black (`tools/art/sources/lato`), one mesh a letter |
 | `effects.py` | Blender scenes: flame, dust, sparkle, smoke, chips, the sparks on fuses, the marks on bombs and floor, trophy and computer player |
 | `flame.py` | The outline of the flame, computed so that neighbours join exactly; `effects.py` models it and the sheets are cut along it |
 | `sparks.py` | Puts the sparks on the fuses; at 32 px pixel by pixel |
@@ -34,6 +42,7 @@ and `build.sh --resources`.
 | `reduce.py` | The three tiers and the shared 8-bit palette |
 | `music/make.sh` | The sounds and the music from text, in some two minutes: `music/sounds/fusebots.txt` says what is struck, rubbed and blown for each sound, `music/scores/` holds the tunes as notes and the instruments. The programs refuse what clicks, is out of tune or too loud. Needs a C compiler in a container (`CC_IMAGE`). `build.sh` runs it |
 | `sound.py` | Lays out what `music/make.sh` made for the three tiers, and makes the whistle of a near miss. If that has not been run, only the whistle |
+| `icon_art.py` | The Finder icons in black and white, pixel by pixel; the coloured ones are cut out with their outline |
 | `resources.py` | `.r` files (PICT, clut, snd, icons) and `FuseBots.icns` |
 | `mock.py` | Mock game screens and a contact sheet per tier in `notes/art/`, for judging the art in place |
 | `../make-sdl-font.py` | `resources/font/ui.bmp` and `src/sdl_font.h` from `tools/art/sources/lato/` (Lato, SIL OFL 1.1; source and checksums in `resources/font/LICENSE.txt`) |
@@ -43,8 +52,8 @@ and `build.sh --resources`.
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311 and the menus 320 on, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419 and marks 502, masks 410-415, fx 416, shield 417, bigbots 418 and marks 512 (black = draw); the menus 420 on, masks 440 on |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311, moods 312, titlelife 313 and the menus 320 on, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419, marks 502 and titlelife 504, masks 410-415, fx 416, shield 417, bigbots 418, marks 512 (black = draw); the menus 420 on, masks 440 on |
 | Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
@@ -65,6 +74,15 @@ floor. The Mac SE ones are drawn by `se_actors.py` at twice the scale with
 dithered shading. In memory the colour sheet and its mask take about 300 KB and
 the SE ones about 50 KB, only while the lobby or card is up; without them those
 screens show the player sprites.
+
+The moods sheet (colour and SDL) has a row for each robot: four frames of a fidget of its own (Pip
+scratches his head, Rusty twitches one ear and the other, Bolt nods to his
+music, Zig's hat slips over his eyes), then two of worry beside a lit bomb.
+Titlelife holds the title's four robots with their eyes shut, to copy over it.
+
+Pillars, crates, drums and ice blocks are rendered without a floor, and
+`reduce.py` stands them on their map's floor with a soft shadow that ends inside
+the cell. A shadow that reaches the edge would be cut off in a hard line.
 
 The Mac SE art is drawn by script at its final size, not reduced from the
 renders, but for the menus (`resources/gfx/se/ui-*.png`, `backdrop.png`), which
