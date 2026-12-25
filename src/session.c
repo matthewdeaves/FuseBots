@@ -31,13 +31,13 @@
  *   SLIDE  round16, bomb id, col, row it ends on                         5
  *   SHOVE  round16, slot, cell, SHOVE_* (spark.h; ASK to the referee)     5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
- *          dead                                                         35
- *   SYNC   round16, destroyed[25], taken[25], crates ever in the four
- *          rings beside the rim[16], dead, walls closed, where
+ *          dead, then the tally (tally.h)                               70
+ *   SYNC   round16, destroyed[25], taken[25], crates ever in the
+ *          field, a word of bits for each row but the rim's[22], dead, walls closed, where
  *          they began (0xFF: not drawn yet),
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
- *          n x {id,col,row,range|pierce<<7,fuse}                 up to 258
+ *          n x {id,col,row,range|pierce<<7,fuse}                 up to 264
  */
 #include "core.h"
 #include "tilemap.h"

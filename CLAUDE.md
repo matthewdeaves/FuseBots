@@ -196,10 +196,10 @@ Small and quick, one rule each: `test_rules.c` (limits of a round), `test_edge.c
 `test_digest` keeps numbers for whole matches and robots: if you change a rule or a robot on purpose, write
 down the new ones it prints, and say so in the commit; if not on purpose, it has found a fault.
 
-`tests/test_sim.c` runs up to four complete machines over a fake network (latency, UDP loss, reordering,
+`tests/test_sim.c` runs up to four complete machines, five with the server, over a fake network (latency, UDP loss, reordering,
 crashes, walk-outs, cut links, late joins, mixed speed classes and frame rates) with bots playing, and
 checks that they agree every round. `SIM_SEED`/`SIM_SEEDS` choose seeds; `SIM_TRACE=1` prints rounds,
-`=2` every state change. ctest runs it in seven parts (`matches FIRST N`, `fuzz SEED N`, `known`). `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
+`=2` every state change. ctest runs it in nine parts (`known`, `served FIRST N`, two of `fuzz SEED N`, four of `matches FIRST N`, `wrapped FIRST N` with a long of 32 bits). `BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1"` makes an SDL
 client play a match unattended and log `RESULT` lines.
 
 The `health` target runs lizard (15 branches, 80 lines, 7 parameters; exceptions in

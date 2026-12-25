@@ -104,6 +104,28 @@ static void List(int each)
     }
 }
 
+/* The same with 30 new flames in the middle of the list. */
+static void Chain(void)
+{
+    PlanSprite *q, *l;
+    int i;
+
+    List(0);
+    l = sPlan.next - sPlan.count;
+    memmove(l + 80, l + 50, 50 * sizeof(*l));
+    sPlan.count = 50;
+    for (i = 0; i < 30; i++) {
+        q = l + 50 + i;
+        memset(q, 0, sizeof(*q));
+        q->x = (short)(i % MAP_COLS * 24);
+        q->y = (short)((i / MAP_COLS * 2 + 1) * 24);
+        q->w = q->h = 24;
+        q->which = 9;
+    }
+    sPlan.count = 130;
+    sPlan.next = l + 130;
+}
+
 static void Plan(void)
 {
     memset(&sPlan, 0, sizeof(sPlan));
@@ -122,6 +144,12 @@ static void Plan(void)
     Plan_End(&sPlan);
     List(3);
     COST("cycles: plan, a third with another picture", Plan_Resolve(&sPlan));
+    Plan_End(&sPlan);
+    List(3);
+    Plan_Resolve(&sPlan);
+    Plan_End(&sPlan);
+    Chain();
+    COST("cycles: plan, a chain brings 30 flames", Plan_Resolve(&sPlan));
     Plan_End(&sPlan);
 }
 

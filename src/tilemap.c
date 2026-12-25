@@ -11,62 +11,7 @@
 #include "core.h"
 #include <string.h>
 
-typedef struct {
-    const char *name;
-    const char *rows[MAP_ROWS];
-} MapDef;
-
-static const MapDef kMaps[MAP_COUNT] = {
-    { "Garden", {
-        "###############",
-        "#S..+++++++..S#",
-        "#.#+#+#+#+#+#.#",
-        "#.+++++++++++.#",
-        "#+#+#+#+#+#+#+#",
-        "#+++++...+++++#",
-        "#+#+#.#.#.#+#+#",
-        "#+++++...+++++#",
-        "#+#+#+#+#+#+#+#",
-        "#.+++++++++++.#",
-        "#.#+#+#+#+#+#.#",
-        "#S..+++++++..S#",
-        "###############" } },
-    { "Factory", {
-        "###############",
-        "#S..++#+#++..S#",
-        "#.##++#+#++##.#",
-        "#.++++...++++.#",
-        "#++##+###+##++#",
-        "#+++++...+++++#",
-        "###+#+#.#+#+###",
-        "#+++++...+++++#",
-        "#++##+###+##++#",
-        "#.++++...++++.#",
-        "#.##++#+#++##.#",
-        "#S..++#+#++..S#",
-        "###############" } },
-    { "Ice", {
-        "###############",
-        "#S..+++.+++..S#",
-        "#.#+++#+#+++#.#",
-        "#.++#+++++#++.#",
-        "#++++++#++++++#",
-        "#+#++#...#++#+#",
-        "#...+..#..+...#",
-        "#+#++#...#++#+#",
-        "#++++++#++++++#",
-        "#.++#+++++#++.#",
-        "#.#+++#+#+++#.#",
-        "#S..+++.+++..S#",
-        "###############" } }
-};
-
-/* Slot order: top left, bottom right, top right, bottom left, so that two
- * players start as far apart as possible. */
-static const short kSpawnCol[MAX_PLAYERS] = { 1, MAP_COLS - 2, MAP_COLS - 2, 1 };
-static const short kSpawnRow[MAX_PLAYERS] = { 1, MAP_ROWS - 2, 1, MAP_ROWS - 2 };
-
-/* Out of 16, how likely a place holds a crate.  draw: the round's own number.
+/* Each map's rule: out of 16, how likely a place holds a crate.  draw: the round's own number.
  * Column 7 and row 6 are the middle ones. */
 static int Garden(int c, int r, int draw)
 {
@@ -92,6 +37,62 @@ static int Ice(int c, int r, int draw)
     return (lump * kStride[draw & 3] + (draw >> 2) % 12) % 12 < 8 ? 16 : 4;
 }
 
+typedef struct {
+    const char *name;
+    int (*crates)(int c, int r, int draw);
+    const char *rows[MAP_ROWS];
+} MapDef;
+
+static const MapDef kMaps[MAP_COUNT] = {
+    { "Garden", Garden, {
+        "###############",
+        "#S..+++++++..S#",
+        "#.#+#+#+#+#+#.#",
+        "#.+++++++++++.#",
+        "#+#+#+#+#+#+#+#",
+        "#+++++...+++++#",
+        "#+#+#.#.#.#+#+#",
+        "#+++++...+++++#",
+        "#+#+#+#+#+#+#+#",
+        "#.+++++++++++.#",
+        "#.#+#+#+#+#+#.#",
+        "#S..+++++++..S#",
+        "###############" } },
+    { "Factory", Factory, {
+        "###############",
+        "#S..++#+#++..S#",
+        "#.##++#+#++##.#",
+        "#.++++...++++.#",
+        "#++##+###+##++#",
+        "#+++++...+++++#",
+        "###+#+#.#+#+###",
+        "#+++++...+++++#",
+        "#++##+###+##++#",
+        "#.++++...++++.#",
+        "#.##++#+#++##.#",
+        "#S..++#+#++..S#",
+        "###############" } },
+    { "Ice", Ice, {
+        "###############",
+        "#S..+++.+++..S#",
+        "#.#+++#+#+++#.#",
+        "#.++#+++++#++.#",
+        "#++++++#++++++#",
+        "#+#++#...#++#+#",
+        "#...+..#..+...#",
+        "#+#++#...#++#+#",
+        "#++++++#++++++#",
+        "#.++#+++++#++.#",
+        "#.#+++#+#+++#.#",
+        "#S..+++.+++..S#",
+        "###############" } }
+};
+
+/* Slot order: top left, bottom right, top right, bottom left, so that two
+ * players start as far apart as possible. */
+static const short kSpawnCol[MAX_PLAYERS] = { 1, MAP_COLS - 2, MAP_COLS - 2, 1 };
+static const short kSpawnRow[MAX_PLAYERS] = { 1, MAP_ROWS - 2, 1, MAP_ROWS - 2 };
+
 static int Next(unsigned long *h)
 {
     *h = RANDOM_STEP(*h);
@@ -100,11 +101,10 @@ static int Next(unsigned long *h)
 
 static int HoldsCrate(int mapId, int c, int r, int draw, int roll)
 {
-    int chance = mapId == 1 ? Factory(c, r, draw) :
-                 mapId == 2 ? Ice(c, r, draw) : Garden(c, r, draw);
+    const MapDef *map = &kMaps[mapId];
 
-    return kMaps[mapId].rows[r][c] == MAP_CRATE &&
-           (roll & 15) < chance;
+    return map->rows[r][c] == MAP_CRATE &&
+           (roll & 15) < map->crates(c, r, draw);
 }
 
 /* Seed 0, which no round has, puts one in every place. */

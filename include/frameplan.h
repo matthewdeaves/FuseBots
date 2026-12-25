@@ -11,7 +11,7 @@
 
 #include "coredefs.h"
 
-#define PLAN_SPRITES 512    /* two per tile, the bombs, effects and players */
+#define PLAN_SPRITES 448    /* two per tile, the bombs, effects and players */
 
 typedef struct {
     short x, y;                     /* field pixels, top left */

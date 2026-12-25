@@ -22,7 +22,7 @@ static int Tiles(const FramePlan *p, short l, short t, short r, short b,
 
 /* A sprite's span is needed several times a frame, and a 68000 divides
  * slowly: the tile of each field pixel is looked up instead. */
-#define PIXELS      1024    /* wider than any field */
+#define PIXELS      512     /* the widest field: 15 tiles of 32 */
 #define BUCKETS     64      /* for finding last frame's sprites */
 
 static unsigned char gTileOf[PIXELS];

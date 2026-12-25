@@ -157,8 +157,6 @@ static void TestStartSent(void)
     CHECK_EQ(gC->nOrder, 3, "three machines");
 }
 
-/* Alone with bots there is nobody to wait for; with two at my keyboard both
- * get a seat; and never with fewer than two players. */
 /* I led too, not having heard her: hers is taken if her address is the lower
  * one, or she and I would play two different rounds. */
 static void TestMineAndHers(void)

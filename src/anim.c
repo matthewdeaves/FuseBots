@@ -765,24 +765,22 @@ int Anim_Life(short theme, LifeCell *out)
      * turns four times, a light runs over the crystals */
     static const unsigned char kStep[ART_THEMES] = { 24, 9, 7 };
     static const unsigned char kFor[ART_THEMES] = { 96, 144, 28 };
-    /* each place has its turn once in so many ticks */
-    static const short kRound[] = { 1536, 512, 256 };
-    short round = kRound[g.tier], t = (short)MOD16(g.loop, round), k, frame;
+    /* The places have their turns an eighth of a round apart, each three on
+     * from the last, so not one beside the other. */
+    static const short kEighth[] = { 192, 64, 32 };
+    short eighth = kEighth[g.tier], turn = (short)DIV16(g.loop, eighth), k;
+    short t = (short)(g.loop - turn * eighth), frame;
     int n = 0;
 
-    for (k = 0; k < LIFE_PLACES; k++) {
-        if (t < kFor[theme]) {
-            frame = (short)(DIV16(t, kStep[theme]) & 3);
-            if (frame < ART_LIFE_FRAMES) {
-                out[n].c = (unsigned char)(k < 3 ? 0 : k < 5 ? MAP_COLS - 1
-                                                             : k * 5 - 21);
-                out[n].r = (unsigned char)(k < 3 ? 1 + k * 5
-                                           : k < 5 ? k * 5 - 13 : MAP_ROWS - 1);
-                out[n++].frame = (unsigned char)frame;
-            }
-        }
-        t = (short)(t + (round >> 3) * 3);      /* not one beside the other */
-        if (t >= round) t = (short)(t - round);
+    for (; t < kFor[theme]; t = (short)(t + eighth), turn--) {
+        frame = (short)(DIV16(t, kStep[theme]) & 3);
+        if (frame >= ART_LIFE_FRAMES) continue;
+        k = (short)(-3 * turn & (LIFE_PLACES - 1));
+        out[n].c = (unsigned char)(k < 3 ? 0 : k < 5 ? MAP_COLS - 1
+                                                     : k * 5 - 21);
+        out[n].r = (unsigned char)(k < 3 ? 1 + k * 5
+                                   : k < 5 ? k * 5 - 13 : MAP_ROWS - 1);
+        out[n++].frame = (unsigned char)frame;
     }
     return n;
 }
