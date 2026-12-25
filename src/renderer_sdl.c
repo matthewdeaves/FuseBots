@@ -843,7 +843,7 @@ static void ComposeBackground(void)
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
             int tile = Renderer_TileColumn(map, (short)c, (short)r, cols,
-                                           rows);
+                                           rows, 0);
             if (gSheet[SHEET_TILES].scaled != NULL) BgTile(tile, c, r);
             else ShapeTile(tile, c, r);
         }

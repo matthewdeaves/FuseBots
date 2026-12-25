@@ -602,10 +602,14 @@ static void TilesByPlace(void)
     }
     for (r = 0; r < 3; r++) {
         for (c = 0; c < 7; c++) {
-            CHECK(Renderer_TileColumn(&map, c, r, 7, 4) == kWant[r][c],
+            CHECK(Renderer_TileColumn(&map, c, r, 7, 4, 0) == kWant[r][c],
                   "a place shows its picture");
         }
     }
+    CHECK(Renderer_TileColumn(&map, 0, 1, 7, 4, 1) == ART_TILE_BORDER,
+          "plain: one picture of a kind");
+    CHECK(Renderer_TileColumn(&map, 2, 2, 7, 4, 1) == ART_TILE_FLOOR_SHADE,
+          "plain: one shadow");
 }
 
 int main(void)

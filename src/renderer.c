@@ -1648,7 +1648,8 @@ static void RebuildRow(const TileMap *map, short r, TileBits look)
 
     for (c = 0; look; c++, look >>= 1) {
         if (!(look & 1)) continue;
-        col = Renderer_TileColumn(map, c, r, gCols, gRows);
+        col = Renderer_TileColumn(map, c, r, gCols, gRows,
+                                  gGame.isMacSE);
         if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
         gTileArt[r][c] = (unsigned char)(col + 1);
         DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts), (short)(r * ts),

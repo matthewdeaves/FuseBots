@@ -179,6 +179,8 @@ configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
 # file having no room beside it: as text a Mac can read, lines ending in CR.
 file(READ resources/README.txt BT_TEXT)
 string(REPLACE "@VERSION@" "${BT_VERSION}" BT_TEXT "${BT_TEXT}")
+# (a classic Mac's copy says nothing of Linux)
+string(REGEX REPLACE "\nLinux: .*\nPLAYING\n" "\nPLAYING\n" BT_TEXT "${BT_TEXT}")
 string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/README "${BT_TEXT}")
 file(READ LICENSE BT_TEXT)
