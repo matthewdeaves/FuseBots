@@ -1213,6 +1213,9 @@ static void AllocArmed(void)
 }
 
 /* The bomb's frame with the mark of this row (colour, look) on it. */
+#ifdef __GNUC__
+__attribute__((noinline))       /* its frame would be made for every bomb */
+#endif
 static void ArmCell(short frame, short row)
 {
     const Sheet *bomb = &gSheet[SHEET_BOMBS], *mark = &gSheet[SHEET_MARKS];
@@ -1978,6 +1981,31 @@ void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame)
         kind = (short)(ART_FX_ROW_SMOKE + gTheme);
     }
     DrawSprite(SHEET_FX, frame, kind, pixelX, pixelY);
+}
+
+void Renderer_DrawPowerups(const FloorCell *f, short n, short first)
+{
+    PlanSprite *q = gPlan->next;
+    short frame, count = gPlan->count, w = gCell[SHEET_POWER].w;
+    short h = gCell[SHEET_POWER].h;
+
+    if (gScreenInWork || w == 0) return;
+    for (; n > 0 && count < PLAN_SPRITES - 1; n--, f++) {
+        if (!f->power) continue;
+        frame = (short)(first + f->phase);      /* Anim_PowerFrame(c, r) */
+        if (frame >= ART_POWER_FRAMES) frame -= ART_POWER_FRAMES;
+        q->x = f->x;
+        q->y = f->y;
+        q->w = (unsigned char)w;
+        q->h = (unsigned char)h;
+        q->which = SHEET_POWER;
+        q->col = (unsigned char)(f->power - 1);
+        q->row = (unsigned short)frame;
+        q++;
+        count++;
+    }
+    gPlan->count = count;
+    gPlan->next = q;
 }
 
 void Renderer_DrawCrumble(short col, short row, short frame)

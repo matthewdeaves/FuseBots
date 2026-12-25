@@ -79,6 +79,14 @@ void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
                          const unsigned char *frames);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
+/* A cell of the floor with something to draw in it, x and y in pixels. */
+typedef struct {
+    unsigned char c, r, power;   /* its picture + 1; 0 if it only crumbles */
+    unsigned char phase;         /* how many pictures ahead of tile 0, 0 */
+    short x, y;
+} FloorCell;
+/* The power-ups of n cells, where tile 0, 0 would show picture `first`. */
+void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* The mark where sudden death's next wall comes down. */
 void Renderer_DrawFalling(short col, short row);

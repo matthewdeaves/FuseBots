@@ -1535,6 +1535,15 @@ void Renderer_DrawPowerup(short col, short row, short type, short frame)
               (short)(frame < 0 ? 0 : frame % ART_POWER_FRAMES));
 }
 
+void Renderer_DrawPowerups(const FloorCell *f, short n, short first)
+{
+    for (; n > 0; n--, f++) {
+        if (f->power)
+            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1),
+                                 (short)(first + f->phase));
+    }
+}
+
 void Renderer_DrawCrumble(short col, short row, short frame)
 {
     int ts = gGame.tileSize;
