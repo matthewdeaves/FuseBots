@@ -480,7 +480,7 @@ static short Tile(short at) { return (short)((unsigned short)(at + UNIT / 2) / U
  * none).  Before pressing, every rival draws a bot. */
 static int NearestRival(int slot, int col, int row, int hunted)
 {
-    const Actor *foe[MAX_PLAYERS], **f = foe;
+    const Actor *foe[MAX_PLAYERS] = { NULL }, **f = foe;
     short n = Foes(slot, hunted, foe), c = (short)col, r = (short)row;
     short dc, dr, near = 30;
 
@@ -553,7 +553,7 @@ static int HitsFriend(int slot, int col, int row, const unsigned char *arm)
  * would reach a partner. */
 static int Aim(int slot, int col, int row, int *blocks, int *enemy)
 {
-    const Actor *a = &gC->a[slot], *foe[MAX_PLAYERS], **f = foe;
+    const Actor *a = &gC->a[slot], *foe[MAX_PLAYERS] = { NULL }, **f = foe;
     short at = (short)((short)row * MAP_COLS + (short)col);
     const unsigned char *t, *tiles = &gC->map.tiles[row][col];
     unsigned char arm[4];

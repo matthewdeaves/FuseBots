@@ -37,10 +37,8 @@ int Anim_PlayerPose(const Core *c, int slot);
 int Anim_BombFrame(const CBomb *b);
 /* ART_MARK_* look of a bomb: how far it reaches, and whether it pierces. */
 int Anim_BombLook(const CBomb *b);
-/* For a tile with so many ticks of flame left: 0 .. ART_FLAME_FRAMES - 1, or
- * -1: -1 exactly when the tile cannot kill. */
-int Anim_FlameFrame(int left);
-/* The same as a table for 1 to FLAME_TICKS ticks. */
+/* For 1 to FLAME_TICKS ticks of flame left on a tile: 0 .. ART_FLAME_FRAMES
+ * - 1. With none left it cannot kill, and no flame is drawn. */
 const unsigned char *Anim_FlameFrames(void);
 /* 0 .. ART_CRUMBLE_FRAMES - 1, or -1 */
 int Anim_CrumbleFrame(const Core *c, int col, int row);

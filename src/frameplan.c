@@ -238,50 +238,85 @@ static short Find(const PlanSprite *prev, const PlanSprite *q, short next)
 }
 
 /* Where Pair() is: this frame's next sprite, the one of last frame's it is
- * held against, and the tiles of both. */
+ * held against, the tiles of both, and whether to draw it. */
 typedef struct {
     const PlanSprite *q, *like;
     PlanSpan *is;
     const PlanSpan *was;
+    unsigned char *draw;
 } Place;
 
-/* Steps over the sprites that are just as they were, n at most, whose tiles
- * stay too. Returns how many of the n are left. Two in three sprites of a
- * busy frame go this way. */
+/* Steps over the sprites that are where they were, n at most: those that look
+ * the same too, and those with another picture, on one row of tiles, which
+ * are marked to be restored. Returns how many of the n are left. Nine in ten
+ * sprites of a busy frame go this way. */
 #if defined(__GNUC__) && defined(__mc68000__)
-static __inline__ short Unchanged(Place *at, short n)
+static __inline__ short InPlace(Place *at, TileBits *dirty, short n)
 {
+    long across = (char *)at->is - (const char *)at->was - 4;
+    const PlanSpan *was = at->was;
+    unsigned int span;
+    unsigned short row;
+
     n--;
     __asm__ volatile(
-        "1: cmpm.l (%[q])+,(%[like])+\n\t"
+        "1: cmpm.l (%[q])+,(%[like])+\n\t"          /* x and y */
+        "bne.s 6f\n\t"
+        "cmpm.l (%[q])+,(%[like])+\n\t"             /* w, h; which, col */
         "bne.s 2f\n\t"
-        "cmpm.l (%[q])+,(%[like])+\n\t"
+        "cmpm.w (%[q])+,(%[like])+\n\t"             /* row */
         "bne.s 3f\n\t"
-        "cmpm.w (%[q])+,(%[like])+\n\t"
-        "bne.s 4f\n\t"
-        "move.l (%[was])+,(%[is])+\n\t"
+        "move.l (%[was])+,%[span]\n\t"
+        "move.l %[span],0(%[was],%[across].l)\n\t"
+        "clr.b (%[draw])+\n\t"
         "dbra %[n],1b\n\t"
-        "bra.s 5f\n"
-        "4: subq.l #2,%[q]\n\t"
+        "bra.s 7f\n"
+        "2: move.w -4(%[q]),%[row]\n\t"
+        "cmp.w -4(%[like]),%[row]\n\t"
+        "bne.s 5f\n\t"
+        "addq.l #2,%[q]\n\t"
+        "addq.l #2,%[like]\n"
+        "3: move.b #1,(%[draw])+\n\t"              /* another picture */
+        "move.l (%[was])+,%[span]\n\t"
+        "bmi.s 4f\n\t"
+        "move.l %[span],0(%[was],%[across].l)\n\t"
+        "move.w %[span],%[row]\n\t"
+        "swap %[span]\n\t"
+        "or.w %[span],0(%[dirty],%[row].w)\n\t"
+        "dbra %[n],1b\n\t"
+        "bra.s 7f\n"
+        "4: subq.l #4,%[was]\n\t"                   /* PLAN_TALL: back */
+        "subq.l #1,%[draw]\n\t"
+        "subq.l #2,%[q]\n\t"
         "subq.l #2,%[like]\n"
-        "3: subq.l #4,%[q]\n\t"
+        "5: subq.l #4,%[q]\n\t"
         "subq.l #4,%[like]\n"
-        "2: subq.l #4,%[q]\n\t"
+        "6: subq.l #4,%[q]\n\t"
         "subq.l #4,%[like]\n"
-        "5:"
-        : [q] "+a" (at->q), [like] "+a" (at->like), [is] "+a" (at->is),
-          [was] "+a" (at->was), [n] "+d" (n)
-        : : "cc", "memory");
+        "7:"
+        : [q] "+a" (at->q), [like] "+a" (at->like), [was] "+a" (was),
+          [draw] "+a" (at->draw), [n] "+d" (n), [span] "=&d" (span),
+          [row] "=&d" (row)
+        : [across] "d" (across), [dirty] "a" (dirty)
+        : "cc", "memory");
+    at->is += was - at->was;
+    at->was = was;
     return (short)(n + 1);
 }
 typedef char SpriteTen[sizeof(PlanSprite) == 10 && sizeof(PlanSpan) == 4
                        ? 1 : -1];
 #else
-static short Unchanged(Place *at, short n)
+static short InPlace(Place *at, TileBits *dirty, short n)
 {
-    for (; n > 0 && Same(at->q, at->like); n--) {
+    for (; n > 0 && SamePlace(at->q, at->like); n--) {
+        *at->draw = (unsigned char)!Same(at->q, at->like);
+        if (*at->draw) {
+            if (at->was->cols & PLAN_TALL) break;
+            *FIRST(dirty, at->was) |= at->was->cols;
+        }
         at->q++;
         at->like++;
+        at->draw++;
         *at->is++ = *at->was++;
     }
     return n;
@@ -319,11 +354,11 @@ static void Pair(FramePlan *p)
     at.like = prev;
     at.is = p->span[p->now];
     at.was = p->span[p->now ^ 1];
-    memset(p->draw, 0, (size_t)left);
+    at.draw = p->draw;
     for (;;) {
         n = left < old ? left : old;
         if (n > 0) {
-            n = (short)(n - Unchanged(&at, n));
+            n = (short)(n - InPlace(&at, p->dirty, n));
             left = (short)(left - n);
             old = (short)(old - n);
         }
@@ -355,7 +390,7 @@ static void Pair(FramePlan *p)
             SpanOf(p, at.q, at.is);                                 /* new */
         }
         MarkSpan(p->dirty, at.is);
-        p->draw[p->count - left] = 1;
+        *at.draw++ = 1;
         left--;
         at.q++;
         at.is++;
