@@ -123,10 +123,11 @@ static void OwnKeys(short i, short player)
 {
     char walk[KEYS_WALK_MAX], line[UI_WORDS_MAX];
 
+    /* longer names than a letter each do not fit: they are on their page */
     Keys_Walk(player, ROOM(walk));
     Text_Form(ROOM(line), "%s: walk with %s, bomb with %s.", player
-              ? "Second player" : "You", strcmp(walk, "Arrows") == 0
-              ? "the arrow keys" : walk,
+              ? "Player 2" : "You", strcmp(walk, "Arrows") == 0
+              ? "the arrow keys" : strlen(walk) > 7 ? "your own keys" : walk,
               Keys_Name(gKeys[player * ACTS + ACT_BOMB]));
     Line(i, line);
 }

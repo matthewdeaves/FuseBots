@@ -3,7 +3,7 @@
  * the layouts beside this file are the places the code is to use.
  *
  *     uimock LAYOUT PIECES FONTS OUT.pam
- *     uimock -w WORDS PLACES PIECES FONTS   the widths of the lines of WORDS
+ *     uimock -m FONTS                       every letter's width
  *                                      against the room PLACES gives them
  *
  * PIECES holds <name>.pam, FONTS the Mac's own bitmap fonts (ui.sh says how to
@@ -439,24 +439,6 @@ static void Layout(const char *path)
     sFile = was;
 }
 
-/* The line of uiplaces.def that names a text: its size and the room it has. */
-static void Room(const char *places, const char *name, char *size, int *room)
-{
-    char line[300], got[64], align;
-    int x, y;
-    FILE *f = fopen(places, "r");
-
-    if (!f) Stop("cannot read", places);
-    while (fgets(line, sizeof(line), f))
-        if (sscanf(line, "UI_TEXT(%63[^,], %c, %c, %d,%d,%d, %d,%d,%d", got, &align, size, &x, &y, &room[0],
-                   &x, &y, &room[1]) == 9 && !strcmp(got, name)) {
-            fclose(f);
-            room[2] = 2 * room[1];                      /* SDL */
-            return;
-        }
-    Stop("no such place", name);
-}
-
 /* SIZE WORDS a line: how wide on the SE and a colour Mac, for layouts.sh */
 static void Widths(const char *path)
 {
@@ -478,38 +460,38 @@ static void Widths(const char *path)
     fclose(f);
 }
 
-static int Words(const char *path, const char *places)
+/* Every letter's width, for the test that draws all screens: tests/letters.h */
+static void Letters(void)
 {
-    char line[300], place[64], size, words[200];
-    int m, w, room[3];
-    FILE *f = fopen(path, "r");
+    int m, k, c;
 
-    if (!f) Stop("cannot read", path);
-    while (fgets(line, sizeof(line), f)) {
-        line[strcspn(line, "\n")] = 0;
-        if (line[0] == '#' || sscanf(line, "%63s %199[^\n]", place, words) != 2) continue;
-        Room(places, place, &size, room);
-        printf("%-16s", place);
-        for (m = 0; m < 3; m++) {
-            sTimes = m == 2 ? 2 : 1;
-            sOut.w = m ? 640 : 512;
-            w = size == 'H' ? Heading(0, 0, words, 0) * sTimes : Set(size, m, 0, 0, 0, words, 0);
-            printf(" %4d/%-4d%c", w, room[m], w > room[m] ? '!' : ' ');
-            sBad += w > room[m];
+    puts("/* Made by tools/art/ui/ui.sh letters: how far each letter from the space on goes,"
+         "\n * on a Mac SE and a colour Mac, small, strong, normal and big. */"
+         "\nstatic const unsigned char kLetters[2][4][95] = {");
+    for (m = 0; m < 2; m++) {
+        puts("    {");
+        for (k = 0; k < 4; k++) {
+            fputs("        {", stdout);
+            for (c = 0; c < 95; c++) {
+                char s[2] = { (char)(' ' + c), 0 };
+
+                sOut.w = m ? 640 : 512;
+                printf("%s%d", !c ? "" : c % 24 ? "," : ",\n         ", Set("SUNB"[k], m, 0, 0, 0, s, 0));
+            }
+            puts(k < 3 ? "}," : "}");
         }
-        printf(" %s\n", words);
+        puts(m ? "    }" : "    },");
     }
-    fclose(f);
-    return sBad ? 2 : 0;
+    puts("};");
 }
 
 int main(int argc, char **argv)
 {
     sFile = "uimock";
-    if (argc == 6 && !strcmp(argv[1], "-w")) {
-        sDir = argv[4];
-        sFontDir = argv[5];
-        return Words(argv[2], argv[3]);
+    if (argc == 3 && !strcmp(argv[1], "-m")) {
+        sFontDir = argv[2];
+        Letters();
+        return 0;
     }
     if (argc == 5 && !strcmp(argv[1], "-l")) {
         sDir = argv[3];

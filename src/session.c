@@ -8,7 +8,8 @@
  *
  * Layouts (u16/u32 big-endian; every in-round message starts with round):
  *   LOBBY  ver, ready (2: a server has no room for you), colour, nlocal + head starts
- *          (<<2 the first player's, <<4 the second's), class (255: a
+ *          (<<2 the first player's, <<4 the second's; from a server without room: how
+ *          many wait before you), class (255: a
  *          server), phase|0x80 watching, map (3: all in turn), bestOf, bots (a server:
  *          the seats it fills), level, yourIp32, round16, teams,
  *          the last word said (SAY_*) + how many so far << 3           18
@@ -1369,7 +1370,8 @@ static void OnLobby(Peer *p, const unsigned char *m)
     if (p->version != BT_PROTOCOL_VERSION) return;
     p->cls = m[4];
     p->ready = (unsigned char)(m[1] & 1);
-    p->full = (unsigned char)(m[1] == LOBBY_FULL && p->cls == CLASS_SERVER);
+    p->full = (unsigned char)(m[1] != LOBBY_FULL || p->cls != CLASS_SERVER ? 0
+                              : m[3] < 255 ? m[3] + 1 : 255);
     p->startsIn = (unsigned char)(m[1] >> LOBBY_SECS_SHIFT);
     p->colour = (unsigned char)(m[2] & 3);
     /* a server has no players, and fills up to all four seats */
@@ -2396,15 +2398,17 @@ static void NoteServer(void)
     gC->serverHere = (unsigned char)(p != 0);
     gC->serverFull = 0;
     for (i = 0; i < gC->peerEnd; i++) {
-        if (gC->peers[i].used && gC->peers[i].full) gC->serverFull = 1;
+        if (gC->peers[i].used && gC->peers[i].full)
+            gC->serverFull = gC->peers[i].full;
     }
 }
 
 /* cppcheck-suppress unusedFunction ; server/server.c calls it */
-void Session_PutFull(unsigned char *m)
+void Session_PutFull(unsigned char *m, int before)
 {
     PutLobby(m, 0);
     m[1] = LOBBY_FULL;
+    m[3] = (unsigned char)(before < 255 ? before : 255);
 }
 
 void Session_Tick(long now, short dt)

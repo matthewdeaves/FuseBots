@@ -264,7 +264,8 @@ void Ui_Head(short x, short y, const char *text)
         Renderer_DrawText(x, y, text, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
-void Ui_Words(short id, short dx, short dy, const char *text, short colour)
+static void Words(short id, short dx, short dy, const char *text, short colour,
+                  int whole)
 {
     LayPlace p;
     char cut[UI_WORDS_MAX];
@@ -277,8 +278,19 @@ void Ui_Words(short id, short dx, short dy, const char *text, short colour)
         Ui_Head(p.x, p.y, cut);
         return;
     }
+    if (Renderer_TextWidth(cut, p.size) > p.w && whole) gTextCut++;
     while (n > 3 && Renderer_TextWidth(cut, p.size) > p.w) cut[--n] = '\0';
     Renderer_DrawText(p.x, p.y, cut, p.size, p.align, colour);
+}
+
+void Ui_Words(short id, short dx, short dy, const char *text, short colour)
+{
+    Words(id, dx, dy, text, colour, 1);
+}
+
+void Ui_Name(short id, short dx, short dy, const char *name, short colour)
+{
+    Words(id, dx, dy, name, colour, 0);
 }
 
 static void Cap(short x, short y, short w, short h, const char *word)

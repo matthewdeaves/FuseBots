@@ -346,8 +346,13 @@ static void Alone(View *v, int others)
                  ? "There is no network. Check the network settings."
                  : "Start FuseBots on another computer to play together.");
     if (!v->note[0] || !others) About(v);
-    if (gC->serverFull)
+    if (gC->serverFull == 1)
         Text_Put(ROOM(v->note), "You get the next free seat.");
+    else if (gC->serverFull == 2)
+        Text_Put(ROOM(v->note), "One other waits before you for a free seat.");
+    else if (gC->serverFull)
+        Text_Form(ROOM(v->note), "%d others wait before you for a free seat.",
+                  gC->serverFull - 1);
     if (gC->dropped)
         Text_Put(ROOM(v->note), "You lost contact with the match.");
 }
@@ -686,8 +691,8 @@ static void DrawSeat(const View *v, int i)
         return;
     }
     SeatName(v, i, ROOM(name));
-    Ui_Words(UI_LOBBY_NAME, dx, 0, name, UI_INK);
-    Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
+    Ui_Name(UI_LOBBY_NAME, dx, 0, name, UI_INK);
+    Ui_Name(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
     Ui_Piece(UI_LOBBY_MARK, dx, 0, UIS_MARK, 0,
              (short)(v->seatReady[i] ? 7 : 8), UI_INK_BLACK);
 }
@@ -928,6 +933,7 @@ void Lobby_Draw(void)
     c.count = 0;
     if (patch) {
         Compare(&v, &c);
+        if (back && c.count) Renderer_ShowSoFar();
         patch = (back && !c.count)
                 || Renderer_BeginScreenPatch(c.rects, c.count);
     }

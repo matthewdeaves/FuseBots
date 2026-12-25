@@ -9,11 +9,14 @@
 #include "anim.h"
 #include "input.h"
 #include "layout.h"
+#include "panel.h"
+#include "letters.h"
 #include "renderer.h"
 #include "screens.h"
 #include "sound.h"
 #include "keys.h"
 #include "text.h"
+#include "../src/sdl_font.h"
 #include "test_util.h"
 #include "tilemap.h"
 #include "ui.h"
@@ -129,9 +132,23 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     if (frame == 0) early[robot]++;
 }
 static HudState hud;            /* as the panel last had it */
+/* What the panel writes has room there. */
+static void PanelFits(const PanelItem *item)
+{
+    if (item->kind == PANEL_WORDS &&
+        Renderer_TextWidth(item->text, item->at.size) > Ui_Scaled(item->at.w)) {
+        printf("    %s\n", item->text);
+        CHECK(0, "words wider than their place on the panel");
+    }
+}
+
 void Renderer_DrawHud(const HudState *h)
 {
     int i;
+
+    Panel_Header(Ui_Size(), h, PANEL_ALL, PanelFits);
+    for (i = 0; i < MAX_PLAYERS; i++)
+        Panel_Slot(Ui_Size(), h, i, PANEL_ALL, PanelFits);
 
     hud = *h;
     Remember(h->title);
@@ -145,8 +162,15 @@ void Renderer_TitleLids(short robot, UiRect *at)
 }
 short Renderer_TextWidth(const char *text, short size)
 {
-    (void)size;
-    return (short)(6 * strlen(text));
+    static const char kRow[] = { 0, 2, 3, 1 };      /* UI_SMALL, _NORMAL, ... */
+    int i, w = 0;
+
+    for (; *text; text++) {
+        i = *text < ' ' || *text > '~' ? '?' - ' ' : *text - ' ';
+        w += gGame.tileSize < 64 ? kLetters[!gGame.isMacSE][(int)kRow[size]][i]
+                                 : kSdlFont[size == UI_STRONG ? 0 : size][i].adv;
+    }
+    return (short)w;
 }
 
 /* The rest draws nothing.  Kept to one line each: there is no more to say. */
@@ -296,16 +320,18 @@ static void OthersReady(void)
     gC = &cores[0];
 }
 
-static void Together(int se)
+enum { COLOUR, SE, MODERN };
+
+static void Together(int tier)
 {
     int i, k;
 
     cut = 0;
-    gGame.isMacSE = se;
-    gGame.tileSize = (short)(se ? 24 : 32);
+    gGame.isMacSE = tier == SE;
+    gGame.tileSize = (short)(tier == SE ? 24 : tier == COLOUR ? 32 : 64);
     gGame.playWidth = (short)(MAP_COLS * gGame.tileSize);
     gGame.playHeight = (short)(MAP_ROWS * gGame.tileSize);
-    gGame.winWidth = (short)(se ? 512 : 640);
+    gGame.winWidth = (short)(tier == SE ? 512 : gGame.tileSize * 20);
     gGame.winHeight = gGame.playHeight;
     memset(cores, 0, sizeof(cores));
     for (i = 0; i < MACHINES; i++) {
@@ -662,10 +688,12 @@ static void LobbyStates(Peer *peer)
     for (how = 0; how < 1 << 13; how++) {
         *gC = was;
         gC->ready = (unsigned char)(how & 1);
+        gC->botLevel = peer->botLevel = (unsigned char)(how % 3);
         gC->nlocal = (unsigned char)(1 + (how >> 1 & 1));
         gC->teams = peer->teams = (unsigned char)(how >> 2 & 1);
         gC->bots = peer->bots = (unsigned char)(how >> 3 & 1 ? 3 : 1);
-        gC->head = peer->head = (unsigned char)(how >> 4 & 1 ? HEAD_MOST : 0);
+        gC->head = peer->head = (unsigned char)(how >> 4 & 1 ? HEAD_MOST << (how >> 2 & 2)
+                                                             : 0);
         peer->phase = (unsigned char)(how >> 5 & 1 ? PHASE_PLAY : PHASE_LOBBY);
         peer->version = (unsigned char)(BT_PROTOCOL_VERSION + (how >> 6 & 1));
         peer->startsIn = (unsigned char)(how >> 7 & 1 ? 20 : 0);
@@ -673,7 +701,7 @@ static void LobbyStates(Peer *peer)
         peer->colour = (unsigned char)(how >> 9 & 1 ? gC->colour : 3);
         switch (how >> 10) {
         case 1: peer->cls = CLASS_SERVER; gC->serverHere = 1; break;
-        case 2: gC->serverFull = 1; break;
+        case 2: gC->serverFull = (unsigned char)(1 + how % 3); break;
         case 3: gC->dropped = 1; break;
         case 4: gC->netPending = 1; break;
         case 5: memset(gC->peers, 0, sizeof(gC->peers)); gC->noNet = 1; break;
@@ -716,7 +744,7 @@ static void Cards(void)
         gC->mBestOf = 5;
         gC->tally.why = (unsigned char)(how >> 3 & 3);
         gC->tally.rival = 1;
-        gC->tally.than = 255;
+        gC->tally.than = (unsigned char)(gC->tally.why == WHY_CRATES ? 188 : 3);
         gC->watching = (unsigned char)(how >> 5 & 1);
         gC->scores[1] = 3;
         gC->scores[0] = (unsigned char)(how >> 6 & 1 ? 2 : 0);
@@ -726,7 +754,9 @@ static void Cards(void)
                                                               : KIND_BOT);
             gC->a[i].ip = i < 2 ? gC->myIp : IP(1);
             gC->a[i].localIdx = (unsigned char)(i & 1);
-            gC->tally.knocks[i] = gC->tally.crates[i] = 255;
+            gC->tally.knocks[i] = 3;
+            gC->tally.matchKnocks[i] = 15;
+            gC->tally.crates[i] = gC->tally.matchCrates[i] = 188;
             gC->tally.matchOwn[i] = 2;
             gC->tally.by[i] = (unsigned char)(i == 3 ? CAUGHT_WALL : 1);
             gC->tally.chain[i] = (unsigned char)(i == 2 ? 0 : 1);
@@ -761,15 +791,16 @@ static void TestLongest(int se)
         "The match starts when", "WWWWWWWWWWW has a different version.",
         "WWWWWWWWWWW is in a match.", "WWWWWWWWWWW runs the match.",
         "A player on the network has a", "You get the next free seat",
+        "One other waits before you", "2 others wait before you",
         "You lost contact", "There is no network", "Start FuseBots on",
         "The left pair", "Choose up to three", "A head start",
-        "The walls closed in. Rusty beat Rusty on knockouts, 255 to 255.",
+        "The walls closed in. Rusty beat Rusty on knockouts, 3 to 3.",
         "The walls closed in. Rusty beat Rusty on crates",
         "The walls closed in, all", "Round 10, first to 3",
-        "Play again", "Rusty (you 2)",
+        "Play again", "Rusty (you 2)", "Normal", "2nd +",
         "Caught by Rusty", "Rusty's chain", "The wall", "No free seat yet",
-        "You: walk with Control Delete Option",
-        "Second player: walk with Control Delete Option"
+        "You: walk with your own keys", "You: walk with the arrow keys",
+        "Player 2: walk with your own keys"
     };
     int i;
 
@@ -842,6 +873,6 @@ int main(void)
     TestBreath();
     TestHeadPlain();
     TestKept();
-    for (se = 0; se < 2; se++) TestLongest(se);
+    for (se = 0; se < 3; se++) TestLongest(se);
     return TEST_RESULT();
 }

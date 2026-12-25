@@ -1335,8 +1335,8 @@ static void CardPlate(int i, short mid, short top, int won, const Card *now)
     if (now->said[i]) who = now->said[i];
 
     Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
-    Ui_Words(UI_CARD_NAME, mid, top, name, UI_INK);
-    Ui_Words(UI_CARD_WHO, mid, top, who, UI_INK);
+    Ui_Name(UI_CARD_NAME, mid, top, name, UI_INK);
+    Ui_Name(UI_CARD_WHO, mid, top, who, UI_INK);
     CardCups(i, mid, top, now);
     CardCount(&kOut, mid, top,
               over ? gC->tally.matchKnocks[i] : gC->tally.knocks[i],

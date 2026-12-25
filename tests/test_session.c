@@ -983,7 +983,7 @@ static void TestServerSeen(void)
     CHECK(gC->serverHere && !gC->serverFull, "it is here");
     HearLobby(SERVER, LOBBY_FULL, PHASE_LOBBY, CLASS_SERVER);
     Tick(1);
-    CHECK(gC->serverFull, "no place for me");
+    CHECK_EQ(gC->serverFull, 2, "no place for me, and one before me");
     Session_PeerDown(SERVER);
     Tick(1);
     CHECK(!gC->serverHere && !gC->serverFull, "gone");

@@ -176,7 +176,8 @@ typedef struct {
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
     unsigned char teams, head;
-    unsigned char full;          /* a server that has no room for me */
+    unsigned char full;          /* a server that has no room for me: 1, and
+                                  * how many wait before me */
     unsigned char startsIn;      /* seconds, as of lobbyAt; 0 = not counting */
     long          waitFrom;      /* the server seats who has waited longest */
     unsigned short joinSent;     /* round number a late join was sent for */
@@ -296,7 +297,8 @@ typedef struct {
     unsigned long myIp;
     unsigned char myClass;
     char          myName[NAME_LEN];
-    /* a server is on the network, and it says it has no room for me */
+    /* a server is on the network, and it says it has no room for me: 1, and
+     * how many wait before me */
     unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
     Talk          talk[MAX_PEERS];
@@ -475,9 +477,9 @@ int  Session_StartsIn(void);
 #define SAY_SHOWN 210
 int  Session_Say(int word);
 int  Session_Said(unsigned long ip);
-/* A server only: the LOBBY that tells a Mac there is no room, LOBBY_LEN bytes
- * into m. */
-void Session_PutFull(unsigned char *m);
+/* A server only: the LOBBY that tells a Mac there is no room, and that
+ * `before` others get a seat before it, LOBBY_LEN bytes into m. */
+void Session_PutFull(unsigned char *m, int before);
 /* Discovery may fail for a moment (MacTCP): the transport says how it went,
  * and asks when to try again.  netPending is for the lobby to show. */
 #define NET_RETRY_TICKS     120

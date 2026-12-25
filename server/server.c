@@ -24,6 +24,7 @@
 typedef struct {
     int           id;
     unsigned long ip;
+    unsigned long came;     /* the waiting: the lower, the longer it waits */
 } Mac;
 
 static pts sHub;
@@ -83,6 +84,7 @@ static void Join(void *ctx, int id, unsigned long ip, const char *name)
  * lost), until a place frees and it is joined. */
 static void Full(void *ctx, int id, unsigned long ip, const char *name)
 {
+    static unsigned long sCame;
     Mac *w = Find(sWaiting, PTS_MAX_PLAYERS, 0);
 
     (void)ctx;
@@ -90,6 +92,17 @@ static void Full(void *ctx, int id, unsigned long ip, const char *name)
     if (!w) return;
     w->id = id;
     w->ip = ip;
+    w->came = ++sCame;
+}
+
+/* How many are seated before this one: who has waited longest is next. */
+static int Before(const Mac *w)
+{
+    int i, n = 0;
+
+    for (i = 0; i < PTS_MAX_PLAYERS; i++)
+        n += sWaiting[i].id && sWaiting[i].came < w->came;
+    return n;
 }
 
 static void TellWaiting(void)
@@ -97,8 +110,8 @@ static void TellWaiting(void)
     unsigned char m[LOBBY_LEN];
     int i;
 
-    Session_PutFull(m);
     for (i = 0; i < PTS_MAX_PLAYERS; i++) {
+        Session_PutFull(m, Before(&sWaiting[i]));
         /* one that cannot be sent to has gone */
         if (sWaiting[i].id &&
             pts_send(&sHub, sWaiting[i].id, MSG_LOBBY, m, LOBBY_LEN) != 0)

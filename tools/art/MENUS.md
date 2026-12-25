@@ -58,9 +58,9 @@ there), Geneva 12 **bold** in colour (line 15, base 12), on SDL the same as
   A dim word on the panel is `aab0cc`, a warning `ff7a66`, the players' names
   `e9ebf2 ff9080 8cb8ff ffc61a`: lighter than the robots, to be read in greys.
 - An off drawer or button: SE white words, colour black ones.
-- Every fixed word fits; `tools/art/ui/words.txt` lists them and
-  `ui.sh words` measures them with the Macs' own fonts and the SDL one. A new
-  wording goes in there first.
+- Every fixed word fits: `test_screens` draws all screens with the letters'
+  widths on all three machines (`tests/letters.h`, made by `ui.sh letters`
+  from the Macs' own fonts) and fails on a word that is cut.
 - **People's names** (up to 11 letters, any letters) are cut to the room by
   `Renderer_TextWidth`, from the end. Eleven W need 88 of 98 pixels on the SE and
   121 of 116 in colour, so only the widest lose a letter; the room would hold

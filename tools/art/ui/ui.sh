@@ -7,7 +7,7 @@
 #                                 palette, sets the falling mark into the tiles
 #   ui.sh mock TMP FONTS          every screen to TMP/mock/*.png, NAME-se for
 #                                 the SE, NAME-2x for SDL
-#   ui.sh words TMP FONTS         the widths of all words (words.txt)
+#   ui.sh letters TMP FONTS       the letters' widths, for tests/letters.h
 # After pieces, or after a change to a picture in gfx/se, make the resources:
 # build.sh --resources in the art container.
 # FONTS holds chicago12.nfnt and geneva9, 12, 14 and 24: the NFNT resources of
@@ -53,15 +53,15 @@ pieces)
     magick tools/art/ui/cut.sh /t/render /t/cut
     cc -c "/t/uipal resources/gfx/colour $places /t/cut/*.pam"
     ;;
-mock | words)
+mock | letters)
     rm -rf "$tmp/fonts"
     cp -r "$3" "$tmp/fonts"
     compile uimock
-    pams
-    if [ "$what" = words ]; then
-        cc -c '/t/uimock -w tools/art/ui/words.txt include/uiplaces.def /t/pam /t/fonts'
+    if [ "$what" = letters ]; then
+        cc -c '/t/uimock -m /t/fonts'
         exit
     fi
+    pams
     rm -rf "$tmp/lay" "$tmp/mock"
     mkdir -p "$tmp/lay" "$tmp/mock"
     cc -c '/t/uimock -l tools/art/ui/widths.txt /t/pam /t/fonts' > "$tmp/widths"

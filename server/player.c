@@ -52,8 +52,8 @@ static void TellServer(void)
         counting = !counting;
         if (counting) printf("starts in %d\n", Session_StartsIn());
     }
-    if (gC->serverFull != full) {
-        full = gC->serverFull;
+    if (!gC->serverFull == full) {
+        full = !full;
         printf("%s\n", full ? "full" : "place");
     }
 }
