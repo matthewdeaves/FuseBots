@@ -521,6 +521,31 @@ def check_lids():
         assert box and box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, (k, box)
 
 
+def check_shield_seen():
+    """Who has a shield is seen on every map, on SDL too: along its rim the
+    bubble is at least 25 of 255 lighter or darker than the floor."""
+    a = artdefs()
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'tiles.bmp')) as im:
+        tiles = im.convert('RGBA')
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'shield.bmp')) as im:
+        sheet = im.convert('RGBA')
+    for theme in range(a['ART_THEMES']):
+        for kind in ('A', 'B'):
+            x = a['ART_TILE_FLOOR_' + kind] * 64
+            floor = Image.new('RGBA', (64, 96))
+            for y in (0, 64):
+                floor.paste(tiles.crop((x, theme * 64, x + 64, theme * 64 + 64)), (0, y))
+            for f in range(a['ART_SHIELD_BREAK'] + 1):
+                cell = sheet.crop((f * 64, 0, f * 64 + 64, 96))
+                rim = cell.getchannel('A').point(lambda v: 255 if v >= 128 else 0)
+                on = Image.alpha_composite(floor, cell).convert('L')
+                off = ImageChops.difference(on, floor.convert('L')).histogram(rim)
+                n = sum(off)
+                assert n > 300, 'frame %d has no rim: %d dots' % (f, n)
+                mean = sum(v * k for v, k in enumerate(off)) / float(n)
+                assert mean >= 25, (theme, kind, f, round(mean))
+
+
 def main():
     import tempfile
     failed = 0
@@ -540,6 +565,7 @@ def main():
                          ('the life of the border is seen', check_life),
                          ('the outer wall goes on from cell to cell', check_ring),
                          ('the shut eyes of the SE title fall on whole words', check_lids),
+                         ('the shield is seen on every map', check_shield_seen),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

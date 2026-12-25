@@ -1495,8 +1495,14 @@ def shield_job(frame):
         white = mat("ffffff", 0.4, emit=2.0)
         cyan = mat("a8f4ff", 0.4, emit=1.3)
 
+        def rim(k):
+            """A solid edge: glass alone was lost on the ice."""
+            for i in range(72):
+                rod(on(i * math.tau / 72, k), on((i + 1.2) * math.tau / 72, k), 0.021, mat("48c4f6", 0.4, emit=1.0))
+
         if frame < 6:
             breathe = 1.0 + 0.015 * math.sin(2 * math.pi * frame / 6.0)
+            rim(0.95 * breathe)
             sphere(1.0, (0, 0, cz), bubble_mat(1.0), (rx * breathe, 0.3, rz * breathe), seg=64)
             a = math.radians(135) - frame * 2 * math.pi / 6
             arc(a - 0.45, a + 0.45, 0.91 * breathe, 0.024, white)
@@ -1510,6 +1516,7 @@ def shield_job(frame):
         rnd = random.Random(91)
         if k == 0:
             sphere(1.0, (0, 0, cz), bubble_mat(1.3), (rx * 0.99, 0.3, rz * 1.02), seg=64)
+            rim(0.95)
             hit = Vector((-0.17, -0.34, cz + 0.23))
             for a in (0.3, 1.5, 2.6, 3.7, 4.6, 5.5):
                 p = hit
