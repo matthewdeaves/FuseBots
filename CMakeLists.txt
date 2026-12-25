@@ -170,7 +170,8 @@ function(bt_pascal_hex TEXT OUT)
     set(${OUT} "${BT_N}${BT_H}" PARENT_SCOPE)
 endfunction()
 bt_pascal_hex("${BT_VERSION}" BT_SHORT_HEX)
-bt_pascal_hex("FuseBots ${BT_VERSION}" BT_LONG_HEX)
+# what Get Info shows, the 1-bit Finder from the signature resource
+bt_pascal_hex("FuseBots ${BT_VERSION}, needs 2 MB" BT_LONG_HEX)
 string(APPEND BT_VERS_HEX "${BT_SHORT_HEX}${BT_LONG_HEX}")
 configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
 

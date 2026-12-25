@@ -92,6 +92,19 @@ static void InitToolbox(void)
     qd.randSeed = TickCount();
 }
 
+#ifdef __m68k__
+#define rAlertMemory    128
+
+/* A 1 MB Mac gives a heap of some 650 K: the program, and then neither the
+ * art nor the network.  Say so before anything else. */
+static int TooSmall(void)
+{
+    if (GetApplLimit() - (Ptr)ApplicationZone() >= BIG_HEAP) return 0;
+    StopAlert(rAlertMemory, NULL);
+    return 1;
+}
+#endif
+
 /* The main screen. */
 static void BT_GetScreenBounds(Rect *out)
 {
@@ -634,6 +647,9 @@ static void TakeScreen(void)
 int main(void)
 {
     InitToolbox();
+#ifdef __m68k__
+    if (TooSmall()) return 0;
+#endif
     DetectMachine();
     CatchExit();
 

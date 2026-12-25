@@ -11,6 +11,8 @@ PowerPC Macs with Mac OS X 10.3.9 or later, Intel Macs with 10.6 or later and
 every Apple Silicon Mac. A new macOS asks whether FuseBots may find devices on
 your network: say yes, or it cannot see the other players.
 
+A classic Mac needs 2 MB of memory or more.
+
 Mac OS 6 to 9: copy the program to your hard disk and open it. The .bin
 files are MacBinary: if the Mac shows a document in place of the program, let
 StuffIt Expander unpack it there. To play with others, MacTCP or Open Transport

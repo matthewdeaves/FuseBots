@@ -7,6 +7,7 @@
 
 #include "Retro68APPL.r"
 #include "Menus.r"
+#include "Dialogs.r"
 
 resource 'MENU' (128, "Apple") {
     128,
@@ -43,3 +44,24 @@ data 'FREF' (128, purgeable) {
     $"4150504C000000"
 };
 
+
+/* A Mac with less than 2 MB: all it is told, before it quits (main.c). */
+resource 'ALRT' (128, purgeable) {
+    { 60, 76, 186, 436 }, 128,
+    {
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1
+    },
+    alertPositionMainScreen
+};
+
+resource 'DITL' (128, purgeable) {
+    {
+        { 90, 270, 110, 340 }, Button { enabled, "Quit" },
+        { 16, 76, 74, 340 }, StaticText {
+            disabled, "FuseBots needs 2 MB of memory."
+        }
+    }
+};

@@ -46,6 +46,9 @@ Mac OS 9 ones are from emulators.
 
 ## Which download?
 
+A classic Mac needs **2 MB of memory** or more. With less, FuseBots says so
+and quits.
+
 | Your Mac | Download |
 |---|---|
 | **Apple Silicon**, any macOS | [FuseBots-Mac-OS-X.dmg](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg) |
