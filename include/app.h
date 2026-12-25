@@ -16,35 +16,18 @@
 
 /* ---- Key Codes (hardware scan codes for GetKeys) ---- */
 /* Source: Black Art of Macintosh Game Programming, p.87 */
-#define KEY_UP_ARROW    0x7E
-#define KEY_DOWN_ARROW  0x7D
-#define KEY_LEFT_ARROW  0x7B
-#define KEY_RIGHT_ARROW 0x7C
-#define KEY_SPACE       0x31
-#define KEY_RETURN      0x24
-#define KEY_ESCAPE      0x35
-#define KEY_Q           0x0C
-#define KEY_F           0x03
-#define KEY_W           0x0D
-#define KEY_A           0x00
-#define KEY_S           0x01
-#define KEY_D           0x02
-#define KEY_TAB         0x30
-#define KEY_H           0x04    /* help */
-#define KEY_K           0x28    /* the page of keys */
-#define KEY_DELETE      0x33
-#define KEY_1           0x12    /* 1 to 5: a word to the others; 0: none */
-#define KEY_2           0x13
-#define KEY_3           0x14
-#define KEY_4           0x15
-#define KEY_5           0x17
-#define KEY_0           0x1D
-#define KEY_M           0x2E    /* sound on/off */
-#define KEY_T           0x11    /* taunt, alone at the keyboard */
-#define KEY_PERIOD      0x2F    /* taunt, player 1 */
-#define KEY_E           0x0E    /* taunt, player 2 */
-#define KEY_MINUS       0x1B    /* quieter */
-#define KEY_EQUAL       0x18    /* louder */
+enum {
+#define OWN_KEY(name, code, what) name = (code),
+#include "ownkeys.def"
+#undef OWN_KEY
+    /* what the players walk and bomb with as long as they choose no others,
+     * keys.h; Space is Return's twin outside a match */
+    KEY_UP_ARROW = 0x7E, KEY_DOWN_ARROW = 0x7D, KEY_LEFT_ARROW = 0x7B,
+    KEY_RIGHT_ARROW = 0x7C, KEY_SPACE = 0x31,
+    KEY_W = 0x0D, KEY_A = 0x00, KEY_S = 0x01, KEY_D = 0x02, KEY_TAB = 0x30,
+    /* on the title and its pages only: help, keys, and there the usual ones */
+    KEY_H = 0x04, KEY_K = 0x28, KEY_DELETE = 0x33
+};
 
 typedef enum {
     SCREEN_LOADING,

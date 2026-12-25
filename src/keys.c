@@ -5,15 +5,9 @@
 #include "app.h"
 #include "keys.h"
 
-static const unsigned char kUsual[KEYS_LEN] = {
-    KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW, KEY_RIGHT_ARROW, KEY_SPACE,
-    KEY_W, KEY_S, KEY_A, KEY_D, KEY_TAB
-};
+static const unsigned char kUsual[KEYS_LEN] = { KEYS_USUAL };
 
-unsigned char gKeys[KEYS_LEN] = {
-    KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW, KEY_RIGHT_ARROW, KEY_SPACE,
-    KEY_W, KEY_S, KEY_A, KEY_D, KEY_TAB
-};
+unsigned char gKeys[KEYS_LEN] = { KEYS_USUAL };
 int gKeysOwn;
 
 /* By key code, each name ended by a zero: a US keyboard's letters, the number
@@ -42,13 +36,14 @@ const char *Keys_Name(int code)
 
 int Keys_Free(int code)
 {
-    static const unsigned char kGame[] = {
-        KEY_ESCAPE, KEY_RETURN, KEY_M, KEY_MINUS, KEY_EQUAL, KEY_PERIOD,
-        KEY_T, KEY_E
-    };
-
-    return Keys_Name(code)[0] != '?' &&
-           memchr(kGame, code, sizeof(kGame)) == 0;
+    switch (code) {
+#define OWN_KEY(name, code, what) case name:
+#include "ownkeys.def"
+#undef OWN_KEY
+        return 0;
+    default:
+        return Keys_Name(code)[0] != '?';
+    }
 }
 
 int Keys_Take(const unsigned char *keys)

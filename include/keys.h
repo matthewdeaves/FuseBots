@@ -9,6 +9,13 @@ enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_BOMB, ACTS };
 
 #define KEYS_LEN (2 * ACTS)     /* the first player's, then the second's */
 
+/* The usual ones: up, down, left, right, and the bomb. */
+#define USUAL_WALK1 KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW, KEY_RIGHT_ARROW
+#define USUAL_BOMB1 KEY_SPACE
+#define USUAL_WALK2 KEY_W, KEY_S, KEY_A, KEY_D
+#define USUAL_BOMB2 KEY_TAB
+#define KEYS_USUAL  USUAL_WALK1, USUAL_BOMB1, USUAL_WALK2, USUAL_BOMB2
+
 /* As chosen; gKeysOwn: other than at first, so that the usual ones can be
  * asked for the quick way. */
 extern unsigned char gKeys[KEYS_LEN];

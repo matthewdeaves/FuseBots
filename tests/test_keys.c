@@ -10,8 +10,12 @@
 int main(void)
 {
     static const unsigned char kNeeded[] = {
-        KEY_ESCAPE, KEY_RETURN, KEY_M, KEY_MINUS, KEY_EQUAL, KEY_PERIOD, KEY_T,
-        KEY_E
+#define OWN_KEY(name, code, what) code,
+#include "ownkeys.def"
+#undef OWN_KEY
+        /* written out as well, so that none can leave the list unseen */
+        0x35, 0x24, 0x2E, 0x1B, 0x18, 0x2F, 0x11, 0x0E, 0x12, 0x13, 0x14, 0x15,
+        0x17, 0x1D, 0x03
     };
     unsigned char keys[KEYS_LEN], was[KEYS_LEN];
     char walk[KEYS_WALK_MAX];
@@ -42,9 +46,9 @@ int main(void)
     CHECK(memcmp(gKeys, was, KEYS_LEN) == 0 && !gKeysOwn, "nothing changed");
 
     memcpy(keys, was, KEYS_LEN);
-    keys[ACTS + ACT_BOMB] = 0x12;               /* 1 */
+    keys[ACTS + ACT_BOMB] = 0x07;               /* X */
     CHECK(Keys_Take(keys) && gKeysOwn, "his own");
-    CHECK(strcmp(Keys_Name(gKeys[ACTS + ACT_BOMB]), "1") == 0, "by its name");
+    CHECK(strcmp(Keys_Name(gKeys[ACTS + ACT_BOMB]), "X") == 0, "by its name");
     Keys_Usual();
     CHECK(!gKeysOwn, "and back");
 

@@ -129,26 +129,25 @@ void Input_SetLocalPlayers(short count)
     (((((const unsigned char *)gCurrentKeys)[(k) >> 3] | \
        ((const unsigned char *)gAccumEdges)[(k) >> 3]) >> ((k) & 7)) & 1)
 
-/* The HELD_ mask of four keys; with constant codes it is four bit tests,
- * and nearly none when none of the bytes they sit in shows one: the arrows
- * share a byte, WASD two. */
+/* The HELD_ mask of four keys. With constant codes it is four bit tests, and
+ * nearly none when none of the bytes they sit in shows one: the arrows share a
+ * byte, WASD two. */
 #define HELD(u, d, l, r) \
     ((KEY_ON(u) ? HELD_UP : 0) | (KEY_ON(d) ? HELD_DOWN : 0) | \
      (KEY_ON(l) ? HELD_LEFT : 0) | (KEY_ON(r) ? HELD_RIGHT : 0))
 #define KEY_BYTE(k) (((const unsigned char *)gCurrentKeys)[(k) >> 3] | \
                      ((const unsigned char *)gAccumEdges)[(k) >> 3])
+/* Those of b, which shares its byte with a, or b's own. */
 #define KEY_BIT(k)  (1 << ((k) & 7))
-#define HELD_ARROWS \
-    ((KEY_BYTE(KEY_UP_ARROW) & \
-      (KEY_BIT(KEY_UP_ARROW) | KEY_BIT(KEY_DOWN_ARROW) | \
-       KEY_BIT(KEY_LEFT_ARROW) | KEY_BIT(KEY_RIGHT_ARROW))) \
-         ? HELD(KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW, \
-                KEY_RIGHT_ARROW) : 0)
-#define HELD_WASD \
-    (((KEY_BYTE(KEY_A) & \
-       (KEY_BIT(KEY_A) | KEY_BIT(KEY_S) | KEY_BIT(KEY_D))) | \
-      (KEY_BYTE(KEY_W) & KEY_BIT(KEY_W))) \
-         ? HELD(KEY_W, KEY_S, KEY_A, KEY_D) : 0)
+#define WITH(a, b)  ((a) >> 3 == (b) >> 3 ? KEY_BIT(b) : 0)
+#define ALONE(a, b) ((a) >> 3 != (b) >> 3 && (KEY_BYTE(b) & KEY_BIT(b)))
+#define HELD_USUAL(u, d, l, r) \
+    ((KEY_BYTE(l) & (KEY_BIT(l) | WITH(l, u) | WITH(l, d) | WITH(l, r))) \
+         || ALONE(l, u) || ALONE(l, d) || ALONE(l, r) \
+         ? HELD(u, d, l, r) : 0)
+#define HELD_OF(four)   HELD_USUAL four         /* one name for four keys */
+#define HELD_ARROWS     HELD_OF((USUAL_WALK1))
+#define HELD_WASD       HELD_OF((USUAL_WALK2))
 
 static KeyOrder gArrows, gLetters;
 
@@ -180,9 +179,9 @@ void Input_GetIntent(short localIdx, InputIntent *out)
     if (localIdx == 0) {
         ReadDirs(out, HELD_ARROWS, &gArrows);
         if (gLocalPlayers < 2) ReadDirs(out, HELD_WASD, &gLetters);
-        out->bomb = Input_WasKeyPressed(KEY_SPACE);
+        out->bomb = Input_WasKeyPressed(USUAL_BOMB1);
     } else if (localIdx == 1) {
         ReadDirs(out, HELD_WASD, &gLetters);
-        out->bomb = Input_WasKeyPressed(KEY_TAB);
+        out->bomb = Input_WasKeyPressed(USUAL_BOMB2);
     }
 }

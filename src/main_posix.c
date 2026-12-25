@@ -70,7 +70,7 @@ static void Key(const SDL_Keysym *k)
 {
     if (k->sym == SDLK_q && (k->mod & (KMOD_GUI | KMOD_CTRL))) {
         gQuitting = TRUE;
-    } else if (k->sym == SDLK_f ||
+    } else if (k->sym == SDLK_f ||          /* KEY_F, ownkeys.def */
                (k->sym == SDLK_RETURN && (k->mod & (KMOD_GUI | KMOD_ALT)))) {
         Renderer_ToggleFullscreen();
     } else if (k->sym == SDLK_F3) {
