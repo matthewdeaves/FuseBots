@@ -238,6 +238,8 @@ int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                       short ink);
 /* Loads ahead what the menus would otherwise wait for. */
 void Renderer_Prepare(void);
+/* Before a round, once a frame: the Mac SE makes one marked bomb's cell. */
+void Renderer_PrepareMarks(void);
 /* Mac SE: put the screen's picture by, and bring it back as if it had just
  * been drawn. The next EndScreenDraw shows all of it. FALSE: there is none. */
 void Renderer_KeepScreen(void);

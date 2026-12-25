@@ -111,6 +111,22 @@ static void StackUsed(long *used, long *size)
     *used = (long)(base - (unsigned long)p);
 }
 
+/* The deepest the game itself went, around the system's update drawing. */
+static long gPlayUsed = 0;
+
+void Prof_SystemDraw(short begin)
+{
+    long used, size;
+
+    if (gState == ST_MENU) return;      /* nothing filled yet */
+    if (begin) {
+        StackUsed(&used, &size);
+        if (used > gPlayUsed) gPlayUsed = used;
+    } else {
+        StackFill();
+    }
+}
+
 /* ---- The scenes ---- */
 
 static unsigned short Pick(unsigned short n)
@@ -396,6 +412,7 @@ static void BuildReport(const Scene *s)
             contig / 1024);
     AddLine(text);
     StackUsed(&used, &size);
+    if (gPlayUsed > used) used = gPlayUsed;
     sprintf(text, "stack used %ld bytes of %ld%s", used, size,
             used > size - size / 4 ? ": FAILED, over 3/4" : "");
     AddLine(text);

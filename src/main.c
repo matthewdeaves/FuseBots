@@ -56,11 +56,11 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
  * InitToolbox -- Initialize all Mac Toolbox managers
  *
  * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha), and only
- * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack,
- * and QuickDraw's PaintRect takes 6.4 K of it for a window whose visible part
- * is not a rectangle, as the black surround's is around the game (PaintBackdrop,
- * on an update event only: play itself uses 2.4 K). Under the stack is the
- * heap, and the bench fails above three quarters.
+ * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack;
+ * play uses 2.4 K and we take 8 K more. On an update event QuickDraw's region
+ * code (BeginUpdate) fills the stack to about 1 K from its limit, whatever the
+ * size: its scratch follows what is free, so that depth is no need of ours and
+ * the bench leaves it out. The bench fails above three quarters in play.
  * Source: Tricks of the Mac Game Programming Gurus (1995) p.12,
  *         Black Art (1996) Ch. 2.
  */
@@ -360,6 +360,7 @@ static void HandleEvent(EventRecord *event)
 
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
+        PROF_SYSTEM_DRAW(1);
         BeginUpdate(whichWindow);
         if (whichWindow == gBackdrop) {
             PaintBackdrop();
@@ -367,6 +368,7 @@ static void HandleEvent(EventRecord *event)
             Renderer_BlitToWindow();    /* the whole window */
         }
         EndUpdate(whichWindow);
+        PROF_SYSTEM_DRAW(0);
         break;
 
     case osEvt:

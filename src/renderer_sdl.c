@@ -1853,6 +1853,10 @@ void Renderer_Prepare(void)
 {
 }
 
+void Renderer_PrepareMarks(void)
+{
+}
+
 /* SDL draws the pieces fast enough. */
 int Renderer_UiRepeats(short sheet)
 {
