@@ -337,6 +337,15 @@ static short Search(const PlanSprite *prev, const PlanSprite *q, short next,
     return -1;
 }
 
+/* The same by whichever way is the shorter, asked for the nth time. */
+static short Later(const PlanSprite *prev, const PlanSprite *q, short next,
+                   short count, short nth)
+{
+    if (nth < SEARCHES) return Search(prev, q, next, count);
+    if (nth == SEARCHES) Chain(prev, next, count);
+    return Find(prev, q, next);
+}
+
 /* Pairs with last frame's, keeping the order, so that two that swapped
  * places in it count as changed: each takes the first like it that comes
  * after the last one paired. Those passed over are gone. One that shows
@@ -374,13 +383,7 @@ static void Pair(FramePlan *p)
             SpanOf(p, at.q, at.is);
         } else {
             next = (short)(p->prevCount - old);
-            if (searched < SEARCHES) {
-                k = Search(prev, at.q, next, p->prevCount);
-            } else {
-                if (searched == SEARCHES) Chain(prev, next, p->prevCount);
-                k = Find(prev, at.q, next);
-            }
-            searched++;
+            k = Later(prev, at.q, next, p->prevCount, searched++);
             if (k >= 0) {
                 for (; next < k; next++) MarkSpan(p->dirty, at.was++);     /* gone */
                 at.like = prev + k;
