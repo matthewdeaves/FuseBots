@@ -463,8 +463,8 @@ static void TestLeaveAsked(int se)
         Press(KEY_ESCAPE);
         Picture(2);
         CHECK(WordUp("Leave the match?"), "it asks");
-        CHECK_EQ(WordUp("The others play on"), others, "only where there are any");
-        CHECK_EQ(WordUp("The match is given up"), !others, "alone: what it is");
+        CHECK_EQ(WordUp("The others play on."), others, "only where there are any");
+        CHECK_EQ(WordUp("You give up the match."), !others, "alone: what it is");
     }
 }
 
@@ -554,7 +554,7 @@ static void TestPageLives(int se, int keys)
     Press(keys ? KEY_K : KEY_H);
     before = words;
     CHECK(before > 8, "the page is up");
-    if (keys) CHECK(Said("Delete: as at first     Esc: back") != 0, "the way back");
+    if (keys) CHECK(Said("Delete: the usual keys     Esc: back") != 0, "the way back");
     else CHECK(WordUp("Esc: back"), "the way back");
     places = 0;
     for (i = 0; i < 300; i++) Picture(2);

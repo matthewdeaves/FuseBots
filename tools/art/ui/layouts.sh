@@ -181,8 +181,8 @@ lobby() { # leader|guest|two
     else box BUTTON 2 LOBBY_READY; word LOBBY_READY_T $W "Ready!" 1 1; fi
     box STEEL 0 LOBBY_NOTE
     case $1 in
-    leader) word LOBBY_STATUS $W "Starts when all are ready"; word LOBBY_NOTE_T $W "Hazel is still choosing" ;;
-    guest) word LOBBY_STATUS $W "Starts when all are ready"; word LOBBY_NOTE_T $W "Dim choices: the leading computer makes them" ;;
+    leader) word LOBBY_STATUS $W "The match starts when everyone is ready."; word LOBBY_NOTE_T $W "Hazel is still choosing" ;;
+    guest) word LOBBY_STATUS $W "The match starts when everyone is ready."; word LOBBY_NOTE_T $W "Only Hazel can change the dim choices." ;;
     two) word LOBBY_STATUS $W "Ready starts the match"; word LOBBY_NOTE_T $W "Run FuseBots on another computer to join in" ;;
     esac
     if [ $1 = two ]; then hint LOBBY_HINT $W 1: "[Arrows]" "[Space]" 2: "[WASD]" "[Tab]" "[Return]" ready "[Esc]" menu
@@ -254,7 +254,7 @@ card() { # ask|round|four|match
     if [ $1 = four ]; then
         column 4 0; at CARD_RAYS $CX; cell RAYS 0 0 $X $Y white; confetti
         sign CARD_SIGN CARD_SIGN_T "RUSTY WINS THE ROUND"
-        reason 4 "Walled in: Rusty broke more crates than Bolt, 88 to 87"
+        reason 4 "The walls closed in. Rusty beat Bolt on crates, 88 to 87."
         podium $CX 1 1 4 Rusty WWWWWWWWWWW 3 3 12 88 c
         column 4 1; podium $CX 0 3 7 Zig MMMMMMMMMMM 2 3 11 87 -
         column 4 2; podium $CX 0 2 8 Bolt "You, player 2" 2 3 12 87 -
@@ -264,7 +264,7 @@ card() { # ask|round|four|match
     fi
     column 3 0; at CARD_RAYS $CX; cell RAYS 0 0 $X $Y white; confetti
     sign CARD_SIGN CARD_SIGN_T "RUSTY WINS THE ROUND"
-    reason 3 "Walled in: Rusty knocked out more than Zig, 2 to 1"
+    reason 3 "The walls closed in. Rusty beat Zig on knockouts, 2 to 1."
     podium $CX 1 1 4 Rusty You 1 2 2 14 o
     column 3 1; podium $CX 0 3 10 Zig Hazel 1 2 1 17 -
     column 3 2; podium $CX 0 2 7 Bolt "Bot, normal" 0 2 0 9 -

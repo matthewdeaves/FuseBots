@@ -109,8 +109,9 @@ port 7354.
 3. Everyone picks a robot and presses **Return** when ready.
 
 The **Bots** row also has 2 v 2: the two on the left against the two on the
-right. Knocked out? Your spark runs round the edge: the bomb key pushes a crate
-onto the board now and then. A taunt is a dance and a noise, and costs nothing.
+right. If you are knocked out, you become a spark at the edge of the map. Your
+bomb key then pushes crates at the others. A taunt is a dance and a noise to
+tease the others; it is only for fun.
 
 On your own? You get a bot to play against, and the **Bots** row adds more.
 Classic Macs need MacTCP or Open Transport set up to play over the network.

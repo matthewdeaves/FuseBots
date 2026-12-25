@@ -33,9 +33,10 @@ static int Here(const Actor *a)
 static void Look(int i, int play)
 {
     static const char *const kTip[POWERS] = {
-        "FLAME: longer blasts", "BOMB: one more at a time",
-        "SPEED: walk faster", "SHIELD: takes one hit",
-        "PIERCE: blasts go through crates", "KICK: walk into a bomb"
+        "Flame: your blasts reach farther", "Bomb: you can lay one more",
+        "Speed: you walk faster", "Shield: it saves you from one hit",
+        "Pierce: your blasts go through crates",
+        "Kick: walk into a bomb to kick it"
     };
     unsigned char now[POWERS];
     short k;

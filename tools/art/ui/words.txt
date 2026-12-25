@@ -5,12 +5,11 @@ CARD_SIGN_T      RUSTY WINS THE ROUND
 CARD_SIGN_T      RUSTY WINS THE MATCH!
 CARD_SIGN_T      THE MATCH IS DRAWN
 CARD_SIGN_T      THE ROUND IS DRAWN
-CARD_REASON_T    Walled in: Rusty knocked out more than Bolt, 12 to 11
-CARD_REASON_T    Walled in: Rusty broke more crates than Bolt, 88 to 87
-CARD_REASON_T    Walled in, all even: Rusty wins by lot
+CARD_REASON_T    The walls closed in. Rusty beat Bolt on knockouts, 3 to 2.
+CARD_REASON_T    The walls closed in. Rusty beat Bolt on crates, 88 to 87.
+CARD_REASON_T    The walls closed in, all even. Rusty won by luck.
 CARD_REASON_T    Last one standing
-CARD_REASON_T    The others left
-CARD_REASON_T    Nobody is left standing
+CARD_REASON_T    The others left.
 CARD_REASON_T    Round 10, first to 3
 LOBBY_NAME       Rusty
 LOBBY_WHO        You, player 2
@@ -30,19 +29,20 @@ MAP_VALUE_T      All in turn
 MAP_VALUE_T      Courtyard
 LOBBY_READY_T    Ready!
 LOBBY_READY_T    Ready?
-LOBBY_STATUS     Starting in 20 s without WWWWWWWWWWW
-LOBBY_STATUS     Starting in 20 s: are you ready?
-LOBBY_STATUS     Someone runs another version
-LOBBY_STATUS     Match running: ready to join
-LOBBY_STATUS     You join at the next round
-LOBBY_STATUS     Alone: ready plays one bot
-LOBBY_STATUS     Network busy, retrying
-LOBBY_NOTE_T     Run FuseBots on another computer to join in
-LOBBY_NOTE_T     Dim choices: the leading computer makes them
-LOBBY_NOTE_T     Rusty is taken: you play Zig
-LOBBY_NOTE_T     You lost contact with the match
-LOBBY_NOTE_T     WWWWWWWWWWW has another version
-LOBBY_NOTE_T     A player on the network has another version
+LOBBY_STATUS     Starting in 20 s without WWWWWWWWWWW.
+LOBBY_STATUS     Starting in 20 s. Are you ready?
+LOBBY_STATUS     Another player has a different version.
+LOBBY_STATUS     A match is running. Press Return to join.
+LOBBY_STATUS     You will join at the next round.
+LOBBY_STATUS     Press Return to play against the bots.
+LOBBY_STATUS     The match starts when everyone is ready.
+LOBBY_STATUS     The network is busy. Trying again.
+LOBBY_NOTE_T     Start FuseBots on another computer to play together.
+LOBBY_NOTE_T     Only WWWWWWWWWWW can change the dotted choices.
+LOBBY_NOTE_T     Rusty is taken, so you play Bolt.
+LOBBY_NOTE_T     You lost contact with the match.
+LOBBY_NOTE_T     WWWWWWWWWWW has a different version of FuseBots.
+LOBBY_NOTE_T     A player on the network has a different version of FuseBots.
 LOBBY_HINT       Arrows walk, Space bomb, Return ready, Esc Title
 TITLE_PLAY_T     Play
 TITLE_VOLUME_T   Volume 100%
@@ -61,8 +61,8 @@ CARD_WAIT        No free seat yet
 CARD_LEAVE_T     Leave
 CARD_LEAVE_T     Title
 CARD_ASK_T       Leave the match?
-CARD_ASK_T2      The others play on
-CARD_ASK_T2      The match is given up
+CARD_ASK_T2      The others play on.
+CARD_ASK_T2      You give up the match.
 ASK_STAY_T       Stay
 HUD_TITLE        Round 10, first to 3
 HUD_TITLE        Leave? Play goes on
@@ -99,10 +99,31 @@ LOBBY_WHO        Well played!
 CARD_WHO         Own worst enemy
 CARD_WHO         First blood
 CARD_SAY         1 to 5: say
-LOBBY_NOTE_T     No network here: check the network settings
-LOBBY_NOTE_T     Head start: help for one against somebody better
+LOBBY_NOTE_T     There is no network. Check the network settings.
+LOBBY_NOTE_T     That player gets longer blasts and one more bomb.
+LOBBY_NOTE_T     Choose up to three bots, or play two against two.
+LOBBY_NOTE_T     The left pair plays against the right pair.
 HUD_TITLE        Paused. Return: play
 HUD_NOTE         Space: lay a bomb
-KEYS_SAY         Second player, press the key for: Right
-KEYS_SAY2        One of them is the other player's: go on
+KEYS_SAY         Second player: press a key for bombs.
+KEYS_SAY2        The second player has one of these. Choose their keys too.
 HELP_BACK        Esc: back
+HELP_LINE        Be the last robot standing to win the round.
+HELP_LINE        Blow up crates to find the power-ups on the right.
+HELP_LINE        A blast sets off every bomb it reaches.
+HELP_LINE        Marks on the floor show how far a blast will go.
+HELP_LINE        If you are knocked out, you become a spark.
+HELP_LINE        Then push crates at the others with your bomb key.
+HELP_LINE        Late in a round the walls close in. Watch the marks.
+HELP_LINE        Period teases the others (second player: E).
+HELP_LINE        M turns the sound on and off.
+HELP_LINE        After a round, 1 to 5 say a word to the others.
+HELP_LINE        You: walk with W A S D, bomb with Space.
+HELP_LINE        You: walk with the arrow keys, bomb with Space.
+HELP_LINE        Second player: walk with W A S D, bomb with Tab.
+GIFT_DOES        Your blasts reach farther.
+GIFT_DOES        You can lay one more bomb.
+GIFT_DOES        You walk faster.
+GIFT_DOES        It saves you from one hit.
+GIFT_DOES        Blasts go through crates.
+GIFT_DOES        Walk at a bomb to kick it.

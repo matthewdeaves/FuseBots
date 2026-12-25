@@ -1,8 +1,8 @@
 FuseBots @VERSION@
 
-Blow up the crates, grab the power-ups and be the last robot standing: up to
-four players on one network, old Macs and new computers together. Bots fill
-the empty places.
+You are a robot with bombs. Blow up the crates, pick up what is in them and be
+the last robot standing. Up to four people can play over a network, on old Macs
+and new computers together. Bots take the empty places.
 
 STARTING IT
 
@@ -35,8 +35,10 @@ PLAYING
   Move          arrow keys or WASD   first: arrow keys, second: WASD
   Drop a bomb   Space                first: Space, second: Tab
 
-Return is ready, Esc leaves, M mutes, - and + change the volume, F switches
-full screen. Game controllers work too.
+Press Return when you are ready and Esc to leave. M turns the sound on or off,
+- and + change the volume, and F switches full screen. Press H on the title
+page to read how to play, and K to choose your own keys. Game controllers work
+too.
 
 If the computers do not find each other, check that they are on the same
 network and that firewalls allow UDP ports 7353 and 7355 and TCP port 7354.

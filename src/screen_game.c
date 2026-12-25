@@ -1088,7 +1088,7 @@ static short Reason(short winner, char *out)
     const char *name, *rival;
 
     if (WonByLeaving()) {
-        strcpy(out, "The others left");
+        strcpy(out, "The others left.");
         return -1;
     }
     if (winner >= MAX_PLAYERS) {
@@ -1099,17 +1099,17 @@ static short Reason(short winner, char *out)
     name = Screens_RobotName(gC->a[winner].colour);
     rival = Screens_RobotName(gC->a[t->rival].colour);
     if (t->why == WHY_KNOCKS) {
-        sprintf(out, "Walled in: %s knocked out more than %s, %d to %d",
+        sprintf(out, "The walls closed in. %s beat %s on knockouts, %d to %d.",
                 name, rival, t->knocks[winner], t->than);
         return 3;
     }
     if (t->why == WHY_CRATES) {
-        sprintf(out, "Walled in: %s broke more crates than %s, %d to %d",
+        sprintf(out, "The walls closed in. %s beat %s on crates, %d to %d.",
                 name, rival, t->crates[winner], t->than);
         return 4;
     }
     if (t->why == WHY_LOT) {
-        sprintf(out, "Walled in, all even: %s wins by lot", name);
+        sprintf(out, "The walls closed in, all even. %s won by luck.", name);
         return 6;
     }
     strcpy(out, "Last one standing");
@@ -1428,7 +1428,7 @@ static void CardAsk(void)
     Ui_Box(UI_CARD_ASK, 0, 0, UIS_HAZARD, 0);
     Ui_Words(UI_CARD_ASK_T, 0, 0, "Leave the match?",
              (short)((Ui_Size() == LAY_SE ? UI_WHITE : UI_ACCENT) | UI_PLAIN));
-    Ui_Words(UI_CARD_ASK_T2, 0, 0, Session_Alone() ? "The match is given up" : "The others play on",
+    Ui_Words(UI_CARD_ASK_T2, 0, 0, Session_Alone() ? "You give up the match." : "The others play on.",
              UI_WHITE | UI_PLAIN);
     Ui_Button(HIT_LEAVE, UI_ASK_LEAVE, 0, 0, UI_BTN_REST);
     Ui_Cap(UI_ASK_LEAVE_CAP, "Esc");

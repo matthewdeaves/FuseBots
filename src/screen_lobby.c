@@ -305,9 +305,9 @@ static int Aside(View *v, const Peer *p)
 {
     const char *what;
 
-    if (p->version != BT_PROTOCOL_VERSION) what = "has another version";
+    if (p->version != BT_PROTOCOL_VERSION) what = "has a different version of FuseBots.";
     else if ((p->phase & 0x7F) == PHASE_LOBBY) return 0;
-    else what = "is in a match";
+    else what = "is in a match.";
     sprintf(v->note, "%s %s", PeerName(p, "A player on the network"), what);
     return 1;
 }
@@ -316,9 +316,9 @@ static int Aside(View *v, const Peer *p)
 static void About(View *v)
 {
     static const char *const kHead[3] = {
-        "Head start: help for one against somebody better",
-        "Head start: blasts one tile longer",
-        "Head start: longer blasts and one more bomb"
+        "A head start helps the weaker player.",
+        "That player's blasts reach one tile farther.",
+        "That player gets longer blasts and one more bomb."
     };
 
     short first = (short)(v->head & HEAD_MASK), second = (short)(v->head >> 2);
@@ -326,7 +326,7 @@ static void About(View *v)
     if (v->row == ROW_HEAD)
         strcpy(v->note, kHead[first > second ? first : second]);
     else if (v->row == ROW_BOTS && v->leader && !v->teams)
-        strcpy(v->note, "Up to three bots, or two against two");
+        strcpy(v->note, "Choose up to three bots, or play two against two.");
 }
 
 /* Alone, how others get here; and what matters more than anything else. */
@@ -335,14 +335,14 @@ static void Alone(View *v, int others)
     /* two against two says who is with whom; a server says itself */
     if (!others && !v->teams && !gC->serverHere)
         strcpy(v->note, gC->noNet
-                            ? "No network here: check the network settings"
-                            : "Run FuseBots on another computer to join in");
+                            ? "There is no network. Check the network settings."
+                            : "Start FuseBots on another computer to play together.");
     if (!v->note[0] || !others) About(v);
     if (gC->serverFull)
         strcpy(v->note,
-               "The next place that is free is yours");
+               "You get the next free seat.");
     if (gC->dropped)
-        strcpy(v->note, "You lost contact with the match");
+        strcpy(v->note, "You lost contact with the match.");
 }
 
 /* The line under the status: someone not seated, or, alone, how others
@@ -372,7 +372,7 @@ static void Leaving(char *words, int left)
     int i, n = 0;
 
     if (!gC->ready) {
-        sprintf(words, "Starting in %d s: are you ready?", left);
+        sprintf(words, "Starting in %d s. Are you ready?", left);
         return;
     }
     for (i = 0; i < MAX_PEERS; i++) {
@@ -385,29 +385,29 @@ static void Leaving(char *words, int left)
         n++;
     }
     if (n == 1)
-        sprintf(words, "Starting in %d s without %s", left,
+        sprintf(words, "Starting in %d s without %s.", left,
                 PeerName(idle, "another"));
     else
-        sprintf(words, "Starting in %d s without %d players", left, n);
+        sprintf(words, "Starting in %d s without %d players.", left, n);
 }
 
 static const char *Status(int others, int left)
 {
     if (gC->startAt) return "Here we go!";
-    if (gC->netPending) return "Network busy, retrying";
-    if (gC->serverFull) return "The server is full";
-    if (Session_OtherVersion()) return "Someone runs another version";
+    if (gC->netPending) return "The network is busy. Trying again.";
+    if (gC->serverFull) return "The server is full.";
+    if (Session_OtherVersion()) return "Another player has a different version.";
     if (Session_MatchElsewhere())
-        return gC->ready ? "You join at the next round"
-                         : "Match running: ready to join";
+        return gC->ready ? "You will join at the next round."
+                         : "A match is running. Press Return to join.";
     if (left) return 0;
-    if (gC->ready && Session_AtCard()) return "Waiting for the others";
-    if (others) return "Starts when all are ready";
+    if (gC->ready && Session_AtCard()) return "Waiting for the others.";
+    if (others) return "The match starts when everyone is ready.";
     /* two at this keyboard are not alone */
-    if (gC->nlocal > 1) return "Ready starts the match";
+    if (gC->nlocal > 1) return "Press Return to start the match.";
     /* one player never plays alone: Session_LobbySeats adds a bot */
-    return gC->bots > 1 ? "Alone: ready plays the bots"
-                        : "Alone: ready plays one bot";
+    return gC->bots > 1 ? "Press Return to play against the bots."
+                        : "Press Return to play against a bot.";
 }
 
 /* Why the robot is not the one asked for, or why settings are dim. */
@@ -417,7 +417,7 @@ static void Explain(View *v)
 
     if (v->note[0]) return;
     if (gC->serverHere && !v->teams) {
-        sprintf(v->note, "%s runs the match", ServerName());
+        sprintf(v->note, "%s runs the match.", ServerName());
         return;
     }
     if (v->teams) {             /* the seats pair off, left and right */
@@ -427,17 +427,17 @@ static void Explain(View *v)
             int i;
 
             for (i = 0; i < SEATS; i++) SeatName(v, i, name[i]);
-            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s", name[0],
+            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s.", name[0],
                     name[1], name[2], name[3]);
         } else
-            strcpy(v->note, "Two against two: left pair, right pair");
+            strcpy(v->note, "The left pair plays against the right pair.");
         return;
     }
     if (v->given != v->colour)  /* someone else sat there first */
-        sprintf(v->note, "%s is taken: you play %s",
+        sprintf(v->note, "%s is taken, so you play %s.",
                 Screens_RobotName(v->colour), Screens_RobotName(v->given));
     else if (lead)
-        sprintf(v->note, "Only %s can set the %s drawers",
+        sprintf(v->note, "Only %s can change the %s choices.",
                 PeerName(lead, "the leading computer"),
                 gGame.isMacSE ? "dotted" : "dim");
 }

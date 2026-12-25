@@ -12,6 +12,7 @@
 #include "renderer.h"
 #include "artdefs.h"
 #include <stdio.h>
+#include <string.h>
 
 /* Any of the keys that act leaves it, and a click. */
 int HelpPage_Update(void)
@@ -105,45 +106,58 @@ static void Alive(unsigned short beat)
 static void Gifts(void)
 {
     static const char *const kGift[POWERS][2] = {
-        { "Flame", "longer blasts" }, { "Bomb", "one more at a time" },
-        { "Speed", "walk faster" }, { "Shield", "takes one hit" },
-        { "Pierce", "blasts go through crates" },
-        { "Kick", "walk into a bomb" }
+        { "Flame", "Your blasts reach farther." },
+        { "Bomb", "You can lay one more bomb." },
+        { "Speed", "You walk faster." },
+        { "Shield", "It saves you from one hit." },
+        { "Pierce", "Blasts go through crates." },
+        { "Kick", "Walk at a bomb to kick it." }
     };
     short i;
 
     for (i = 0; i < POWERS; i++) Gift(i, kGift[i][0], kGift[i][1]);
 }
 
+/* A player's own keys, in a sentence. */
+static void OwnKeys(short i, short player)
+{
+    char walk[KEYS_WALK_MAX], line[UI_WORDS_MAX];
+
+    Keys_Walk(player, walk);
+    sprintf(line, "%s: walk with %s, bomb with %s.",
+            player ? "Second player" : "You",
+            strcmp(walk, "Arrows") == 0 ? "the arrow keys" : walk,
+            Keys_Name(gKeys[player * ACTS + ACT_BOMB]));
+    Line(i, line);
+}
+
+/* What the game is about, an empty line, and the keys. */
 static void Rules(void)
 {
     static const char *const kRules[] = {
-        "Period taunts, or E for the second player.",
-        "M: sound.  1 to 5: a word to the others.",
-        "",
-        "Crates hide the power-ups on the right.",
-        "A blast sets off any bomb it reaches.",
-        "A marked tile: fire will reach that far.",
-        "Knocked out, you are a spark on the rim:",
-        "push crates at the others, with your bomb key.",
-        "Late in a round the walls close in.",
-        "Their marks come first.",
-        "New here? Choose Easy bots in the lobby."
+        "Be the last robot standing to win the round.",
+        "Blow up crates to find the power-ups on the right.",
+        "A blast sets off every bomb it reaches.",
+        "Marks on the floor show how far a blast will go.",
+        "If you are knocked out, you become a spark.",
+        "Then push crates at the others with your bomb key.",
+        "Late in a round the walls close in. Watch the marks."
     };
-    char walk[KEYS_WALK_MAX], line[UI_WORDS_MAX];
-    short i, n = 0, player;
+    static const char *const kKeys[] = {
+        "Period teases the others (second player: E).",
+        "M turns the sound on and off.",
+        "After a round, 1 to 5 say a word to the others."
+    };
+    short i, n = 0;
 
     Ui_Words(UI_HELP_HEAD, 0, 0, "HOW TO PLAY", UI_WHITE);
-    Line(n++, "The last robot standing wins the round.");
-    for (player = 0; player < 2; player++) {
-        Keys_Walk(player, walk);
-        sprintf(line, "%s: %s walk, %s lays a bomb.",
-                player ? "Second player" : "You", walk,
-                Keys_Name(gKeys[player * ACTS + ACT_BOMB]));
-        Line(n++, line);
-    }
     for (i = 0; i < (short)(sizeof(kRules) / sizeof(kRules[0])); i++)
         Line(n++, kRules[i]);
+    n++;
+    OwnKeys(n++, 0);
+    OwnKeys(n++, 1);
+    for (i = 0; i < (short)(sizeof(kKeys) / sizeof(kKeys[0])); i++)
+        Line(n++, kKeys[i]);
     Ui_Words(UI_HELP_BACK, 0, 0, "Esc: back", UI_WHITE | UI_PLAIN);
 }
 

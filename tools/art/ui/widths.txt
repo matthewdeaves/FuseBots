@@ -12,7 +12,7 @@ S ready
 S menu
 S 1:
 S 2:
-S Walled in: Rusty knocked out more than Zig, 2 to 1
-S Walled in: Rusty broke more crates than Bolt, 88 to 87
+S The walls closed in. Rusty beat Zig on knockouts, 2 to 1.
+S The walls closed in. Rusty beat Bolt on crates, 88 to 87.
 H RUSTY WINS THE ROUND
 H RUSTY WINS THE MATCH!

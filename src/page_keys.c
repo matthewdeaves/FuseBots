@@ -38,7 +38,7 @@ static short Pressed(void)
 static int Keep(void)
 {
     if (!Keys_Take(gNew)) {
-        gWhy = "One of them is the other player's: go on";
+        gWhy = "The second player has one of these. Choose their keys too.";
         return FALSE;
     }
     Sound_Post(SND_MENU_OK);
@@ -51,11 +51,11 @@ static void Ask(short key)
 
     for (i = 0; i < gAt; i++) {
         if (gNew[i] != key) continue;
-        gWhy = "That one is taken: another";
+        gWhy = "You have used that key. Press another.";
         return;
     }
     if (!Keys_Free(key)) {
-        gWhy = "The game needs that one: another";
+        gWhy = "The game needs that key. Press another.";
         return;
     }
     gNew[gAt++] = (unsigned char)key;
@@ -92,7 +92,7 @@ int KeysPage_Update(void)
 }
 
 static const char *const kAct[ACTS] = {
-    "Up", "Down", "Left", "Right", "Bomb"
+    "up", "down", "left", "right", "bombs"
 };
 
 /* What to do now, on two lines. */
@@ -101,18 +101,18 @@ static void Say(void)
     char line[UI_WORDS_MAX];
 
     if (gAt < 0) {
-        Ui_Words(UI_KEYS_SAY, 0, 0, "Return: choose them one by one",
+        Ui_Words(UI_KEYS_SAY, 0, 0, "Press Return to choose your own keys.",
                  UI_WHITE | UI_PLAIN);
-        Ui_Words(UI_KEYS_SAY2, 0, 0, "Delete: as at first     Esc: back",
+        Ui_Words(UI_KEYS_SAY2, 0, 0, "Delete: the usual keys     Esc: back",
                  UI_WHITE | UI_PLAIN);
         return;
     }
-    sprintf(line, "%s player, press the key for: %s",
+    sprintf(line, "%s player: press a key for %s.",
             gAt < ACTS ? "First" : "Second", kAct[gAt % ACTS]);
     Ui_Words(UI_KEYS_SAY, 0, 0, line, UI_ACCENT | UI_PLAIN);
     Ui_Words(UI_KEYS_SAY2, 0, 0,
-             gWhy ? gWhy : gAt == ACTS ? "Return: that is all"
-                                       : "Esc: leave them as they were",
+             gWhy ? gWhy : gAt == ACTS ? "Or press Return to stop here."
+                                       : "Esc: keep the old keys",
              UI_WHITE | UI_PLAIN);
 }
 
