@@ -52,12 +52,12 @@ sheet() {
     finish "$name"
 }
 
-for n in board plate steel hazard key crate rays bunting letters; do sheet "ui-$n" "$n"; done
+for n in board plate steel hazard key crate rays bunting letters cross; do sheet "ui-$n" "$n"; done
 sheet ui-button button-rest button-chosen button-pressed button-off
 sheet ui-drawer drawer-rest drawer-chosen drawer-pressed drawer-off
 sheet ui-value value-rest value-off
 sheet ui-spark spark-0 spark-1
-sheet ui-sign sign-robot sign-players sign-volume sign-bots sign-skill sign-wins sign-chart
+sheet ui-sign sign-robot sign-players sign-volume sign-bots sign-skill sign-wins sign-chart sign-start
 sheet ui-mark mark-shield mark-arrow mark-boot mark-bang mark-crate mark-clock mark-lot mark-tick mark-wait mark-mute
 
 # the three maps, small, from the game's own tiles
@@ -67,28 +67,28 @@ sh tools/art/ui/maps.sh "$tmp/2" && half ui-map && off ui-map && finish ui-map
 magick "$sdl/icons.bmp" -crop 64x64+256+0 +repage -channel RGB -fill '#d8bc84' -colorize 100 +channel "PNG32:$tmp/2/ui-cup.png"
 half ui-cup && finish ui-cup
 
-cp "$in/panel.png" "$tmp/2/panel.png"
-half panel
+# the six pick-ups, large, for the help page: the game's own badges
+for k in 0 1 2 3 4 5; do
+    magick "tools/art/out/render/power_${k}_2.png" -trim +repage -filter Lanczos -resize 74x74 -gravity center \
+        -background none -extent 80x80 +repage "PNG32:$tmp/2/gift-$k.png"
+    half "gift-$k"
+    rim 1 "gift-$k" 1
+    rim 2 "gift-$k" 2
+done
+for d in 1 2; do (cd "$tmp/$d" && magick gift-[0-5].png +append +repage PNG32:ui-gift.png); done
+finish ui-gift
+
+for n in panel hazard-head; do
+    cp "$in/$n.png" "$tmp/2/$n.png"
+    half "$n"
+done
 # the panel: header, header with the question's hazard frame, one player
 for d in 1 2; do
 
     w=$((160 * d)) h=$((88 * d)) s=$((82 * d)) c=$((16 * d))
     magick "$tmp/$d/panel.png" -crop "${w}x${h}+0+0" +repage "$tmp/$d/head.png"
     magick "$tmp/$d/panel.png" -crop "${w}x${s}+0+$((h + s))" +repage -background '#141a34' -extent "${w}x${h}" "$tmp/$d/slot.png"
-    fw=$((158 * d)) fh=$((86 * d)) t=$((64 * d)) e=$((32 * d)) f=$((t - c))
-    part() { magick "$tmp/$d/ui-hazard.png" -crop "$1" +repage "$tmp/$d/$2.png"; }
-    part "${c}x${c}+0+0" nw && part "${c}x${c}+$f+0" ne && part "${c}x${c}+0+$f" sw && part "${c}x${c}+$f+$f" se
-    part "${e}x${c}+$c+0" n && part "${e}x${c}+$c+$f" s && part "${c}x${e}+0+$c" w && part "${c}x${e}+$f+$c" e
-    # edges and middle repeated from the first corner on, then the corners
-    r=$((fw - c)) b=$((fh - c)) wide=$((fw - 2 * c)) high=$((fh - 2 * c))
-    magick -size "${fw}x${fh}" xc:'#141a34' \
-        \( -size "${wide}x${c}" tile:"$tmp/$d/n.png" \) -geometry "+$c+0" -composite \
-        \( -size "${wide}x${c}" tile:"$tmp/$d/s.png" \) -geometry "+$c+$b" -composite \
-        \( -size "${c}x${high}" tile:"$tmp/$d/w.png" \) -geometry "+0+$c" -composite \
-        \( -size "${c}x${high}" tile:"$tmp/$d/e.png" \) -geometry "+$r+$c" -composite \
-        "$tmp/$d/nw.png" -geometry +0+0 -composite "$tmp/$d/ne.png" -geometry "+$r+0" -composite \
-        "$tmp/$d/sw.png" -geometry "+0+$b" -composite "$tmp/$d/se.png" -geometry "+$r+$b" -composite "$tmp/$d/frame.png"
-    magick "$tmp/$d/head.png" "$tmp/$d/frame.png" -geometry "+$d+$d" -composite "$tmp/$d/ask.png"
+    magick "$tmp/$d/head.png" "$tmp/$d/hazard-head.png" -geometry "+$d+$d" -composite "$tmp/$d/ask.png"
     # inside, exactly the colour that the code clears with
     for n in head ask slot; do
         magick "$tmp/$d/$n.png" -fuzz 4% -fill '#141a34' -draw "color $((80 * d)),$((41 * d)) floodfill" "$tmp/$d/$n.png"

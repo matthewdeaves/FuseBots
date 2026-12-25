@@ -27,16 +27,21 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
   (`UI_BTN_*`). `ui-value`: rest, off. `ui-spark`: two frames, changed every
   quarter of a second, or only the first.
 - `ui-sign` and `ui-map` have a second column: the same, off.
-- `ui-sign`: robot, players, volume, bots, skill, wins, map.
+- `ui-sign`: robot, players, volume, bots, skill, wins, map, head start.
 - `ui-mark`: shield, arrow (pierce), boot (kick), burst (knocked out), crate,
   clock, dice (by lot), tick, dots (not yet), mute.
+- `ui-cross`: over the portrait of one who is out. `ui-gift`: the six pick-ups in
+  the order of `ART_POWER_*`, for the help page.
+- `ui-cup`: a trophy still to be won, on the SE a dotted outline; the won one is
+  the trophy among the game's icons.
 - `ui-panel`: header, header with the hazard frame, one player. The third cell
   uses only the slot's height; the rest of it is empty.
 - `ui-letters`: 11 x 4: A to Z, 0 to 9, `!():'-.,`. The ink says how wide a
   letter is (it starts at the cell's left edge); 1 pixel between, 2 on SDL; a
   space is a third of the cell. Capitals only.
 - **A frame** has a corner C: corners as they are, edges and middle repeated,
-  cut off at the far end. Any size from 2C on.
+  cut off at the far end. Any size from 2C on. So screws and bolts stand in the
+  corners: in the middle they would come again in every tall frame.
 - **D sheets on the SE** hold only black dots. On something white draw them
   black (`srcOr`); on something black draw them white (`srcBic`).
 - Column `ART_TILE_FALLING` (12) of the tiles is a piece too, one a theme: the tile that

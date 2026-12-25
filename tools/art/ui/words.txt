@@ -18,7 +18,6 @@ LOBBY_WHO        Bot, normal
 LOBBY_FREE       Free seat
 DRAWER_LABEL     Robot
 DRAWER_LABEL     Players here
-DRAWER_LABEL     Volume
 DRAWER_LABEL     Bots
 DRAWER_LABEL     Bot skill
 DRAWER_LABEL     First to
@@ -44,6 +43,7 @@ LOBBY_NOTE_T     Rusty is taken: you play Zig
 LOBBY_NOTE_T     You lost contact with the match
 LOBBY_NOTE_T     WWWWWWWWWWW has another version
 LOBBY_NOTE_T     A player on the network has another version
+LOBBY_HINT       Arrows walk, Space bomb, Return ready, Esc Title
 TITLE_PLAY_T     Play
 TITLE_VOLUME_T   Volume 100%
 TITLE_VOLUME_T   Sound off (M)
@@ -65,7 +65,6 @@ CARD_ASK_T2      The others play on
 ASK_STAY_T       Stay
 HUD_TITLE        Round 10, first to 3
 HUD_TITLE        Leave? Play goes on
-HUD_TITLE        Paused, Return: on
 HUD_TITLE        Watching, Esc: leave
 HUD_NOTE         Esc: leave
 HUD_NOTE         Out.  Esc: leave
@@ -73,6 +72,7 @@ HUD_NOTE         Esc again: leave
 HUD_NOTE         Waiting for Rusty
 HUD_NOTE         You play next round
 HUD_NOTE         No free seat yet
+HUD_NOTE         Space: push crate
 HUD_CLOCK        1:30
 HUD_SUDDEN       SUDDEN DEATH
 HUD_NAME         Rusty (you 2)
@@ -86,3 +86,20 @@ CARD_BOX         88
 ASK_LEAVE_T      Leave
 MATCH_SIGN_T     RUSTY WINS THE MATCH!
 HUD_NOTE         Waiting for Bolt
+MATCH_SIGN_T     RUSTY WINS BY A WHISKER!
+MATCH_SIGN_T     RUSTY SWEEPS THE MATCH!
+MATCH_TONIGHT_T  Tonight: Pip 99, Rusty 99, Bolt 99, Zig 99
+DRAWER_LABEL     Head start
+DRAWER_VALUE_T   None
+DRAWER_VALUE_T   2nd +2
+LOBBY_NAME       Rusty +2
+LOBBY_WHO        Well played!
+CARD_WHO         Own worst enemy
+CARD_WHO         First blood
+CARD_SAY         1 to 5: say
+LOBBY_NOTE_T     No network here: check the network settings
+LOBBY_NOTE_T     Head start: help for one against somebody better
+HUD_TITLE        Paused. Return: play
+HUD_NOTE         Space: lay a bomb
+KEYS_SAY         Second player, press the key for: Right
+KEYS_SAY2        One of them is the other player's: go on

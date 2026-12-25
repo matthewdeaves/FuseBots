@@ -299,7 +299,7 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
     sphere(1.0, (0, fy, fz), dark, (spread * 1.85, 0.08, 0.148 * tall), head)
     skull, level = head, fz
     for s in (-1, 1):
-        x, y = s * spread * (0.90 if BOLD[0] else 0.82), fy - 0.078
+        x, y = s * spread * (0.90 if BOLD[0] else 0.82) + TWEAK.get("look", 0.0), fy - 0.078
         head = empty((x, y, level), skull)
         head.scale = (big, 1.0, big)
         x, y, fz = 0.0, 0.0, 0.0
@@ -312,6 +312,10 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
         elif mood == "sad":     # lids drooping outwards
             rod((x - s * 0.052, y, fz + 0.028), (x + s * 0.052, y, fz - 0.032), 0.019, glow, head)
             sphere(1.0, (x - s * 0.008, y + 0.012, fz - 0.046), glow, (0.028, 0.022, 0.030), head, seg=16)
+        elif mood == "worried":     # wide open, and looking to the side
+            at = TWEAK.get("look", 0.0)
+            sphere(1.0, (x, y + 0.012, fz + 0.004), glow, (0.060, 0.024, 0.078), head, seg=20)
+            sphere(1.0, (x + (0.018 if at > 0 else -0.018), y - 0.012, fz), dark, (0.026, 0.014, 0.034), head, seg=14)
         elif mood == "blink":
             rod((x - 0.052, y, fz - 0.012), (x + 0.052, y, fz - 0.012), 0.015, glow, head)
         else:
@@ -319,6 +323,7 @@ def face(head, c, mood, fy, fz, spread, tilt_back):
 
 
 SPARKS = []             # (parent, point, radius): where this picture's fuses burn
+TWEAK = {}              # one picture's own turn of ears or hat, and where the eyes look
 FUSE = [1.0]            # how long the cords are, as a share of the usual
 
 
@@ -360,7 +365,7 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         box((0.68, 0.56, 0.56), (0, 0, 0.32), shell, 0.16, head)
         face(head, c, mood, -0.265, 0.30, 0.16, 0)
         for s in (-1, 1):
-            splay = s * 0.36 + ls * 2.2 - s * lz * 3.5
+            splay = s * 0.36 + ls * 2.2 - s * lz * 3.5 + s * TWEAK.get("ears", (0, 0))[s > 0]
             lathe([(0.17, 0.0), (0.12, 0.13), (0.015, 0.36)], (s * 0.22, 0.02, 0.54), shell,
                   4, head, False, (1, 0.6, 1), (-lb * 2.5, splay, 0))
             lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
@@ -388,17 +393,19 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         sphere(1.0, (0, 0, 0.29), shell, (0.34, 0.32, 0.30), head)
         face(head, c, mood, -0.29, 0.27, 0.148, 0)
         hat = empty((0, 0.02, 0.50), head)
-        hat.rotation_euler = (math.radians(-8) - lb * 2.0, ls * 2.2, 0)
-        hat.scale = (1.0 - lz * 0.8, 1.0 - lz * 0.8, 1.0 + lz * 1.4)
+        hat.rotation_euler = (math.radians(-8) - lb * 2.0 + TWEAK.get("tip", 0.0), ls * 2.2 + TWEAK.get("hat", 0.0), 0)
+        hat.scale = (1.0 - lz * 0.5, 1.0 - lz * 0.5, 1.0 + lz * 0.6)   # felt, not rubber
         if BOLD[0]:     # a squatter cone: the tall one cost the whole robot its size
-            hat.scale = (hat.scale[0] * 1.08, hat.scale[1] * 1.08, hat.scale[2] * 1.02)
-        cyl(0.40, 0.06, (0, 0, 0.0), accent, hat, bevel=0.02)
-        prof = [(0.245, 0.0), (0.175, 0.17), (0.105, 0.34), (0.035, 0.50)]
-        cols = [shell, accent, shell]
-        for i in range(3):
+            hat.scale = (hat.scale[0] * 1.08, hat.scale[1] * 1.08, hat.scale[2] * 0.97)
+        # yellow from every side: red only in a ribbon, a ring and the bobble
+        cyl(0.40, 0.06, (0, 0, 0.0), shell, hat, bevel=0.02)
+        prof = [(0.252, 0.0), (0.232, 0.055), (0.135, 0.265), (0.108, 0.335), (0.035, 0.50)]
+        cols = [accent, shell, accent, shell]
+        for i in range(4):
             lathe(prof[i:i + 2], (0, 0, 0.02), cols[i], 28, hat)
         sphere(0.11, (0, 0, 0.56), accent, parent=hat)
-        fuse([(0.04, 0, 0.57), (0.19 + ls, lb * 0.5, 0.70 + lz), (0.29 + ls * 1.6, lb, 0.76 + lz * 1.2)], hat, 0.14)
+        # out to the side more than up: the hat is already the top of the cell
+        fuse([(0.04, 0, 0.57), (0.21 + ls, lb * 0.5, 0.665 + lz * 0.5), (0.33 + ls * 1.6, lb, 0.66 + lz * 0.6)], hat, 0.14)
     return head
 
 
@@ -437,7 +444,9 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
         elif arms == "apart":           # about to clap
             hand = (s * 0.37, -0.22, 0.43)
         elif arms == "clap":
-            hand = (s * 0.088, -0.34, 0.36)
+            hand = (s * 0.086, -0.36, 0.38)
+        elif isinstance(arms, tuple):   # each where the pose wants it: left, right
+            hand = arms[s > 0]
         else:
             sw = 0.0
             if step:
@@ -446,10 +455,7 @@ def make_bot(c, facing=0.0, step=0, mood="open", arms="down", lift=0.0, squash=1
                 sw = swing * -s
             hand = (s * 0.31, -sw, 0.22 + abs(sw) * 0.4)
         rod((s * 0.17, 0, 0.36), hand, 0.045, foot, body)
-        if arms in ("apart", "clap"):       # in the darker shade, to show against the chest
-            sphere(0.105, hand, trim, parent=body)
-        else:
-            sphere(0.082, hand, shell, parent=body)
+        sphere(0.082 if arms not in ("apart", "clap") else 0.095, hand, shell, parent=body)
     if arms == "clap":                      # the smack
         spark = mat("ffe25a", 0.4, emit=1.4)
         for a in (-1.75, -1.3, 1.3, 1.75):
@@ -568,6 +574,60 @@ def actor(c, pose):
     return build
 
 
+# ---- moods: a robot left standing, and one beside a lit bomb (artdefs.h ART_MOOD_*)
+
+DOWN = (0.31, 0.0, 0.22)                    # a hand at rest
+
+
+def hands(left=DOWN, right=DOWN):
+    return ((-left[0], left[1], left[2]), right)
+
+
+# Four frames for each: Pip scratches his head, Rusty twitches an ear, Bolt
+# nods to his music, Zig's hat slips over his eyes and he pushes it back.
+FIDGET = (
+    ((dict(arms=hands(right=(0.50, -0.22, 0.66)), headrot=(0, 0.10, 0), lag=(-0.03, 0, 0)), {}),
+     (dict(arms=hands(right=(0.52, -0.22, 0.86)), headrot=(0, 0.15, 0), lag=(0.05, 0, 0)), dict(look=0.02)),
+     (dict(arms=hands(right=(0.51, -0.22, 0.72)), headrot=(0, 0.13, 0), lag=(-0.06, 0, 0), mood="blink"), {}),
+     (dict(arms=hands(right=(0.52, -0.22, 0.86)), headrot=(0, 0.10, 0), lag=(0.05, 0, 0)), dict(look=0.02))),
+    ((dict(headrot=(0, -0.06, -0.18)), dict(ears=(0, 0.55), look=0.02)),
+     (dict(headrot=(0, -0.08, -0.24)), dict(ears=(0, -0.20), look=0.02)),
+     (dict(headrot=(0, 0.06, 0.18)), dict(ears=(0.55, 0), look=-0.02)),
+     (dict(headrot=(0, 0.08, 0.24), mood="blink"), dict(ears=(-0.20, 0)))),
+    ((dict(arms=hands((0.36, -0.10, 0.34), (0.36, -0.10, 0.34)), lean=0.10, headrot=(0.11, 0.10, 0), mood="happy", squash=0.95), {}),
+     (dict(arms=hands((0.38, -0.06, 0.46), (0.33, -0.10, 0.30)), lean=0.03, headrot=(-0.06, 0.03, 0), mood="happy", bob=0.03), {}),
+     (dict(arms=hands((0.36, -0.10, 0.34), (0.36, -0.10, 0.34)), lean=-0.10, headrot=(0.11, -0.10, 0), mood="happy", squash=0.95), {}),
+     (dict(arms=hands((0.33, -0.10, 0.30), (0.38, -0.06, 0.46)), lean=-0.03, headrot=(-0.06, -0.03, 0), mood="happy", bob=0.03), {})),
+    ((dict(headrot=(0.05, 0.05, 0)), dict(hat=0.16, tip=0.16)),
+     (dict(headrot=(0.08, 0.06, 0), mood="blink", arms="out"), dict(hat=0.24, tip=0.22)),
+     (dict(arms=hands((0.42, -0.18, 0.86), (0.42, -0.18, 0.86))), dict(hat=0.08, tip=0.12)),
+     (dict(arms=hands((0.44, -0.12, 0.94), (0.44, -0.12, 0.94)), mood="happy"), dict(hat=0.0, tip=-0.06))),
+)
+
+
+def mood(c, col):
+    """Columns 0..3 the fidget, 4 and 5 worried: hands at the mouth, and eyes
+    that go from one side to the other, so it suits a bomb on any side."""
+    def build():
+        BOLD[0], FUSE[0] = True, BOLD_FUSE
+        try:
+            actor_stage()
+            if col < 4:
+                pose, tweak = FIDGET[c][col]
+            else:
+                s = -1 if col == 4 else 1
+                near = (0.11, -0.42, 0.40)
+                pose = dict(mood="worried", squash=0.90, lean=-0.05 * s, headoff=(0.015 * s, 0, 0),
+                            headrot=(0.04, -0.05 * s, 0), arms=hands(near, near), lag=(0.02 * s, 0, -0.03))
+                tweak = dict(look=0.035 * s)
+            TWEAK.update(tweak)
+            make_bot(c, 0.0, 0, **pose)
+        finally:
+            BOLD[0], FUSE[0] = False, 1.0
+            TWEAK.clear()
+    return build
+
+
 # ---- the podium: face on, at the robot's own height (artdefs.h ART_BIG_*)
 
 PODIUM_W = 1.18             # the cell, in tiles of the models' world
@@ -664,9 +724,9 @@ def death(c, k):
 THEMES = ["garden", "factory", "ice"]
 
 
-def tile_stage():
+def tile_stage(clear=False):
     stage(1.0, math.cos(TILE_TILT), (0, 0, 0), TILE_TILT, PPT,
-          int(round(PPT * math.cos(TILE_TILT))), transparent=False, ambient=0.62)
+          int(round(PPT * math.cos(TILE_TILT))), transparent=clear, ambient=0.62)
 
 
 def plane(m, z=0.0, size=3.0):
@@ -981,11 +1041,14 @@ def crumble(theme, frame):
 
 def tile_job(theme, col):
     def build():
-        tile_stage()
+        # Pillars and crates stand clear: a shadow cast here would end in a hard
+        # line where the next tile begins. reduce.py lays them on their floor.
+        tile_stage(clear=col in (4, 5, 17, 18, 19))
         if col < 2:
             floor(theme, col)
             return
-        floor(theme, 0)
+        if col in (3, 16):
+            floor(theme, 0)
         {3: border, 4: pillar, 5: block_parts,
          16: border_b, 17: pillar_b, 18: block_b, 19: block_c}[col](theme)
     return build
@@ -1317,30 +1380,45 @@ def icon_job(i):
 
 # ---------------------------------------------------------------- title
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+# Lato Black, as in the menus (tools/art/sources/lato, OFL.txt)
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "lato", "Lato-Black.ttf")
 
 
-def text3d(body, size, loc, face_mat, edge_mat, rot=(math.pi / 2, 0, 0), offset=0.0, spacing=1.0):
-    obs = []
-    font = bpy.data.fonts.load(FONT)
-    for k, (m, extr, off, dy, bev) in enumerate(((face_mat, 0.08, offset, 0.0, 0.018),
-                                               (edge_mat, 0.06, offset + 0.045 * size, 0.14, 0.01))):
+def letter(ch, x, z, y, size, tall, face_mat, edge_mat):
+    """One letter with its left side at x, standing on z; returns its width.
+    The edge is the same outline with a round bevel: growing the outline itself
+    crosses it over in an S, and the fill then has holes. In the notch of a B
+    the bevel meets itself, so the edge gets one new skin round all of it."""
+    out = []
+    for m, extr, bevel, dy in ((face_mat, 0.10, 0.016, 0.0), (edge_mat, 0.06, 0.066, 0.12)):
         cu = bpy.data.curves.new("t", "FONT")
-        cu.body = body
-        cu.font = font
+        cu.body = ch
+        cu.font = bpy.data.fonts.load(FONT, check_existing=True)
         cu.size = size
-        cu.align_x = "CENTER"
-        cu.align_y = "CENTER"
+        cu.resolution_u = 16
         cu.extrude = extr
-        cu.offset = off
-        cu.bevel_depth = bev
-        cu.space_character = spacing
+        cu.bevel_depth = bevel
+        cu.bevel_resolution = 4
         cu.materials.append(m)
         ob = link(bpy.data.objects.new("t", cu))
-        ob.location = (loc[0], loc[1] + dy, loc[2])
-        ob.rotation_euler = rot
-        obs.append(ob)
-    return obs
+        ob.rotation_euler = (math.pi / 2, 0, 0)
+        ob.scale = (1, tall, 1)
+        ob.location = (x, y + dy, z)
+        bpy.context.view_layer.update()
+        out.append(ob)
+    # by the edge, so that every gap between two letters is the same
+    left, right = (f(v[0] for v in out[1].bound_box) for f in (min, max))
+    ob = out[1]
+    skin = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    out[1] = link(bpy.data.objects.new("edge", skin))
+    out[1].matrix_world = ob.matrix_world.copy()
+    bpy.data.objects.remove(ob)
+    m = out[1].modifiers.new("skin", "REMESH")
+    m.mode, m.voxel_size, m.use_smooth_shade = "VOXEL", 0.010, True
+    bpy.context.view_layer.update()
+    for ob in out:
+        ob.location.x -= left
+    return right - left
 
 
 def appicon():
@@ -1353,6 +1431,41 @@ def appicon():
     pulse = 1.10
     tip = (0.30 + 0.22 * 0.78 * pulse, -0.48, 0.02 + 0.83 * 0.78 * (2.0 - pulse))
     SPARKS.append((empty((0, 0, 0)), tip, 0.13))
+
+
+def small_icon(size):
+    """The Finder's 32 and 16 pixel icons, seen straight on and laid out as the
+    black and white ones are (icon_art.py): Pip's head beside a lit bomb, or
+    alone. resources.py cuts them out with the same outline. In pixels from the
+    top left; what burns is put on at the final size."""
+    n = float(size)
+    stage(1.0, 1.0, (0, 0, 0), math.radians(90), 1024, 1024, ambient=0.75)
+
+    def at(x, y, depth=0.0):
+        return (x / n - 0.5, depth, 0.5 - y / n)
+
+    shell, trim, ball = mat(SHELL[0], 0.34), mat(TRIM[0], 0.4), mat("ff7010", 0.5, emit=0.75)
+    cx, cy, rx, ry, bx, by, br = (10.5, 15.4, 10.6, 9.6, 12.0, 3.2, 3.4) if size == 32 else (6.8, 9.8, 7.0, 6.2, 5.4, 1.9, 2.1)
+    if size == 32:              # his shoulders, and the lamp on his chest
+        box((13.0 / n, 0.2, 9.0 / n), at(11.0, 28.5, 0.05), shell, 0.06)
+        sphere(2.0 / n, at(12.2, 28.2, -0.08), ball)
+    rod(at(cx + 0.5, cy - ry + 1, 0), at(bx, by, 0), 0.8 / n, mat("9aa3b5", 0.3, 0.8))
+    sphere(br / n, at(bx, by, 0), ball)
+    skull = empty(at(cx, cy))
+    sphere(1.0, (0, 0, 0), shell, (rx / n, 0.22, ry / n), skull)
+    look = empty((0, 0, 0), skull)
+    k = rx / n / 0.36
+    look.scale = (k, 1.0, k)
+    BOLD[0] = True
+    face(look, 0, "open", -0.21, -0.035, 0.150, 0)
+    BOLD[0] = False
+    if size == 16:
+        rod(at(10.6, 5.2, -0.1), at(12.6, 2.6, -0.1), 0.9 / n, mat("b06c22", 0.8))
+        return
+    dark = mat("2b3350", 0.22, 0.35)
+    sphere(8.0 / n, at(23.0, 24.6, -0.30), dark)
+    cyl(2.9 / n, 3.4 / n, at(24.4, 17.4, -0.30), mat("d8a030", 0.3, 0.9))
+    rod(at(24.6, 15.4, -0.30), at(27.2, 11.2, -0.30), 1.1 / n, mat("b06c22", 0.8))
 
 
 def tile_field(cols, rows, hole, seed, y0=0.0):
@@ -1387,24 +1500,44 @@ def tile_field(cols, rows, hole, seed, y0=0.0):
 
 
 Y_LOGO = 2.3
+LOGO_X, LOGO_GAP = -4.24, 0.025
 
 
-def title():
+# two bots each side; the middle of the lower half stays empty, because the menu
+# is drawn there (ART_TITLE_FREE_* in artdefs.h): colour, x, y, turn, pose
+CAST = ((1, -4.25, -0.10, 0.42, dict(step=1)),
+        (0, -2.85, -0.95, 0.24, dict(arms="up", mood="happy")),
+        (2, 2.85, -0.95, -0.24, dict(step=2)),
+        (3, 4.20, -0.10, -0.42, dict(mood="happy", arms="out", lift=0.12)))
+
+
+def title(change=None, who=None):
+    """The title, or again with one change to the pose of all four, of which only
+    the part round robot `who` is rendered: reduce.py cuts its cell from there."""
     tilt = math.radians(62)
     look = (0, 0.6, 1.55)
     stage(10.0, 6.5, look, tilt, 1280 if PPT < 150 else 1920, 832 if PPT < 150 else 1248,
           transparent=True, ambient=0.72)        # reduce.py paints the sky
     bpy.context.scene.cycles.samples = max(SAMPLES, 32)
     tile_field(16, 11, lambda i, j: j < 5 or (abs(i) < 4 and j < 7), 4, y0=-3.4)
-    # cast: two bots each side; the middle of the lower half stays empty,
-    # because the menu is drawn there (ART_TITLE_FREE_* in artdefs.h)
-    for c, x, y, rz, pose in ((1, -4.25, -0.10, 0.42, dict(step=1)),
-                              (0, -2.85, -0.95, 0.24, dict(arms="up", mood="happy")),
-                              (2, 2.85, -0.95, -0.24, dict(step=2)),
-                              (3, 4.20, -0.10, -0.42, dict(mood="happy", arms="out", lift=0.12))):
-        r = make_bot(c, rz, loc=(x, y, 0.0), **pose)
+    for c, x, y, rz, pose in CAST:
+        r = make_bot(c, rz, loc=(x, y, 0.0), **dict(pose, **(change or {})))
         r.scale = (1.4, 1.4, 1.4)
     logo()
+    if who is None:
+        return
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    c, x, y = CAST[who][:3]
+    mid = world_to_camera_view(scene, scene.camera, Vector((x, y, 1.0)))
+    rd = scene.render
+    rd.use_border = True
+    rd.border_min_x, rd.border_max_x = max(0.0, mid.x - 0.13), min(1.0, mid.x + 0.13)
+    rd.border_min_y, rd.border_max_y = max(0.0, mid.y - 0.21), min(1.0, mid.y + 0.21)
+
+
+# what the title's robots do while nobody plays
+TITLE_LIFE = (("blink", dict(mood="blink")),)
 
 
 def rope(pts, r, m):
@@ -1425,21 +1558,16 @@ def rope(pts, r, m):
 
 def logo():
     """FUSEBOTS on one line, a lit fuse running out of the S to a bomb."""
-    Y, mid, z = Y_LOGO, -0.72, 2.90
+    Y, z = Y_LOGO, 2.90
     face_a = mat("ffbc00", 0.3)
     face_b = mat("ffffff", 0.3)
     for m, lift in ((face_a, 0.34), (face_b, 0.30)):  # lit from within a little:
         b = m.node_tree.nodes["Principled BSDF"]      # the brightest thing on screen
         b.inputs["Emission Color"].default_value = b.inputs["Base Color"].default_value
         b.inputs["Emission Strength"].default_value = lift
-    obs = text3d("FUSEBOTS", 1.3, (mid, Y, z), face_a, mat("8c1d12", 0.5), offset=0.0, spacing=1.05)
-    bpy.context.view_layer.update()
-    k = 7.0 / obs[1].dimensions.x
-    for ob in obs:
-        ob.scale = (k, k * 1.38, k)
-    obs[0].data.materials.append(face_b)
-    for i in range(4, 8):
-        obs[0].data.body_format[i].material_index = 1
+    edge, x = mat("8c1d12", 0.5), LOGO_X
+    for i, ch in enumerate("FUSEBOTS"):
+        x += letter(ch, x, z - 0.72, Y, 1.80, 1.15, face_a if i < 4 else face_b, edge) + LOGO_GAP
     # the bomb, and the fuse that leads to it: it ends at the tip of the bomb's
     # own fuse, so the spark there is the one burning both
     bx, bz, size = 4.02, 1.98, 1.55
@@ -1464,6 +1592,8 @@ def main():
     for c in range(4):
         for p in range(50):
             job("actor_%d_%02d" % (c, p), actor(c, p))
+        for col in range(6):
+            job("mood_%d_%d" % (c, col), mood(c, col))
     for c in range(4):            # the lobby and score screens: the same poses, twice as fine
         for col in range(len(PODIUM)):
             job("big_%d_%02d" % (c, col), finer(podium(c, col)))
@@ -1478,6 +1608,11 @@ def main():
         job("icon_%d" % c, portrait_job(c))
     job("icon_6", icon_job(6))       # the trophy and the computer player: effects.py
     job("appicon", appicon)
+    for size in (32, 16):
+        job("small_%d" % size, lambda size=size: small_icon(size))
+    for name, change in TITLE_LIFE:
+        for who in range(4):
+            job("life_%s_%d" % (name, who), lambda change=change, who=who: title(change, who))
     job("title", title)
 
 
