@@ -93,10 +93,10 @@ static void InitToolbox(void)
     qd.randSeed = TickCount();
 }
 
-#ifdef __m68k__
 #define rAlertMemory    128
 #define rAlertAbout     129
 
+#ifdef __m68k__
 /* A 1 MB Mac gives a heap of some 650 K: the program, and then neither the
  * art nor the network.  Say so before anything else. */
 static int TooSmall(void)

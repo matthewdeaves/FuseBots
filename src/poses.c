@@ -28,6 +28,13 @@ static short Shade(const TileMap *map, short c, short r)
     return kEnds[ends];
 }
 
+static short Floor(const TileMap *map, short c, short r, int plain)
+{
+    if (r > 0 && Solid(map, c, (short)(r - 1)))
+        return plain ? ART_TILE_FLOOR_SHADE : Shade(map, c, r);
+    return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
+}
+
 /* Walls by where they stand, and more than one of a kind by the place alone.
  * The outer ring is wall, so floor always has a neighbour each side. */
 short Renderer_TileColumn(const TileMap *map, short c, short r,
@@ -40,11 +47,7 @@ short Renderer_TileColumn(const TileMap *map, short c, short r,
     unsigned char tile = map->tiles[r][c];
     short pick;
 
-    if (tile != TILE_WALL && tile != TILE_BLOCK) {
-        if (r > 0 && Solid(map, c, (short)(r - 1)))
-            return plain ? ART_TILE_FLOOR_SHADE : Shade(map, c, r);
-        return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
-    }
+    if (tile != TILE_WALL && tile != TILE_BLOCK) return Floor(map, c, r, plain);
     pick = (short)(plain ? 0 : MOD16(r * 7 + c * 5 + r * c, 5));
     if (tile == TILE_WALL) {
         if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)

@@ -66,6 +66,8 @@ void Screens_ToggleBlastMarks(void);
 
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
+/* What a slot holds of the six power-ups, in PW_* order from PW_FLAME. */
+void Screens_Holds(int slot, unsigned char *v);
 
 /* Per-screen interfaces (called by screens.c dispatcher) */
 void Loading_Init(void);

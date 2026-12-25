@@ -347,13 +347,24 @@ static void NoteText(HudState *h, int state, int who)
     }
 }
 
+/* What the line under the clock is about.  *who: the one waited for. */
+static int NoteState(int asked, int *who)
+{
+    *who = Session_Awaited();
+    if (asked) return NOTE_ASK;
+    if (gC->phase >= PHASE_PLAY && !gC->watching && *who < 0 && OutHere())
+        return NOTE_OUT;
+    if (gC->watching) return NOTE_WATCH;
+    return *who >= 0 ? NOTE_WAIT : NOTE_PLAY;
+}
+
 /* The header's lines, written again only when they would differ. */
 static void HeaderText(HudState *h)
 {
     static long was = -1, next;
     static int wasPhase = -1, wasAsked;
     int asked = gAskedUntil && Asked();
-    int state = NOTE_PLAY, who;
+    int state, who;
     long key;
 
     /* looked at four times a second: an SE has no time to do it each frame */
@@ -362,11 +373,7 @@ static void HeaderText(HudState *h)
     wasAsked = asked;
     wasPhase = gC->phase;
     next = gC->now + 15;
-    who = Session_Awaited();
-    if (gC->watching) state = NOTE_WATCH;
-    else if (who >= 0) state = NOTE_WAIT;
-    else if (gC->phase >= PHASE_PLAY && OutHere()) state = NOTE_OUT;
-    if (asked) state = NOTE_ASK;
+    state = NoteState(asked, &who);
     h->muted = (short)!Sound_IsEnabled();
     key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 8L *
           (state == NOTE_WAIT ? gC->a[who].colour :
@@ -692,8 +699,6 @@ static void DrawRim(void)
     }
 }
 
-/* What is set into the floor: power-ups, crumbling blocks and the mark of
- * the next wall. */
 /* The tiles the walls take next, marked: and all through their rest before
  * the middle, where they will start on it. */
 static void DrawWallsToCome(void)
@@ -726,17 +731,6 @@ static const char *gTipNow;         /* the one to show, or NULL */
 static short gTipT;
 static int gTipFlat;
 
-/* What actor a holds, in PW_* order from PW_FLAME. */
-static void Holds(const Actor *a, unsigned char *n)
-{
-    n[0] = a->range;
-    n[1] = a->bombsMax;
-    n[2] = a->speed;
-    n[3] = a->shields;
-    n[4] = a->pierce;
-    n[5] = a->kick;
-}
-
 /* Sees to it; gTipFlat: the words are in the background, not to be drawn. */
 static void ShowTip(void)
 {
@@ -752,7 +746,7 @@ static void ShowTip(void)
         unsigned char now[TIPS];
 
         if (!HereAs(&gC->a[i])) continue;
-        Holds(&gC->a[i], now);
+        Screens_Holds(i, now);
         for (k = 0; k < TIPS; k++) {
             /* a round's start only takes away: no tip for that */
             if (now[k] > was[i][k] && gC->now - gC->playStart > 60 &&
@@ -824,7 +818,7 @@ static void DrawBombs(void)
             s->px = (short)(s->px - b->slideC * back);
             s->py = (short)(s->py - b->slideR * back);
         }
-        s->frame = (short)(gFire[b->row] & (1 << b->col)
+        s->frame = (short)((gFire[b->row] & (1 << b->col)) != 0
                                ? Anim_BombDue(b) : Anim_BombFrame(b));
         s->look = (short)Anim_BombLook(b);
         s->colour = gC->a[*live++ / BOMBS_PER_SLOT].colour;

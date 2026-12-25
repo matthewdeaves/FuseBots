@@ -316,16 +316,16 @@ static void LogResult(void)
               gC->a[2].kind, gC->a[3].kind);
 }
 
-/* What a slot holds, in the order of kPower. */
-static void Powers(const Actor *a, unsigned char *v)
+void Screens_Holds(int slot, unsigned char *v)
 {
+    const Actor *a = &gC->a[slot];
+
     v[0] = a->range;
     v[1] = a->bombsMax;
     v[2] = a->speed;
     v[3] = a->shields;
     v[4] = a->pierce;
     v[5] = a->kick;
-    v[6] = a->broken;
 }
 
 /* One line per pickup and per shield break, so that a match between real
@@ -351,7 +351,8 @@ static void LogPowers(void)
 
         if (!fresh && now == sum[slot]) continue;       /* nearly always */
         sum[slot] = now;
-        Powers(a, v);
+        Screens_Holds(slot, v);
+        v[6] = a->broken;
         for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
                 CLOG_INFO("%s round=%u slot=%d", kPower[i],
