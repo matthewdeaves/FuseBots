@@ -227,9 +227,16 @@ static void EnterBuffer(PortSave *save, int background)
     NormalColours();
 }
 
+/* GetGWorldPixMap gives rubbish up to 32-Bit QuickDraw 1.2, which is what a
+ * Mac II with System 6 has. A world is a colour port wherever we make one. */
+static PixMapHandle WorldPixels(GWorldPtr gw)
+{
+    return ((CGrafPtr)gw)->portPixMap;
+}
+
 static BitMap *WorldBits(GWorldPtr gw)
 {
-    return (BitMap *)*GetGWorldPixMap(gw);
+    return (BitMap *)*WorldPixels(gw);
 }
 
 /* ==== Small drawing helpers (current port) ==== */
@@ -1329,7 +1336,7 @@ static GWorldPtr NewColourWorld(short w, short h)
     if (NewGWorld(&gw, 8, &r, gColours, NULL, 0) != noErr || gw == NULL) {
         return NULL;
     }
-    LockPixels(GetGWorldPixMap(gw));
+    LockPixels(WorldPixels(gw));
     return gw;
 }
 
@@ -1355,7 +1362,7 @@ static void LoadSheetColour(short which)
     s->maskBM.rowBytes = maskRow;
     SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
-    pm = GetGWorldPixMap(s->gw);
+    pm = WorldPixels(s->gw);
     src = (const unsigned char *)GetPixBaseAddr(pm);
     srcRow = (**pm).rowBytes & 0x3FFF;
     SetRect(&r, 0, 0, w, h);
@@ -1514,8 +1521,8 @@ static void DrawCellColour(const CellPick *p, short x, short y)
                    (p->into == INTO_WINDOW) ? gGame.winHeight
                                             : gGame.playHeight)) return;
     if (masked) {
-        PixMapHandle to = GetGWorldPixMap(into);
-        PixMapHandle from = GetGWorldPixMap(s->gw);
+        PixMapHandle to = WorldPixels(into);
+        PixMapHandle from = WorldPixels(s->gw);
         long toRow = (**to).rowBytes & 0x3FFF;
         Blit8Src src;
 
@@ -1766,8 +1773,8 @@ static void RestoreTiles(void)
         return;
     }
     /* a byte a pixel, and both have our colours */
-    from = GetGWorldPixMap(gBgWorld);
-    to = GetGWorldPixMap(gWorkWorld);
+    from = WorldPixels(gBgWorld);
+    to = WorldPixels(gWorkWorld);
     src = (const unsigned char *)GetPixBaseAddr(from);
     dst = (unsigned char *)GetPixBaseAddr(to);
     fromRow = (short)((**from).rowBytes & 0x3FFF);
@@ -2208,7 +2215,7 @@ static int PresentBegin(Present *p, WindowPtr window)
     p->table = NULL;
     if (DeviceHasOurColours()) {
         /* same seed, so CopyBits moves the indices untranslated */
-        p->table = (**GetGWorldPixMap(gWorkWorld)).pmTable;
+        p->table = (**WorldPixels(gWorkWorld)).pmTable;
         p->seed = (**p->table).ctSeed;
         (**p->table).ctSeed = gDeviceSeed;
     }
@@ -2785,7 +2792,7 @@ static int PieceDot(const Piece *p, short x, short y)
         return (base[x >> 3] >> (7 - (x & 7))) & 1;
     }
     {
-        PixMapHandle pm = GetGWorldPixMap(p->gw);
+        PixMapHandle pm = WorldPixels(p->gw);
         base = (const unsigned char *)GetPixBaseAddr(pm);
         /* the sheet's first pixel is clear */
         return base[(long)y * ((**pm).rowBytes & 0x3FFF) + x] != base[0];
@@ -3699,7 +3706,7 @@ static void PresentBands(WindowPtr window)
         rowBytes = gWorkBits.rowBytes;
         SetPort(window);
     } else {
-        PixMapHandle pm = GetGWorldPixMap(gWorkWorld);
+        PixMapHandle pm = WorldPixels(gWorkWorld);
         base = (const char *)GetPixBaseAddr(pm);
         rowBytes = (**pm).rowBytes & 0x3FFF;
         SetGWorld((CGrafPtr)window, GetMainDevice());
