@@ -34,7 +34,7 @@ set(BT_TOOLBOX Quickdraw.h QDOffscreen.h Windows.h Events.h Fonts.h Menus.h
 set(BT_SDL SDL2/SDL.h SDL.h sdl_backend.h)
 set(BT_NOT_FOR_rules ${BT_TOOLBOX} ${BT_SDL} peertalk.h clog.h net.h app.h
     renderer.h input.h sound.h screens.h artdefs.h anim.h
-    stdio.h stdlib.h time.h)
+    text.h stdio.h stdlib.h time.h)
 set(BT_NOT_FOR_network ${BT_SDL} renderer.h input.h sound.h screens.h)
 set(BT_NOT_FOR_screens ${BT_TOOLBOX} ${BT_SDL} peertalk.h)
 set(BT_NOT_FOR_backends peertalk.h net.h)

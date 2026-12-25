@@ -23,6 +23,7 @@
 #include "tilemap.h"
 #include "artdefs.h"
 #include "layout.h"
+#include "text.h"
 #include "panel.h"
 #include "blit1.h"
 #include "blit8.h"
@@ -3627,7 +3628,7 @@ void Renderer_DrawFPS(short fps)
 
     if (gGame.window == NULL || !gReady) return;
 
-    sprintf(line, "%d fps", fps);
+    Text_Form(ROOM(line), "%d fps", fps);
     s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(line, s);
 

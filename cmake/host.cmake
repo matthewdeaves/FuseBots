@@ -127,7 +127,7 @@ endfunction()
 
 bt_test(test_movement movement.c)
 bt_test(test_layout layout.c)
-bt_test(test_panel panel.c layout.c)
+bt_test(test_panel panel.c layout.c text.c)
 bt_test(test_sounds sounds.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
@@ -154,11 +154,12 @@ if(BT_ASAN AND NOT CMAKE_TEST_LAUNCHER)
 endif()
 bt_test(test_powerups RULES)
 bt_test(test_tips tips.c RULES)
-bt_test(test_keys keys.c)
-bt_test(test_evening evening.c RULES)
+bt_test(test_keys keys.c text.c)
+bt_test(test_text text.c)
+bt_test(test_evening evening.c text.c RULES)
 bt_test(test_screens screens.c screen_loading.c screen_menu.c screen_lobby.c
     screen_game.c page_help.c page_keys.c ui.c layout.c tips.c keys.c evening.c
-    sounds.c anim.c nearmiss.c poses.c RULES)
+    sounds.c anim.c nearmiss.c poses.c text.c RULES)
 target_include_directories(test_screens BEFORE PRIVATE tests/toolbox)
 target_compile_options(test_screens PRIVATE -Wno-unused-parameter)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
@@ -199,10 +200,10 @@ endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
 bt_test(test_ticks platform_posix.c)
 target_include_directories(test_ticks BEFORE PRIVATE tests/sdl)
-bt_test(test_choices choices.c keys.c)
+bt_test(test_choices choices.c keys.c text.c)
 target_include_directories(test_choices PRIVATE
                            ${gamekit_SOURCE_DIR}/src/platform)
-bt_test(test_input input.c keys.c)
+bt_test(test_input input.c keys.c text.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 bt_test(test_sound_mac sound_mac.c sounds.c sndres.c)
 target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox
@@ -221,6 +222,10 @@ add_test(NAME unused_macros COMMAND sh ${PROJECT_SOURCE_DIR}/tests/unused-macros
 # The 68k build's sprintf knows whole numbers alone (CMakeLists.txt).
 add_test(NAME no_fractions
     COMMAND sh -c "! grep -nE '\"[^\"]*%[-+ #0-9.*]*[lL]*[efgEFG][^\"]*\"' src/*.c include/*.h | grep -v '_sdl\\.c\\|posix'"
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+# Strings go through text.c, which knows how long they may be.
+add_test(NAME no_bare_copies
+    COMMAND sh -c "! grep -nE '(^|[^A-Za-z_])v?(strcpy|strcat|strncpy|strncat|sprintf)[(]' src/*.c include/*.h server/*.c"
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 # What include paths cannot say: these layers do not test for a platform.
 bt_sources(shared LAYER rules BUILDS both)

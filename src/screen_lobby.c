@@ -12,8 +12,8 @@
 #include "renderer.h"
 #include "artdefs.h"
 #include "anim.h"
+#include "text.h"
 #include <ctype.h>
-#include <stdio.h>
 #include <string.h>
 
 #define HIT_BACK ROWS
@@ -252,10 +252,15 @@ static int MachineReady(unsigned long ip)
 }
 
 /* What stands under a robot: its name, and its head start if it has one. */
-static void SeatName(const View *v, int i, char *out)
+static void SeatName(const View *v, int i, char *out, size_t size)
 {
-    strcpy(out, Screens_RobotName(v->seatColour[i]));
-    if (v->seatHead[i]) sprintf(out + strlen(out), " +%d", v->seatHead[i]);
+    char head[8];
+
+    Text_Put(out, size, Screens_RobotName(v->seatColour[i]));
+    if (v->seatHead[i]) {
+        Text_Form(ROOM(head), " +%d", v->seatHead[i]);
+        Text_Add(out, size, head);
+    }
 }
 
 /* One seat: the robot's name, and who it is: me, another by their name, or
@@ -266,21 +271,22 @@ static void Sit(View *v, int i, const Seat *s)
 
     if (s->kind == KIND_BOT) {
         v->seatReady[i] = 1;
-        sprintf(who, "Bot, %s", kLevel[v->level % 3]);
+        Text_Form(ROOM(v->seatWho[i]), "Bot, %s", kLevel[v->level % 3]);
         who[5] = (char)tolower((unsigned char)who[5]);
     } else {
         v->seatReady[i] = (unsigned char)MachineReady(s->ip);
         if (s->ip == gC->myIp)
-            strcpy(who, s->localIdx ? "You, player 2" : "You");
+            Text_Put(ROOM(v->seatWho[i]), s->localIdx ? "You, player 2"
+                     : "You");
         else
-            strcpy(who, Peer_NameAt(s->ip) ? Peer_NameAt(s->ip)
-                                           : "Another player");
+            Text_Put(ROOM(v->seatWho[i]), Peer_NameAt(s->ip)
+                     ? Peer_NameAt(s->ip) : "Another player");
         if (s->ip == gC->myIp && !s->localIdx) v->given = s->colour;
     }
     v->seatUsed[i] = 1;
     v->seatColour[i] = s->colour;
     if (s->kind == KIND_HUMAN && !s->localIdx && Screens_Word(s->ip))
-        strcpy(who, Screens_Word(s->ip));
+        Text_Put(ROOM(v->seatWho[i]), Screens_Word(s->ip));
     v->seatHead[i] = (unsigned char)s->head;
 }
 
@@ -308,7 +314,8 @@ static int Aside(View *v, const Peer *p)
     if (p->version != BT_PROTOCOL_VERSION) what = "has a different version.";
     else if ((p->phase & 0x7F) == PHASE_LOBBY) return 0;
     else what = "is in a match.";
-    sprintf(v->note, "%s %s", PeerName(p, "A player on the network"), what);
+    Text_Form(ROOM(v->note), "%s %s", PeerName(p, "A player on the network"),
+              what);
     return 1;
 }
 
@@ -324,9 +331,10 @@ static void About(View *v)
     short first = (short)(v->head & HEAD_MASK), second = (short)(v->head >> 2);
 
     if (v->row == ROW_HEAD)
-        strcpy(v->note, kHead[first > second ? first : second]);
+        Text_Put(ROOM(v->note), kHead[first > second ? first : second]);
     else if (v->row == ROW_BOTS && v->leader && !v->teams)
-        strcpy(v->note, "Choose up to three bots, or play two against two.");
+        Text_Put(ROOM(v->note),
+                 "Choose up to three bots, or play two against two.");
 }
 
 /* Alone, how others get here; and what matters more than anything else. */
@@ -334,15 +342,14 @@ static void Alone(View *v, int others)
 {
     /* two against two says who is with whom; a server says itself */
     if (!others && !v->teams && !gC->serverHere)
-        strcpy(v->note, gC->noNet
-                            ? "There is no network. Check the network settings."
-                            : "Start FuseBots on another computer to play together.");
+        Text_Put(ROOM(v->note), gC->noNet
+                 ? "There is no network. Check the network settings."
+                 : "Start FuseBots on another computer to play together.");
     if (!v->note[0] || !others) About(v);
     if (gC->serverFull)
-        strcpy(v->note,
-               "You get the next free seat.");
+        Text_Put(ROOM(v->note), "You get the next free seat.");
     if (gC->dropped)
-        strcpy(v->note, "You lost contact with the match.");
+        Text_Put(ROOM(v->note), "You lost contact with the match.");
 }
 
 /* The line under the status: someone not seated, or, alone, how others
@@ -366,13 +373,13 @@ static int Others(View *v)
 }
 
 /* It starts without those who are not ready: when, and who. */
-static void Leaving(char *words, int left)
+static void Leaving(char *out, size_t size, int left)
 {
     const Peer *idle = 0;
     int i, n = 0;
 
     if (!gC->ready) {
-        sprintf(words, "Starting in %d s. Are you ready?", left);
+        Text_Form(out, size, "Starting in %d s. Are you ready?", left);
         return;
     }
     for (i = 0; i < MAX_PEERS; i++) {
@@ -385,10 +392,10 @@ static void Leaving(char *words, int left)
         n++;
     }
     if (n == 1)
-        sprintf(words, "Starting in %d s without %s.", left,
-                PeerName(idle, "another"));
+        Text_Form(out, size, "Starting in %d s without %s.", left,
+                  PeerName(idle, "another"));
     else
-        sprintf(words, "Starting in %d s without %d players.", left, n);
+        Text_Form(out, size, "Starting in %d s without %d players.", left, n);
 }
 
 static const char *Status(int others, int left)
@@ -417,7 +424,7 @@ static void Explain(View *v)
 
     if (v->note[0]) return;
     if (gC->serverHere && !v->teams) {
-        sprintf(v->note, "%s runs the match.", ServerName());
+        Text_Form(ROOM(v->note), "%s runs the match.", ServerName());
         return;
     }
     if (v->teams) {             /* the seats pair off, left and right */
@@ -426,20 +433,22 @@ static void Explain(View *v)
             char name[SEATS][NAME_ROOM];
             int i;
 
-            for (i = 0; i < SEATS; i++) SeatName(v, i, name[i]);
-            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s.", name[0],
-                    name[1], name[2], name[3]);
+            for (i = 0; i < SEATS; i++)
+                SeatName(v, i, ROOM(name[i]));
+            Text_Form(ROOM(v->note), "%.9s and %.9s against %.9s and %.9s.",
+                      name[0], name[1], name[2], name[3]);
         } else
-            strcpy(v->note, "The left pair plays against the right pair.");
+            Text_Put(ROOM(v->note),
+                     "The left pair plays against the right pair.");
         return;
     }
     if (v->given != v->colour)  /* someone else sat there first */
-        sprintf(v->note, "%s is taken, so you play %s.",
-                Screens_RobotName(v->colour), Screens_RobotName(v->given));
+        Text_Form(ROOM(v->note), "%s is taken, so you play %s.",
+                  Screens_RobotName(v->colour), Screens_RobotName(v->given));
     else if (lead)
-        sprintf(v->note, "Only %s can change the %s choices.",
-                PeerName(lead, "the leading computer"),
-                gGame.isMacSE ? "dotted" : "dim");
+        Text_Form(ROOM(v->note), "Only %s can change the %s choices.",
+                  PeerName(lead, "the leading computer"), gGame.isMacSE
+                  ? "dotted" : "dim");
 }
 
 /* The match settings are the leader's. */
@@ -478,28 +487,28 @@ static void Gather(View *v)
     v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
     v->iris = Screens_Iris();
     status = Status(others, left);
-    if (status) strcpy(v->status, status);
-    else Leaving(v->status, left);
+    if (status) Text_Put(ROOM(v->status), status);
+    else Leaving(ROOM(v->status), left);
 }
 
-static void Value(const View *v, int row, char *out)
+static void Value(const View *v, int row, char *out, size_t size)
 {
     switch (row) {
-    case ROW_ROBOT:   strcpy(out, Screens_RobotName(v->given)); break;
-    case ROW_PLAYERS: sprintf(out, "%d", v->nlocal); break;
+    case ROW_ROBOT:   Text_Put(out, size, Screens_RobotName(v->given)); break;
+    case ROW_PLAYERS: Text_Form(out, size, "%d", v->nlocal); break;
     case ROW_HEAD:
-        if (!v->head) strcpy(out, "None");
-        else if (v->nlocal < 2) sprintf(out, "+%d", v->head);
-        else sprintf(out, "%s +%d", v->head > HEAD_MASK ? "2nd" : "1st",
-                     v->head > HEAD_MASK ? v->head >> 2 : v->head);
+        if (!v->head) Text_Put(out, size, "None");
+        else if (v->nlocal < 2) Text_Form(out, size, "+%d", v->head);
+        else Text_Form(out, size, "%s +%d", v->head > HEAD_MASK ? "2nd"
+                       : "1st", v->head > HEAD_MASK ? v->head >> 2 : v->head);
         break;
     case ROW_BOTS:
-        if (v->teams) strcpy(out, "2 v 2");
-        else sprintf(out, "%d", v->bots);
+        if (v->teams) Text_Put(out, size, "2 v 2");
+        else Text_Form(out, size, "%d", v->bots);
         break;
-    case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
+    case ROW_LEVEL:   Text_Put(out, size, kLevel[v->level % 3]); break;
     default:          /* First to: the wins it takes */
-        sprintf(out, "%d", Match_WinsNeeded(v->bestOf));
+        Text_Form(out, size, "%d", Match_WinsNeeded(v->bestOf));
         break;
     }
 }
@@ -577,7 +586,7 @@ static void DrawDrawer(const View *v, int row)
     else
         Ui_Frame(UIS_VALUE, (short)Off(v, row), value.x, value.y, value.w,
                  value.h);
-    Value(v, row, text);
+    Value(v, row, ROOM(text));
     Ui_Words(UI_DRAWER_VALUE_T, dx, dy, text, ink);
     if (!Off(v, row)) Ui_Arrows(UI_DRAWER_ARROWS, dx, dy, ink);
 }
@@ -676,7 +685,7 @@ static void DrawSeat(const View *v, int i)
         Ui_Words(UI_LOBBY_FREE, dx, 0, "Free seat", UI_INK);
         return;
     }
-    SeatName(v, i, name);
+    SeatName(v, i, ROOM(name));
     Ui_Words(UI_LOBBY_NAME, dx, 0, name, UI_INK);
     Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
     Ui_Piece(UI_LOBBY_MARK, dx, 0, UIS_MARK, 0,
@@ -702,14 +711,16 @@ static short FooterKeys(const View *v, UiKey *keys)
     static const UiKey kSayOff = { "0", "words off", HIT_NONE };
     short n = 0;
 
-    Keys_Walk(0, walk[0]);
+    Keys_Walk(0, ROOM(walk[0]));
     keys[n].cap = walk[0];
     keys[n].hit = HIT_NONE;
     if (v->nlocal == 2) {
-        strcat(strcat(walk[0], " "), Keys_Name(gKeys[ACT_BOMB]));
+        Text_Add(ROOM(walk[0]), " ");
+        Text_Add(ROOM(walk[0]), Keys_Name(gKeys[ACT_BOMB]));
         keys[n++].words = "1st";
-        Keys_Walk(1, walk[1]);
-        strcat(strcat(walk[1], " "), Keys_Name(gKeys[ACTS + ACT_BOMB]));
+        Keys_Walk(1, ROOM(walk[1]));
+        Text_Add(ROOM(walk[1]), " ");
+        Text_Add(ROOM(walk[1]), Keys_Name(gKeys[ACTS + ACT_BOMB]));
         keys[n].cap = walk[1];
         keys[n].hit = HIT_NONE;
         keys[n++].words = "2nd";
@@ -755,8 +766,8 @@ static int SameRow(const View *a, const View *b, int row)
         Off(a, row) != Off(b, row)) return FALSE;
     if (row == ROW_MAP) return a->mapId == b->mapId;
     if (row == ROW_READY) return a->ready == b->ready;
-    Value(a, row, now);
-    Value(b, row, was);
+    Value(a, row, ROOM(now));
+    Value(b, row, ROOM(was));
     return strcmp(now, was) == 0;
 }
 

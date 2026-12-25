@@ -32,7 +32,7 @@ target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror -O2)
 # -DSERVER_TESTS=ON -DPEERTALK_DIR= -DCLOG_DIR=
 option(SERVER_TESTS "Build the test player" OFF)
 if(SERVER_TESTS)
-    add_executable(player player.c ${G}/src/net.c ${RULES}
+    add_executable(player player.c ${G}/src/net.c ${G}/src/text.c ${RULES}
         ${PEERTALK_DIR}/src/core/pt_core.c
         ${PEERTALK_DIR}/src/core/pt_discovery.c
         ${PEERTALK_DIR}/src/core/pt_memory.c

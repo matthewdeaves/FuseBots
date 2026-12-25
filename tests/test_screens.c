@@ -12,8 +12,11 @@
 #include "renderer.h"
 #include "screens.h"
 #include "sound.h"
+#include "keys.h"
+#include "text.h"
 #include "test_util.h"
 #include "tilemap.h"
+#include "ui.h"
 #include <string.h>
 
 /* I, she and he: three machines on one network */
@@ -24,10 +27,13 @@ GameState gGame;
 
 /* ==== What was drawn ==== */
 
-typedef struct { char text[64]; short x, y; } Word;
+typedef struct { char text[UI_WORDS_MAX]; short x, y; } Word;
 
 static Word word[200];
 static int words;
+/* every sentence there ever was, on the panel too */
+static char ever[400][UI_WORDS_MAX];
+static int evers;
 static UiRect patch[64];
 static int patches;             /* 0: all of it */
 static short bombLook[MAX_BOMBS];
@@ -51,6 +57,16 @@ static void Lives(short x, short y, short pose)
     }
     if (place[i].last != pose) place[i].changes++;
     place[i].last = pose;
+}
+
+static void Remember(const char *text)
+{
+    int i;
+
+    for (i = 0; i < evers && strcmp(ever[i], text) != 0; i++) { }
+    if (i < evers) return;
+    CHECK(evers < 400 && strlen(text) < UI_WORDS_MAX, "room for it");
+    if (evers < 400) Text_Put(ROOM(ever[evers++]), text);
 }
 
 static int InPatch(short x, short y)
@@ -81,8 +97,9 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
                        short align, short colour)
 {
     (void)size; (void)align; (void)colour;
+    Remember(text);
     if (words == 200 || !InPatch(x, y)) return;
-    strncpy(word[words].text, text, sizeof(word[0].text) - 1);
+    Text_Put(ROOM(word[words].text), text);
     word[words].x = x;
     word[words++].y = y;
 }
@@ -112,7 +129,15 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     if (frame == 0) early[robot]++;
 }
 static HudState hud;            /* as the panel last had it */
-void Renderer_DrawHud(const HudState *h) { hud = *h; }
+void Renderer_DrawHud(const HudState *h)
+{
+    int i;
+
+    hud = *h;
+    Remember(h->title);
+    Remember(h->note);
+    for (i = 0; i < MAX_PLAYERS; i++) Remember(h->slot[i].name);
+}
 void Renderer_TitleLids(short robot, UiRect *at)
 {
     (void)robot;
@@ -588,6 +613,174 @@ static void TestBreath(void)
     breathes = 0;
 }
 
+/* ==== Every sentence at its longest ==== */
+
+/* The peers with the longest names there are, and for that player the keys
+ * with the longest. */
+static void LongNames(int player)
+{
+    unsigned char keys[KEYS_LEN];
+    int i, k, n = 0;
+
+    for (i = 0; i < MAX_PEERS; i++)
+        if (gC->peers[i].used)
+            memset(gC->peers[i].name, 'W', NAME_LEN - 1);
+    for (k = 7; k > 0; k--)
+        for (i = 0; i < 128 && n < KEYS_LEN; i++)
+            if (Keys_Free(i) && (int)strlen(Keys_Name(i)) == k)
+                keys[(player * ACTS + n++) % KEYS_LEN] = (unsigned char)i;
+    CHECK(n == KEYS_LEN && Keys_Take(keys), "keys with long names");
+}
+
+/* The lobby as it is now, drawn anew. */
+static void LobbyNow(void)
+{
+    Lobby_Init();
+    Screens_Draw();
+}
+
+/* The lobby in every state of `peer` and of ours that it has words for: one
+ * bit of `how` each. */
+static void LobbyStates(Peer *peer)
+{
+    Core was = *gC;
+    int how, row;
+
+    for (how = 0; how < 1 << 13; how++) {
+        *gC = was;
+        gC->ready = (unsigned char)(how & 1);
+        gC->nlocal = (unsigned char)(1 + (how >> 1 & 1));
+        gC->teams = peer->teams = (unsigned char)(how >> 2 & 1);
+        gC->bots = peer->bots = (unsigned char)(how >> 3 & 1 ? 3 : 1);
+        gC->head = peer->head = (unsigned char)(how >> 4 & 1 ? HEAD_MOST : 0);
+        peer->phase = (unsigned char)(how >> 5 & 1 ? PHASE_PLAY : PHASE_LOBBY);
+        peer->version = (unsigned char)(BT_PROTOCOL_VERSION + (how >> 6 & 1));
+        peer->startsIn = (unsigned char)(how >> 7 & 1 ? 20 : 0);
+        peer->ready = (unsigned char)(how >> 8 & 1);
+        peer->colour = (unsigned char)(how >> 9 & 1 ? gC->colour : 3);
+        switch (how >> 10) {
+        case 1: peer->cls = CLASS_SERVER; gC->serverHere = 1; break;
+        case 2: gC->serverFull = 1; break;
+        case 3: gC->dropped = 1; break;
+        case 4: gC->netPending = 1; break;
+        case 5: memset(gC->peers, 0, sizeof(gC->peers)); gC->noNet = 1; break;
+        case 6: memset(gC->peers, 0, sizeof(gC->peers)); break;
+        case 7: memset(peer->name, 0, NAME_LEN); break;
+        default: break;
+        }
+        peer->lobbyAt = gC->now;
+        LobbyNow();
+    }
+    *gC = was;
+    memset(gC->peers, 0, sizeof(gC->peers));
+    for (row = 0; row < ROWS * 2; row++) {      /* each choice has its own note */
+        gC->head = (unsigned char)(row < ROWS ? 0 : HEAD_MOST);
+        LobbyNow();
+        for (how = 0; how < row % ROWS; how++) {
+            key = KEY_DOWN_ARROW;
+            Lobby_Update();
+        }
+        key = -1;
+        Screens_Draw();
+    }
+    *gC = was;
+}
+
+/* A round's card or the match's, for each way it can have ended. */
+static void Cards(void)
+{
+    int how, i;
+
+    for (how = 0; how < 256; how++) {
+        gC->phase = PHASE_PLAY;
+        Anim_Tick(gC, 2);
+        gC->matchOver = (unsigned char)(how & 1);
+        gC->phase = (unsigned char)(how & 1 ? PHASE_MATCH : PHASE_SCORE);
+        gC->phaseStart = now;
+        gC->mTeams = (unsigned char)(how >> 1 & 1);
+        gC->winner = (unsigned char)(how >> 2 & 1 ? MAX_PLAYERS : 1);
+        gC->matchRound = 10;
+        gC->mBestOf = 5;
+        gC->tally.why = (unsigned char)(how >> 3 & 3);
+        gC->tally.rival = 1;
+        gC->tally.than = 255;
+        gC->watching = (unsigned char)(how >> 5 & 1);
+        gC->scores[1] = 3;
+        gC->scores[0] = (unsigned char)(how >> 6 & 1 ? 2 : 0);
+        for (i = 0; i < MAX_PLAYERS; i++) {
+            gC->a[i].colour = 1;            /* Rusty, the longest */
+            gC->a[i].kind = (unsigned char)(i < 2 || how >> 7 ? KIND_HUMAN
+                                                              : KIND_BOT);
+            gC->a[i].ip = i < 2 ? gC->myIp : IP(1);
+            gC->a[i].localIdx = (unsigned char)(i & 1);
+            gC->tally.knocks[i] = gC->tally.crates[i] = 255;
+            gC->tally.matchOwn[i] = 2;
+            gC->tally.by[i] = (unsigned char)(i == 3 ? CAUGHT_WALL : 1);
+            gC->tally.chain[i] = (unsigned char)(i == 2 ? 0 : 1);
+        }
+        for (i = 0; i < 150; i++) {
+            gC->now = now += 2;
+            Anim_Tick(gC, 2);
+            if (i % 30 == 29) Screens_Draw();
+        }
+    }
+}
+
+static int Seen(const char *start)
+{
+    int i;
+
+    for (i = 0; i < evers; i++)
+        if (strncmp(ever[i], start, strlen(start)) == 0) return 1;
+    printf("    not seen: %s\n", start);
+    return 0;
+}
+
+/* Nothing is left out of any, and they have all been there; but for the words
+ * on the cards' signs, which are drawn a letter at a time. */
+static void TestLongest(int se)
+{
+    static const char *const kAll[] = {
+        "Starting in 20 s. Are", "Starting in 20 s without WWWWWWWWWWW.",
+        "Another player has", "A match is running", "You will join",
+        "The network is busy", "The server is full", "Press Return to start",
+        "Press Return to play against the", "Press Return to play against a ",
+        "The match starts when", "WWWWWWWWWWW has a different version.",
+        "WWWWWWWWWWW is in a match.", "WWWWWWWWWWW runs the match.",
+        "A player on the network has a", "You get the next free seat",
+        "You lost contact", "There is no network", "Start FuseBots on",
+        "The left pair", "Choose up to three", "A head start",
+        "The walls closed in. Rusty beat Rusty on knockouts, 255 to 255.",
+        "The walls closed in. Rusty beat Rusty on crates",
+        "The walls closed in, all", "Round 10, first to 3",
+        "Play again", "Rusty (you 2)",
+        "Caught by Rusty", "Rusty's chain", "The wall", "No free seat yet",
+        "You: walk with Control Delete Option",
+        "Second player: walk with Control Delete Option"
+    };
+    int i;
+
+    AloneInPlay(se, 2);
+    LongNames(0);
+    for (i = 0; i < 2; i++) gC->a[Mine(i)].alive = 0;
+    (void)Note();
+    Together(se);
+    LongNames(1);
+    gC->colour = 1;
+    LobbyStates(&gC->peers[0]);
+    AloneInPlay(se, 1);
+    Session_PeerUp(IP(1), "WWWWWWWWWWW", now);
+    Cards();
+    for (i = 0; i < 2; i++) {
+        LongNames(i);
+        TestPageLives(se, 0);
+    }
+    for (i = 0; i < (int)(sizeof(kAll) / sizeof(kAll[0])); i++)
+        CHECK(Seen(kAll[i]), "among them");
+    CHECK_EQ(gTextCut, 0, "every sentence whole");
+    Keys_Usual();
+}
+
 int main(void)
 {
     int se;
@@ -604,5 +797,6 @@ int main(void)
         TestPageLives(se, 1);
     }
     TestBreath();
+    for (se = 0; se < 2; se++) TestLongest(se);
     return TEST_RESULT();
 }

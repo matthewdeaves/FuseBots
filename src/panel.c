@@ -3,6 +3,7 @@
  */
 #include "panel.h"
 #include "artdefs.h"
+#include "text.h"
 #include <string.h>
 
 #define MARK_MUTE 9             /* rows of the sheet of marks */
@@ -76,9 +77,9 @@ static void SuddenDeath(short secondsLeft)
 {
     char line[20];
 
-    strcpy(line, "SUDDEN DEATH");
+    Text_Put(ROOM(line), "SUDDEN DEATH");
     if (secondsLeft < -1) {
-        strcpy(line, "MIDDLE IN ");
+        Text_Put(ROOM(line), "MIDDLE IN ");
         Number((short)(-1 - secondsLeft), line + 10);
     }
     Words(UI_HUD_SUDDEN, 0, 0, line,

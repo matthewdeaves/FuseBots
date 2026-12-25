@@ -9,6 +9,7 @@
 #include "bt_profile.h"
 #include "app.h"
 #include "core.h"
+#include "text.h"
 #include <peertalk.h>
 #include <clog.h>
 #include <stdio.h>
@@ -95,7 +96,8 @@ static void Stamp(void)
     long t = gC->phase == PHASE_PLAY ? gC->now - gC->playStart
            : gC->phase == PHASE_WAIT ? 0 : 99999L;
 
-    sprintf(gStamp, "%05u.%05ld %-8.8s ", (unsigned)gC->round, t, gStampName);
+    Text_Form(ROOM(gStamp), "%05u.%05ld %-8.8s ", (unsigned)gC->round, t,
+              gStampName);
 }
 #endif
 
@@ -131,7 +133,7 @@ void Net_Init(const char *playerName)
 
 #ifdef NETLOG
     PT_StartDebugBroadcast(gPTCtx, 0);
-    strncpy(gStampName, playerName, sizeof(gStampName) - 1);
+    Text_Put(ROOM(gStampName), playerName);
     clog_set_stamp(gStamp);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif

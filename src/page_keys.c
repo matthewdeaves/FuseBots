@@ -11,6 +11,7 @@
 #include "renderer.h"
 #include "artdefs.h"
 #include "core.h"
+#include "text.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -107,10 +108,10 @@ static void Say(void)
                  UI_WHITE | UI_PLAIN);
         return;
     }
-    strcpy(act, kAct[gAt % ACTS]);
+    Text_Put(ROOM(act), kAct[gAt % ACTS]);
     act[0] |= 0x20;                 /* small within a sentence */
-    sprintf(line, "%s player: press a key for %s.",
-            gAt < ACTS ? "First" : "Second", act);
+    Text_Form(ROOM(line), "%s player: press a key for %s.", gAt < ACTS
+              ? "First" : "Second", act);
     Ui_Words(UI_KEYS_SAY, 0, 0, line, UI_ACCENT | UI_PLAIN);
     Ui_Words(UI_KEYS_SAY2, 0, 0,
              gWhy ? gWhy : gAt == ACTS ? "Or press Return to stop here."

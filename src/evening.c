@@ -4,7 +4,7 @@
 #include "evening.h"
 #include "core.h"
 #include "screens.h"
-#include <stdio.h>
+#include "text.h"
 #include <string.h>
 
 static unsigned char gWon[MAX_PLAYERS];
@@ -33,18 +33,20 @@ void Evening_Won(int colours, unsigned long now)
         if ((colours & (1 << i)) && gWon[i] < 99) gWon[i]++;
 }
 
-void Evening_Say(char *out)
+void Evening_Say(char *out, size_t size)
 {
+    char one[16];
     int i, all = 0;
 
     for (i = 0; i < MAX_PLAYERS; i++) all += gWon[i];
     out[0] = '\0';
     if (all < 2) return;
-    strcpy(out, "Tonight:");
+    Text_Put(out, size, "Tonight:");
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (!gWon[i]) continue;
-        sprintf(out + strlen(out), "%s %s %d", out[8] ? "," : "",
-                Screens_RobotName((short)i), gWon[i]);
+        Text_Form(ROOM(one), "%s %s %d", out[8] ? "," : "",
+                  Screens_RobotName((short)i), gWon[i]);
+        Text_Add(out, size, one);
     }
 }
 

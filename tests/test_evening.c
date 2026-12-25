@@ -4,6 +4,7 @@
  */
 #include "core.h"
 #include "evening.h"
+#include "text.h"
 #include "test_util.h"
 #include <string.h>
 
@@ -66,14 +67,14 @@ static void TestTally(void)
     int i;
 
     Evening_Set(kNone, 0);
-    Evening_Say(line);
+    Evening_Say(ROOM(line));
     CHECK(line[0] == '\0', "nothing yet");
     Evening_Won(1, 1000000UL);
-    Evening_Say(line);
+    Evening_Say(ROOM(line));
     CHECK(line[0] == '\0', "one match is no evening");
     Evening_Won(1 << 3, 1000001UL);
     Evening_Won(1, 1000008UL);
-    Evening_Say(line);
+    Evening_Say(ROOM(line));
     CHECK(strcmp(line, "Tonight: Pip 2, Zig 1") == 0, line);
     Evening_Won(0, 1000015UL);
     Evening_Get(won, &hour);
@@ -86,7 +87,7 @@ static void TestTally(void)
     Evening_Get(won, &hour);
     CHECK(won[1] == 1 && hour == 5, "or a clock put back");
     for (i = 0; i < 300; i++) Evening_Won(15, 5);
-    Evening_Say(line);
+    Evening_Say(ROOM(line));
     CHECK(strlen(line) < EVENING_MAX, "however many");
     Evening_Get(won, &hour);
     CHECK_EQ(won[2], 99, "two figures");

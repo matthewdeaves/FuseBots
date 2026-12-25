@@ -6,6 +6,7 @@
  * has host tests of its own.
  */
 #include "check.h"
+#include "text.h"
 #include "twins.h"
 #include <string.h>
 
@@ -26,12 +27,12 @@ static void Noise(void *to, long bytes)
 
 /* ---- Cells ---- */
 
-#define ROOM    8               /* rows around the surface that must not change */
+#define SPACE    8               /* rows around the surface that must not change */
 #define HIGH    64
 #define HALF    (2 * 4 * BLIT1_PACK_H)
 
-static unsigned short sMine[(HIGH + 2 * ROOM) * SE_ROW / 2];
-static unsigned short sHis[(HIGH + 2 * ROOM) * SE_ROW / 2];
+static unsigned short sMine[(HIGH + 2 * SPACE) * SE_ROW / 2];
+static unsigned short sHis[(HIGH + 2 * SPACE) * SE_ROW / 2];
 static FramePlan sPlan, sTwin;
 
 /* A cell whose mask has rows with nothing in them above and below */
@@ -102,8 +103,8 @@ static void Test_Cells(void)
         Noise(sMine, sizeof(sMine));
         memcpy(sHis, sMine, sizeof(sHis));
         his = mine;
-        mine.base = sMine + ROOM * SE_ROW / 2;
-        his.base = sHis + ROOM * SE_ROW / 2;
+        mine.base = sMine + SPACE * SE_ROW / 2;
+        his.base = sHis + SPACE * SE_ROW / 2;
         Sprites(&sheet, mine.width, mine.height, n);
         /* past those that are the caller's */
         for (; a < sPlan.count && a == b; a++, b++) {
@@ -256,8 +257,24 @@ static void Test_Sound(void)
     }
 }
 
+/* ---- Strings: the field behind stays as it was, on this compiler too ---- */
+
+static void Test_Strings(void)
+{
+    struct { char to[9]; char behind[3]; } two;
+
+    memset(&two, 'x', sizeof(two));
+    Text_Put(ROOM(two.to), "Rusty");
+    Text_Add(ROOM(two.to), " and more");
+    CHECK(strcmp(two.to, "Rusty an") == 0 && two.behind[0] == 'x');
+    Text_Put(ROOM(two.to), "Zig and Pip");
+    CHECK(strcmp(two.to, "Zig and ") == 0 && two.behind[0] == 'x');
+    CHECK(gTextCut == 2);
+}
+
 TESTS(Twins)
 {
+    Test_Strings();
     Test_Cells();
     Test_Tiles();
     Test_Plan();

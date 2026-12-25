@@ -11,7 +11,7 @@
 #include "tally.h"
 #include "renderer.h"
 #include "artdefs.h"
-#include <stdio.h>
+#include "text.h"
 #include <string.h>
 
 /* Any of the keys that act leaves it, and a click. */
@@ -123,11 +123,11 @@ static void OwnKeys(short i, short player)
 {
     char walk[KEYS_WALK_MAX], line[UI_WORDS_MAX];
 
-    Keys_Walk(player, walk);
-    sprintf(line, "%s: walk with %s, bomb with %s.",
-            player ? "Second player" : "You",
-            strcmp(walk, "Arrows") == 0 ? "the arrow keys" : walk,
-            Keys_Name(gKeys[player * ACTS + ACT_BOMB]));
+    Keys_Walk(player, ROOM(walk));
+    Text_Form(ROOM(line), "%s: walk with %s, bomb with %s.", player
+              ? "Second player" : "You", strcmp(walk, "Arrows") == 0
+              ? "the arrow keys" : walk,
+              Keys_Name(gKeys[player * ACTS + ACT_BOMB]));
     Line(i, line);
 }
 

@@ -19,6 +19,7 @@
 #include "keys.h"
 #include "input.h"
 #include "sound.h"
+#include "text.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -300,16 +301,17 @@ static int Ally(int i)
 }
 
 /* Everyone goes by their robot's name; those at this computer are marked. */
-static void SlotName(int i, char *out)
+static void SlotName(int i, char *out, size_t size)
 {
     static const char *const kHere[3] = { "", " (you)", " (you 2)" };
     const Actor *a = &gC->a[i];
 
-    sprintf(out, "%s%s", Screens_RobotName(a->colour), kHere[HereAs(a)]);
+    Text_Form(out, size, "%s%s", Screens_RobotName(a->colour),
+              kHere[HereAs(a)]);
 }
 
 /* The same for the panel, written again only when it is someone else. */
-static void PanelName(int i, char *out)
+static void PanelName(int i, char *out, size_t size)
 {
     static short was[MAX_PLAYERS];
     int bot = gC->a[i].kind == KIND_BOT;        /* never one of those here */
@@ -319,9 +321,9 @@ static void PanelName(int i, char *out)
 
     if (who == was[i]) return;
     was[i] = who;
-    SlotName(i, out);
-    if (ally) strcat(out, " (ally)");
-    else if (bot) strcat(out, " (bot)");
+    SlotName(i, out, size);
+    if (ally) Text_Add(out, size, " (ally)");
+    else if (bot) Text_Add(out, size, " (bot)");
 }
 
 enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY };
@@ -347,25 +349,26 @@ static void NoteText(HudState *h, int state, int who)
 {
     const char *key = BombKey(who);
 
-    strcpy(h->note, state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
+    Text_Put(ROOM(h->note), state == NOTE_ASK ? "Esc again: leave"
+             : "Esc: leave");
     if (state == NOTE_OUT && who == 3) {
         LayPlace room;
 
-        sprintf(h->note, "%s / %s: push crate", BombKey(1), BombKey(2));
+        Text_Form(ROOM(h->note), "%s / %s: push crate", BombKey(1), BombKey(2));
         Ui_Place(UI_HUD_NOTE, 0, 0, &room);
         if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
-            sprintf(h->note, "%s / %s: crate", BombKey(1), BombKey(2));
+            Text_Form(ROOM(h->note), "%s / %s: crate", BombKey(1), BombKey(2));
     } else if (state == NOTE_OUT)
-        sprintf(h->note, "%s: push crate", key);
+        Text_Form(ROOM(h->note), "%s: push crate", key);
     if (state == NOTE_WAIT)
-        sprintf(h->note, "Waiting for %s",
-                Screens_RobotName(gC->a[who].colour));
+        Text_Form(ROOM(h->note), "Waiting for %s",
+                  Screens_RobotName(gC->a[who].colour));
     if (state == NOTE_KEY)
-        sprintf(h->note, "%s: lay a bomb", key);
+        Text_Form(ROOM(h->note), "%s: lay a bomb", key);
     if (state == NOTE_WATCH) {
-        strcpy(h->title, "Watching, Esc: leave");
-        strcpy(h->note, Session_SeatFree() ? "You play next round"
-                                           : "No free seat yet");
+        Text_Put(ROOM(h->title), "Watching, Esc: leave");
+        Text_Put(ROOM(h->note), Session_SeatFree() ? "You play next round"
+                 : "No free seat yet");
     }
 }
 
@@ -410,11 +413,11 @@ static void HeaderText(HudState *h)
     h->textSeq++;
     h->ask = (short)(state == NOTE_ASK);
     if (h->ask)
-        strcpy(h->title, Game_Stands() ? "Paused. Return: play"
-                                       : "Leave? Play goes on");
+        Text_Put(ROOM(h->title), Game_Stands() ? "Paused. Return: play"
+                 : "Leave? Play goes on");
     else
-        sprintf(h->title, "Round %d, first to %d", gC->matchRound,
-                Match_WinsNeeded(gC->mBestOf));
+        Text_Form(ROOM(h->title), "Round %d, first to %d", gC->matchRound,
+                  Match_WinsNeeded(gC->mBestOf));
     NoteText(h, state, who);
 }
 
@@ -503,7 +506,7 @@ static void UpdateHud(void)
             s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
             s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
         }
-        PanelName(i, s->name);
+        PanelName(i, ROOM(s->name));
     }
     HeaderText(&h);
     h.secondsLeft = SecondsLeft();
@@ -1074,45 +1077,48 @@ static void CardSign(short id, short words, const char *text)
 }
 
 /* The robot's name in capitals, as headings are written. */
-static void Shout(short i, char *out)
+static void Shout(short i, char *out, size_t size)
 {
-    strcpy(out, Screens_RobotName(gC->a[i].colour));
+    Text_Put(out, size, Screens_RobotName(gC->a[i].colour));
     for (; *out; out++) *out = (char)toupper((unsigned char)*out);
 }
 
 /* Why the round went as it did, from the counts END carried.  Returns the
  * reason's mark in the sheet of marks, or -1. */
-static short Reason(short winner, char *out)
+static short Reason(short winner, char *out, size_t size)
 {
     const Tally *t = &gC->tally;
     const char *name, *rival;
 
     if (WonByLeaving()) {
-        strcpy(out, "The others left.");
+        Text_Put(out, size, "The others left.");
         return -1;
     }
     if (winner >= MAX_PLAYERS) {
-        sprintf(out, "Round %d, first to %d", gC->matchRound,
-                Match_WinsNeeded(gC->mBestOf));
+        Text_Form(out, size, "Round %d, first to %d", gC->matchRound,
+                  Match_WinsNeeded(gC->mBestOf));
         return -1;
     }
     name = Screens_RobotName(gC->a[winner].colour);
     rival = Screens_RobotName(gC->a[t->rival].colour);
     if (t->why == WHY_KNOCKS) {
-        sprintf(out, "The walls closed in. %s beat %s on knockouts, %d to %d.",
-                name, rival, t->knocks[winner], t->than);
+        Text_Form(out, size,
+                  "The walls closed in. %s beat %s on knockouts, %d to %d.",
+                  name, rival, t->knocks[winner], t->than);
         return 3;
     }
     if (t->why == WHY_CRATES) {
-        sprintf(out, "The walls closed in. %s beat %s on crates, %d to %d.",
-                name, rival, t->crates[winner], t->than);
+        Text_Form(out, size,
+                  "The walls closed in. %s beat %s on crates, %d to %d.",
+                  name, rival, t->crates[winner], t->than);
         return 4;
     }
     if (t->why == WHY_LOT) {
-        sprintf(out, "The walls closed in, all even. %s won by luck.", name);
+        Text_Form(out, size, "The walls closed in, all even. %s won by luck.",
+                  name);
         return 6;
     }
-    strcpy(out, "Last one standing");
+    Text_Put(out, size, "Last one standing");
     return 7;
 }
 
@@ -1121,7 +1127,7 @@ static void CardReason(short winner)
 {
     char text[UI_WORDS_MAX];
     int se = Ui_Size() == LAY_SE;
-    short mark = Reason(winner, text);
+    short mark = Reason(winner, ROOM(text));
     short pad = Ui_Scaled((short)(se ? 18 : 22));
     short shift = (short)(mark < 0 ? 0 : se ? 9 : 11);
     LayPlace at;
@@ -1145,19 +1151,20 @@ static void CardTitle(int over, short winner)
     if (winner < MAX_PLAYERS && gC->mTeams) {
         char mate[24];
 
-        Shout((short)(winner & ~1), name);
-        Shout((short)(winner | 1), mate);
-        sprintf(text, "%s AND %s WIN THE %s", name, mate,
-                over ? "MATCH!" : "ROUND");
+        Shout((short)(winner & ~1), ROOM(name));
+        Shout((short)(winner | 1), ROOM(mate));
+        Text_Form(ROOM(text), "%s AND %s WIN THE %s", name, mate,
+                  over ? "MATCH!" : "ROUND");
     } else if (winner < MAX_PLAYERS) {
-        Shout(winner, name);
-        sprintf(text, "%s %s", name, over ? Feat() : "WINS THE ROUND");
+        Shout(winner, ROOM(name));
+        Text_Form(ROOM(text), "%s %s", name, over ? Feat() : "WINS THE ROUND");
     } else {
-        strcpy(text, over ? "THE MATCH IS DRAWN" : "THE ROUND IS DRAWN");
+        Text_Put(ROOM(text), over ? "THE MATCH IS DRAWN"
+                 : "THE ROUND IS DRAWN");
     }
     if (over) {
         CardSign(UI_MATCH_SIGN, UI_MATCH_SIGN_T, text);
-        Evening_Say(text);
+        Evening_Say(ROOM(text));
         if (text[0]) {
             Ui_Box(UI_MATCH_TONIGHT, 0, 0, UIS_STEEL, 0);
             Ui_Words(UI_MATCH_TONIGHT_T, 0, 0, text, UI_WHITE | UI_PLAIN);
@@ -1254,7 +1261,7 @@ static void CardCount(const Count *c, short mid, short top, unsigned count,
                            (short)(se ? UI_INK : UI_ACCENT));
     }
     Ui_Piece(c->mark, mid, top, UIS_MARK, 0, c->icon, UI_INK_BLACK);
-    sprintf(text, "%u", count);
+    Text_Form(ROOM(text), "%u", count);
     Ui_Words(c->words, mid, top, text,
              (short)(decided && se ? UI_WHITE | UI_PLAIN : UI_INK));
 }
@@ -1284,11 +1291,13 @@ static const char *CaughtBy(int i)
     if (by == CAUGHT_WALL) return "The wall";
     if (by >= MAX_PLAYERS) return NULL;
     if (chain < MAX_PLAYERS && chain != by) {
-        sprintf(text, "%s's chain", Screens_RobotName(gC->a[chain].colour));
+        Text_Form(ROOM(text), "%s's chain",
+                  Screens_RobotName(gC->a[chain].colour));
     } else if (by == i) {
         return "Own bomb";
     } else {
-        sprintf(text, "Caught by %s", Screens_RobotName(gC->a[by].colour));
+        Text_Form(ROOM(text), "Caught by %s",
+                  Screens_RobotName(gC->a[by].colour));
     }
     return text;
 }
@@ -1317,9 +1326,10 @@ static void CardPlate(int i, short mid, short top, int won, const Card *now)
     const Actor *a = &gC->a[i];
 
     /* which takes the line of who plays: that goes by the name */
-    strcpy(name, Screens_RobotName(a->colour));
+    Text_Put(ROOM(name), Screens_RobotName(a->colour));
     if (caught) {
-        if (HereAs(a)) strcat(name, HereAs(a) == 2 ? " (you 2)" : " (you)");
+        if (HereAs(a)) Text_Add(ROOM(name), HereAs(a) == 2 ? " (you 2)"
+                                : " (you)");
         who = caught;
     }
     if (now->said[i]) who = now->said[i];

@@ -4,6 +4,7 @@
  */
 #include "app.h"
 #include "keys.h"
+#include "text.h"
 #include "test_util.h"
 #include <string.h>
 
@@ -25,9 +26,9 @@ int main(void)
     Keys_Usual();
     memcpy(was, gKeys, KEYS_LEN);
     CHECK(!gKeysOwn && gKeys[ACT_BOMB] == KEY_SPACE, "the usual ones");
-    Keys_Walk(0, walk);
+    Keys_Walk(0, ROOM(walk));
     CHECK(strcmp(walk, "Arrows") == 0, "by one name");
-    Keys_Walk(1, walk);
+    Keys_Walk(1, ROOM(walk));
     CHECK(strcmp(walk, "W S A D") == 0, "by their letters");
 
     for (i = 0; i < KEYS_LEN; i++) {

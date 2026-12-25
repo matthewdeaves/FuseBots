@@ -150,6 +150,7 @@ set_source_files_properties(src/round.c src/bot.c src/raycast.c
 set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
     src/page_keys.c src/ui.c src/layout.c src/keys.c src/evening.c src/choices.c
     src/main.c src/session.c src/tally.c src/matchstat.c src/net.c src/sound_mac.c
+    src/text.c
     PROPERTIES COMPILE_OPTIONS "-Os")
 
 # Resource files. The art and sound files are generated (tools/art); the game

@@ -6,8 +6,10 @@ include(${gamekit_SOURCE_DIR}/cmake/sim68k.cmake)
 # Compiled as they are for the game, the rules with -O3 where that has it: a
 # file's options count in its own folder only, so they are here.
 bt_sources(BT_RULES LAYER rules BUILDS both)
-add_library(on68000 STATIC src/blit1.c src/frameplan.c src/sndres.c
+add_library(on68000 STATIC src/blit1.c src/frameplan.c src/sndres.c src/text.c
     ${BT_RULES} tests/twins_c.c)
+# Text_Form is left out there: the simulator has no system for sprintf.
+set_property(SOURCE src/text.c APPEND PROPERTY COMPILE_OPTIONS -ffunction-sections)
 target_include_directories(on68000 PUBLIC include)
 gk_simulated_test(twins FROM tests/test_twins.c ON on68000)
 gk_simulated(cycles FROM tests/cycles.c ON on68000 gk_core)

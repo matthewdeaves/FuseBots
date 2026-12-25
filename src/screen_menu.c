@@ -11,8 +11,7 @@
 #include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
-#include <stdio.h>
-#include <string.h>
+#include "text.h"
 
 enum { MENU_PLAY, MENU_VOLUME, MENU_MARKS, MENU_QUIT, MENU_ROWS };
 #define HIT_HELP MENU_ROWS      /* no row of the menu: the key hints */
@@ -258,10 +257,10 @@ static void Buttons(void)
     char volume[32];
 
     if (Sound_IsEnabled())
-        sprintf(volume, "Volume %d%%",
-                (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
+        Text_Form(ROOM(volume), "Volume %d%%",
+                  (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
-        strcpy(volume, "Sound off (M)");
+        Text_Put(ROOM(volume), "Sound off (M)");
     Button(MENU_PLAY, "Play");
     Button(MENU_VOLUME, volume);
     if (Sound_IsEnabled())

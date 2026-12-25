@@ -35,6 +35,7 @@ backends  classic  frameplan.c
 backends  both     poses.c
 rules     both     movement.c
 backends  both     keys.c
+backends  both     text.c
 backends  classic  input.c
 network   both     net.c
 rules     both     net_wire.c

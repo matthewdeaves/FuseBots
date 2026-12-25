@@ -2,7 +2,7 @@
 # unused-macros.sh -- names defined and used nowhere: in a file of src/ by that
 # file, in a header by anything. The compiler's -Wunused-macros sees no header
 # and, on the host, none of the classic sources. The art's contract
-# (artdefs.h) names all there is, used or not.
+# (artdefs.h) names all there is, used or not; _X_SOURCE is for the C library.
 set -eu
 cd "$(dirname "$0")/.."
 awk '
@@ -13,7 +13,7 @@ awk '
         sub(/[^A-Za-z0-9_].*/, "", name)
         sub(/^#[ \t]*define[ \t]+[A-Za-z0-9_]+/, "", text)
         at = FILENAME ~ /^src/ ? FILENAME : "any"
-        if (FILENAME !~ /^tests|artdefs/ && name !~ /_H$/) where[at, name] = FILENAME ":" FNR
+        if (FILENAME !~ /^tests|artdefs/ && name !~ /_H$|^_.*_SOURCE$/) where[at, name] = FILENAME ":" FNR
     }
     {
         gsub(/[^A-Za-z0-9_]+/, " ", text)

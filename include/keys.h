@@ -5,6 +5,8 @@
 #ifndef KEYS_H
 #define KEYS_H
 
+#include <stddef.h>
+
 enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_BOMB, ACTS };
 
 #define KEYS_LEN (2 * ACTS)     /* the first player's, then the second's */
@@ -29,6 +31,6 @@ int  Keys_Free(int code);
 const char *Keys_Name(int code);        /* "?" for one we have no name for */
 /* "Arrows", or the four walking keys of player 0 or 1. */
 #define KEYS_WALK_MAX 40
-void Keys_Walk(int player, char *out);
+void Keys_Walk(int player, char *out, size_t size);
 
 #endif /* KEYS_H */

@@ -20,6 +20,7 @@
 #include <Gestalt.h>
 #include <LowMem.h>
 #include "gk_report.h"
+#include "text.h"
 
 #define BENCH_DT        4       /* ticks a frame stands for */
 #define BENCH_START     100000L /* the scene's clock when the match is set up */
@@ -30,7 +31,7 @@
 #define SETTLE          45      /* busy: unmeasured frames to get going */
 #define REPORT_LINES    22
 #define LINE_STEP       14      /* 22 lines fit the SE's 342 */
-#define LINE_LEN        80
+#define LINE_LEN        120
 #define STACK_FILL      0xA5A5A5A5UL
 #define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
 #define QUIT_AFTER_SENT 300L    /* or 5 s, when it goes back to who sent it */
@@ -303,7 +304,7 @@ static short ScreenBits(void)
 static void AddLine(const char *text)
 {
     if (gLines < REPORT_LINES) {
-        sprintf(gLine[gLines], "%.*s", LINE_LEN - 1, text);
+        Text_Put(ROOM(gLine[gLines]), text);
         gLines++;
     }
     GkReport_Line(text);
@@ -322,9 +323,10 @@ static void SceneLine(const char *name, const Scene *s)
     long avg = Fps10(BENCH_FRAMES, s->ticks);
     long worst = Fps10(BENCH_WINDOW, s->worstWindow);
 
-    sprintf(text, "%s: %ld.%ld fps, worst %ld.%ld, slowest frame %ld ms",
-            name, avg / 10, avg % 10, worst / 10, worst % 10,
-            s->worstFrame * 50 / 3);
+    Text_Form(ROOM(text),
+              "%s: %ld.%ld fps, worst %ld.%ld, slowest frame %ld ms", name,
+              avg / 10, avg % 10, worst / 10, worst % 10,
+              s->worstFrame * 50 / 3);
     AddLine(text);
 }
 
@@ -332,9 +334,10 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
 {
     char text[LINE_LEN];
 
-    sprintf(text, "  %s: %ld.%ld / %ld.%ld", name,
-            (long)(s[0].us[phase] / 1000), (long)(s[0].us[phase] / 100 % 10),
-            (long)(s[1].us[phase] / 1000), (long)(s[1].us[phase] / 100 % 10));
+    Text_Form(ROOM(text), "  %s: %ld.%ld / %ld.%ld", name,
+              (long)(s[0].us[phase] / 1000),
+              (long)(s[0].us[phase] / 100 % 10),
+              (long)(s[1].us[phase] / 1000), (long)(s[1].us[phase] / 100 % 10));
     AddLine(text);
 }
 
@@ -347,14 +350,16 @@ static void WorstLine(const Scene *s)
         { ", sprites", PROF_SPRITES }, { ", panel", PROF_HUD },
         { ", show", PROF_PRESENT }
     };
-    char text[LINE_LEN];
-    short i, n;
+    char text[LINE_LEN], one[24];
+    short i;
 
-    n = (short)sprintf(text, "busy frame %ld:", s->worstAt);
-    for (i = 0; i < (short)(sizeof(kPart) / sizeof(kPart[0])); i++)
-        n = (short)(n + sprintf(text + n, " %s %ld", kPart[i].name,
-                                (long)(s->worstUs[kPart[i].phase] / 1000)));
-    strcpy(text + n, ")");
+    Text_Form(ROOM(text), "busy frame %ld:", s->worstAt);
+    for (i = 0; i < (short)(sizeof(kPart) / sizeof(kPart[0])); i++) {
+        Text_Form(ROOM(one), " %s %ld", kPart[i].name,
+                  (long)(s->worstUs[kPart[i].phase] / 1000));
+        Text_Add(ROOM(text), one);
+    }
+    Text_Add(ROOM(text), ")");
     AddLine(text);
 }
 
@@ -367,24 +372,25 @@ static int BuildReport(const Scene *s)
 
     gLines = 0;
 #if defined(__powerpc__) || defined(__ppc__)
-    sprintf(text, "FuseBots benchmark, PowerPC, %d-bit, %d x %d",
+    Text_Form(ROOM(text), "FuseBots benchmark, PowerPC, %d-bit, %d x %d",
 #else
-    sprintf(text, "FuseBots benchmark, 68K, %d-bit, %d x %d",
+    Text_Form(ROOM(text), "FuseBots benchmark, 68K, %d-bit, %d x %d",
 #endif
             (int)ScreenBits(),
             (int)gGame.winWidth, (int)gGame.winHeight);
     AddLine(text);
     version = Mac_Version(gestaltSystemVersion);
-    sprintf(text, "System %lx.%lx.%lx, %d frames a scene",
-            (version >> 8) & 0xFF, (version >> 4) & 0xF, version & 0xF,
-            BENCH_FRAMES);
+    Text_Form(ROOM(text), "System %lx.%lx.%lx, %d frames a scene",
+              (version >> 8) & 0xFF, (version >> 4) & 0xF, version & 0xF,
+              BENCH_FRAMES);
     AddLine(text);
     SceneLine("normal", &s[0]);
     SceneLine("busy", &s[1]);
-    sprintf(text, "ticks for the %d frames: %ld / %ld", BENCH_FRAMES,
-            gScene[0].ticks, gScene[1].ticks);
+    Text_Form(ROOM(text), "ticks for the %d frames: %ld / %ld", BENCH_FRAMES,
+              gScene[0].ticks, gScene[1].ticks);
     AddLine(text);
-    sprintf(text, "the matches played: %08lx / %08lx", s[0].check, s[1].check);
+    Text_Form(ROOM(text), "the matches played: %08lx / %08lx", s[0].check,
+              s[1].check);
     AddLine(text);
     AddLine("ms a frame, normal / busy");
     PhaseLine("events", PROF_EVENTS, s);
@@ -399,13 +405,13 @@ static int BuildReport(const Scene *s)
     PhaseLine("  to screen", PROF_PRESENT, s);
     WorstLine(&s[1]);
     PurgeSpace(&total, &contig);
-    sprintf(text, "free memory %ld K, largest block %ld K", total / 1024,
-            contig / 1024);
+    Text_Form(ROOM(text), "free memory %ld K, largest block %ld K",
+              total / 1024, contig / 1024);
     AddLine(text);
     StackUsed(&used, &size);
     if (gPlayUsed > used) used = gPlayUsed;
-    sprintf(text, "stack used %ld bytes of %ld%s", used, size,
-            used > size - size / 4 ? ": FAILED, over 3/4" : "");
+    Text_Form(ROOM(text), "stack used %ld bytes of %ld%s", used, size,
+              used > size - size / 4 ? ": FAILED, over 3/4" : "");
     AddLine(text);
     saved = GkReport_Save("FuseBots Bench");
     AddLine(saved & GK_REPORT_SAVED

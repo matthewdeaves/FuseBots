@@ -3,6 +3,7 @@
  */
 #include "ui.h"
 #include "screens.h"
+#include "text.h"
 #include <string.h>
 
 short Ui_Size(void)
@@ -269,8 +270,7 @@ void Ui_Words(short id, short dx, short dy, const char *text, short colour)
     size_t n;
 
     Ui_Place(id, dx, dy, &p);
-    strncpy(cut, text, sizeof(cut) - 1);
-    cut[sizeof(cut) - 1] = '\0';
+    Text_Put(ROOM(cut), text);
     n = strlen(cut);
     if (p.size == LAY_HEAD) {   /* all centred, on signs that fit them */
         Ui_Head(p.x, p.y, cut);
