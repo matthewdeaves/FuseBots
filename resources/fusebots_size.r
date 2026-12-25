@@ -11,12 +11,12 @@
  * PeerTalk makes 7 at most, a match of eight, in 187,186 bytes:
  *
  *   partition   free for it   links
- *   3072 K      2,063,911     7
- *   1344 K        205,750     7
- *   1328 K        193,462     7
- *   1312 K        181,174     6
+ *   1312 K        206,949     7
+ *   1296 K        194,661     7
+ *   1280 K        182,373     6
+ *   1264 K        170,085     6
  *
- * So the minimum is 1328 K: the smallest with a link to each of the other
+ * So the minimum is 1296 K: the smallest with a link to each of the other
  * seven. The menus' pieces are drawn shapes there.
  */
 
@@ -34,5 +34,5 @@ resource 'SIZE' (-1) {
     not32BitCompatible,
     reserved, reserved, reserved, reserved, reserved, reserved, reserved,
     3072 * 1024,    /* preferred size: 3 MB */
-    1328 * 1024     /* minimum size */
+    1296 * 1024     /* minimum size */
 };
