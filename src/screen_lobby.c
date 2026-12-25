@@ -41,7 +41,7 @@ typedef struct {
     /* the characters on their podiums: who sits where and what they do */
     unsigned char seatUsed[SEATS], seatColour[SEATS], seatReady[SEATS];
     unsigned char seatBot[SEATS];
-    char seatName[SEATS][NAME_ROOM];
+    unsigned char seatHead[SEATS];      /* the head start, behind the name */
     char seatWho[SEATS][NAME_ROOM];
     short seatPose[SEATS], seatLift[SEATS];
     short iris;
@@ -251,6 +251,13 @@ static int MachineReady(unsigned long ip)
     return 0;
 }
 
+/* What stands under a robot: its name, and its head start if it has one. */
+static void SeatName(const View *v, int i, char *out)
+{
+    strcpy(out, Screens_RobotName(v->seatColour[i]));
+    if (v->seatHead[i]) sprintf(out + strlen(out), " +%d", v->seatHead[i]);
+}
+
 /* One seat: the robot's name, and who it is: me, another by their name, or
  * the computer. */
 static void Sit(View *v, int i, const Seat *s)
@@ -274,8 +281,7 @@ static void Sit(View *v, int i, const Seat *s)
     v->seatColour[i] = s->colour;
     if (s->kind == KIND_HUMAN && !s->localIdx && Screens_Word(s->ip))
         strcpy(who, Screens_Word(s->ip));
-    strcpy(v->seatName[i], Screens_RobotName((short)s->colour));
-    if (s->head) sprintf(v->seatName[i] + strlen(v->seatName[i]), " +%d", s->head);
+    v->seatHead[i] = (unsigned char)s->head;
 }
 
 /* The seats and colours START will give. */
@@ -334,7 +340,7 @@ static void Alone(View *v, int others)
     if (!v->note[0] || !others) About(v);
     if (gC->serverFull)
         strcpy(v->note,
-               "When somebody leaves you get the place by itself");
+               "The next place that is free is yours");
     if (gC->dropped)
         strcpy(v->note, "You lost contact with the match");
 }
@@ -360,15 +366,14 @@ static int Others(View *v)
 }
 
 /* It starts without those who are not ready: when, and who. */
-static const char *Leaving(int left)
+static void Leaving(char *words, int left)
 {
-    static char words[STATUS_LEN];
     const Peer *idle = 0;
     int i, n = 0;
 
     if (!gC->ready) {
         sprintf(words, "Starting in %d s: are you ready?", left);
-        return words;
+        return;
     }
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
@@ -384,13 +389,10 @@ static const char *Leaving(int left)
                 PeerName(idle, "another"));
     else
         sprintf(words, "Starting in %d s without %d players", left, n);
-    return words;
 }
 
-static const char *Status(int others)
+static const char *Status(int others, int left)
 {
-    int left = Session_StartsIn();
-
     if (gC->startAt) return "Here we go!";
     if (gC->netPending) return "Network busy, retrying";
     if (gC->serverFull) return "The server is full";
@@ -398,7 +400,7 @@ static const char *Status(int others)
     if (Session_MatchElsewhere())
         return gC->ready ? "You join at the next round"
                          : "Match running: ready to join";
-    if (left) return Leaving(left);
+    if (left) return 0;
     if (gC->ready && Session_AtCard()) return "Waiting for the others";
     if (others) return "Starts when all are ready";
     /* two at this keyboard are not alone */
@@ -420,11 +422,15 @@ static void Explain(View *v)
     }
     if (v->teams) {             /* the seats pair off, left and right */
         if (v->seatUsed[0] && v->seatUsed[1] && v->seatUsed[2] &&
-            v->seatUsed[3])
-            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s", v->seatName[0],
-                    v->seatName[1], v->seatName[2], v->seatName[3]);
-        else
-            strcpy(v->note, "Two against two: the left pair, the right pair");
+            v->seatUsed[3]) {
+            char name[SEATS][NAME_ROOM];
+            int i;
+
+            for (i = 0; i < SEATS; i++) SeatName(v, i, name[i]);
+            sprintf(v->note, "%.9s and %.9s against %.9s and %.9s", name[0],
+                    name[1], name[2], name[3]);
+        } else
+            strcpy(v->note, "Two against two: left pair, right pair");
         return;
     }
     if (v->given != v->colour)  /* someone else sat there first */
@@ -451,7 +457,8 @@ static void Rules(View *v)
 
 static void Gather(View *v)
 {
-    int others;
+    int others, left = Session_StartsIn();
+    const char *status;
 
     memset(v, 0, sizeof(*v));
     v->row = gRow;
@@ -470,7 +477,9 @@ static void Gather(View *v)
     Explain(v);
     v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
     v->iris = Screens_Iris();
-    strcpy(v->status, Status(others));
+    status = Status(others, left);
+    if (status) strcpy(v->status, status);
+    else Leaving(v->status, left);
 }
 
 static void Value(const View *v, int row, char *out)
@@ -655,6 +664,7 @@ static void DrawFigure(const View *v, int i)
 /* Its plate with the names and whether it is ready.  A free seat says so. */
 static void DrawSeat(const View *v, int i)
 {
+    char name[NAME_ROOM];
     LayPlace step;
     short dx;
 
@@ -666,7 +676,8 @@ static void DrawSeat(const View *v, int i)
         Ui_Words(UI_LOBBY_FREE, dx, 0, "Free seat", UI_INK);
         return;
     }
-    Ui_Words(UI_LOBBY_NAME, dx, 0, v->seatName[i], UI_INK);
+    SeatName(v, i, name);
+    Ui_Words(UI_LOBBY_NAME, dx, 0, name, UI_INK);
     Ui_Words(UI_LOBBY_WHO, dx, 0, v->seatWho[i], UI_INK);
     Ui_Piece(UI_LOBBY_MARK, dx, 0, UIS_MARK, 0,
              (short)(v->seatReady[i] ? 7 : 8), UI_INK_BLACK);
@@ -755,7 +766,7 @@ static int SameSeat(const View *a, const View *b, int i)
     return a->seatUsed[i] == b->seatUsed[i] &&
            a->seatColour[i] == b->seatColour[i] &&
            a->seatReady[i] == b->seatReady[i] &&
-           strcmp(a->seatName[i], b->seatName[i]) == 0 &&
+           a->seatHead[i] == b->seatHead[i] &&
            strcmp(a->seatWho[i], b->seatWho[i]) == 0;
 }
 

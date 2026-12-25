@@ -191,10 +191,9 @@ static Ptr gDriverFill;         /* the driver's own; NULL: never replaced */
 /* It uses more registers than a C function may. */
 static void DriverFill(void)
 {
-    register Ptr fill __asm__("a0") = gDriverFill;
-
-    __asm__ volatile ("jsr (%0)" : "+a" (fill) :
-                      : "d0", "d1", "d2", "d3", "a1", "a2", "a3",
+    __asm__ volatile ("move.l %0,%%a0\n\t"
+                      "jsr (%%a0)" : : "g" (gDriverFill)
+                      : "d0", "d1", "d2", "d3", "a0", "a1", "a2", "a3",
                         "cc", "memory");
 }
 
