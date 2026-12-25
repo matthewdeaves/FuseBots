@@ -23,13 +23,8 @@ endif()
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
-# clog 1.7.0 fills in a GAMEKIT_DIR of its own, for a test of its: ours is
-# settled first, and what clog leaves is taken away again below.
 if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
     set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
-endif()
-if(NOT DEFINED GAMEKIT_DIR)
-    set(BT_FETCH_GAMEKIT ON)
 endif()
 
 # --- clog dependency ---
@@ -46,14 +41,11 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.7.1
+        GIT_TAG        v1.7.2
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(clog)
-endif()
-if(BT_FETCH_GAMEKIT)
-    unset(GAMEKIT_DIR CACHE)
 endif()
 
 # --- peertalk dependency ---
