@@ -302,6 +302,36 @@ static const unsigned long kThemeWall[ART_THEMES] = {
     0x999999UL, 0x996633UL, 0x336699UL
 };
 
+static void ShapeCrumble(short f, short x, short y, short u)
+{
+    short i;
+
+    Ink(0x996633UL, 1);
+    for (i = 0; i < 4; i++) {
+        short cx = (short)(x + U((i & 1) ? 9 + f : 4 - f));
+        short cy = (short)(y + U((i & 2) ? 9 + f : 4 - f));
+        short s = U(4 - f);
+        if (s < 1) s = 1;
+        FillBox(cx, cy, (short)(cx + s), (short)(cy + s));
+    }
+}
+
+static void ShapeFloor(short col, short theme, short x, short y, short u)
+{
+    short r = (short)(x + u);
+
+    Ink(col == ART_TILE_FLOOR_B ? kThemeFloorB[theme] : kThemeFloor[theme], 0);
+    FillBox(x, y, r, (short)(y + u));
+    if (col == ART_TILE_FLOOR_A || col == ART_TILE_FLOOR_B) return;
+    if (gGame.isMacSE) {                /* the shade of what stands above */
+        ForeColor(blackColor);
+        PatternBox(x, y, r, (short)(y + U(3)), &qd.gray);
+    } else {
+        SetColour(0x333333UL);
+        FillBox(x, y, r, (short)(y + U(3)));
+    }
+}
+
 static void ShapeTile(short col, short theme, short x, short y, short u,
                       int maskPass)
 {
@@ -309,16 +339,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
     int se = gGame.isMacSE;
 
     if (col >= ART_TILE_CRUMBLE && col <= ART_TILE_FALLING) {
-        short f = (short)(col - ART_TILE_CRUMBLE);
-        short i;
-        Ink(0x996633UL, 1);
-        for (i = 0; i < 4; i++) {
-            short cx = (short)(x + U((i & 1) ? 9 + f : 4 - f));
-            short cy = (short)(y + U((i & 2) ? 9 + f : 4 - f));
-            short s = U(4 - f);
-            if (s < 1) s = 1;
-            FillBox(cx, cy, (short)(cx + s), (short)(cy + s));
-        }
+        ShapeCrumble((short)(col - ART_TILE_CRUMBLE), x, y, u);
         return;
     }
     if (maskPass) {
@@ -357,19 +378,8 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         FrameBox(l, t, r, b);
         FillBox(l, (short)(y + U(8)), r, (short)(y + U(8) + 1));
         break;
-    default:    /* the three floors */
-        Ink(col == ART_TILE_FLOOR_B ? kThemeFloorB[theme] : kThemeFloor[theme],
-            0);
-        FillBox(l, t, r, b);
-        if (col != ART_TILE_FLOOR_A && col != ART_TILE_FLOOR_B) {
-            if (se) {
-                ForeColor(blackColor);
-                PatternBox(l, t, r, (short)(y + U(3)), &qd.gray);
-            } else {
-                SetColour(0x333333UL);
-                FillBox(l, t, r, (short)(y + U(3)));
-            }
-        }
+    default:
+        ShapeFloor(col, theme, x, y, u);
         break;
     }
 }

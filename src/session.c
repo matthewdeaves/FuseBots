@@ -1490,6 +1490,14 @@ static void OnEnd(const unsigned char *m, int authority)
  * and only then applies it.
  */
 /* One actor of a POS. Its own machine tells of it, or the referee. */
+/* Can a player be there?  Nobody stands on the rim: WalkOn would lead off the
+ * field from it. */
+static int Inside(int x, int y)
+{
+    return x >= UNIT && x <= (MAP_COLS - 2) * UNIT &&
+           y >= UNIT && y <= (MAP_ROWS - 2) * UNIT;
+}
+
 static void OnActorPos(unsigned long ip, const unsigned char *m)
 {
     int slot = m[0], x, y, dir;
@@ -1508,10 +1516,7 @@ static void OnActorPos(unsigned long ip, const unsigned char *m)
         if (Spark_On(slot) && x < RIM_CELLS * UNIT) gC->spark[slot].to = (short)x;
         return;
     }
-    if (!gC->a[slot].alive) return;
-    /* nobody stands on the rim: WalkOn would lead off the field from there */
-    if (x < UNIT || x > (MAP_COLS - 2) * UNIT ||
-        y < UNIT || y > (MAP_ROWS - 2) * UNIT) return;
+    if (!gC->a[slot].alive || !Inside(x, y)) return;
     a = &gC->a[slot];
     a->tx = (short)x;
     a->ty = (short)y;

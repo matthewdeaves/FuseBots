@@ -387,10 +387,31 @@ static int SlotStays(int i)
     return 0;
 }
 
+/* What the panel's clock shows: seconds to sudden death; -1, it is on; below
+ * that, the seconds the walls rest before they take the middle, less one. */
+static short SecondsLeft(void)
+{
+    long left;
+
+    if (gC->phase <= PHASE_PLAY) {   /* full time before play */
+        left = SUDDEN_DEATH_TICKS;
+        if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
+        left = left > 0 && !gC->closed ? (short)DIV16(left + 59, 60) : -1;
+        /* taking the referee's clock never turns ours back: it waits */
+        if (gC->phase < PHASE_PLAY || gC->watching || left < gClock)
+            gClock = (short)left;
+    }
+    if (gClock < 0 && gC->closed && gC->closed == Map_CloseField()) {
+        short rest = (short)Round_ClosingIn(0);
+
+        if (rest > CLOSE_WARN) return (short)(-1 - (short)DIV16(rest + 59, 60));
+    }
+    return gClock;
+}
+
 static void UpdateHud(void)
 {
     static HudState h;               /* keeps the names between frames */
-    long left;
     int i;
 
     h.changed = 0;
@@ -420,25 +441,7 @@ static void UpdateHud(void)
         PanelName(i, s->name);
     }
     HeaderText(&h);
-    if (gC->phase <= PHASE_PLAY) {   /* full time before play */
-        left = SUDDEN_DEATH_TICKS;
-        if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
-        /* a 16-bit divide: the clock is short, a long one costs an SE dear */
-        left = left > 0 && !gC->closed
-                   ? (short)((unsigned short)(left + 59) / 60U) : -1;
-        /* taking the referee's clock never turns ours back: it waits */
-        if (gC->phase < PHASE_PLAY || gC->watching || left < gClock)
-            gClock = (short)left;
-    }
-    h.secondsLeft = gClock;
-    /* the walls rest before they take the middle: say for how long */
-    if (gClock < 0 && gC->closed && gC->closed == Map_CloseField()) {
-        short rest = (short)Round_ClosingIn(0);
-
-        if (rest > CLOSE_WARN)
-            h.secondsLeft = (short)(-1 - (short)((unsigned short)(rest + 59)
-                                                 / 60U));
-    }
+    h.secondsLeft = SecondsLeft();
     /* the renderer works out what of it changed */
     Renderer_DrawHud(&h);
 }
