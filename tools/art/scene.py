@@ -1470,7 +1470,7 @@ def small_icon(size):
     def at(x, y, depth=0.0):
         return (x / n - 0.5, depth, 0.5 - y / n)
 
-    shell, trim, ball = mat(SHELL[0], 0.34), mat(TRIM[0], 0.4), mat("ff7010", 0.5, emit=0.75)
+    shell, ball = mat(SHELL[0], 0.34), mat("ff7010", 0.5, emit=0.75)
     cx, cy, rx, ry, bx, by, br = (10.5, 15.4, 10.6, 9.6, 12.0, 3.2, 3.4) if size == 32 else (6.8, 9.8, 7.0, 6.2, 5.4, 1.9, 2.1)
     if size == 32:              # his shoulders, and the lamp on his chest
         box((13.0 / n, 0.2, 9.0 / n), at(11.0, 28.5, 0.05), shell, 0.06)
