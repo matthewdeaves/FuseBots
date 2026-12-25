@@ -21,6 +21,12 @@ else()
     set(PT_PLATFORM "POSIX")
 endif()
 
+# GCC 16.1's -O2 has a pass that writes to wrong addresses on a 68000. Here, so
+# that the libraries are built without it too.
+if(BT_PLATFORM STREQUAL "68K")
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-fno-fold-mem-offsets>)
+endif()
+
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
 if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
@@ -86,7 +92,7 @@ else()
     message(STATUS "Fetching gamekit from GitHub")
     FetchContent_Declare(gamekit
         GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
-        GIT_TAG        45199a94c2c2900915c7f94302192a089774f6d5
+        GIT_TAG        72cc42020c5601d75f19b621a9ee3df6751d70e1
     )
     FetchContent_MakeAvailable(gamekit)
 endif()
@@ -140,11 +146,6 @@ endforeach()
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
     src/screen_game.c src/anim.c src/nearmiss.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
-
-if(BT_PLATFORM STREQUAL "68K")
-    enable_testing()
-    include(cmake/on68000.cmake)
-endif()
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
@@ -266,4 +267,10 @@ if(PT_PLATFORM STREQUAL "OT")
             target_link_libraries(FuseBots ${${LIB}})
         endif()
     endforeach()
+endif()
+
+option(FUSEBOTS_TESTS "The 68k build's tests, for ctest" OFF)
+if(FUSEBOTS_TESTS AND BT_PLATFORM STREQUAL "68K")
+    enable_testing()
+    include(cmake/on68000.cmake)
 endif()

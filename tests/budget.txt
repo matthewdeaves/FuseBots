@@ -1,0 +1,27 @@
+# The most each may be. tools/budget.sh compares; a build or a bench that goes
+# over fails. Lower a figure when the game got better, raise one only with the
+# reason in the commit.
+#
+# Cycles of a Mac SE's 68000 (tests/cycles.c, by ctest in the 68k build)
+cycles: sprite, on the word grid | 3000
+cycles: sprite, off it by 8 | 3020
+cycles: sprite, off it by 5 | 4230
+cycles: sprite, off it by 12 | 5730
+cycles: 40 tiles restored | 41700
+cycles: 40 tiles shown | 32300
+cycles: plan, 100 sprites as they were | 22900
+cycles: plan, a third with another picture | 23600
+cycles: a tick of sound | 3560
+cycles: rules, a frame on average | 107000
+cycles: rules, the dearest frame | 285000
+# Bytes, the 68k build as it is by default
+bytes: the program file | 1700000
+bytes: code | 392000
+bytes: data and zeros at the start | 43000
+# The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
+bench: ticks, quiet | 410
+bench: ticks, busy | 735
+bench: slowest frame, quiet, ms | 100
+bench: slowest frame, busy, ms | 150
+bench: stack used, bytes | 3000
+least bench: free memory, K | 2600
