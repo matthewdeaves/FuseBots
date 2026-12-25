@@ -632,6 +632,7 @@ void Round_Lay(int col, int row)
         /* new: what it hides is drawn now */
         gC->laid[row] |= (TileBits)(1 << col);
         gC->drop[row * MAP_COLS + col] = 0;
+        gC->roll[row * MAP_COLS + col] = 0;
     }
     gC->map.tiles[row][col] = TILE_BLOCK;
     gC->tileSeq++;
@@ -811,7 +812,7 @@ static const unsigned char kDrop[PW_KICK] = { 12, 12, 8, 0, 3, 4 };
 
 /* Which crates hold this round's shields: one for a duel, two for more.
  * From the seed, the map and the roster, so every machine agrees. */
-void Round_PlaceShields(void)
+static void PlaceShields(void)
 {
     static unsigned char crate[MAP_CELLS];  /* cells, in reading order */
     int i, c, r, players = 0, crates = 0, first, second;
@@ -827,7 +828,6 @@ void Round_PlaceShields(void)
         }
     }
     gC->shieldAt[0] = gC->shieldAt[1] = -1;
-    memset(gC->drop, 0, sizeof(gC->drop));
     if (!crates) return;
     first = (int)((h >> 16) % (unsigned long)crates);
     gC->shieldAt[0] = crate[first];
@@ -844,7 +844,6 @@ static int RollPowerup(int col, int row)
     unsigned long h;
     int r, i;
 
-    if (!Map_HasBlock(col, row)) return PW_NONE;
     r = row * MAP_COLS + col;
     if (r == gC->shieldAt[0] || r == gC->shieldAt[1]) return PW_SHIELD;
     h = (gC->seed ^ ((unsigned long)(row * MAP_COLS + col + 1) *
@@ -859,13 +858,39 @@ static int RollPowerup(int col, int row)
     return PW_NONE;
 }
 
-/* What lies under a tile.  Every robot asks about every tile it searches. */
+/* What a crate hides, rolled once: 190 us on a Mac SE. */
+static unsigned char Rolled(int col, int row)
+{
+    unsigned char *roll = &gC->roll[row * MAP_COLS + col];
+
+    if (!*roll) *roll = (unsigned char)(RollPowerup(col, row) + 1);
+    return *roll;
+}
+
+void Round_HidePowerups(void)
+{
+    int c, r;
+
+    PlaceShields();
+    memset(gC->drop, 0, sizeof(gC->drop));
+    memset(gC->roll, 0, sizeof(gC->roll));
+    /* all of them now: a chain opens a dozen crates in one frame */
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; c < MAP_COLS; c++) {
+            if (Map_HasBlock(c, r)) Rolled(c, r);
+        }
+    }
+}
+
+/* What lies under a tile.  Every robot asks about every tile it searches.
+ * drop[] knows only of tiles that were asked about, so of no crate's. */
 static int PowerupAt(int col, int row)
 {
     int cell = row * MAP_COLS + col;
 
     if (!gC->drop[cell])
-        gC->drop[cell] = (unsigned char)(RollPowerup(col, row) + 1);
+        gC->drop[cell] = (unsigned char)(Map_HasBlock(col, row)
+                                         ? Rolled(col, row) : PW_NONE + 1);
     return gC->drop[cell] - 1;
 }
 
@@ -1145,7 +1170,7 @@ void Round_Setup(void)
     memset(gC->chain, CAUGHT_NONE, sizeof(gC->chain));
     gC->bombSeq = 0;
     gC->liveOk = 0;
-    Round_PlaceShields();
+    Round_HidePowerups();
     for (i = 0; i < MAX_PLAYERS; i++) {
         Actor *a = &gC->a[i];
         short place = (short)Round_Place(i);

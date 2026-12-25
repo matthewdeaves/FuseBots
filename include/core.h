@@ -352,6 +352,7 @@ typedef struct {
     unsigned char inBomb[2];
 
     short         shieldAt[2];   /* crates hiding this round's shields */
+    unsigned char roll[MAP_CELLS];  /* RollPowerup + 1 of a crate; 0 not yet */
     unsigned char drop[MAP_CELLS];  /* PowerupAt + 1, worked out once; 0 not */
     unsigned char botLooked;     /* a bot weighed a bomb this frame */
     unsigned char turns;         /* whose turn it is to move first (round.c) */
@@ -435,7 +436,7 @@ void Session_EndRound(int winner);
 
 /* ---- round.c ---- */
 void Round_Setup(void);
-void Round_PlaceShields(void);   /* from the seed, map and roster */
+void Round_HidePowerups(void);   /* from the seed, map and roster */
 void Round_Tick(short dt);
 void Round_AddBomb(int id, int col, int row, int range, int pierce);
 void Round_RemoveBomb(int id);   /* gone without a blast */
