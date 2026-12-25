@@ -173,6 +173,34 @@ static void TestGivesWay(void)
     }
 }
 
+/* From every place on the rim it comes to rest on the tile beside it, and from
+ * a corner not at all. */
+static void TestSides(void)
+{
+    int i;
+
+    Out(1);
+    for (i = 0; i < RIM_CELLS; i++) {
+        short c, r;
+        int tc, tr, corner;
+
+        Spark_RimCell(i, &c, &r);
+        tc = c < 1 ? 1 : c > MAP_COLS - 2 ? MAP_COLS - 2 : c;
+        tr = r < 1 ? 1 : r > MAP_ROWS - 2 ? MAP_ROWS - 2 : r;
+        corner = tc != c && tr != r;
+        Bare(tc, tr);
+        gC->shove[SLOT_ME].mark = 0;
+        gC->spark[SLOT_ME].at = (short)(i * UNIT);
+        COOL_OVER(SLOT_ME);
+        Keys(0, 0, 1);
+        Tick(1);
+        CHECK_EQ(gC->shove[SLOT_ME].mark > 0, !corner, "none from a corner");
+        if (!corner)
+            CHECK_EQ(gC->shove[SLOT_ME].cell, tr * MAP_COLS + tc, "beside");
+    }
+    Keys(0, 0, 0);
+}
+
 /* ... and to a bomb laid, or a fire that came, while it was on its way. */
 static void TestTileTaken(void)
 {
@@ -209,7 +237,7 @@ static void TestRefused(void)
     Out(1);
     COOL_OVER(SLOT_ME);
     for (i = 0; i < (int)(sizeof(kCell) / sizeof(kCell[0])); i++) {
-        gC->map.tiles[kCell[i] / MAP_COLS][kCell[i] % MAP_COLS] = TILE_FLOOR;
+        Bare(kCell[i] % MAP_COLS, kCell[i] / MAP_COLS);
         Spark_RefShove(SLOT_ME, kCell[i]);
         CHECK(!gC->shove[SLOT_ME].mark, "not beside the rim");
     }
@@ -301,6 +329,13 @@ static void TestAsked(void)
     CHECK(!gC->shove[SLOT_HER].mark, "he does not ask for her");
     Hear(HER, MSG_SHOVE, m, 5);
     CHECK(gC->shove[SLOT_HER].mark > 0, "she does");
+    Tick(SHOVE_MARK);
+    CHECK_EQ(gC->map.tiles[1][5], TILE_BLOCK, "there");
+    Bare(6, 1);
+    m[3] = MAP_COLS + 6;
+    Hear(HER, MSG_SHOVE, m, 5);
+    CHECK(!gC->shove[SLOT_HER].mark, "the next is too soon");
+    CHECK_EQ(gC->spark[SLOT_HER].cool, SHOVE_WAIT - SHOVE_MARK, "by the clock");
 }
 
 /* Her spark comes to where she says it is, the shorter way. */
@@ -403,6 +438,7 @@ int main(void)
     TestShove();
     TestGivesWay();
     TestTileTaken();
+    TestSides();
     TestRefused();
     TestAsks();
     TestAsked();

@@ -149,7 +149,6 @@ void Spark_Tick(int slot, short dt, int dx, int dy, int push)
     /* let go, it comes to rest on a tile */
     if (way) Along(s, way * step);
     else Along(s, Within(Short(s->at, Place(s) * UNIT), step));
-    s->to = s->at;
     if (push) Push(slot);
 }
 
