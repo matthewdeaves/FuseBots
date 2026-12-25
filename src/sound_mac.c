@@ -506,7 +506,7 @@ static int ChooseOutput(short *voices, short *base)
 static int OpenVoice(Voice *v)
 {
     v->chan = NULL;
-    v->start = v->end = 0;
+    v->start = v->end = TickCount();
     v->id = -1;
     v->priority = 0;
     if (gDriver) return TRUE;
@@ -619,7 +619,7 @@ static Voice *StealVoice(short id)
         Voice *v = &gVoice[i];
         if (v->priority > kSounds[id].rank) continue;
         if (pick == NULL || v->priority < pick->priority
-            || (v->priority == pick->priority && v->end < pick->end)) {
+            || (v->priority == pick->priority && (long)(v->end - pick->end) < 0)) {
             pick = v;
         }
     }
@@ -634,8 +634,8 @@ static Voice *PickVoice(short id, unsigned long now)
 
     for (i = 0; i < gVoices; i++) {
         Voice *v = &gVoice[i];
-        if (now >= v->end) {
-            if (pick == NULL || now < pick->end) pick = v;
+        if ((long)(now - v->end) >= 0) {
+            if (pick == NULL) pick = v;
         } else if (v->id == id && now - v->start < RETRIGGER_TICKS) {
             return NULL;
         }
@@ -690,7 +690,7 @@ static void Follow(int was)
     }
     for (i = 0; i < gVoices; i++) {
         StopVoice(&gVoice[i]);
-        gVoice[i].end = 0;
+        gVoice[i].end = TickCount();
     }
     if (gMusicChan != NULL) Silence(gMusicChan);
     if (gDriver) DriverLevelBack();

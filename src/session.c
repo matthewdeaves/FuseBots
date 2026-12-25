@@ -112,7 +112,10 @@ static Peer *AddPeer(unsigned long ip)
             p->used = 1;
             if (i >= gC->peerEnd) gC->peerEnd = (short)(i + 1);
             p->ip = ip;
-            p->waitFrom = gC->now;
+            p->waitFrom = p->sentAt = p->lastHeard = gC->now;
+            /* long ago, and not at 0: that is ahead of a clock past 2^31 */
+            p->posAt = gC->now - POS_BEAT_TICKS;
+            p->lobbySentAt = gC->now - LOBBY_SEND_TICKS;
             return p;
         }
     }
@@ -857,6 +860,7 @@ static void ApplyStart(const unsigned char *m, unsigned long from)
     gC->dropped = 0;
     gC->winner = WINNER_DRAW;
     gC->settleAt = 0;
+    gC->rushLook = gC->now;
     gC->startAt = gC->idleAt = 0;
     gC->watching = (unsigned char)!mine;
     gC->phaseStart = gC->now;

@@ -40,8 +40,8 @@ void Input_Poll(void)
     KeyMap newKeys;
     const KeyWord *nw;
     short i;
-    static long sLogTick = 0;
-    long now;
+    static unsigned long sLogTick = 0;
+    unsigned long now;
 
     GetKeys(newKeys);
     nw = (const KeyWord *)newKeys;

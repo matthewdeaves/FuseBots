@@ -857,6 +857,18 @@ static void TestClockCaps(void)
     }
 }
 
+/* What one does is told, however late the clock. */
+static void TestPositionsGo(void)
+{
+    int i;
+
+    Open(0);
+    nSent = 0;
+    Session_Taunt(0);
+    for (i = 0; i < 40; i++) Tick(1);
+    CHECK(Count(MSG_POS, HER) + Count(MSG_POS, HIM) > 0, "told where");
+}
+
 /* One left: a second and a half for what is still burning, then the point. */
 static void TestWinner(void)
 {
@@ -1141,6 +1153,11 @@ int main(void)
     TestMiddle();
     TestCorner();
     TestClockCaps();
+    TestPositionsGo();
+    clockFrom = LATE;
+    TestClockCaps();
+    TestPositionsGo();
+    clockFrom = 10000;
     TestWinner();
     TestWalledWhom();
     TestTeams();

@@ -62,6 +62,8 @@ static int nm, cur;
 /* Clocks and round numbers run over early in the match; the clocks only where
  * a long has 32 bits (tests/long32.h). */
 static int wrapped;
+static long tStill;                 /* matches without one, by early crashes */
+static long posSent;                /* POS messages in this match */
 static long tOver;
 static long tServed; /* ... and its rounds */
 static int served;   /* the last machine is a server, which has no seat */
@@ -160,6 +162,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (d = 0; d < nm; d++) {
         if (d == cur || !alive[d] || !linked[cur][d]) continue;
         if (ip && ip != Ip(d)) continue;
+        posSent += type == MSG_POS;
         if (counting) {
             nMsg[cur][d][type]++;
             nByte[cur][d] += len;
@@ -853,7 +856,9 @@ static void RunMatch(unsigned long seed)
         period[i] = IsServer(i) ? 1 : Rnd(3) == 0 ? 6 + Rnd(5)
                                 : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
-        if (wrapped) offset[i] = (long)(0x7FFFFFFFUL - Rnd(4000));
+        /* the clocks run over in the match, or have before it */
+        if (wrapped) offset[i] = (long)((seed & 1 ? 0x7FFFFFFFUL
+                                                  : 0x80010000UL) - Rnd(4000));
         if (longFrames && i == 0) period[i] = 18 + Rnd(13);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
@@ -919,6 +924,7 @@ static void RunMatch(unsigned long seed)
         readyAt[i] = t_now + 150 + Rnd(100);
     }
     firstRound = (unsigned short)!wrapped;
+    posSent = 0;
 
     limit = 1000 + MATCH_LIMIT;
     memset(startedAt, 0, sizeof(startedAt));
@@ -1044,6 +1050,7 @@ static void RunMatch(unsigned long seed)
     tMatches++;
     tLatePlayed += latePlayed;
     CHECK(started, "match started");
+    tStill += !posSent;
     if (regroup && !seated && t_now < limit) {
         g_fails++;
         printf("  FAIL: seed %lu regroup:", seed);
@@ -2385,6 +2392,7 @@ static void Totals(void)
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
     if (tMatches < 100) return;
+    CHECK(tStill * 10 <= tMatches, "who walks is seen to walk");
     if (wrapped && sizeof(long) == 4) CHECK(tOver > 0, "they did run over");
     if (served) CHECK(tServed > tRounds / 2, "the server refereed");
     CHECK(tWarned > 0, "sudden death was marked");

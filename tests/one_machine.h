@@ -34,6 +34,10 @@ typedef struct {
 static Sent sent[256];
 static int nSent;
 static long now;
+/* A Mac's clock counts from its start in 32 bits: after 414 days on it is
+ * below nothing, and so are all times until it has been round. */
+#define LATE (-2147400000L)
+static long clockFrom = 10000;
 
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 {
@@ -110,7 +114,7 @@ static void PutStartOf(unsigned char *m, int round, int refereeMe)
 /* A machine waiting in the lobby that knows the two others */
 static void Wait(void)
 {
-    now = 10000;
+    now = clockFrom;
     nSent = 0;
     Session_Init(ME, "me", 1, 7);
     Session_PeerUp(HER, "her", now);
@@ -141,7 +145,7 @@ static void Begin(int refereeMe)
     m[1] = m[2];
     Hear(HER, MSG_READY, m, 2);
     Hear(HIM, MSG_READY, m, 2);
-    while (gC->phase == PHASE_WAIT && now < 11000) Tick(1);
+    while (gC->phase == PHASE_WAIT && now - clockFrom < 1000) Tick(1);
     CHECK_EQ(gC->phase, PHASE_PLAY, "the round is played");
     TileMap_Load(0, 0);         /* a crate in every place, as in the text */
     Round_HidePowerups();
