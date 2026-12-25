@@ -175,8 +175,96 @@ static void TestSteer(void)
     }
 }
 
+/* The times of the blasts worked out from nothing: what the numbers kept from
+ * frame to frame have to say too. */
+static void PlainDanger(unsigned char *d)
+{
+    unsigned char arm[4];
+    int i, k, pass, t, c, n = Round_LiveBombs();
+
+    memset(d, 0, MAP_CELLS);
+    for (i = 0; i < MAP_CELLS; i++)
+        if (gC->flameT[i / MAP_COLS][i % MAP_COLS]) d[i] = 1;
+    for (pass = 0; pass < (Level() > 0 ? 4 : 1); pass++) {
+        for (k = 0; k < n; k++) {
+            const CBomb *b = &gC->bombs[gC->live[k]];
+
+            c = b->row * MAP_COLS + b->col;
+            t = b->fuse > 0 ? b->fuse / 4 + 1 : 1;
+            if (pass) {
+                if (d[c] >= t) continue;
+                t = d[c];
+            }
+            Arms(b, arm);
+            for (i = 0; i < MAP_CELLS; i++) {
+                if ((i == c || Hit(arm, (short)(i % MAP_COLS - b->col),
+                                   (short)(i / MAP_COLS - b->row))) &&
+                    (!d[i] || t < d[i])) d[i] = (unsigned char)t;
+            }
+        }
+    }
+    if (gC->closeFrom != CLOSE_UNSET) MarkClosing(d);
+}
+
+/* dt ticks pass: fuses and flames burn down, and a bomb goes off. */
+static void FadeAll(int dt)
+{
+    int i, lit;
+
+    for (i = 0; i < MAX_BOMBS; i++) {
+        CBomb *b = &gC->bombs[i];
+
+        if (!b->on) continue;
+        if (b->fuse > 0) {
+            b->fuse = (short)(b->fuse - dt);
+            continue;
+        }
+        gC->flameT[b->row][b->col] = FLAME_TICKS;
+        gC->lit |= (unsigned short)(1 << b->row);
+        Round_RemoveBomb(i);
+    }
+    for (i = 0; i < MAP_CELLS; i++) {
+        unsigned char *left = &gC->flameT[i / MAP_COLS][i % MAP_COLS];
+
+        lit = *left;
+        *left = (unsigned char)(lit > dt ? lit - dt : 0);
+        if (lit && !*left) gC->dangerKind = 0;      /* as FadeRow does */
+    }
+}
+
+static void TestDanger(void)
+{
+    unsigned char plain[MAP_CELLS], got[MAP_CELLS];
+    int level, f, i, dt, kept = 0, seen = 0;
+    unsigned long h = 7;
+
+    for (level = 0; level < 3; level++) {
+        Field(0, level);
+        for (f = 0; f < 6000; f++) {
+            h = (h * 69069UL + 1) & 0xFFFFFFFFUL;
+            dt = 1 + (int)((h >> 9) % 4);
+            i = (int)((h >> 12) % MAX_BOMBS);
+            if ((h >> 20) % 12 == 0 && !gC->bombs[i].on)
+                Round_AddBomb(i, 1 + (int)((h >> 5) % 13),
+                              1 + (int)((h >> 24) % 11), 1 + i % 5, i & 1);
+            if ((h >> 20) % 61 == 0) gC->closeFrom ^= CLOSE_UNSET;
+            if ((h >> 20) % 97 == 0 && gC->bombs[i].on)     /* put right */
+                gC->bombs[i].fuse = (short)(1 + (h >> 26));
+            gC->dangerOk = 0;
+            FadeAll(dt);
+            BuildDanger(got);
+            PlainDanger(plain);
+            CHECK(memcmp(got, plain, MAP_CELLS) == 0, "the same times");
+            for (i = 0; i < MAP_CELLS; i++) seen += plain[i] > 1;
+            kept += gC->dangerKind == DANGER_RANKED;
+        }
+    }
+    CHECK(seen > 100000 && kept > 3000, "it was tried");
+}
+
 int main(void)
 {
+    TestDanger();
     TestNearest();
     TestFriends();
     TestWaysOut();

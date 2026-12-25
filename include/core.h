@@ -344,9 +344,15 @@ typedef struct {
     unsigned short farmSeq;      /* tileSeq at which crates were still plenty */
     unsigned char dangerOk;      /* danger is this frame's ... */
     unsigned short dangerSeq;    /* ... for the bombs of this bombSeq */
+    unsigned short dangerTiles;  /* ... and the tiles of this tileSeq */
     unsigned char arm[MAX_BOMBS][4];    /* how far each bomb's blast goes, */
     unsigned short armBombs, armTiles;  /* at this bombSeq and tileSeq */
-    unsigned char danger[MAP_CELLS];  /* blasts to come (bot.c) */
+    unsigned char danger[MAP_CELLS];  /* blasts to come: which is first there,
+                                       * as its place in due[] (bot.c) */
+    unsigned char due[256];           /* fuse / 4 + 1 of each; 0: none */
+    short         ranFuse[MAX_BOMBS]; /* the live bombs', when danger was made */
+    unsigned char rank[MAX_BOMBS];    /* and their places in due[] */
+    unsigned char dangerKind;         /* how danger was made: DANGER_* */
     unsigned short events;       /* bit per EV_*, drained by the screens */
     unsigned long rng;
 

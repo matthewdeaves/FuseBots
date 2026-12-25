@@ -92,7 +92,7 @@ void Bot_Reset(void)
 {
     CellTables();
     memset(gC->bot, 0, sizeof(gC->bot));
-    gC->pressing = gC->dangerOk = 0;
+    gC->pressing = gC->dangerOk = gC->dangerKind = 0;
     gC->farmSeq = (unsigned short)(gC->tileSeq - 1);
     gC->plan.slot = -1;
 }
@@ -180,10 +180,15 @@ static void MarkFlames(unsigned char *d)
 /* A live bomb as Danger() needs it. */
 typedef struct {
     const unsigned char *arm;
-    short cell, t;
+    short cell, t;              /* t: what to mark its blast with */
 } Fused;
 
-/* Each of the n live bombs at its own fuse. */
+static unsigned char Due(short fuse)
+{
+    return (unsigned char)(fuse > 0 ? ((unsigned short)fuse >> 2) + 1 : 1);
+}
+
+/* Each of the n live bombs, with its f->t. */
 static void MarkBombs(unsigned char *d, Fused *f, short n)
 {
     const unsigned char *live = gC->live;
@@ -195,7 +200,6 @@ static void MarkBombs(unsigned char *d, Fused *f, short n)
 
         f->arm = gC->arm[i];
         f->cell = (short)(b->row * MAP_COLS + b->col);
-        f->t = (short)(b->fuse > 0 ? ((unsigned short)b->fuse >> 2) + 1 : 1);
         MarkBlast(d, f->cell, f->arm, f->t);
     }
 }
@@ -251,33 +255,104 @@ typedef char DistEven[offsetof(Planner, dist) % 2 == 0 ? 1 : -1];
 typedef char DangerEven[offsetof(Core, danger) % 2 == 0 ? 1 : -1];
 typedef char RowsEven[offsetof(Core, flameT) % 2 == 0 ? 1 : -1];   /* ANY4 */
 
-/* The blasts to come.  Nothing but a new bomb changes them while the actors
- * move, so they are worked out once a frame for everyone who asks
- * (Round_Tick clears dangerOk). */
-static const unsigned char *Danger(void)
+/* The blasts to come. Which of them is the first to reach a tile stays as it
+ * is from one bomb to the next, for all fuses burn alike; only how soon that
+ * is changes every frame. So the bombs are numbered by their fuses, danger[]
+ * says the number for each tile, and due[] the time for each number. */
+enum { DANGER_NONE, DANGER_RANKED, DANGER_TIMED };
+#define RANK_FLAME  1       /* burning now; the bombs' numbers follow */
+
+static void MarkAllBlasts(Fused *fused, short n)
 {
     unsigned char *all = gC->danger;
+
+    FillCells(all, 0);
+    MarkFlames(all);
+    MarkBombs(all, fused, n);
+    if (Level() > 0) MarkChains(all, fused, n);     /* easy bots forget */
+}
+
+/* In sudden death walls come too, by another clock: danger[] is the time. */
+static void TimedDanger(Fused *fused, short n)
+{
+    short k;
+
+    for (k = 0; k < 256; k++) gC->due[k] = (unsigned char)k;
+    for (k = 0; k < n; k++) fused[k].t = Due(gC->bombs[gC->live[k]].fuse);
+    MarkAllBlasts(fused, n);
+    MarkClosing(gC->danger);
+    gC->dangerKind = DANGER_TIMED;
+}
+
+static void RankedDanger(Fused *fused, short n)
+{
+    short k, j, fuse;
+
+    gC->due[0] = 0;
+    gC->due[RANK_FLAME] = 1;
+    for (k = 0; k < n; k++) {
+        gC->rank[k] = RANK_FLAME + 1;
+        gC->ranFuse[k] = fuse = gC->bombs[gC->live[k]].fuse;
+        for (j = 0; j < k; j++) {           /* any order for two alike */
+            if (gC->ranFuse[j] <= fuse) gC->rank[k]++;
+            else gC->rank[j]++;
+        }
+    }
+    for (k = 0; k < n; k++) {
+        fused[k].t = gC->rank[k];
+        gC->due[gC->rank[k]] = Due(gC->ranFuse[k]);
+    }
+    MarkAllBlasts(fused, n);
+    gC->dangerKind = DANGER_RANKED;
+}
+
+/* Is the numbering still good? Then due[] is brought up to date. */
+static int SameRanks(short n)
+{
+    const unsigned char *live = gC->live;
+    const short *was = gC->ranFuse;
+    const unsigned char *rank = gC->rank;
+    short k, fuse, gone = 0;
+
+    if (gC->dangerKind != DANGER_RANKED || gC->dangerSeq != gC->bombSeq ||
+        gC->dangerTiles != gC->tileSeq) return 0;
+    for (k = n; k > 0; k--) {
+        fuse = gC->bombs[*live++].fuse;
+        if (k == n) gone = (short)(*was - fuse);
+        else if ((short)(*was - fuse) != gone) return 0;
+        was++;
+        gC->due[*rank++] = Due(fuse);
+    }
+    return 1;
+}
+
+/* Brings danger[] and due[] up to date, once a frame for everyone who asks:
+ * Round_Tick clears dangerOk. */
+static void Danger(void)
+{
     Fused fused[MAX_BOMBS];
     short n;
 
-    if (!gC->dangerOk || gC->dangerSeq != gC->bombSeq) {
-        FillCells(all, 0);
-        n = KeepArms();
-        MarkFlames(all);
-        MarkBombs(all, fused, n);
-        if (Level() > 0) MarkChains(all, fused, n);   /* easy bots forget */
-        if (gC->closeFrom != CLOSE_UNSET) MarkClosing(all);
-        gC->dangerOk = 1;
-        gC->dangerSeq = gC->bombSeq;
-    }
-    return all;
+    if (gC->dangerOk && gC->dangerSeq == gC->bombSeq) return;
+    n = KeepArms();
+    if (gC->closeFrom != CLOSE_UNSET) TimedDanger(fused, n);
+    else if (!SameRanks(n)) RankedDanger(fused, n);
+    gC->dangerOk = 1;
+    gC->dangerSeq = gC->bombSeq;
+    gC->dangerTiles = gC->tileSeq;
 }
 
-/* A copy to work in.  Both at even addresses, which makes it four times as
- * fast on a 68000. */
+/* When flame reaches a tile, as fuse / 4 + 1; 0: never. After Danger(). */
+#define DUE(cell)   (gC->due[gC->danger[cell]])
+
+/* The times of all tiles, to work in. */
 static void BuildDanger(unsigned char *d)
 {
-    memcpy(d, Danger(), MAP_CELLS);
+    const unsigned char *all = gC->danger, *due = gC->due;
+    short i;
+
+    Danger();
+    for (i = MAP_CELLS; i > 0; i--) *d++ = due[*all++];
 }
 
 /* Can a walker be in this tile `ticks` from now and get out again? */
@@ -765,7 +840,8 @@ void Bot_Plan(void)
 static int Urgent(const Actor *a)
 {
     if (!Slow() || gC->plan.escaping) return 0;
-    return Danger()[Cell(a)] != 0;
+    Danger();
+    return gC->danger[Cell(a)] != 0;
 }
 
 /* Start a new search when the old path is done with or in doubt. */
@@ -859,14 +935,15 @@ void Bot_Think(int slot, short dt, signed char *dx, signed char *dy,
  * is no safer. */
 static int Rash(const Actor *a, int cell)
 {
-    const unsigned char *d;
-    int at;
+    short at, soon, here;
 
     if (gC->closed || (!Slow() && Level() == 0)) return 0;
-    d = Danger();
-    if (!d[cell] || d[cell] >= (Slow() ? RASH : HASTY)) return 0;  /* nearly always */
-    at = Cell(a);
-    return at != cell && (!d[at] || d[cell] < d[at]);
+    Danger();
+    soon = DUE(cell);
+    if (!soon || soon >= (Slow() ? RASH : HASTY)) return 0;  /* nearly always */
+    at = (short)Cell(a);
+    here = DUE(at);
+    return at != cell && (!here || soon < here);
 }
 
 /* Left and right before up and down?  Off the line, into it first: what is

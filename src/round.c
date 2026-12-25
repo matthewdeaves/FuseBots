@@ -1310,9 +1310,11 @@ static int FadeRow(unsigned char *flame, unsigned char *crumble, short dt)
         }
         if (!(*flame | *crumble)) continue;
         /* one lit since the last frame is seen at least once */
-        if (*flame)
+        if (*flame) {
             *flame = (unsigned char)(*flame > dt ? *flame - dt :
                                      *flame == FLAME_TICKS);
+            if (!*flame) gC->dangerKind = 0;    /* the bots look again */
+        }
         if (*crumble)
             *crumble = (unsigned char)(*crumble > dt ? *crumble - dt :
                                        *crumble == CRUMBLE_TICKS);
