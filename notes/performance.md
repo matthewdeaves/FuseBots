@@ -19,7 +19,8 @@ A timing build (compiled out of releases) replays one fixed, seeded four-player
 round and logs, per phase: input, network, rules, bots, frame plan, draw, copy
 to screen, sound. For each: median, 95th percentile and worst. Also start-up
 time, time between rounds, heap and stack low-water marks (the bench marks a
-run FAILED above three quarters of the stack), program size,
+run FAILED above three quarters of the stack; window updates are left out,
+since QuickDraw sizes its scratch there by the stack that is free), program size,
 network bytes and messages per second.
 
 Built so far (`src/profile.c`): one scene, four players with long blasts and

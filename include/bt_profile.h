@@ -56,4 +56,16 @@ void Prof_Finish(void);               /* the report, once the log is closed */
 #define PROF_FINISH()         ((void)0)
 #endif
 
+/*
+ * Around a window update on the classic Macs: QuickDraw's region calls size
+ * their scratch by the stack that is free, so their depth is not a need of
+ * the game's and the stack figure leaves them out (bench.c).
+ */
+#if defined(BT_PROFILE) && !defined(BT_MATCH_STATS)
+void Prof_SystemDraw(short begin);
+#define PROF_SYSTEM_DRAW(b) Prof_SystemDraw(b)
+#else
+#define PROF_SYSTEM_DRAW(b) ((void)0)
+#endif
+
 #endif /* BT_PROFILE_H */
