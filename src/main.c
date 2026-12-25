@@ -168,17 +168,6 @@ static void DetectMachine(void)
  * the menu bar is hidden (GkFull), and what is below the menu bar on the
  * 1-bit tier, a few rows on a Mac SE.
  */
-static void CreateBackdrop(const Rect *screen)
-{
-    Rect r;
-
-    SetRect(&r, screen->left,
-            (short)(screen->top + (gGame.isMacSE ? 20 : 0)),
-            screen->right, screen->bottom);
-    gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
-                          (WindowPtr)-1L, FALSE, 0L);
-}
-
 static void PaintBackdrop(void)
 {
     GrafPtr save;
@@ -188,6 +177,20 @@ static void PaintBackdrop(void)
     ForeColor(blackColor);
     PaintRect(&(((GrafPtr)gBackdrop)->portRect));
     SetPort(save);
+}
+
+/* Painted at once: its update event is not looked at until the art is in, and
+ * the screen would be white till then. */
+static void CreateBackdrop(const Rect *screen)
+{
+    Rect r;
+
+    SetRect(&r, screen->left,
+            (short)(screen->top + (gGame.isMacSE ? 20 : 0)),
+            screen->right, screen->bottom);
+    gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
+                          (WindowPtr)-1L, FALSE, 0L);
+    if (gBackdrop != NULL) PaintBackdrop();
 }
 
 /* Full screen, so no title bar. */
