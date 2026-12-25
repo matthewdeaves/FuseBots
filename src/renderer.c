@@ -1165,19 +1165,32 @@ static void PackSheet(short which)
     }
 }
 
+/* The 1-bit picture of a sheet, and its mask's. */
+static short MonoPictures(short which, short *mask)
+{
+    switch (which) {
+    case SHEET_BIG:
+        *mask = ID_SE_MASK + SHEET_BIG;
+        return ID_SE_BIG;
+    case SHEET_MARKS:
+        *mask = ID_SE_MARKS_MASK;
+        return ID_SE_MARKS;
+    case SHEET_LIFE:
+        *mask = ID_SE_LIFECELLS_MASK;
+        return ID_SE_LIFECELLS;
+    default:
+        *mask = (short)(ID_SE_MASK + which);
+        return (short)(kColourSheetId[which] + ID_SE_OFFSET);
+    }
+}
+
 static void LoadSheetMono(short which)
 {
     Sheet *s = &gSheet[which];
     short packedW = (short)(kSheetCols[which] * s->cellW);
     short w = (short)(kSheetCols[which] * s->pitch);
     short h = (short)(SheetRows(which) * s->cellH);
-    short id = (short)(which == SHEET_BIG ? ID_SE_BIG
-                       : which == SHEET_MARKS ? ID_SE_MARKS
-                       : which == SHEET_LIFE ? ID_SE_LIFECELLS
-                       : kColourSheetId[which] + ID_SE_OFFSET);
-    short maskId = (short)(which == SHEET_MARKS ? ID_SE_MARKS_MASK
-                           : which == SHEET_LIFE ? ID_SE_LIFECELLS_MASK
-                           : ID_SE_MASK + which);
+    short id, maskId;
     BitMap bits, mask;
     PicHandle pic, maskPic;
     int art;
@@ -1187,6 +1200,7 @@ static void LoadSheetMono(short which)
         DisposePtr(bits.baseAddr);
         return;
     }
+    id = MonoPictures(which, &maskId);
     pic = SheetPicture(id, packedW, h);
     maskPic = pic != NULL ? SheetPicture(maskId, packedW, h) : NULL;
     art = pic != NULL && LoadPacked(&bits, pic, which);

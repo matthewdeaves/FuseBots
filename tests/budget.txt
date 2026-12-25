@@ -11,7 +11,7 @@ cycles: 40 tiles restored | 41700
 cycles: 40 tiles shown | 32300
 cycles: plan, 100 sprites as they were | 22900
 cycles: plan, a third with another picture | 23600
-cycles: plan, a chain brings 30 flames | 114700
+cycles: plan, a chain brings 30 flames | 99900
 cycles: a tick of sound | 3560
 cycles: rules, a frame on average | 107000
 cycles: rules, the dearest frame | 285000

@@ -412,22 +412,50 @@ of the busy scene. Shares of the time, each with what it calls:
 
 ### The slowest busy frame
 
-Looked into with a sample every millisecond, on the tree at 415 / 760. It takes
-157 ms, 9 ticks: a chain goes off, so in one frame crates break, tiles change and
-every flame is new.
+Looked into with a sample every millisecond (7,834 cycles), 7000 of them from the
+busy scene, council-r9 and this round's tree in the same way. A chain goes off, so
+in one frame crates break, tiles change and every flame is new. Where the slowest
+picture goes, in thousand cycles, each routine without what it calls:
 
-| Part | ms |
+| Part | council-r9 | Now |
+|---|---|---|
+| The rules: the chain, the danger to robots, moves | 242 | 250 |
+| ROM, system and the sound at interrupt level | 188 | 211 |
+| The sprites' rows, nearly all of them new flames | 172 | 164 |
+| The frame plan | 156 | 164 |
+| The background drawn anew | 117 | 86 |
+| Tiles restored and shown | 109 | 109 |
+| Finding what to draw | 70 | 101 |
+| **The picture** | **156 ms** | **153 ms** |
+
+That is one picture of each, so small differences mean little; only the
+background's comes from a known change. Two parts were taken on:
+
+- **The background.** A wall's or crate's picture does not hang on its neighbours,
+  so only floor beside a change is looked at again, and a row that did not change
+  is known by four comparisons.
+- **The frame plan.** Flames are added row by row, so their order says which are new
+  without a search: a chain's plan took 80,000 cycles instead of 99,000 on the
+  simulated 68000. In the bench both scenes were slower with it (416 / 751 against
+  415 / 747) and the slowest picture no shorter. Taken out again.
+
+By the bench, which counts in ticks of 16.7 ms, the slowest picture is 150 ms
+before and after, and the next longest take 120. No part left is done twice. A
+chain spread over two frames would do it, but players on other machines would see
+two chains.
+
+## Tenth round, 25 December 2026 (emulated)
+
+The bench is steady: padding of 600 bytes changes nothing, so a difference of one
+tick is one. Each step alone, quiet / busy:
+
+| Step | Ticks |
 |---|---|
-| The sprites' rows, nearly all of them new flames | 35 |
-| The rules: the chain, the danger to robots, moves | 24 |
-| The frame plan | 20 |
-| Tiles of the background drawn anew | 14 |
-| Sound at interrupt level, 1.2 ms a tick | 11 |
-| Animations | 9 |
-| What was found to draw, tiles restored and shown, all else | 44 |
+| Before (council-r9) | 411 / 743 |
+| The border stirs | 414 / 744 |
+| The panel as a list, the background as above | 415 / 747 |
+| Panel items without `memset` and `SetRect`; its places asked for only when due | 413 / 744 |
+| Words that begin at their place are not measured | 412 / 743 |
 
-The aim was 150 ms on a real SE, about 103 here. **It is not reached**: no part is
-large enough to bring a third, and none is done twice. It would take a chain
-spread over two frames, which players on other machines would see as two chains,
-or flames that come up one arm after the other. A frame like this comes about
-once in 200, the next longest took 127 ms.
+The figures up to council-r9 were made with clog 1.5.1 and a PeerTalk near the
+pinned one. `tools/build-classic.sh` now says when a library is not at its pin.
