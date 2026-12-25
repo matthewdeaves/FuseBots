@@ -1179,6 +1179,7 @@ static int Room(long bytes)
 #define ARMED_CELLS     (ART_COLOURS * ART_MARK_SCORCH * ART_BOMB_FRAMES)
 
 static unsigned char gArmed[ARMED_CELLS];   /* 1: the cell is made */
+static short gArmNext;          /* how far Renderer_PrepareMarks has got */
 
 /* Takes the room for the sheet; without it the marks stay sprites. */
 static void AllocArmed(void)
@@ -1192,6 +1193,7 @@ static void AllocArmed(void)
                   + pairs * 2 * sizeof(unsigned int);
 
     memset(gArmed, 0, sizeof(gArmed));
+    gArmNext = 0;
     if (!gSheet[SHEET_BOMBS].ok || !gSheet[SHEET_MARKS].ok
         || !Room(words * 4 + packed)) return;
     s->bits = (unsigned short *)NewPtr(words * 2);
@@ -1260,6 +1262,24 @@ static short Armed(short frame, short look, short colour)
     row = (short)((colour & 3) * ART_MARK_SCORCH + look);
     if (!gArmed[row * ART_BOMB_FRAMES + frame]) ArmCell(frame, row);
     return row;
+}
+
+/* A cell takes a few milliseconds on an SE, felt when a bomb is first laid:
+ * the next one is made here, the commonest reach first. */
+void Renderer_PrepareMarks(void)
+{
+    short looks = ART_COLOURS * ART_BOMB_FRAMES, i;
+
+    if (!gReady || !gSheet[SHEET_ARMED].ok) return;
+    while (gArmNext < ARMED_CELLS) {
+        /* look, then colour, then frame */
+        i = gArmNext++;
+        i = (short)(((i % looks / ART_BOMB_FRAMES) * ART_MARK_SCORCH
+                     + i / looks) * ART_BOMB_FRAMES + i % ART_BOMB_FRAMES);
+        if (gArmed[i]) continue;
+        ArmCell((short)(i % ART_BOMB_FRAMES), (short)(i / ART_BOMB_FRAMES));
+        return;
+    }
 }
 
 static GWorldPtr NewColourWorld(short w, short h)

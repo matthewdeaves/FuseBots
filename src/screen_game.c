@@ -1409,6 +1409,7 @@ void Game_Draw(void)
     } else if (gC->phase >= PHASE_WAIT) {
         gCardShown = 0;
         DrawField();
+        if (gC->phase == PHASE_WAIT) Renderer_PrepareMarks();
         /* the card's art comes in under the winner's pose, not in the black
          * before the card (a colour Mac lets it go for a round) */
         if (gC->phase > PHASE_PLAY) Renderer_Prepare();
