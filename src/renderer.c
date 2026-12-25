@@ -1099,17 +1099,27 @@ static int LoadPacked(BitMap *dst, PicHandle pic, short which)
     return TRUE;
 }
 
+/* Is this cell of a sheet ever drawn over the field?  Of the tiles only what
+ * breaks and the mark of a falling wall: the rest is the field. */
+static int OverField(short which, short col)
+{
+    return which != SHEET_TILES
+           || (col >= ART_TILE_CRUMBLE && col <= ART_TILE_FALLING);
+}
+
 /* Lays out the cells of a sheet the field is drawn from for speed. Short of
  * memory, it goes without. */
 static void PackSheet(short which)
 {
     Sheet *s = &gSheet[which];
     short cells = (short)(kSheetCols[which] * SheetRows(which));
-    long longs = (long)cells * s->cellH * 2;
+    long longs;
     unsigned int *pairs;
     Blit1Src cell;
-    short c, r, i = 0;
+    short c, r, i = 0, used = 0;
 
+    for (c = 0; c < kSheetCols[which]; c++) used += OverField(which, c);
+    longs = (long)used * SheetRows(which) * s->cellH * 2;
     s->packed = NULL;
     gPacked[which].count = 0;
     if (which == SHEET_BIG || which == SHEET_ICONS
@@ -1132,6 +1142,12 @@ static void PackSheet(short which)
                       + c * (BLIT1_PITCH / 16);
             cell.bits = s->bits + at;
             cell.mask = s->mask + at;
+            if (!OverField(which, c)) {
+                s->packed[i].pair = pairs;
+                s->packed[i].first = s->packed[i].rows = 0;
+                i++;
+                continue;
+            }
             Blit1_Pack(&cell, pairs, longs, &s->packed[i++]);
             pairs += s->cellH * 2;
         }

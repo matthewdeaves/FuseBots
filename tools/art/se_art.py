@@ -751,17 +751,19 @@ def powerups():
 
 
 # ---- the shield: a bubble round the bomber, then it shatters.
-# A closed ring is as narrow as a bomber and merges with its outline, so it is
-# four thin arcs, open where a bomber's sides and top are. A gleam runs round.
+# A closed ring is as narrow as a bomber and merges with its outline, hands and
+# feet, so only its upper part is drawn, a dome over the head; a gleam runs
+# round. Every row costs time in the fullest frames: from the top one to the
+# lowest, empty or not (notes/performance.md).
 
 SH = 36
 RIM = (12.0, 18.4, 11.6, 17.4)      # centre and radii
 
 
 def arcs():
-    """The black pixels of the four arcs."""
+    """The black pixels of the dome."""
     ring, at = _ring(1.0, 1.3)
-    return ring & (np.abs(np.sin(at)) > 0.42) & (np.abs(np.cos(at)) > 0.16)
+    return ring & (np.sin(at) > 0.25)
 
 
 def _ring(k=1.0, width=1.0):
@@ -802,7 +804,7 @@ def shield_cell(frame):
         at = np.angle(np.exp(1j * (_ring()[1] - (0.5 - frame) * np.pi / 3)))
         a[black & (np.abs(at) < 0.24)] = WH
         return Image.fromarray(a, "RGBA")
-    if frame == A["ART_SHIELD_BREAK"]:   # the arcs flare and burst
+    if frame == A["ART_SHIELD_BREAK"]:   # the dome flares and bursts
         stroke(dilate(arcs()), True)
         for x, y in ((4, 6), (19, 30)):
             _twinkle(a, x, y, 3)

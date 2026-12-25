@@ -363,6 +363,14 @@ Ticks for the 200 frames, quiet / busy; the matches are the same in every row.
 | Round 7's pictures: a floor's shade ends where its neighbours' do | 420 / 771 |
 | Only tiles beside a changed one are looked at again | 415 / 760 |
 | Three calls for a long divide or multiply gone | 412 / 756 |
+| Tiles that are never drawn over the field not laid out for it: 15 K less memory | 412 / 754 |
+| Alone, the game can be paused | 412 / 753 |
+| The shield is a dome of 15 rows, no longer four arcs over 36 | 413 / 746 |
+
+Of the new pictures only the shield cost time in play: with the old marks or the
+old robots it stayed 412 / 754, with the old shield it was 411 / 741. A cell is
+drawn from its first row to its last, so what counts is how tall a picture is,
+not how much of it is empty.
 
 Without the names it is 408 / 736: the other 7 / 12 are what the marks for every
 bomb cost. The names were outlined words, for which QuickDraw takes 25 ms a
