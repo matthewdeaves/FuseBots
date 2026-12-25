@@ -311,9 +311,8 @@ static void StageShield(const char *screen, int frame)
 /* Whether a crate was here with something in it, now open. */
 static int OpenCrate(int col, int row)
 {
-    if (gC->map.tiles[row][col] != TILE_BLOCK) return 0;
-    gC->map.tiles[row][col] = TILE_FLOOR;
-    gC->tileSeq++;
+    if (!Round_Destroy(col, row)) return 0;
+    gC->crumbleT[row][col] = 0;
     if (Round_Powerup(col, row) == PW_NONE) return 0;
     Renderer_RequestRebuildBackground();
     return 1;

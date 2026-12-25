@@ -3,7 +3,6 @@
  */
 #include "core.h"
 #include "spark.h"
-#include "net_wire.h"
 
 #define RIM_LONG  (RIM_CELLS * UNIT)
 #define RIM_RIGHT (MAP_COLS - 1)                /* place of each corner */

@@ -2085,7 +2085,7 @@ static void PanelHeader(void)
     }
 }
 
-/* Across the face of a player who is out. */
+/* A cross over who is out. */
 static void CrossOut(const LayPlace *face)
 {
     int k;

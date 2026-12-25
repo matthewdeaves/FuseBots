@@ -11,7 +11,6 @@
  * Its robots think a little later; running from a bomb is not rationed.
  */
 #include "core.h"
-#include "tilemap.h"
 #include <stddef.h>
 #include <string.h>
 

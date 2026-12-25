@@ -176,6 +176,8 @@ typedef struct {
     char          name[NAME_LEN];
 } Peer;
 
+/* 68 bytes on a 68000, which finds one of them with shifts and no multiply:
+ * NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding) */
 typedef struct {
     /* roster (from GAME_START) */
     unsigned long ip;            /* owner machine; bots: the referee */

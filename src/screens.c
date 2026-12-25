@@ -445,7 +445,7 @@ static void FollowSession(void)
 
 static void EventSounds(void)
 {
-    short i;
+    int i;
 
     for (i = 0; i < EV_COUNT; i++)
         if (gC->events & (1 << i)) Sound_Post(Sound_OfEvent(i));
