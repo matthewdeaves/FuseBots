@@ -4,7 +4,7 @@ project(FuseBotsServer C)
 # The Linux server.  It needs peertalk-hub's library: -DHUB_DIR=, else fetched.
 if(NOT DEFINED HUB_DIR)
     include(FetchContent)
-    FetchContent_Declare(peertalk_hub GIT_TAG 7df222bc4cf65dbff8760a23b89a6cb1567815b4
+    FetchContent_Declare(peertalk_hub GIT_TAG 852a077ddf5ad5be82606bb0fd8eef740e69dd67
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk-hub.git
         SOURCE_SUBDIR lib)
     FetchContent_MakeAvailable(peertalk_hub)
@@ -47,6 +47,12 @@ if(SERVER_TESTS)
 
     add_subdirectory(${HUB_DIR} hub)
     enable_testing()
+    # the unit file, as systemd reads it (the hub's own test of its unit)
+    add_test(NAME unit_file COMMAND ${HUB_DIR}/tests/unit.sh
+        ${CMAKE_CURRENT_BINARY_DIR}/fusebots-server
+        ${CMAKE_CURRENT_SOURCE_DIR}/fusebots-server.service
+        ${HUB_DIR}/systemd/peertalk-hub.service
+        ${CMAKE_CURRENT_BINARY_DIR}/hub/peertalk-hub)
     add_executable(test_server test_server.c ${HUB_DIR}/tests/lan.c)
     target_include_directories(test_server PRIVATE ${HUB_DIR}/tests)
     target_compile_definitions(test_server PRIVATE
@@ -58,3 +64,4 @@ if(SERVER_TESTS)
 endif()
 
 install(TARGETS fusebots-server RUNTIME DESTINATION bin)
+install(FILES fusebots-server.service DESTINATION systemd)

@@ -118,7 +118,7 @@ as the same user or group. Build it with `cmake -S server -B out/server -DHUB_DI
 
     -s  where the hub is (default /run/peertalk-hub/hub.sock)
     -f  write the status for a games page there
-    -n  what players see (default Server)
+    -n  the server's name on the network (default Server)
     -v  say more in the log
     -V  print the version
     -b  robots fill the seats up to this many, 0 to 4 (default 4)
@@ -126,6 +126,10 @@ as the same user or group. Build it with `cmake -S server -B out/server -DHUB_DI
 
 Players open the game on a Mac on the same network; the lobby says that a server runs the match.
 Four play at a time; the others watch, and who has waited longest sits down first.
+
+To run it as a service, `server/fusebots-server.service` is its unit file; `cmake --install` puts the
+program in `bin/` and the unit in `systemd/`. The unit expects the program in
+`/opt/fusebots-server/bin` and the hub's user, `peertalk`.
 
 ## Controls
 
