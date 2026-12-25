@@ -1507,6 +1507,9 @@ static void DrawCard(void)
     else CardButtons(now.over);
     Screens_SoundOff();
     Screens_DrawIris();
+    /* from the field to the card: only now that the card is drawn, so that
+     * the black does not last as long as the drawing (a second on an SE) */
+    if (!gFull) Renderer_Wipe();
     Renderer_EndScreenDraw();
 }
 
@@ -1514,7 +1517,6 @@ void Game_Draw(void)
 {
     /* the field stays up for the winner's pose, then the card */
     if (gC->phase > PHASE_PLAY && Game_CardUp()) {
-        if (!gFull) Renderer_Wipe();   /* from the field to the card */
         DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {

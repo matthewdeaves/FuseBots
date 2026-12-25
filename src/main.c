@@ -664,6 +664,24 @@ static void CatchExit(void)
     NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
 }
 
+/* The art takes seconds to come in on a slow Mac: say so at once. */
+static void SayLoading(void)
+{
+    ConstStr255Param words = (ConstStr255Param)"\pFuseBots is loading\xC9";
+    const Rect *r = &gGame.window->portRect;
+
+    SetCursor(*GetCursor(watchCursor));
+    SetPort(gGame.window);
+    PaintRect(r);
+    TextFont(0);
+    TextSize(12);
+    TextMode(srcBic);       /* white on the black */
+    MoveTo((short)((r->right - StringWidth(words)) / 2),
+           (short)(r->bottom / 2));
+    DrawString(words);
+    TextMode(srcOr);
+}
+
 /* 640 x 480 if the monitor can, and no menu bar. Before the first window. */
 static void TakeScreen(void)
 {
@@ -714,6 +732,7 @@ int main(void)
     SetupMenus();
     if (!gGame.isMacSE) TakeScreen();   /* the SE's picture fits below the bar */
     CreateGameWindow();
+    SayLoading();
     InitGameState();
 
     Input_Init();
@@ -727,6 +746,7 @@ int main(void)
 #endif
 
     Screens_Init();
+    InitCursor();
 
     /* Memory budget check (T038; 008 FR-007: PurgeSpace over FreeMem) */
     {
