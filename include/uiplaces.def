@@ -28,7 +28,7 @@
  * group: 0 in play and always, 1 the screens. */
 UI_SHEET(PANEL,   "ui-panel",   1,  3, 152, 68,  0, P, 160, 88,  0, 0)
 UI_SHEET(MARK,    "ui-mark",    1, 10,  14, 14,  0, D,  16, 16,  0, 0)
-UI_SHEET(SIGN,    "ui-sign",    2,  7,  16, 16,  0, D,  24, 24,  0, 0)
+UI_SHEET(SIGN,    "ui-sign",    2,  8,  16, 16,  0, D,  24, 24,  0, 0)
 UI_SHEET(BOARD,   "ui-board",   1,  1,  48, 48, 12, P,  72, 72, 16, 1)
 UI_SHEET(STEEL,   "ui-steel",   1,  1,  48, 40, 12, P,  72, 56, 16, 1)
 UI_SHEET(HAZARD,  "ui-hazard",  1,  1,  48, 48, 12, P,  64, 64, 16, 1)
@@ -44,6 +44,8 @@ UI_SHEET(MAP,     "ui-map",     2,  3,  45, 39,  0, P,  52, 45,  0, 1)
 UI_SHEET(CUP,     "ui-cup",     1,  1,  24, 24,  0, D,  32, 32,  0, 1)
 UI_SHEET(RAYS,    "ui-rays",    1,  1, 128,128,  0, D, 192,192,  0, 1)
 UI_SHEET(BUNTING, "ui-bunting", 1,  1, 512, 45,  0, P, 640, 64,  0, 1)
+UI_SHEET(CROSS,   "ui-cross",   1,  1,  24, 24,  0, M,  32, 32,  0, 0)
+UI_SHEET(GIFT,    "ui-gift",    6,  1,  24, 24,  0, M,  40, 40,  0, 1)
 
 /* ==== the places ==== */
 
@@ -53,18 +55,31 @@ UI_BOX(TITLE_VOLUME,      168,192,176, 30,   216,254,208, 36)
 UI_BOX(TITLE_MARKS,       168,228,176, 30,   216,296,208, 36)
 UI_BOX(TITLE_QUIT,        168,264,176, 30,   216,338,208, 36)
 UI_BOX(TITLE_SIGN,        188,199, 16, 16,   242,260, 24, 24)   /* ui-sign volume */
+UI_BOX(TITLE_ARROWS,      174,199,164, 16,   224,264,192, 16)   /* the volume: less, more */
 UI_TEXT(TITLE_PLAY_T, C, B,   256,151,140,   320,209,160)
 UI_TEXT(TITLE_VOLUME_T, L, N, 208,200,112,   272,262,126)
 UI_TEXT(TITLE_MARKS_T, C, N,  256,236,160,   320,304,180)
 UI_TEXT(TITLE_QUIT_T, C, N,   256,272,136,   320,346,150)
-UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   178,378,284, 36)   /* ui-steel; none on the SE */
+UI_BOX(TITLE_KEYS,          0,  0,  0,  0,   136,378,368, 36)   /* ui-steel; none on the SE */
 UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top */
 
 /* ==== help, over the title ==== */
 UI_BOX(HELP,                   16,  6,480,300,    20,  8,600,400)   /* ui-steel */
 UI_TEXT(HELP_HEAD, C, U,      256, 14,440,   320, 22,540)
-UI_TEXT(HELP_LINE, L, S,       36, 34,440,    44, 50,552)
-UI_BOX(HELP_STEP,               0, 18,  0,  0,     0, 25,  0,  0)   /* step */
+UI_TEXT(HELP_LINE, L, S,       32, 36,264,    40, 54,330)
+UI_BOX(HELP_STEP,               0, 18,  0,  0,     0, 24,  0,  0)   /* step */
+UI_BOX(GIFT,                  304, 40, 24, 24,   392, 60, 40, 40)   /* ui-gift: the first of six */
+UI_BOX(GIFT_STEP,               0, 42,  0,  0,     0, 56,  0,  0)
+UI_TEXT(GIFT_NAME, L, U,      336, 38,150,   442, 62,166)
+UI_TEXT(GIFT_DOES, L, S,      336, 52,152,   442, 80,168)
+
+/* ==== the page of keys, there too ==== */
+UI_BOX(KEYS_STEP,             140, 30,  0,  0,   180, 42,  0,  0)   /* across, down */
+UI_TEXT(KEYS_ACT, L, N,        60, 76,130,    80,104,170)
+UI_BOX(KEYS_KEY,               56, 73, 76, 22,    76,100,100, 28)
+UI_TEXT(KEYS_KEY_T, C, S,      94, 78, 70,   126,107, 92)
+UI_TEXT(KEYS_SAY, C, N,       256,236,440,   320,322,540)
+UI_TEXT(KEYS_SAY2, C, S,      256,262,440,   320,354,540)
 
 /* ---- lobby: four seats ---- */
 UI_BOX(LOBBY_SIGN,        200,  0,112, 28,   254,  5,132, 44)   /* ui-board */
@@ -85,14 +100,17 @@ UI_BOX(LOBBY_DOWN,          0, 30,  0,  0,     0, 42,  0,  0)   /* step */
 UI_BOX(DRAWER_SIGN,         5,  5, 16, 16,     9,  7, 24, 24)   /* in a drawer */
 UI_TEXT(DRAWER_LABEL, L, U,    24,  5, 85,    38, 11, 90)
 UI_BOX(DRAWER_VALUE,      110,  4,  1, 18,   130,  8, 60, 22)   /* SE a line, colour ui-value */
-UI_TEXT(DRAWER_VALUE_T, C, U, 136,  5, 49,   160, 11, 53)
+UI_TEXT(DRAWER_VALUE_T, C, U, 138,  5, 43,   160, 11, 44)
+
+UI_BOX(DRAWER_ARROWS,     112,  6, 52, 14,   133, 12, 54, 14)   /* one at each end */
 
 /* ---- lobby: map, ready, words ---- */
 UI_BOX(LOBBY_MAP,         174,150,164, 62,   218,226,204, 80)   /* ui-drawer */
 UI_BOX(MAP_SIGN,          181,153, 16, 16,   227,229, 24, 24)
 UI_TEXT(MAP_LABEL, L, U,      200,154, 40,   254,233, 46)
 UI_BOX(MAP_VALUE,           0,  0,  0,  0,   304,231,106, 21)   /* ui-value; none on the SE */
-UI_TEXT(MAP_VALUE_T, C, U,    290,154, 84,   357,233, 99)
+UI_TEXT(MAP_VALUE_T, C, U,    290,154, 80,   357,233, 90)
+UI_BOX(MAP_ARROWS,        244,155, 91, 14,   307,235,100, 14)
 UI_BOX(MAP_FRAME,         180,169, 47, 41,   230,254, 56, 47)   /* black box behind a map */
 UI_BOX(MAP_PICTURE,       181,170, 45, 39,   232,255, 52, 45)
 UI_BOX(MAP_STEP,           53,  0,  0,  0,    62,  0,  0,  0)
@@ -107,8 +125,10 @@ UI_TEXT(LOBBY_HINT, C, S,     256,286,480,   320,389,592)       /* the caps' top
 /* ---- round won and match won ---- */
 UI_BOX(CARD_SIGN,           0,  0, 40, 32,     0,  4, 72, 46)   /* w: more than the words */
 UI_TEXT(CARD_SIGN_T, C, H,    256,  8,440,   320, 14,540)
-UI_BOX(MATCH_SIGN,          0, 28, 40, 32,     0, 40, 72, 46)
-UI_TEXT(MATCH_SIGN_T, C, H,   256, 36,440,   320, 50,540)
+UI_BOX(MATCH_SIGN,          0, 10, 40, 32,     0, 14, 72, 46)
+UI_TEXT(MATCH_SIGN_T, C, H,   256, 18,440,   320, 24,540)
+UI_BOX(MATCH_TONIGHT,     116, 44,280, 22,   130, 62,380, 28)   /* ui-steel */
+UI_TEXT(MATCH_TONIGHT_T, C, S, 256, 49,260,   320, 67,356)
 UI_BOX(MATCH_BUNTING,       0,  0,512, 45,     0, -6,640, 64)
 UI_BOX(CARD_REASON,       100, 34,312, 24,   100, 60,440, 32)   /* ui-steel */
 UI_TEXT(CARD_REASON_T, C, S,  256, 40,266,   320, 67,384)       /* with its mark, 22 more */
@@ -137,6 +157,7 @@ UI_TEXT(CARD_WAIT, C, S,      181,286,156,   235,373,196)       /* no key: the b
 UI_BOX(CARD_LEAVE,        290,276,136, 30,   360,360,160, 42)
 UI_BOX(CARD_LEAVE_CAP,    310,284, 28, 14,   384,371, 34, 18)
 UI_TEXT(CARD_LEAVE_T, L, N,   346,283, 64,   424,371, 78)
+UI_TEXT(CARD_SAY, L, S,       434,286, 74,   530,374,106)
 UI_BOX(CARD_ASK,           60,266,392, 46,   100,350,440, 62)   /* ui-hazard */
 UI_TEXT(CARD_ASK_T, L, N,      76,277,160,   118,361,198)
 UI_TEXT(CARD_ASK_T2, L, S,     76,290,160,   118,380,198)
