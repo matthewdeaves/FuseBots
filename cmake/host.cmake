@@ -218,6 +218,10 @@ foreach(name test_art_resources test_png2pict)
 endforeach()
 
 add_test(NAME unused_macros COMMAND sh ${PROJECT_SOURCE_DIR}/tests/unused-macros.sh)
+# The 68k build's sprintf knows whole numbers alone (CMakeLists.txt).
+add_test(NAME no_fractions
+    COMMAND sh -c "! grep -nE '\"[^\"]*%[-+ #0-9.*]*[lL]*[efgEFG][^\"]*\"' src/*.c include/*.h | grep -v '_sdl\\.c\\|posix'"
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 # What include paths cannot say: these layers do not test for a platform.
 bt_sources(shared LAYER rules BUILDS both)
 bt_sources(files LAYER screens BUILDS both sdl)

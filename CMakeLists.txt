@@ -254,6 +254,14 @@ endif()
 # dir propagates automatically.
 target_link_libraries(FuseBots gk_core gk_platform peertalk clog)
 
+# sprintf brings 20 K of code and tables for numbers with a fraction, which
+# nothing here prints (the test no_fractions looks): newlib's own version for
+# whole numbers takes its place.
+if(BT_PLATFORM STREQUAL "68K")
+    target_link_options(FuseBots PRIVATE
+        -Wl,--defsym=_svfprintf_r=_svfiprintf_r)
+endif()
+
 # OT needs Open Transport libraries (peertalk links them PRIVATE,
 # which doesn't propagate through static libs to consumers).
 # Library names differ by architecture.
