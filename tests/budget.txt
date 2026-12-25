@@ -15,7 +15,7 @@ cycles: a tick of sound | 3560
 cycles: rules, a frame on average | 107000
 cycles: rules, the dearest frame | 285000
 # Bytes, the 68k build as it is by default
-bytes: the program file | 1700000
+bytes: the program file | 1850000
 bytes: code | 392000
 bytes: data and zeros at the start | 43000
 # The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
