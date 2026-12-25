@@ -94,7 +94,7 @@ static int Ice(int c, int r, int draw)
 
 static int Next(unsigned long *h)
 {
-    *h = (*h * 1103515245UL + 12345UL) & 0xFFFFFFFFUL;
+    *h = RANDOM_STEP(*h);
     return (int)(*h >> 16);
 }
 

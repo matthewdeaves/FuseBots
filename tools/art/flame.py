@@ -33,7 +33,6 @@ def arm(x, y, frame):
 
 def end_right(x, y, frame):
     """An arm coming in from the left and ending in a rounded, licking tip."""
-    body = arm(x, y, frame)
     tip = [0.66, 0.82, 0.93, 0.89, 0.92, 0.86, 0.84][frame]
     start = 0.45
     k = np.clip((x - start) / (tip - start), 0, None)

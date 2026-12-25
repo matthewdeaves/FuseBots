@@ -15,6 +15,8 @@
  *   test_digest                 five matches go as they always went
  *   test_sim known              seeds that failed once
  *   test_sim matches FIRST N    N matches from that seed on
+ *   test_sim served FIRST N     the same with a server as the referee
+ *   test_sim wrapped FIRST N    the same, clocks and round numbers running over
  *   test_sim fuzz SEED N        N messages
  *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
@@ -27,7 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXM        4
+#define MAXM        5       /* four that play, and a server */
 #define QUEUE_MAX   4096
 #define MATCH_LIMIT 200000L
 #define ROUNDS_MAX  64
@@ -55,14 +57,27 @@ typedef struct {
 static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
 static int longFrames; /* SIM_LONG: one machine at 2 to 3 frames a second */
 
-/* The speed class a simulated machine joins with. */
-static int Class(int drawn)
+static Core cores[MAXM];
+static int nm, cur;
+/* Clocks and round numbers run over early in the match; the clocks only where
+ * a long has 32 bits (tests/long32.h). */
+static int wrapped;
+static long tOver;
+static long tServed; /* ... and its rounds */
+static int served;   /* the last machine is a server, which has no seat */
+
+static int IsServer(int i)
 {
+    return served && i == nm - 1;
+}
+
+/* The speed class a simulated machine joins with. */
+static int Class(int i, int drawn)
+{
+    if (IsServer(i)) return CLASS_SERVER;
     return slowOnly ? 0 : drawn;
 }
 
-static Core cores[MAXM];
-static int nm, cur;
 static int alive[MAXM], linked[MAXM][MAXM];
 static int period[MAXM];
 static long offset[MAXM], joinAt[MAXM], failAt[MAXM], readyAt[MAXM], leaveAt;
@@ -198,7 +213,7 @@ static void Deliver(void)
 
 static void Connect(int i, int j)
 {
-    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+    static const char *const names[MAXM] = { "A", "B", "C", "D", "E" };
 
     linked[i][j] = linked[j][i] = 1;
     Use(i);
@@ -547,7 +562,7 @@ static void Heal(void)
 
 static void Restart(int i)
 {
-    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+    static const char *const names[MAXM] = { "A", "B", "C", "D", "E" };
     int d, k;
 
     tBack++;
@@ -569,7 +584,7 @@ static void Restart(int i)
     for (k = 0; k < ROUNDS_MAX; k++) snap[k][i].seen = 0;
     Use(i);
     memset(gC, 0, sizeof(*gC));
-    Session_Init(Ip(i), names[i], Class(Rnd(4)), seedNow ^ 0x77UL);
+    Session_Init(Ip(i), names[i], Class(i, Rnd(4)), seedNow ^ 0x77UL);
     gC->now = t_now + offset[i];
     gC->autopilot = 1;
     failAt[i] = NEVER;
@@ -592,6 +607,7 @@ static void Compare(void)
                 a = &snap[r][i];
                 first = i;
                 tRounds++;
+                tServed += snap[r][nm - 1].seen && IsServer(nm - 1);
                 if (a->winner == WINNER_DRAW) tDraw++;
                 if (a->closed) tSudden++;
                 for (k = 0; k < MAP_CELLS; k++)
@@ -671,7 +687,7 @@ static void CheckSeats(void)
         if (!alive[i]) continue;
         for (j = 0; j < nm; j++) {
             int has = 0;
-            if (!alive[j]) continue;
+            if (!alive[j] || IsServer(j)) continue;
             for (k = 0; k < MAX_PLAYERS; k++) {
                 if (cores[i].a[k].kind != KIND_NONE &&
                     cores[i].a[k].ip == Ip(j)) has = 1;
@@ -803,7 +819,7 @@ static void RunMatch(unsigned long seed)
 
     seedNow = seed;
     simRng = seed * 2654435761UL + 1;
-    nm = 2 + Rnd(3);
+    nm = 2 + Rnd(3) + served;
     memset(cores, 0, sizeof(cores));
     memset(snap, 0, sizeof(snap));
     memset(linked, 0, sizeof(linked));
@@ -834,15 +850,17 @@ static void RunMatch(unsigned long seed)
     for (i = 0; i < nm; i++) {
         /* one in three is an SE (24 px tiles): slow frames, last to referee.
          * The rules have no tile size in them; positions are in units. */
-        period[i] = Rnd(3) == 0 ? 6 + Rnd(5) : 1 + (slow ? Rnd(8) : Rnd(3));
+        period[i] = IsServer(i) ? 1 : Rnd(3) == 0 ? 6 + Rnd(5)
+                                : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
+        if (wrapped) offset[i] = (long)(0x7FFFFFFFUL - Rnd(4000));
         if (longFrames && i == 0) period[i] = 18 + Rnd(13);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
         alive[i] = 1;
     }
-    if (nm > 2 && Rnd(3) == 0) {
-        late = nm - 1;
+    if (nm - served > 2 && Rnd(3) == 0) {
+        late = nm - 1 - served;
         alive[late] = 0;
         joinAt[late] = t_now + 200 + Rnd(1500);
         tLate++;
@@ -858,8 +876,9 @@ static void RunMatch(unsigned long seed)
         leaveAt = t_now + 100 + Rnd(2000);
     }
 
-    if (failAt[0] != NEVER || failAt[1] != NEVER || failAt[2] != NEVER ||
-        failAt[3] != NEVER) {
+    for (i = 0; i < nm && failAt[i] == NEVER; i++) {
+    }
+    if (i < nm) {
         for (i = 0; i < nm; i++) {
             if (failAt[i] != NEVER && Rnd(2)) {
                 back = i;
@@ -876,14 +895,15 @@ static void RunMatch(unsigned long seed)
 
     for (i = 0; i < nm; i++) {
         Use(i);
-        Session_Init(Ip(i), "m", Class(period[i] >= 6 ? 0 : 1 + Rnd(3)),
+        Session_Init(Ip(i), "m", Class(i, period[i] >= 6 ? 0 : 1 + Rnd(3)),
                      seed + (unsigned long)i);
         gC->now = t_now + offset[i];
+        if (wrapped) gC->round = (unsigned short)(0xFFFF - Rnd(3));
         /* now and then a player who only mashes keys */
         gC->autopilot = (unsigned char)(Rnd(6) != 0);
-        gC->nlocal = (unsigned char)(Rnd(5) == 0 ? 2 : 1);
+        gC->nlocal = (unsigned char)(IsServer(i) ? 0 : Rnd(5) == 0 ? 2 : 1);
         gC->bestOf = (unsigned char)bestOf;
-        gC->bots = (unsigned char)bots;
+        gC->bots = (unsigned char)(bots + IsServer(i));
         gC->mapId = (unsigned char)map;
         gC->botLevel = (unsigned char)level;
     }
@@ -898,7 +918,7 @@ static void RunMatch(unsigned long seed)
         Session_EnterLobby();
         readyAt[i] = t_now + 150 + Rnd(100);
     }
-    firstRound = 1;
+    firstRound = (unsigned short)!wrapped;
 
     limit = 1000 + MATCH_LIMIT;
     memset(startedAt, 0, sizeof(startedAt));
@@ -935,7 +955,7 @@ static void RunMatch(unsigned long seed)
             Use(leaver);
             if (gC->phase >= PHASE_WAIT) {
                 /* Esc to the lobby, or out to the menu */
-                if (Rnd(3)) Session_LeaveMatch();
+                if (Rnd(3) && !IsServer(leaver)) Session_LeaveMatch();
                 else Session_Quit();
                 tLeave++;
                 leaver = -1;
@@ -943,7 +963,7 @@ static void RunMatch(unsigned long seed)
             }
         }
         for (i = 0; i < nm; i++) {
-            if (!alive[i] || readyAt[i] != t_now) continue;
+            if (!alive[i] || readyAt[i] != t_now || IsServer(i)) continue;
             Use(i);
             gC->ready = 1;
             Session_Changed();
@@ -975,7 +995,7 @@ static void RunMatch(unsigned long seed)
             }
             /* press Enter now and then on the score screens */
             if ((gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH) &&
-                Rnd(200) == 0) {
+                Rnd(200) == 0 && !IsServer(i)) {
                 int last = gC->phase == PHASE_SCORE && gC->matchOver;
 
                 Session_Continue();
@@ -984,6 +1004,7 @@ static void RunMatch(unsigned long seed)
             if (digesting) AddMachine();
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
+                tOver += wrapped && gC->now < 0 && gC->round < 100;
                 started = 1;
                 if (!firstRound) firstRound = gC->round;
             }
@@ -1058,7 +1079,8 @@ static void Invariants(void)
           gC->mMap == (gC->mMapSet == MAP_ALL
                            ? (gC->matchRound - 1) % MAP_COUNT
                            : gC->mMapSet), "the maps' turn");
-    CHECK(gC->nOrder <= MAX_PLAYERS && gC->refIdx < MAX_PLAYERS, "referee");
+    CHECK(gC->nOrder <= MAX_PLAYERS + gC->noSeatRef &&
+          gC->refIdx <= gC->nOrder, "referee");
     CHECK(gC->closed >= 0 && gC->closed <= Map_CloseCount(), "closed");
     CHECK(gC->winner < MAX_PLAYERS || gC->winner == WINNER_DRAW, "winner");
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -2292,9 +2314,9 @@ static void TestDigest(void)
 {
     static const struct { unsigned long seed, digest; } kKnown[] = {
         { 24, 0x5C6C435FUL },       /* nobody leaves */
-        { 12, 0x99617669UL },       /* the referee crashes */
+        { 12, 0x6CE80997UL },       /* the referee crashes */
         { 33, 0x54825468UL },       /* one joins late; sudden death */
-        { 46, 0xC528037EUL },       /* one walks out, a link is cut */
+        { 46, 0x92DCD57FUL },       /* one walks out, a link is cut */
         { 3, 0xD9411CC9UL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
@@ -2363,6 +2385,8 @@ static void Totals(void)
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
     if (tMatches < 100) return;
+    if (wrapped && sizeof(long) == 4) CHECK(tOver > 0, "they did run over");
+    if (served) CHECK(tServed > tRounds / 2, "the server refereed");
     CHECK(tWarned > 0, "sudden death was marked");
     CHECK(tSkipped > 0, "the last card can be skipped");
     CHECK(tCompared > 0 && tTakeover > 0 && tLeave > 0 && tLatePlayed > 0,
@@ -2402,6 +2426,9 @@ int main(int argc, char **argv)
     if ((all && !getenv("SIM_SEED")) || !strcmp(part, "known")) Known();
     if (!strcmp(part, "matches") && argc == 4)
         Matches(atol(argv[2]), atol(argv[3]));
+    served = !strcmp(part, "served") && argc == 4;
+    wrapped = !strcmp(part, "wrapped") && argc == 4;
+    if (served || wrapped) Matches(atol(argv[2]), atol(argv[3]));
     if (all)
         Matches(Setting("SIM_SEED", 1), Setting("SIM_SEEDS", 800));
     if (all || tMatches) Totals();

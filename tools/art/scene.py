@@ -12,7 +12,7 @@ import math
 import os
 import random
 import sys
-from mathutils import Vector, Matrix
+from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
@@ -361,8 +361,8 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         face(head, c, mood, -0.265, 0.30, 0.16, 0)
         for s in (-1, 1):
             splay = s * 0.36 + ls * 2.2 - s * lz * 3.5
-            ear = lathe([(0.17, 0.0), (0.12, 0.13), (0.015, 0.36)], (s * 0.22, 0.02, 0.54), shell,
-                        4, head, False, (1, 0.6, 1), (-lb * 2.5, splay, 0))
+            lathe([(0.17, 0.0), (0.12, 0.13), (0.015, 0.36)], (s * 0.22, 0.02, 0.54), shell,
+                  4, head, False, (1, 0.6, 1), (-lb * 2.5, splay, 0))
             lathe([(0.085, 0.0), (0.008, 0.20)], (s * 0.225, -0.068, 0.60), mat("ffb0a0", 0.5),
                   4, head, False, (1, 0.3, 1), (-lb * 2.5, splay, 0))
         box((0.16, 0.05, 0.05), (0, -0.265, 0.09), trim, 0.015, head)

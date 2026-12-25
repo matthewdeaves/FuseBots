@@ -172,10 +172,10 @@ static void LoadClip(const char *name, Clip *clip)
 static void LoadTakes(void)
 {
     char name[32];
-    short id, take, at = 0;
+    int id, take, at = 0;
 
     for (id = 0; id < SND_COUNT; id++) {
-        gFirst[id] = at;
+        gFirst[id] = (short)at;
         for (take = 1; take <= kSounds[id].takes; take++) {
             SDL_snprintf(name, sizeof(name), "%s-%d", kSounds[id].name, take);
             LoadClip(name, &gClip[at++]);
@@ -211,7 +211,7 @@ void Sound_Init(void)
 
 void Sound_Shutdown(void)
 {
-    short i;
+    int i;
 
     if (gDevice != 0) {
         SDL_CloseAudioDevice(gDevice);

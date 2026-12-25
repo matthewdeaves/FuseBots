@@ -77,7 +77,7 @@ static int InMatch(void)
 
 static unsigned long Random(void)
 {
-    gC->rng = (gC->rng * 1103515245UL + 12345UL) & 0xFFFFFFFFUL;
+    gC->rng = RANDOM_STEP(gC->rng);
     return gC->rng >> 8;
 }
 
@@ -326,10 +326,17 @@ static unsigned char PhaseByte(void)
     return (unsigned char)(gC->phase | (gC->watching ? WATCH_FLAG : 0));
 }
 
+/* Of my own count. */
+static int IdleLeft(void)
+{
+    if (!gC->idleAt || gC->phase != PHASE_LOBBY) return 0;
+    return (int)((START_IDLE_TICKS - (gC->now - gC->idleAt) + 59) / 60);
+}
+
 static void PutLobby(unsigned char *m, unsigned long yourIp)
 {
     m[0] = BT_PROTOCOL_VERSION;
-    m[1] = gC->ready;
+    m[1] = (unsigned char)(gC->ready | IdleLeft() << LOBBY_SECS_SHIFT);
     m[2] = gC->colour;
     m[3] = gC->nlocal;
     m[4] = gC->myClass;
@@ -850,7 +857,7 @@ static void ApplyStart(const unsigned char *m, unsigned long from)
     gC->dropped = 0;
     gC->winner = WINNER_DRAW;
     gC->settleAt = 0;
-    gC->startAt = 0;
+    gC->startAt = gC->idleAt = 0;
     gC->watching = (unsigned char)!mine;
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
@@ -1072,36 +1079,28 @@ static int BotsWanted(const Seat *s, int teams, int fill)
     return fill - Seated(s, (1 << KIND_HUMAN) | (1 << KIND_BOT));
 }
 
-/* The server plays by the choices of the Mac that would lead without it. */
-static void TakeChoices(void)
-{
-    const Peer *lead = Session_LeaderPeer();
-
-    if (!lead) return;
-    gC->mapId = lead->mapId;
-    gC->bestOf = lead->bestOf;
-    gC->botLevel = lead->botLevel;
-    gC->teams = lead->teams;
-}
-
-/* A new match from the lobby: the leader's to start, or the server's. */
+/* A new match from the lobby: the leader's to start, or the server's, or,
+ * when the leader is idle, the next one's.  Always by the leader's choices. */
 static void StartMatch(void)
 {
+    const Peer *lead = Session_LeaderPeer();
+    int teams = lead ? lead->teams : gC->teams;
+    int bots = teams ? MAX_PLAYERS : lead ? lead->bots : gC->bots;
     Seat s[MAX_PLAYERS];
-    int bots = gC->teams ? MAX_PLAYERS : gC->bots;
 
     memset(s, 0, sizeof(s));
     if (Serving()) {
-        TakeChoices();
         SeatWaiting(s);
-        bots = BotsWanted(s, gC->teams, gC->bots);
+        bots = BotsWanted(s, teams, gC->bots);
     } else {
         SeatLobby(s, 1);
     }
     SeatBots(s, bots);
     memset(gC->scores, 0, sizeof(gC->scores));
-    SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel,
-              gC->teams);
+    if (lead)
+        SendStart(s, 1, lead->bestOf, lead->mapId, lead->botLevel, teams);
+    else
+        SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel, teams);
 }
 
 /* Those who watched or came during the round take the free seats. */
@@ -1150,7 +1149,7 @@ static void ToLobby(void)
     gC->phase = PHASE_LOBBY;
     gC->watching = 0;
     gC->ready = 0;
-    gC->startAt = 0;
+    gC->startAt = gC->idleAt = 0;
     SendLobby();
 }
 
@@ -1247,8 +1246,9 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->lobbyAt = gC->now;
     if (p->version != BT_PROTOCOL_VERSION) return;
     p->cls = m[4];
-    p->ready = (unsigned char)(m[1] != 0 && m[1] != LOBBY_FULL);
+    p->ready = (unsigned char)(m[1] & 1);
     p->full = (unsigned char)(m[1] == LOBBY_FULL && p->cls == CLASS_SERVER);
+    p->startsIn = (unsigned char)(m[1] >> LOBBY_SECS_SHIFT);
     p->colour = (unsigned char)(m[2] & 3);
     /* a server has no players, and fills up to all four seats */
     p->nlocal = (unsigned char)(p->cls == CLASS_SERVER ? 0 : m[3] == 2 ? 2 : 1);
@@ -1874,46 +1874,89 @@ static void WaitTick(void)
     }
 }
 
-/* How many there is still to wait for; *others: machines in the lobby. */
-static int Waiting(int *others)
-{
-    int i, waiting = 0;
+/* Who is in the lobby besides me. */
+typedef struct {
+    int unknown;        /* connected and not heard from, or at the card */
+    int idle, ready;
+    int readyBelow;     /* ... at a lower address than mine */
+} Company;
 
-    *others = 0;
+static void CountCompany(Company *n)
+{
+    int i;
+
+    memset(n, 0, sizeof(*n));
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
         /* connected and not heard from yet: not alone after all.  LOBBY is
          * UDP, so give it as long as a silent machine gets. */
         if (p->used && !p->lobbyAt &&
             gC->now - p->lastHeard < LIVENESS_TICKS)
-            waiting++;
-        waiting += OnCard(p, gC->now);
+            n->unknown++;
+        n->unknown += OnCard(p, gC->now);
         if (!LobbyPeer(p)) continue;
-        (*others)++;
-        if (!p->ready) waiting++;
+        if (!p->ready) n->idle++;
+        else n->ready++;
+        if (p->ready && p->ip < gC->myIp) n->readyBelow++;
     }
-    return waiting;
 }
 
-/* Is the start mine?  A server's, where there is one; else the leader's. */
-static int MayStart(void)
+/* Is the start mine?  A server's, where there is one; else the leader's, or
+ * with an idle leader that of the first who is ready. */
+static int MayStart(const Company *n)
 {
     if (Session_MatchElsewhere()) return 0;
     if (Serving()) return 1;
-    return gC->ready && Session_Leader() && !ServerPeer();
+    return gC->ready && !ServerPeer() && !n->readyBelow;
+}
+
+/* Some are not ready.  Once enough are, a time runs; is it up? */
+static int IdleUp(int enough)
+{
+    if (!enough) {
+        gC->idleAt = 0;
+        return 0;
+    }
+    if (!gC->idleAt) {
+        gC->idleAt = gC->now ? gC->now : 1;
+        SendLobby();                    /* everybody sees the count at once */
+    }
+    return gC->now - gC->idleAt >= START_IDLE_TICKS;
+}
+
+int Session_StartsIn(void)
+{
+    int i, left = IdleLeft();
+
+    for (i = 0; i < MAX_PEERS && gC->phase == PHASE_LOBBY; i++) {
+        const Peer *p = &gC->peers[i];
+        int his = p->startsIn - (int)((gC->now - p->lobbyAt) / 60);
+
+        if (LobbyPeer(p) && his > left) left = his;
+    }
+    return left;
 }
 
 static void LobbyTick(void)
 {
-    int others = 0;
+    Company n;
+    int alone;
 
+    CountCompany(&n);
+    alone = !n.ready && !n.idle;
     /* a server with nobody there has nobody to play with */
-    if (!MayStart() || Waiting(&others) || (Serving() && !others)) {
-        gC->startAt = 0;
+    if (!MayStart(&n) || n.unknown || (Serving() && alone)) {
+        gC->startAt = gC->idleAt = 0;
         return;
     }
+    if (n.idle) {
+        gC->startAt = 0;
+        if (IdleUp(n.ready > 0)) StartMatch();
+        return;
+    }
+    gC->idleAt = 0;
     if (!gC->startAt) gC->startAt = gC->now ? gC->now : 1;
-    if (!others || gC->now - gC->startAt >= START_SETTLE_TICKS) StartMatch();
+    if (alone || gC->now - gC->startAt >= START_SETTLE_TICKS) StartMatch();
 }
 
 /* ---- Public ---- */

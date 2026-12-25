@@ -31,6 +31,8 @@ MAP_VALUE_T      All in turn
 MAP_VALUE_T      Courtyard
 LOBBY_READY_T    Ready!
 LOBBY_READY_T    Ready?
+LOBBY_STATUS     Starting in 20 s without WWWWWWWWWWW
+LOBBY_STATUS     Starting in 20 s: are you ready?
 LOBBY_STATUS     Someone runs another version
 LOBBY_STATUS     Match running: ready to join
 LOBBY_STATUS     You join at the next round

@@ -161,6 +161,26 @@ static void full(void)
     proc_stop(s, SIGTERM);
 }
 
+/* One who never presses Return holds nobody up for long, and knows it. */
+static void idle(void)
+{
+    Proc *s = server("idle", ""), *kim, *leo;
+
+    kim = lan_run(2, "kim", 0, BIN "/player kim idle");
+    proc_wait(kim, 0, LAN_PATIENCE, "^server 1");
+    leo = player(3, "leo");
+    proc_wait(kim, 0, LAN_PATIENCE, "^starts in (19|20)");
+    proc_wait(leo, 0, LAN_PATIENCE, "^starts in (19|20)");
+    proc_wait(leo, 0, LAN_PATIENCE,
+              "^round [0-9]+ of 1 watching 0 people 1 robots 3");
+    CHECK(proc_count(kim, 0, "^round") == 0);
+    printf("idle: the other played without waiting for ever\n");
+    proc_say(kim, "quit");
+    proc_say(leo, "quit");
+    lan_sleep(2);
+    proc_stop(s, SIGTERM);
+}
+
 /* Five people, four seats: the one who sat out has a seat next match. */
 static void five(void)
 {
@@ -208,6 +228,7 @@ int main(void)
     proc_stop(s, SIGTERM);
 
     full();
+    idle();
     five();
     return 0;
 }

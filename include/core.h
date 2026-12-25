@@ -50,6 +50,8 @@
                                  * must not look like a dead machine */
 #define LOBBY_FORGET_TICKS  600  /* ten lost datagrams in a row */
 #define START_SETTLE_TICKS  60
+/* enough are ready and some are not: so long, then it starts without them */
+#define START_IDLE_TICKS    1200
 #define DANGER_TICKS        60   /* the last second of a fuse: marked */
 #define SUDDEN_DEATH_TICKS  4800
 #define CLOSE_TICKS         15
@@ -110,8 +112,10 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
 /* START, beside the referee's index: the sender referees with no seat */
 #define START_NOSEAT 0x80
 #define LOBBY_LEN    17
-/* LOBBY's ready byte, from a server to one Mac more than it has room for */
+/* LOBBY's ready byte: 0 or 1; LOBBY_FULL from a server to one Mac more than
+ * it has room for; and above those the seconds until it starts all the same */
 #define LOBBY_FULL   2
+#define LOBBY_SECS_SHIFT 2
 /* Tally.by and Tally.chain, where it is no slot */
 #define CAUGHT_WALL 0xFE    /* crushed by sudden death */
 #define CAUGHT_NONE 0xFF    /* still in, or gone with its machine */
@@ -171,12 +175,15 @@ typedef struct {
     unsigned char mapId, bestOf, bots, botLevel;
     unsigned char teams;
     unsigned char full;          /* a server that has no room for me */
+    unsigned char startsIn;      /* seconds, as of lobbyAt; 0 = not counting */
     long          waitFrom;      /* the server seats who has waited longest */
     unsigned short joinSent;     /* round number a late join was sent for */
     unsigned short readyRound;   /* last MSG_READY */
     char          name[NAME_LEN];
 } Peer;
 
+/* 68 bytes on a 68000, which finds one of them with shifts and no multiply:
+ * NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding) */
 typedef struct {
     /* roster (from GAME_START) */
     unsigned long ip;            /* owner machine; bots: the referee */
@@ -336,6 +343,7 @@ typedef struct {
     long          now;
     long          phaseStart, playStart, lastSync, refSince, settleAt;
     long          startAt;       /* lobby: everyone ready since, 0 = not */
+    long          idleAt;        /* ... enough, but not everyone, since */
     unsigned long startedBy;     /* whose START the round in progress is */
     long          refHeard;      /* last round message from the referee */
     long          countAt;       /* PHASE_WAIT: countdown began, 0 = not */
@@ -421,6 +429,8 @@ const Peer *Session_LeaderPeer(void);  /* NULL if I lead */
 int  Session_MatchElsewhere(void);
 int  Session_AtCard(void);     /* a machine is still on the winner's card */
 int  Session_OtherVersion(void);
+/* Seconds until the match starts without those who are not ready, or 0. */
+int  Session_StartsIn(void);
 /* A server only: the LOBBY that tells a Mac there is no room, LOBBY_LEN bytes
  * into m. */
 void Session_PutFull(unsigned char *m);

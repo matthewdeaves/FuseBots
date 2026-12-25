@@ -11,7 +11,6 @@
  * Its robots think a little later; running from a bomb is not rationed.
  */
 #include "core.h"
-#include "tilemap.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -62,7 +61,7 @@ static void CellTables(void)
 
 static int Rand(int n)
 {
-    gC->rng = (gC->rng * 1103515245UL + 12345UL) & 0xFFFFFFFFUL;
+    gC->rng = RANDOM_STEP(gC->rng);
     /* both fit 16 bits: one hardware divide */
     return (unsigned short)((unsigned short)(gC->rng >> 16) %
                             (unsigned short)n);
@@ -429,7 +428,8 @@ static int TimeToPress(void)
     const unsigned char *t;
     int c, r, crates = 0;
 
-    /* crates never come back: once true, true for the round */
+    /* once true, true for the round: the few crates that sparks lay later are
+     * no reason to go back to farming */
     if (gC->pressing || gC->now - gC->playStart >= PRESS_TICKS) return 1;
     if (gC->farmSeq == gC->tileSeq) return 0;
     for (r = 0; r < MAP_ROWS; r++) {

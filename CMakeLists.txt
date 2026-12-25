@@ -23,13 +23,8 @@ endif()
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
 
-# clog 1.7.0 fills in a GAMEKIT_DIR of its own, for a test of its: ours is
-# settled first, and what clog leaves is taken away again below.
 if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
     set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
-endif()
-if(NOT DEFINED GAMEKIT_DIR)
-    set(BT_FETCH_GAMEKIT ON)
 endif()
 
 # --- clog dependency ---
@@ -46,14 +41,11 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.7.1
+        GIT_TAG        v1.7.2
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(clog)
-endif()
-if(BT_FETCH_GAMEKIT)
-    unset(GAMEKIT_DIR CACHE)
 endif()
 
 # --- peertalk dependency ---
@@ -123,7 +115,9 @@ if(BT_PLATFORM STREQUAL "HOST")
 endif()
 
 # Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -O2")
+# -fwrapv: the clock of a Mac on for 414 days runs over, and differences of it
+# must stay right (tests/test_sim.c, wrapped)
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -fwrapv -Wall -Wextra -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -O2")
 
 set(BT_BUILDS both classic)
 if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
@@ -146,6 +140,11 @@ endforeach()
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
     src/screen_game.c src/anim.c src/nearmiss.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
+
+if(BT_PLATFORM STREQUAL "68K")
+    enable_testing()
+    include(cmake/on68000.cmake)
+endif()
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application

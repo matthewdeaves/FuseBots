@@ -324,8 +324,38 @@ static int Others(View *v)
     return others;
 }
 
+/* It starts without those who are not ready: when, and who. */
+static const char *Leaving(int left)
+{
+    static char words[48];
+    const Peer *idle = 0;
+    int i, n = 0;
+
+    if (!gC->ready) {
+        sprintf(words, "Starting in %d s: are you ready?", left);
+        return words;
+    }
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+
+        if (!p->used || p->ready || p->cls == CLASS_SERVER ||
+            p->phase != PHASE_LOBBY)
+            continue;
+        idle = p;
+        n++;
+    }
+    if (n == 1)
+        sprintf(words, "Starting in %d s without %s", left,
+                PeerName(idle, "another"));
+    else
+        sprintf(words, "Starting in %d s without %d players", left, n);
+    return words;
+}
+
 static const char *Status(int others)
 {
+    int left = Session_StartsIn();
+
     if (gC->startAt) return "Here we go!";
     if (gC->netPending) return "Network busy, retrying";
     if (gC->serverFull) return "The server is full";
@@ -333,6 +363,7 @@ static const char *Status(int others)
     if (Session_MatchElsewhere())
         return gC->ready ? "You join at the next round"
                          : "Match running: ready to join";
+    if (left) return Leaving(left);
     if (gC->ready && Session_AtCard()) return "Waiting for the others";
     if (others) return "Starts when all are ready";
     /* two at this keyboard are not alone */

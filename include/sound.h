@@ -14,6 +14,7 @@ enum {
 };
 /* All their takes together: each is a file. */
 enum { SND_FILES = 0
+/* NOLINTNEXTLINE(bugprone-macro-parentheses) ; the plus is the point */
 #define SOUND(id, name, takes, few, rank) + takes
 #include "sounds.def"
 #undef SOUND

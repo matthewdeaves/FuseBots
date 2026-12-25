@@ -24,9 +24,7 @@ FLAGS=(-DBT_POSIX -DPT_PLATFORM_POSIX -I include -I "$PEERTALK_DIR/include" -isy
 run_cppcheck() {
   cppcheck --enable=warning,performance,portability,style --inconclusive --language=c \
     --std=c89 --platform=unix64 --check-level=exhaustive --quiet \
-    --suppress=unusedFunction --suppress=staticFunction --suppress=variableScope \
-    --suppress=missingIncludeSystem --suppress=constVariablePointer \
-    --suppress=constParameterPointer --suppress=constParameterCallback \
+    --suppressions-list=tools/cppcheck-suppressions.txt \
     --inline-suppr --error-exitcode=2 "${FLAGS[@]}" "${SRC[@]}"
 }
 
