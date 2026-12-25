@@ -21,7 +21,7 @@
 
 #define SEATS     MAX_PLAYERS
 #define NAME_ROOM 16
-#define LINE_LEN  56
+#define LINE_LEN  60
 
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
 static const char *const kLabel[ROWS] = { "Robot", "Players here",
@@ -305,7 +305,7 @@ static int Aside(View *v, const Peer *p)
 {
     const char *what;
 
-    if (p->version != BT_PROTOCOL_VERSION) what = "has a different version of FuseBots.";
+    if (p->version != BT_PROTOCOL_VERSION) what = "has a different version.";
     else if ((p->phase & 0x7F) == PHASE_LOBBY) return 0;
     else what = "is in a match.";
     sprintf(v->note, "%s %s", PeerName(p, "A player on the network"), what);

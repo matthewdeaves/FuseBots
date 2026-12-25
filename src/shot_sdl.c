@@ -26,7 +26,8 @@
  *   BT_LOCAL        2 for two players at this machine
  *   BT_TEAMS        1 for two against two
  *   BT_THEME        0..2, for stage
- *   BT_TILE         32 or 24: the window and layout of the classic builds
+ *   BT_TILE         32 or 24: the window and layout of the classic builds;
+ *                   only the field is right, the menus' pieces do not shrink
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
  *   BT_SHOT_SERIES  capture this many numbered frames, out-0001.bmp and on
  *   BT_SHOT_EVERY   frames between two of them (default 3)

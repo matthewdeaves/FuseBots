@@ -77,20 +77,20 @@ static void TestStart(long at)
     core.a[1].range = 2;
     CHECK(After(4) == NULL, "a robot's power-up is not ours");
     core.a[0].range = 2;
-    CHECK(Says(After(4), "FLAME"), "the first Flame is named");
-    CHECK(Says(After(TIP_TICKS - 16), "FLAME"), "for a while");
+    CHECK(Says(After(4), "Flame"), "the first Flame is named");
+    CHECK(Says(After(TIP_TICKS - 16), "Flame"), "for a while");
     CHECK(After(8) == NULL, "and no longer");
     core.a[0].range = 3;
     CHECK(After(4) == NULL, "the second is not");
     core.a[0].bombsMax = 2;
-    CHECK(Says(After(4), "BOMB"), "the first Bomb is");
+    CHECK(Says(After(4), "Bomb"), "the first Bomb is");
     core.phase = PHASE_WAIT;
     core.a[0].range = core.a[0].bombsMax = 1;
     CHECK(After(4) == NULL, "not between rounds");
     After(200);
     Play();
     core.a[0].speed = 1;
-    CHECK(Says(After(4), "SPEED"), "at once, if it comes at once");
+    CHECK(Says(After(4), "Speed"), "at once, if it comes at once");
 }
 
 /* Nothing works for him: eight seconds without a bomb. */

@@ -41,8 +41,8 @@ LOBBY_NOTE_T     Start FuseBots on another computer to play together.
 LOBBY_NOTE_T     Only WWWWWWWWWWW can change the dotted choices.
 LOBBY_NOTE_T     Rusty is taken, so you play Bolt.
 LOBBY_NOTE_T     You lost contact with the match.
-LOBBY_NOTE_T     WWWWWWWWWWW has a different version of FuseBots.
-LOBBY_NOTE_T     A player on the network has a different version of FuseBots.
+LOBBY_NOTE_T     WWWWWWWWWWW has a different version.
+LOBBY_NOTE_T     A player on the network has a different version.
 LOBBY_HINT       Arrows walk, Space bomb, Return ready, Esc Title
 TITLE_PLAY_T     Play
 TITLE_VOLUME_T   Volume 100%
