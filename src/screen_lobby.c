@@ -219,6 +219,18 @@ static const char *NameAt(unsigned long ip, const char *otherwise)
     return otherwise;
 }
 
+/* What the server's owner called it. */
+static const char *ServerName(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && gC->peers[i].cls == CLASS_SERVER)
+            return PeerName(&gC->peers[i], "A server");
+    }
+    return "A server";
+}
+
 static int MachineReady(unsigned long ip)
 {
     int i;
@@ -334,7 +346,7 @@ static void Explain(View *v)
 
     if (v->note[0]) return;
     if (gC->serverHere && !v->teams) {
-        strcpy(v->note, "Server runs the match");
+        sprintf(v->note, "%s runs the match", ServerName());
         return;
     }
     if (v->teams) {             /* the seats pair off, left and right */
