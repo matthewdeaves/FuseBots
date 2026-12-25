@@ -7,6 +7,7 @@
 #include "anim.h"
 #include "core.h"
 #include "tally.h"
+#include "evening.h"
 #include "input.h"
 #include "sound.h"
 #include "bt_profile.h"
@@ -17,7 +18,7 @@
 static short gMusic = -1;
 static unsigned short gLoggedRound = 0;
 
-#define HITS_MAX 12
+#define HITS_MAX 20
 
 typedef struct {
     UiRect r;
@@ -116,6 +117,7 @@ int Screens_WantsPointer(void)
 
 static unsigned char gKept[CHOICES_LEN];
 static unsigned char gMarks = 1;
+static unsigned char gWords = 1;    /* those of others are shown */
 
 int Screens_BlastMarks(void)
 {
@@ -139,6 +141,10 @@ static void NowChosen(Choices *c)
     c->bots = gC->bots;
     c->level = gC->botLevel;
     c->teams = gC->teams;
+    c->head = gC->head;
+    c->words = gWords;
+    memcpy(c->keys, gKeys, KEYS_LEN);
+    Evening_Get(c->won, &c->hour);
 }
 
 static void PackChoices(unsigned char *b)
@@ -184,6 +190,11 @@ static void LoadChoices(void)
     gC->bots = c.bots;
     gC->botLevel = c.level;
     gC->teams = c.teams;
+    gC->head = (unsigned char)Head_Allowed(c.nlocal > 1 ? c.head
+                                                        : c.head & HEAD_MASK);
+    gWords = c.words;
+    (void)Keys_Take(c.keys);
+    Evening_Set(c.won, c.hour);
     PackChoices(gKept);
 }
 
@@ -295,6 +306,52 @@ const char *Screens_RobotName(short colour)
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
 
     return kName[colour & 3];
+}
+
+static const char *const kWord[SAY_WORDS] = {
+    "Ready!", "Again!", "Well played!", "Nice one!", "Oops!"
+};
+
+const char *Screens_Word(unsigned long ip)
+{
+    int word = Session_Said(ip);
+
+    return word && (gWords || ip == gC->myIp) ? kWord[word - 1] : NULL;
+}
+
+void Screens_WordKeys(void)
+{
+    static const unsigned char kKey[SAY_WORDS] = {
+        KEY_1, KEY_2, KEY_3, KEY_4, KEY_5
+    };
+    int i;
+
+    if (Session_Alone()) return;
+    for (i = 0; i < SAY_WORDS; i++)
+        if (Input_WasKeyPressed(kKey[i])) (void)Session_Say(i + 1);
+    if (Input_WasKeyPressed(KEY_0)) gWords = (unsigned char)!gWords;
+}
+
+int Screens_WordsShown(void)
+{
+    return gWords;
+}
+
+/* A match has ended: once each, it counts for the evening. */
+static void KeepEvening(void)
+{
+    static int counted;
+    int over = gC->phase >= PHASE_SCORE && gC->matchOver;
+    int who, i, colours = 0;
+
+    if (over == counted) return;
+    counted = over;
+    if (!over || gC->watching) return;
+    who = Match_Winners();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (who & (1 << i)) colours |= 1 << gC->a[i].colour;
+    Evening_Won(colours, App_Hour());
+    Screens_KeepChoices();
 }
 
 /* One line per finished round: what every machine must agree on. */
@@ -464,6 +521,7 @@ static void EventSounds(void)
 
         if (!(gC->events & (1 << i))) continue;
         if (i == EV_TAUNT) id = (short)(id + TaunterVoice());
+        if (i == EV_SAY && !gWords) continue;
         if (i == EV_HURRY) gHurryAt = (unsigned long)App_Ticks();
         Sound_Post(id);
     }
@@ -550,6 +608,7 @@ void Screens_Update(void)
     PROF_SCENE();
     Session_Tick(PROF_TICKS(Game_Clock()), gGame.deltaTicks);
     LogResult();
+    KeepEvening();
     LogPowers();
     FollowSession();
     Sounds();

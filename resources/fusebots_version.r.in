@@ -1,4 +1,5 @@
 /* The game's version: CMakeLists.txt fills this in from the file VERSION. */
+#include "Dialogs.r"
 
 /* The signature: what the Finder shows for the program. */
 data 'FUSB' (0, purgeable) {
@@ -11,4 +12,17 @@ data 'vers' (1, purgeable) {
 
 data 'vers' (2, purgeable) {
     $"@BT_VERS_HEX@"
+};
+
+/* About FuseBots (main.c). */
+resource 'DITL' (129, purgeable) {
+    {
+        { 110, 270, 130, 340 }, Button { enabled, "OK" },
+        { 16, 76, 106, 340 }, StaticText {
+            disabled, "FuseBots @BT_VERSION@\r"
+                      "Break crates, lay bombs, be the last robot standing. "
+                      "Press H on the title page for help.\r"
+                      "github.com/matthewdeaves/FuseBots"
+        }
+    }
 };

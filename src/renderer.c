@@ -48,7 +48,8 @@
 #define SHEET_BIG       8       /* loaded only while a screen wants it */
 #define SHEET_MARKS     9
 #define SHEET_ARMED     10      /* 1-bit: the bombs with their marks on, */
-#define SHEET_COUNT     11      /* each cell made when first drawn */
+#define SHEET_MOODS     11      /* each cell made when first drawn */
+#define SHEET_COUNT     12
 #define SHEET_BASE      SHEET_BIG   /* loaded at init, kept */
 
 #define ID_COLOUR_PIC   306     /* + ART_PIC_* */
@@ -59,10 +60,11 @@
 #define ID_SE_BIG       419     /* the big bombers, which break that rule */
 #define ID_SE_MARKS     502     /* and the marks, whose rule's ids are taken */
 #define ID_SE_MARKS_MASK 512
+#define ID_SE_MOODS     503
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
-    300, 301, 302, 303, 304, 305, 308, 309, 310, 311, 341
+    300, 301, 302, 303, 304, 305, 308, 309, 310, 311, 341, 312
 };
 
 #define SCREEN_BANDS    16
@@ -70,12 +72,13 @@ static const short kColourSheetId[SHEET_COUNT] = {
 static const short kSheetCols[SHEET_COUNT] = {
     ART_TILE_COLS, ART_POSE_COLS, ART_BOMB_FRAMES, ART_FLAME_PIECES,
     ART_POWER_TYPES, ART_ICONS, ART_FX_FRAMES, ART_SHIELD_FRAMES,
-    ART_BIG_COLS * 2, ART_MARK_COLS, ART_BOMB_FRAMES
+    ART_BIG_COLS * 2, ART_MARK_COLS, ART_BOMB_FRAMES, ART_MOOD_COLS
 };
 static const short kSheetRows[SHEET_COUNT] = {
     ART_THEMES, ART_COLOURS * ART_POSE_ROWS, 1, ART_FLAME_FRAMES,
     ART_POWER_FRAMES, 1, ART_FX_ROWS, 1, ART_COLOURS, ART_COLOURS,
-    ART_COLOURS * ART_MARK_SCORCH       /* a row a colour and a bomb's look */
+    ART_COLOURS * ART_MARK_SCORCH,      /* a row a colour and a bomb's look */
+    ART_COLOURS
 };
 
 typedef struct {
@@ -551,7 +554,6 @@ static void ShapePlayer(short pose, short colour, short x, short y, short u,
     }
 }
 
-/* 0..5 pulse with a moving spark; 6 and 7 swap black and white. */
 /* ---- Marks ---- */
 
 /* A plate under the bomb with a rivet for each place of its owner's colour:
@@ -694,6 +696,7 @@ static void ShapeMark(short col, short colour, short x, short y, short u,
     }
 }
 
+/* 0..5 pulse with a moving spark; 6 and 7 swap black and white. */
 static void ShapeBomb(short frame, short x, short y, short u, int maskPass)
 {
     static const signed char kIn[ART_BOMB_FRAMES] = { 3, 2, 2, 1, 2, 2, 1, 1 };
@@ -1169,8 +1172,10 @@ static void LoadSheetMono(short which)
     short h = (short)(SheetRows(which) * s->cellH);
     short id = (short)(which == SHEET_BIG ? ID_SE_BIG
                        : which == SHEET_MARKS ? ID_SE_MARKS
+                       : which == SHEET_MOODS ? ID_SE_MOODS
                        : kColourSheetId[which] + ID_SE_OFFSET);
-    short maskId = (short)(which == SHEET_MARKS ? ID_SE_MARKS_MASK
+    short maskId = (short)(which >= SHEET_MARKS
+                           ? id + ID_SE_MARKS_MASK - ID_SE_MARKS
                            : ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
@@ -1931,12 +1936,26 @@ void Renderer_EndSpriteDraw(void)
 
 /* ==== Sprites ==== */
 
+/* how: 0 or SPRITE_FAINT */
+static void DrawPose(short how, short colour, short x, short y, short pose)
+{
+    y = (short)(y - gGame.tileSize / 2);
+    if (pose >= ART_POSE_MOOD) {
+        if (gSheet[SHEET_MOODS].ok) {
+            DrawSprite((short)(SHEET_MOODS | how), (short)(pose - ART_POSE_MOOD),
+                       (short)(colour & 3), x, y);
+            return;
+        }
+        pose = Renderer_SmallPose(pose);
+    }
+    if (pose < 0 || pose >= ART_POSES) pose = ART_POSE_STAND(DIR_DOWN);
+    DrawSprite((short)(SHEET_PLAYERS | how), ART_PLAYER_COL(pose),
+               ART_PLAYER_ROW(colour & 3, pose), x, y);
+}
+
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose)
 {
-    if (pose < 0 || pose >= ART_POSES) pose = ART_POSE_STAND(DIR_DOWN);
-    DrawSprite(SHEET_PLAYERS, ART_PLAYER_COL(pose),
-               ART_PLAYER_ROW(colour & 3, pose), pixelX,
-               (short)(pixelY - gGame.tileSize / 2));
+    DrawPose(0, colour, pixelX, pixelY, pose);
 }
 
 void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
@@ -2035,9 +2054,7 @@ void Renderer_DrawFlames(short row, const unsigned char *left,
 void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
                              short pose)
 {
-    DrawSprite(SHEET_PLAYERS | SPRITE_FAINT, ART_PLAYER_COL(pose),
-               ART_PLAYER_ROW(colour & 3, pose), pixelX,
-               (short)(pixelY - gGame.tileSize / 2));
+    DrawPose(SPRITE_FAINT, colour, pixelX, pixelY, pose);
 }
 
 void Renderer_DrawShield(short pixelX, short pixelY, short frame)
@@ -3067,6 +3084,57 @@ void Renderer_DrawBox(short kind, short x, short y, short w, short h,
     RestorePort(&save);
 }
 
+#define ID_COLOUR_LIFE 313
+#define ID_SE_LIFE     504
+
+void Renderer_TitleLids(short robot, UiRect *at)
+{
+    static const short kAt[2][ART_COLOURS][2] = {
+        { { ART_TITLE_LIFE_SE_X0, ART_TITLE_LIFE_SE_Y0 },
+          { ART_TITLE_LIFE_SE_X1, ART_TITLE_LIFE_SE_Y1 },
+          { ART_TITLE_LIFE_SE_X2, ART_TITLE_LIFE_SE_Y2 },
+          { ART_TITLE_LIFE_SE_X3, ART_TITLE_LIFE_SE_Y3 } },
+        { { ART_TITLE_LIFE_COLOUR_X0, ART_TITLE_LIFE_COLOUR_Y0 },
+          { ART_TITLE_LIFE_COLOUR_X1, ART_TITLE_LIFE_COLOUR_Y1 },
+          { ART_TITLE_LIFE_COLOUR_X2, ART_TITLE_LIFE_COLOUR_Y2 },
+          { ART_TITLE_LIFE_COLOUR_X3, ART_TITLE_LIFE_COLOUR_Y3 } }
+    };
+    int se = gGame.isMacSE;
+
+    at->left = kAt[!se][robot][0];
+    at->top = kAt[!se][robot][1];
+    at->right = (short)(at->left + (se ? ART_TITLE_LIFE_SE_W
+                                       : ART_TITLE_LIFE_COLOUR_W));
+    at->bottom = (short)(at->top + (se ? ART_TITLE_LIFE_SE_H
+                                       : ART_TITLE_LIFE_COLOUR_H));
+}
+
+/* From the resource each time: it is small, and a blink is seldom. */
+void Renderer_DrawTitleLids(short robot)
+{
+    PicHandle pic = GetPicture((short)(gGame.isMacSE ? ID_SE_LIFE
+                                                     : ID_COLOUR_LIFE));
+    RgnHandle clip = pic != NULL ? NewRgn() : NULL;
+    PortSave save;
+    UiRect at;
+    Rect cell, all;
+    short w;
+
+    if (!gReady || clip == NULL) return;
+    Renderer_TitleLids(robot, &at);
+    SetRect(&cell, at.left, at.top, at.right, at.bottom);
+    w = (short)(at.right - at.left);
+    SetRect(&all, (short)(at.left - robot * w), at.top,
+            (short)(at.left + (ART_COLOURS - robot) * w), at.bottom);
+    EnterBuffer(&save, FALSE);
+    GetClip(clip);
+    ClipRect(&cell);
+    DrawPicture(pic, &all);
+    SetClip(clip);
+    RestorePort(&save);
+    DisposeRgn(clip);
+}
+
 void Renderer_DrawIcon(short x, short y, short icon)
 {
     PortSave save;
@@ -3370,22 +3438,6 @@ static void RedrawMarks(const HudSlot *slot, int parts, short top)
     }
 }
 
-/* Across the face of a player who is out. */
-static void CrossOut(const LayPlace *face)
-{
-    short right = (short)(face->x + face->w - 2);
-    short bottom = (short)(face->y + face->h - 2);
-
-    Ink(0xFF7A66UL, 0);
-    PenSize(2, 2);
-    MoveTo(face->x, face->y);
-    LineTo(right, bottom);
-    MoveTo(right, face->y);
-    LineTo(face->x, bottom);
-    PenSize(1, 1);
-    NormalColours();
-}
-
 /* Face, name, trophy and marks. */
 static void DrawSlotTop(const HudSlot *slot, short top)
 {
@@ -3394,9 +3446,6 @@ static void DrawSlotTop(const HudSlot *slot, short top)
     HudPlace(UI_HUD_FACE, 0, top, &face);
     DrawCell(SHEET_ICONS, (short)(slot->colour & 3), 0, face.x, face.y,
              INTO_WINDOW);
-    if (gGame.isMacSE)          /* the rivets its bombs carry */
-        DrawCell(SHEET_MARKS, 0, (short)(slot->colour & 3), face.x, face.y,
-                 INTO_WINDOW);
     HudWords(UI_HUD_NAME, top, slot->name,
              (short)((gGame.isMacSE ? UI_WHITE
                       : slot->alive ? UI_P0 + (slot->colour & 3)
@@ -3406,7 +3455,8 @@ static void DrawSlotTop(const HudSlot *slot, short top)
         DrawMarks(slot->marks, slot->pop > 0, top);
         return;
     }
-    if (!slot->left) CrossOut(&face);   /* gone is not dead: no cross */
+    if (!slot->left)                    /* gone is not dead: no cross */
+        PanelPiece(UIS_CROSS, 0, face.x, face.y, 0, UI_INK_WHITE);
     HudWords(UI_HUD_GONE, top, slot->left ? "Left" : "Out",
              (short)((gGame.isMacSE ? UI_WHITE : UI_WARN) | UI_PLAIN));
 }
@@ -3828,6 +3878,21 @@ static void RequireSheets(void)
     }
 }
 
+/* The moods, where there is art and room for them: else the plain poses. */
+static void LoadMoods(void)
+{
+    short id = (short)(gGame.isMacSE ? ID_SE_MOODS
+                                     : kColourSheetId[SHEET_MOODS]);
+    long cells = (long)ART_COLOURS * ART_MOOD_COLS;
+    Handle pic = GetResource('PICT', id);
+
+    if (pic == NULL) return;
+    /* its pixels and their mask, twice while they are made */
+    if (!Room(cells * gGame.tileSize * gGame.tileSize * 3 / 2 * 3)) return;
+    if (gGame.isMacSE) LoadSheetMono(SHEET_MOODS);
+    else LoadSheetColour(SHEET_MOODS);
+}
+
 static void InitColour(void)
 {
     short i;
@@ -3845,6 +3910,7 @@ static void InitColour(void)
 
     for (i = 0; i < SHEET_BASE; i++) LoadSheetColour(i);
     LoadSheetColour(SHEET_MARKS);
+    LoadMoods();
     /* last, so a small partition loses this and not a sheet */
     gPicWorld = NewColourWorld(gGame.winWidth, gGame.winHeight);
     /* explicit as well as tolerant puts entry i at screen index i, so that
@@ -3882,6 +3948,7 @@ static void InitMono(void)
         ReleaseResource((Handle)pic);
     }
     AllocArmed();               /* last: the pictures come before it */
+    LoadMoods();
 }
 
 void Renderer_Init(void *window)
@@ -3901,6 +3968,7 @@ void Renderer_Init(void *window)
     }
     gSheet[SHEET_PLAYERS].cellH = (short)(gGame.tileSize * 3 / 2);
     gSheet[SHEET_SHIELD].cellH = gSheet[SHEET_PLAYERS].cellH;
+    gSheet[SHEET_MOODS].cellH = gSheet[SHEET_PLAYERS].cellH;
     gSheet[SHEET_BIG].cellH = (short)(gGame.tileSize * 3);
 
     gCols = TileMap_GetCols();

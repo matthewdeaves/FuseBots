@@ -142,7 +142,11 @@ bt_test(test_blit8 blit8.c)
 bt_test(test_frameplan frameplan.c)
 bt_test(test_powerups RULES)
 bt_test(test_tips tips.c RULES)
+bt_test(test_keys keys.c)
+bt_test(test_evening evening.c RULES)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
+add_test(NAME budget_traffic COMMAND sh -c
+    "$<TARGET_FILE:test_cases> > traffic.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh traffic traffic.txt")
 bt_test(test_digest RULES)    # five of its matches, as numbers
 bt_test(test_anim anim.c nearmiss.c poses.c)
 # in parts that run side by side; the longest are started first
@@ -176,10 +180,10 @@ foreach(part ${parts})
     set_tests_properties(${name} PROPERTIES COST 10)
 endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
-bt_test(test_choices choices.c)
+bt_test(test_choices choices.c keys.c)
 target_include_directories(test_choices PRIVATE
                            ${gamekit_SOURCE_DIR}/src/platform)
-bt_test(test_input input.c)
+bt_test(test_input input.c keys.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 bt_test(test_sound_mac sound_mac.c sounds.c sndres.c)
 target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox

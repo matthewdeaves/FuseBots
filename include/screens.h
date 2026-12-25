@@ -64,6 +64,12 @@ void Screens_SoundOff(void);
 int  Screens_BlastMarks(void);
 void Screens_ToggleBlastMarks(void);
 
+/* What the computer at this address says now, or NULL; 1 to 5 say something
+ * and 0 stops showing what others say (lobby and cards ask for the keys). */
+const char *Screens_Word(unsigned long ip);
+void Screens_WordKeys(void);
+int  Screens_WordsShown(void);
+
 /* What the game calls the computer player of a colour. */
 const char *Screens_RobotName(short colour);
 

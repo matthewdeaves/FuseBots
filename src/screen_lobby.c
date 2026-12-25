@@ -7,6 +7,7 @@
 #include "core.h"
 #include "tilemap.h"
 #include "input.h"
+#include "keys.h"
 #include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
@@ -16,6 +17,7 @@
 #include <string.h>
 
 #define HIT_BACK ROWS
+#define HIT_LESS (ROWS + 1)      /* + a row: the arrow back on it */
 
 #define SEATS     MAX_PLAYERS
 #define NAME_ROOM 16
@@ -23,14 +25,15 @@
 
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
 static const char *const kLabel[ROWS] = { "Robot", "Players here",
-    "Volume", "Map", "", "Bots", "Bot skill", "First to" };
+    "Head start", "Map", "", "Bots", "Bot skill", "First to" };
 
 typedef struct {
     short row;
     unsigned char leader;
-    unsigned char mapId, bestOf, bots, level, ready, colour, nlocal, volume;
+    unsigned char mapId, bestOf, bots, level, ready, colour, nlocal, head;
     unsigned char teams;        /* two against two */
     unsigned char given;        /* the robot the seat really is */
+    unsigned char say;          /* words: 0 nobody to hear, 1 off, 2 on */
     const char *status;
     char note[LINE_LEN];        /* who else is about but not seated */
     /* the characters on their podiums: who sits where and what they do */
@@ -104,18 +107,30 @@ static int LeadersRow(int row)
     return row == ROW_MAP || row >= ROW_BOTS;
 }
 
+/* The choices of the head start's row: none, then what the first player here
+ * may have, then the second; of two at one computer only one needs one. */
+static int NextHead(int head, int step)
+{
+    static const unsigned char kHead[5] = { 0, 1, 2, 1 << 2, 2 << 2 };
+    int n = gC->nlocal > 1 ? 5 : 3, i;
+
+    for (i = 0; i < n && kHead[i] != head; i++) { }
+    return kHead[(i + n + step) % n];
+}
+
 static void Change(int step)
 {
     if (LeadersRow(gRow) && !Session_Leader()) return;
     switch (gRow) {
-    case ROW_VOLUME:        /* this computer's own: nobody else is told */
-        Screens_StepVolume((short)step);
-        return;
+    case ROW_HEAD:
+        gC->head = (unsigned char)NextHead(gC->head, step);
+        break;
     case ROW_ROBOT:
         gC->colour = (unsigned char)((gC->colour + 4 + step) % 4);
         break;
     case ROW_PLAYERS:
         gC->nlocal = (unsigned char)(3 - gC->nlocal);
+        if (gC->nlocal < 2) gC->head &= HEAD_MASK;
         Input_SetLocalPlayers(gC->nlocal);
         break;
     case ROW_MAP:
@@ -151,19 +166,21 @@ static void ToggleReady(void)
     Session_Changed();
 }
 
-/* A click on a choice takes it on one step, on its left third back one. */
+/* A click on a choice takes it on one step, on its left arrow back one. */
 static void Clicks(void)
 {
     short part, row = Screens_Clicked(&part);
+    int back = row >= HIT_LESS;
 
     if (row == HIT_NONE) return;
+    if (back) row = (short)(row - HIT_LESS);
     if (row == HIT_BACK) {
         Back();
         return;
     }
     gRow = row;
     if (row == ROW_READY) ToggleReady();
-    else Change(part == 0 ? -1 : 1);
+    else Change(back ? -1 : 1);
 }
 
 /* Why they are back here is said until they do something: any key, any
@@ -197,26 +214,15 @@ void Lobby_Update(void)
     if (Input_WasKeyPressed(KEY_RIGHT_ARROW)) Change(1);
     if (Input_WasKeyPressed(KEY_RETURN) || Input_WasKeyPressed(KEY_SPACE))
         ToggleReady();
+    Screens_WordKeys();
     Clicks();
 }
 
-/* The name they chose; most leave the game's own, which tells nothing. */
 static const char *PeerName(const Peer *p, const char *otherwise)
 {
-    return p->name[0] && strcmp(p->name, "FuseBots") != 0 ? p->name
-                                                           : otherwise;
-}
+    const char *name = Peer_OwnName(p);
 
-/* The name of the machine at an address. */
-static const char *NameAt(unsigned long ip, const char *otherwise)
-{
-    int i;
-
-    for (i = 0; i < MAX_PEERS; i++) {
-        if (gC->peers[i].used && gC->peers[i].ip == ip)
-            return PeerName(&gC->peers[i], otherwise);
-    }
-    return otherwise;
+    return name ? name : otherwise;
 }
 
 /* What the server's owner called it. */
@@ -258,12 +264,16 @@ static void Sit(View *v, int i, const Seat *s)
         if (s->ip == gC->myIp)
             strcpy(who, s->localIdx ? "You, player 2" : "You");
         else
-            strcpy(who, NameAt(s->ip, "Another player"));
+            strcpy(who, Peer_NameAt(s->ip) ? Peer_NameAt(s->ip)
+                                           : "Another player");
         if (s->ip == gC->myIp && !s->localIdx) v->given = s->colour;
     }
     v->seatUsed[i] = 1;
     v->seatColour[i] = s->colour;
+    if (s->kind == KIND_HUMAN && !s->localIdx && Screens_Word(s->ip))
+        strcpy(who, Screens_Word(s->ip));
     strcpy(v->seatName[i], Screens_RobotName((short)s->colour));
+    if (s->head) sprintf(v->seatName[i] + strlen(v->seatName[i]), " +%d", s->head);
 }
 
 /* The seats and colours START will give. */
@@ -294,6 +304,21 @@ static int Aside(View *v, const Peer *p)
     return 1;
 }
 
+/* What a drawer's choice means, where its label does not say. */
+static void About(View *v)
+{
+    static const char *const kHead[3] = {
+        "Head start: help for one against somebody better",
+        "Head start: blasts one tile longer",
+        "Head start: longer blasts and one more bomb"
+    };
+
+    if (v->row == ROW_HEAD)
+        strcpy(v->note, kHead[(v->head | v->head >> 2) & HEAD_MASK]);
+    else if (v->row == ROW_BOTS && v->leader && !v->teams)
+        strcpy(v->note, "Up to three bots, or two against two");
+}
+
 /* The line under the status: someone not seated, or, alone, how others
  * get here. */
 static int Others(View *v)
@@ -313,8 +338,8 @@ static int Others(View *v)
     /* two against two says who is with whom; a server says itself */
     if (!others && !v->teams && !gC->serverHere)
         strcpy(v->note, "Run FuseBots on another computer to join in");
-    /* no address: the network did not open, and no one is to be had */
-    if (!gC->myIp)
+    if (!v->note[0] || !others) About(v);
+    if (gC->noNet)
         strcpy(v->note, "No network here: check the network settings");
     if (gC->serverFull)
         strcpy(v->note,
@@ -424,6 +449,7 @@ static void Gather(View *v)
     v->ready = gC->ready;
     v->colour = v->given = gC->colour;
     v->nlocal = gC->nlocal;
+    v->head = gC->head;
     others = Others(v);
     Seats(v);
     if (!Session_MatchElsewhere()) {    /* the Bots row counts the seated */
@@ -432,8 +458,7 @@ static void Gather(View *v)
         for (v->bots = 0, i = 0; i < SEATS; i++) v->bots += v->seatBot[i];
     }
     Explain(v);
-    v->volume = (unsigned char)(Sound_IsEnabled() ? Sound_Volume()
-                                                  : SND_VOLUME_MAX + 1);
+    v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
     v->iris = Screens_Iris();
     v->status = Status(others);
 }
@@ -443,9 +468,11 @@ static void Value(const View *v, int row, char *out)
     switch (row) {
     case ROW_ROBOT:   strcpy(out, Screens_RobotName(v->given)); break;
     case ROW_PLAYERS: sprintf(out, "%d", v->nlocal); break;
-    case ROW_VOLUME:
-        if (v->volume > SND_VOLUME_MAX) strcpy(out, "Off");
-        else sprintf(out, "%d%%", v->volume * 100 / SND_VOLUME_MAX);
+    case ROW_HEAD:
+        if (!v->head) strcpy(out, "None");
+        else if (v->nlocal < 2) sprintf(out, "+%d", v->head);
+        else sprintf(out, "%s +%d", v->head > HEAD_MASK ? "2nd" : "1st",
+                     v->head > HEAD_MASK ? v->head >> 2 : v->head);
         break;
     case ROW_BOTS:
         if (v->teams) strcpy(out, "2 v 2");
@@ -453,7 +480,7 @@ static void Value(const View *v, int row, char *out)
         break;
     case ROW_LEVEL:   strcpy(out, kLevel[v->level % 3]); break;
     default:          /* First to: the wins it takes */
-        sprintf(out, "%d", v->bestOf / 2 + 1);
+        sprintf(out, "%d", Match_WinsNeeded(v->bestOf));
         break;
     }
 }
@@ -469,11 +496,28 @@ static short RowState(const View *v, int row)
                    Off(v, row) ? UI_BTN_OFF : UI_BTN_REST);
 }
 
+/* Where a row's two arrows stand. */
+static short ArrowsOf(int row)
+{
+    return row == ROW_MAP ? UI_MAP_ARROWS : UI_DRAWER_ARROWS;
+}
+
+/* A click on the arrow back, or short of the value's middle, is that. */
+static void Less(const View *v, int row, short dx, short dy)
+{
+    LayPlace p;
+
+    if (Off(v, row)) return;
+    Ui_Place(ArrowsOf(row), dx, dy, &p);
+    Screens_AddHit((short)(HIT_LESS + row), (short)(p.x - Ui_Scaled(3)), p.y,
+                   (short)(p.w / 2), p.h);
+}
+
 /* A drawer with its sign and label, its row of the sheet of signs; returns
  * the colour of the words on it. */
 static short Drawer(const View *v, int row, short dx, short dy)
 {
-    static const signed char kSign[ROWS] = { 0, 1, 2, 6, 0, 3, 4, 5 };
+    static const signed char kSign[ROWS] = { 0, 1, 5, 6, 0, 3, 4, 5 };
     short state = RowState(v, row);
     short ink = Ui_Ink(state);
     LayPlace d;
@@ -483,6 +527,7 @@ static short Drawer(const View *v, int row, short dx, short dy)
     d.y = Ui_Scaled(d.y);
     d.w = Ui_Scaled(d.w);
     d.h = Ui_Scaled(d.h);
+    Less(v, row, dx, dy);
     Screens_AddHit((short)row, d.x, d.y, d.w, d.h);
     Ui_Frame(UIS_DRAWER, state, d.x, d.y, d.w, d.h);
     if (state == UI_BTN_CHOSEN) Ui_Spark(&d);
@@ -515,23 +560,20 @@ static void DrawDrawer(const View *v, int row)
                  value.h);
     Value(v, row, text);
     Ui_Words(UI_DRAWER_VALUE_T, dx, dy, text, ink);
+    if (!Off(v, row)) Ui_Arrows(UI_DRAWER_ARROWS, dx, dy, ink);
 }
 
 /* "All in turn": an arrow from each map to the next. */
 static void Arrow(short dx, short ink)
 {
     LayPlace p;
-    short i, one = Ui_Scaled(1);
 
     Ui_Place(UI_MAP_ARROW, dx, 0, &p);
     if (Ui_Size() != LAY_SE) {
         Ui_Cell(UIS_MARK, 0, 1, p.x, p.y, UI_INK_BLACK);
         return;
     }
-    for (i = 0; i < 3; i++)
-        Renderer_DrawPaper((short)(p.x + i * one), (short)(p.y + i * one), one,
-                           (short)((5 - 2 * i) * one),
-                           (short)(ink & ~UI_PLAIN));
+    Ui_Arrow(p.x, (short)(p.y + 2), 3, FALSE, ink);
 }
 
 /* The three maps in small: lit is played, all of them when in turn. */
@@ -563,6 +605,7 @@ static void DrawMap(const View *v)
     Ui_Place(UI_MAP_VALUE, 0, 0, &p);
     if (p.w) Ui_Frame(UIS_VALUE, (short)Off(v, ROW_MAP), p.x, p.y, p.w, p.h);
     Ui_Words(UI_MAP_VALUE_T, 0, 0, Map_Name(v->mapId), ink);
+    if (!Off(v, ROW_MAP)) Ui_Arrows(UI_MAP_ARROWS, 0, 0, ink);
     DrawMaps(v, ink);
 }
 
@@ -626,31 +669,51 @@ static void DrawRow(const View *v, int row)
     else DrawDrawer(v, row);
 }
 
+/* The keys on the table's last line: those of play for one player or two,
+ * then the lobby's own.  Returns how many. */
+static short FooterKeys(const View *v, UiKey *keys)
+{
+    static char walk[2][KEYS_WALK_MAX];
+    static const UiKey kAlways[] = {
+        { "Return", "ready", ROW_READY }, { "Esc", "Title", HIT_BACK }
+    };
+    static const UiKey kSay = { "1-5", "say", HIT_NONE };
+    static const UiKey kSayOff = { "0", "words off", HIT_NONE };
+    short n = 0;
+
+    Keys_Walk(0, walk[0]);
+    keys[n].cap = walk[0];
+    keys[n].hit = HIT_NONE;
+    if (v->nlocal == 2) {
+        strcat(strcat(walk[0], " "), Keys_Name(gKeys[ACT_BOMB]));
+        keys[n++].words = "1st";
+        Keys_Walk(1, walk[1]);
+        strcat(strcat(walk[1], " "), Keys_Name(gKeys[ACTS + ACT_BOMB]));
+        keys[n].cap = walk[1];
+        keys[n].hit = HIT_NONE;
+        keys[n++].words = "2nd";
+    } else {
+        keys[n++].words = "walk";
+        keys[n].cap = Keys_Name(gKeys[ACT_BOMB]);
+        keys[n].hit = HIT_NONE;
+        keys[n++].words = "bomb";
+        if (v->say) keys[n++] = v->say > 1 ? kSay : kSayOff;
+    }
+    keys[n++] = kAlways[0];
+    keys[n++] = kAlways[1];
+    return n;
+}
+
 /* What happens next, who else is about or why something is dim, the keys. */
 static void DrawFooter(const View *v)
 {
-    static const UiKey kOne[] = {
-        { "Arrows", "walk", HIT_NONE },
-        { "Space", "bomb", HIT_NONE },
-        { "Return", "ready", ROW_READY },
-        { "Esc", "Title", HIT_BACK }
-    };
-    static const UiKey kTwo[] = {
-        { "Arrows Space", "1st", HIT_NONE },
-        { "WASD Tab", "2nd", HIT_NONE },
-        { "Return", "ready", ROW_READY },
-        { "Esc", "Title", HIT_BACK }
-    };
+    UiKey keys[6];
+    short n = FooterKeys(v, keys);
 
     Ui_Box(UI_LOBBY_NOTE, 0, 0, UIS_STEEL, 0);
     Ui_Words(UI_LOBBY_STATUS, 0, 0, v->status, UI_WHITE | UI_PLAIN);
     Ui_Words(UI_LOBBY_NOTE_T, 0, 0, v->note, UI_WHITE | UI_PLAIN);
-    if (v->nlocal == 2)
-        Ui_Keys(UI_LOBBY_HINT, kTwo,
-                (short)(sizeof(kTwo) / sizeof(kTwo[0])));
-    else
-        Ui_Keys(UI_LOBBY_HINT, kOne,
-                (short)(sizeof(kOne) / sizeof(kOne[0])));
+    Ui_Keys(UI_LOBBY_HINT, keys, n);
 }
 
 static void DrawSign(void)
@@ -694,7 +757,7 @@ static int SamePose(const View *a, const View *b, int i)
 
 static int SameFooter(const View *a, const View *b)
 {
-    return a->nlocal == b->nlocal && strcmp(a->status, b->status) == 0 &&
+    return a->nlocal == b->nlocal && a->say == b->say && strcmp(a->status, b->status) == 0 &&
            strcmp(a->note, b->note) == 0;
 }
 

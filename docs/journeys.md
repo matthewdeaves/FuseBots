@@ -29,7 +29,6 @@ Wants: everyone in one match, with nothing to set up.
 | Match ends, again | The match's counts; Return plays again, Esc goes to the title; the same people stay, none left behind |
 
 Never: a round that cannot end; two machines with different winners; a rematch without a friend who is still reading the winner's card.
-Open: mark over the own robot (SE has none); name the robot really given; "first to 2" wording; the rematch waits for everyone; the sudden-death alarm on every machine, not the referee's alone.
 
 ## J1s "There's a server"
 Wants: to play whenever somebody is there, with no one Mac in charge.
@@ -59,7 +58,6 @@ Wants: to work it out without being told. Moment by moment on a Mac with nobody 
 | Dies | Watches | By whose bomb; the rim spark and its key, named once |
 
 Never: a page of rules before the first round; a hint over the field; a hint to somebody who has done it.
-Open: the hint after 8 s; the spark's key named once.
 
 ## J2 "Show me how, I'm alone"
 Wants: to be playing in seconds and to learn by doing.
@@ -74,7 +72,8 @@ Wants: to be playing in seconds and to learn by doing.
 | Wins often | Where to make the bots harder, or add more |
 
 Never: an error or an empty wait because there is no network.
-Open: once no human is left alive the bots play on: end it soon.
+With nobody left alive but bots the walls come within 15 s, or 10 s with two people out; his spark pushes crates at them meanwhile. Nine waits in ten end within 52 s (1000 rounds, tests/skill.c).
+Open: the goal is 45 s: the walls' own pace, a wall in 15 ticks, takes 20 s of it, and a quicker one decides rounds by itself.
 
 ## J3 "Two of us, one keyboard"
 Wants: to share one Mac. Sets "At this computer" to 2 players; both sets of keys are shown; each robot carries its number at the start.
@@ -94,19 +93,17 @@ Esc goes back one step, always shown, also when out or watching; Quit gives back
 Never: a match lost to one stray key.
 
 ## J7 "A good game for both of us"
-Wants: a beginner and a champion to have a close match. In the lobby each chooses his own head start (none, one more range, one more bomb as well); everybody sees everybody's. Alone, the computer players' strength is chosen to match.
+Wants: a beginner and a champion to have a close match. In the lobby each chooses his own head start (none, one more range, one more bomb as well); everybody sees everybody's, "+1" or "+2" behind the name. Two at one keyboard choose one each. Alone, the bots' skill is his to choose.
 Never: a head start somebody does not see; a choice made for him; a rule that differs between machines.
-Open: all of it (needs a rules and a wire change).
 
 ## J8 "Well played"
 Wants: to say something to the others. A few fixed words (Ready, Again, Well played, Nice one, Oops) on a key in the lobby and on the cards, shown beside the sender's robot.
 Never: typed text; more than one every three seconds from one Mac; a way to be pestered: they can be switched off.
-Open: all of it; the words and the limit come from GameKit.
+The keys are 1 to 5; 0 switches the others' words off, and that is kept.
 
 ## J9 "What a night"
-Wants: to remember it. The last card of a match says who won, what told the story (first blood, most crates, the one who knocked himself out, the closest escape) and the evening's tally of matches won.
-Never: an award nobody earned; a tally lost by quitting from the menu.
-Open: the tally and its file (GameKit's file part).
+Wants: to remember it. The last card of a match says who won and how (swept, or by a whisker), what told the story (first blood, most crates, the one who knocked himself out) and the evening's tally of matches won by each robot. An evening ends with eight hours without a match.
+Never: an award nobody earned; a tally lost by quitting from the menu; a card that differs between machines, so no award for the closest escape: each machine knows only its own robots to the pixel.
 
 ## J10 "The same game for the old Mac"
 Wants: to lose because he was beaten, not because his Mac is slow. A key pressed on an SE takes effect as soon for the others as one pressed on a fast machine, within what a player can notice.
@@ -119,16 +116,16 @@ Never: a screen left black or a menu bar missing after switching; sound going on
 Open: System 6, 7 and OS 9 each walked through.
 
 ## J12 "My keys"
-Wants: the keys where his hands are, and to stop for the door. Keys are chosen once and kept. A match with one human in it can be paused; with others it cannot, and it says so. A head start, a team, a warning or whose bomb it is is never told by colour or sound alone.
+Wants: the keys where his hands are, and to stop for the door. Each player's five keys are chosen once, on the title's page of keys (K), and kept; every hint names the keys he has. A match with one human in it can be paused; with others it cannot, and it says so. A head start, a team, a warning or whose bomb it is is never told by colour or sound alone.
 Never: two actions on one key; a pause that holds other people up.
-Open: changing keys; a walk through every message for colour and sound.
+Open: a walk through every message for colour and sound.
 
 ## J13 "It never drops a frame, or a friend"
 Wants: a long evening with no stall and no crash. The longest picture is within its budget, and hundreds of matches with lost and late messages and people leaving end the same on every machine.
 Never: two machines with different winners.
-Open: the bench's "worst / usual" line and its budget; the soak command; the server's common options.
+`make -C tests soak` plays hundreds of matches; tests/budget.txt holds the slowest picture and the traffic.
 
 ## J14 "Robots with something about them"
 Wants: company, not four pieces. A robot left standing fidgets, looks worried beside a lit bomb, cheers when it wins and can pull a face at the others.
 Never: a habit that hides where the robot is or costs a picture in play on the SE.
-Open: all of it; faster machines may get more of it than the SE.
+The title's robots blink. Each robot has a fidget of its own, once in some five seconds of standing.

@@ -120,6 +120,19 @@
 #define ART_SHIELD_BREAK_FRAMES  5
 #define ART_SHIELD_FRAMES       11
 
+/* ---- Moods: a robot left standing, and one beside a lit bomb ----
+ * One row a colour, cells T wide x 3T/2 tall like a player's, masked, seen from
+ * the front: colour PICT 312, Mac SE PICT 503 and mask 513, sdl/moods.bmp.
+ * The fidget is each robot's own and is played once through; the two worried
+ * columns look to the left and to the right, a loop for a bomb on any side. */
+#define ART_MOOD_FIDGET         0
+#define ART_MOOD_FIDGET_FRAMES  4
+#define ART_MOOD_WORRY          4
+#define ART_MOOD_WORRY_FRAMES   2
+#define ART_MOOD_COLS           6
+/* as a pose, + ART_MOOD_*: beyond every other */
+#define ART_POSE_MOOD           64
+
 /* ---- Marks: drawn over a bomb and on the floor, one row a colour ----
  * Cells T x T, masked: colour PICT 311, Mac SE PICT 502 and mask 512,
  * sdl/marks.bmp. The colour matters for the bombs' rivets and for the one who
@@ -196,6 +209,53 @@
 #define ART_TITLE_FREE_SE_Y      132
 #define ART_TITLE_FREE_SE_W      208
 #define ART_TITLE_FREE_SE_H      180
+
+/* The title's four robots shut their eyes: sheet titlelife, one row, a cell a
+ * robot from left to right (Rusty, Pip, Bolt, Zig), copied plain to X, Y of the
+ * window; drawing the same piece of the title opens them again. Colour PICT
+ * 313, Mac SE PICT 504, sdl/titlelife.bmp. SDL has titlebreath.bmp too, the
+ * same for the whole robot, a little lower: one breath out. Those cells reach
+ * into each other, so draw all four at once. */
+#define ART_TITLE_LIFE_COLOUR_W   48
+#define ART_TITLE_LIFE_COLOUR_H   24
+#define ART_TITLE_LIFE_COLOUR_X0  36
+#define ART_TITLE_LIFE_COLOUR_Y0  261
+#define ART_TITLE_LIFE_COLOUR_X1  121
+#define ART_TITLE_LIFE_COLOUR_Y1  290
+#define ART_TITLE_LIFE_COLOUR_X2  471
+#define ART_TITLE_LIFE_COLOUR_Y2  291
+#define ART_TITLE_LIFE_COLOUR_X3  551
+#define ART_TITLE_LIFE_COLOUR_Y3  258
+#define ART_TITLE_LIFE_SE_W   40
+#define ART_TITLE_LIFE_SE_H   18
+#define ART_TITLE_LIFE_SE_X0  20
+#define ART_TITLE_LIFE_SE_Y0  258
+#define ART_TITLE_LIFE_SE_X1  92
+#define ART_TITLE_LIFE_SE_Y1  254
+#define ART_TITLE_LIFE_SE_X2  380
+#define ART_TITLE_LIFE_SE_Y2  254
+#define ART_TITLE_LIFE_SE_X3  452
+#define ART_TITLE_LIFE_SE_Y3  259
+#define ART_TITLE_LIFE_SDL_W   96
+#define ART_TITLE_LIFE_SDL_H   48
+#define ART_TITLE_LIFE_SDL_X0  72
+#define ART_TITLE_LIFE_SDL_Y0  522
+#define ART_TITLE_LIFE_SDL_X1  242
+#define ART_TITLE_LIFE_SDL_Y1  580
+#define ART_TITLE_LIFE_SDL_X2  942
+#define ART_TITLE_LIFE_SDL_Y2  582
+#define ART_TITLE_LIFE_SDL_X3  1102
+#define ART_TITLE_LIFE_SDL_Y3  516
+#define ART_TITLE_BREATH_SDL_W  232
+#define ART_TITLE_BREATH_SDL_H  300
+#define ART_TITLE_BREATH_SDL_X0 0
+#define ART_TITLE_BREATH_SDL_Y0 340
+#define ART_TITLE_BREATH_SDL_X1 160
+#define ART_TITLE_BREATH_SDL_Y1 410
+#define ART_TITLE_BREATH_SDL_X2 890
+#define ART_TITLE_BREATH_SDL_Y2 410
+#define ART_TITLE_BREATH_SDL_X3 1048
+#define ART_TITLE_BREATH_SDL_Y3 335
 
 /* The window is the 15 x 13 tile field plus a panel to its right: 5 tiles
  * wide, but 152 px on the Mac SE, where field and panel fill the 512 px

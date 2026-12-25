@@ -30,6 +30,7 @@
 #undef Bot_Replan
 #undef Bot_Steer
 #include "spark.h"
+#include "tilemap.h"
 #include <stdio.h>
 #include <stdlib.h>
 

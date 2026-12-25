@@ -1,18 +1,20 @@
 /*
  * session.c -- Lobby, roster, referee, rounds and every message handler
- * (protocol 9). See notes/v2-plan.md and core.h.
+ * (protocol 10). See notes/v2-plan.md and core.h.
  *
  * A sender is identified by its address; it may speak only for the roster
  * slots that machine owns. Referee messages are taken only from the referee
  * (or from the next in line once the referee has gone quiet here too).
  *
  * Layouts (u16/u32 big-endian; every in-round message starts with round):
- *   LOBBY  ver, ready (2: a server has no room for you), colour, nlocal, class (255: a
+ *   LOBBY  ver, ready (2: a server has no room for you), colour, nlocal + head starts
+ *          (<<2 the first player's, <<4 the second's), class (255: a
  *          server), phase|0x80 watching, map (3: all in turn), bestOf, bots (a server:
- *          the seats it fills), level, yourIp32, round16, teams         17
+ *          the seats it fills), level, yourIp32, round16, teams,
+ *          the last word said (SAY_*) + how many so far << 3           18
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
  *          referee (order index among those with a seat; 0x80: the sender, a server
- *          without one), scores[4], 4 x {ip32, localIdx, kind, colour, class},
+ *          without one), scores[4], 4 x {ip32, localIdx + head start << 1, kind, colour, class},
  *          map chosen (3: all in turn), teams                           52
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, then for each actor told of {slot, facing (+ 8: walks, 32: taunts), x16, y16} 2+6n
@@ -30,12 +32,12 @@
  *   SHOVE  round16, slot, cell, SHOVE_* (spark.h; ASK to the referee)     5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
  *          dead                                                         35
- *   SYNC   round16, destroyed[25], taken[25], crates ever in the lanes
- *          beside the rim[6], dead, walls closed, where
+ *   SYNC   round16, destroyed[25], taken[25], crates ever in the four
+ *          rings beside the rim[16], dead, walls closed, where
  *          they began (0xFF: not drawn yet),
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
- *          n x {id,col,row,range|pierce<<7,fuse}                 up to 246
+ *          n x {id,col,row,range|pierce<<7,fuse}                 up to 258
  */
 #include "core.h"
 #include "tilemap.h"
@@ -49,7 +51,7 @@
 #define END_BASE    35              /* then the tally (tally.h) */
 #define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
-#define LANE_BYTES  6
+#define LANE_BYTES  16
 #define SYNC_LANE   (2 + MASK_BYTES * 2)
 #define SYNC_HEAD   \
     (SYNC_LANE + LANE_BYTES + 1 + 4 + MAX_PLAYERS * SYNC_ACTOR + 1)
@@ -97,6 +99,17 @@ static Peer *FindPeer(unsigned long ip)
         if (gC->peers[i].used && gC->peers[i].ip == ip) return &gC->peers[i];
     }
     return 0;
+}
+
+/* Most leave the game's own name, which tells nothing. */
+const char *Peer_OwnName(const Peer *p)
+{
+    return p && p->name[0] && strcmp(p->name, GAME_NAME) != 0 ? p->name : 0;
+}
+
+const char *Peer_NameAt(unsigned long ip)
+{
+    return Peer_OwnName(FindPeer(ip));
 }
 
 static Peer *AddPeer(unsigned long ip)
@@ -265,17 +278,18 @@ static void ApplyDestroyed(const unsigned char *mask, int authority)
     }
 }
 
-/* The lanes beside the rim, where sparks put crates the round did not begin
- * with: a bit a tile that has one or had, in reading order. */
+/* Where sparks put crates the round did not begin with: the outermost rings,
+ * a bit a tile that has one or had, in reading order. */
 static void LaneMask(unsigned char *mask)
 {
     int c, r, bit = 0;
 
     memset(mask, 0, LANE_BYTES);
     for (r = 1; r <= MAP_ROWS - 2; r++) {
-        for (c = 1; c <= MAP_COLS - 2;
-             c += r == 1 || r == MAP_ROWS - 2 ? 1 : MAP_COLS - 3, bit++) {
+        for (c = 1; c <= MAP_COLS - 2; c++) {
+            if (!Spark_Lands(c, r)) continue;
             if (Map_HasBlock(c, r)) MASK_SET(mask, bit);
+            bit++;
         }
     }
 }
@@ -284,11 +298,12 @@ static void LaneMask(unsigned char *mask)
  * told me of different crates under one round's number. */
 static void ApplyLane(const unsigned char *mask)
 {
-    int c, r, bit = 0;
+    int c, r, bit = -1;
 
     for (r = 1; r <= MAP_ROWS - 2; r++) {
-        for (c = 1; c <= MAP_COLS - 2;
-             c += r == 1 || r == MAP_ROWS - 2 ? 1 : MAP_COLS - 3, bit++) {
+        for (c = 1; c <= MAP_COLS - 2; c++) {
+            if (!Spark_Lands(c, r)) continue;
+            bit++;
             if (MASK_GET(mask, bit) == Map_HasBlock(c, r)) continue;
             if (MASK_GET(mask, bit)) Round_Lay(c, r);
             else Round_Unlay(c, r);
@@ -336,12 +351,21 @@ static int IdleLeft(void)
     return (int)((START_IDLE_TICKS - (gC->now - gC->idleAt) + 59) / 60);
 }
 
+/* Two players' head starts as they may be, whatever came. */
+int Head_Allowed(int head)
+{
+    int first = head & HEAD_MASK, second = head >> 2 & HEAD_MASK;
+
+    return (first > HEAD_MOST ? 0 : first) |
+           (second > HEAD_MOST ? 0 : second) << 2;
+}
+
 static void PutLobby(unsigned char *m, unsigned long yourIp)
 {
     m[0] = BT_PROTOCOL_VERSION;
     m[1] = (unsigned char)(gC->ready | IdleLeft() << LOBBY_SECS_SHIFT);
     m[2] = gC->colour;
-    m[3] = gC->nlocal;
+    m[3] = (unsigned char)(gC->nlocal | gC->head << 2);
     m[4] = gC->myClass;
     m[5] = PhaseByte();
     m[6] = gC->mapId;
@@ -351,6 +375,7 @@ static void PutLobby(unsigned char *m, unsigned long yourIp)
     NetWire_PutU32(m + 10, yourIp);
     NetWire_PutU16(m + 14, HighRound());
     m[16] = gC->teams;
+    m[17] = gC->said;
 }
 
 static void SendLobbyTo(Peer *p)
@@ -615,7 +640,7 @@ static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
     for (i = 0; i < MAX_PLAYERS; i++) {
         unsigned char *p = m + 18 + i * 8;
         NetWire_PutU32(p, s[i].ip);
-        p[4] = s[i].localIdx;
+        p[4] = (unsigned char)(s[i].localIdx | s[i].head << 1);
         p[5] = s[i].kind;
         p[6] = s[i].colour;
         p[7] = s[i].cls;
@@ -641,6 +666,7 @@ static void CurrentSeats(Seat *s)
         s[i].kind = gC->a[i].kind;
         s[i].colour = gC->a[i].colour;
         s[i].cls = gC->a[i].cls;
+        s[i].head = gC->ahead[i];
     }
 }
 
@@ -753,6 +779,17 @@ static void Score(int winner)
     }
 }
 
+int Match_WinsNeeded(int bestOf)
+{
+    return bestOf / 2 + 1;
+}
+
+/* Drawn rounds count for nobody: four more than agreed, and it ends. */
+int Match_RoundsMost(int bestOf)
+{
+    return bestOf + 4;
+}
+
 void Session_EndRound(int winner)
 {
     if (gC->phase != PHASE_PLAY) return;
@@ -761,8 +798,8 @@ void Session_EndRound(int winner)
     else gC->winner = WINNER_DRAW;
     gC->matchOver = (unsigned char)
         ((gC->winner != WINNER_DRAW &&
-          gC->scores[gC->winner] >= gC->mBestOf / 2 + 1) ||
-         gC->matchRound >= gC->mBestOf + 4 || !SidesStaying());
+          gC->scores[gC->winner] >= Match_WinsNeeded(gC->mBestOf)) ||
+         gC->matchRound >= Match_RoundsMost(gC->mBestOf) || !SidesStaying());
     gC->resultRef = gC->refIdx;
     Tally_Close(gC->winner);
     EnterResult();
@@ -844,6 +881,7 @@ static void ApplyStart(const unsigned char *m, unsigned long from)
 
         a->ip = NetWire_GetU32(p);
         a->localIdx = (unsigned char)(p[4] & 1);
+        gC->ahead[i] = (unsigned char)(p[4] >> 1);
         a->kind = p[5];
         a->colour = (unsigned char)(p[6] & 3);
         a->cls = p[7];
@@ -904,7 +942,7 @@ static void PickColour(Seat *s, int slot, int want)
 
 /* Seat a machine's local players in empty (or bot) slots. */
 static void SeatMachine(Seat *s, unsigned long ip, int nlocal, int colour,
-                        int cls)
+                        int cls, int head)
 {
     int k, i, slot;
 
@@ -921,6 +959,7 @@ static void SeatMachine(Seat *s, unsigned long ip, int nlocal, int colour,
         s[slot].ip = ip;
         s[slot].localIdx = (unsigned char)k;
         s[slot].cls = (unsigned char)cls;
+        s[slot].head = (unsigned char)(head >> 2 * k & HEAD_MASK);
         PickColour(s, slot, (colour + k) & 3);
     }
 }
@@ -1030,9 +1069,10 @@ static void SeatLobby(Seat *s, int readyOnly)
         }
         if (best == 0) break;
         if (best == gC->myIp)
-            SeatMachine(s, gC->myIp, gC->nlocal, gC->colour, gC->myClass);
+            SeatMachine(s, gC->myIp, gC->nlocal, gC->colour, gC->myClass,
+                        gC->head);
         else
-            SeatMachine(s, best, p->nlocal, p->colour, p->cls);
+            SeatMachine(s, best, p->nlocal, p->colour, p->cls, p->head);
         last = best;
     }
 }
@@ -1063,7 +1103,7 @@ static void SeatWaiting(Seat *s)
     memset(taken, 0, sizeof(taken));
     while ((p = NextWaiting(taken)) != 0) {
         taken[p - gC->peers] = 1;
-        SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
+        SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls, p->head);
     }
 }
 
@@ -1125,7 +1165,7 @@ static void SeatNewcomers(Seat *s)
         if (p->used && p->ready && p->version == BT_PROTOCOL_VERSION &&
             (p->phase == PHASE_LOBBY || (p->phase & WATCH_FLAG)) &&
             !HasSeat(s, p->ip))
-            SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
+            SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls, p->head);
     }
 }
 
@@ -1251,8 +1291,50 @@ static void LearnMyIp(Peer *p, unsigned long mine)
     gC->myIp = mine;
 }
 
+/* ---- Words said ---- */
+
+int Session_Say(int word)
+{
+    if (word < 1 || word > SAY_WORDS ||
+        (gC->said && gC->now - gC->saidAt < SAY_WAIT))
+        return 0;
+    gC->said = (unsigned char)(((gC->said & ~7) + 8) | word);
+    gC->saidAt = gC->now;
+    EVENT(EV_SAY);
+    SendLobby();
+    return 1;
+}
+
+/* Every LOBBY repeats the last word: the count tells a new one, so none is
+ * lost with a datagram.  One who has just come is not heard on what he said
+ * before; one who says more than he may is heard as often as he may. */
+static void HearWord(Peer *p, int said, int known)
+{
+    int word = said & 7;
+
+    if (said == p->said) return;
+    p->said = (unsigned char)said;
+    if (!known || word < 1 || word > SAY_WORDS ||
+        (p->saidAt && gC->now - p->saidAt < SAY_WAIT - 60))
+        return;
+    p->saidAt = gC->now ? gC->now : 1;
+    p->word = (unsigned char)word;
+    EVENT(EV_SAY);
+}
+
+int Session_Said(unsigned long ip)
+{
+    const Peer *p;
+
+    if (ip == gC->myIp)
+        return gC->said && gC->now - gC->saidAt < SAY_SHOWN ? gC->said & 7 : 0;
+    p = FindPeer(ip);
+    return p && p->saidAt && gC->now - p->saidAt < SAY_SHOWN ? p->word : 0;
+}
+
 static void OnLobby(Peer *p, const unsigned char *m)
 {
+    int known = p->lobbyAt && p->version == BT_PROTOCOL_VERSION;
 
     p->version = m[0];
     p->lobbyAt = gC->now;
@@ -1263,7 +1345,9 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->startsIn = (unsigned char)(m[1] >> LOBBY_SECS_SHIFT);
     p->colour = (unsigned char)(m[2] & 3);
     /* a server has no players, and fills up to all four seats */
-    p->nlocal = (unsigned char)(p->cls == CLASS_SERVER ? 0 : m[3] == 2 ? 2 : 1);
+    p->nlocal = (unsigned char)(p->cls == CLASS_SERVER ? 0
+                                : (m[3] & 3) == 2 ? 2 : 1);
+    p->head = (unsigned char)Head_Allowed(m[3] >> 2);
     p->phase = m[5];
     p->mapId = (unsigned char)(m[6] % (MAP_ALL + 1));
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
@@ -1271,6 +1355,7 @@ static void OnLobby(Peer *p, const unsigned char *m)
                               ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
     p->teams = (unsigned char)(m[16] != 0);
+    HearWord(p, m[17], known);
     LearnMyIp(p, NetWire_GetU32(m + 10));
     /* Remember the highest round number heard, so new rounds are new. Not
      * in gC->round: this datagram can overtake the START of that very round,
@@ -1296,7 +1381,7 @@ static int ValidStart(const unsigned char *m)
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const unsigned char *p = m + 18 + i * 8;
-        if (p[5] > KIND_BOT) return 0;
+        if (p[5] > KIND_BOT || p[4] >> 1 > HEAD_MOST) return 0;
         if (p[5] == KIND_HUMAN) {
             if (NetWire_GetU32(p) == 0) return 0;
             humans++;
@@ -1501,7 +1586,6 @@ static void OnEnd(const unsigned char *m, int authority)
  * handler checks that the fields are in range and that the sender may say it,
  * and only then applies it.
  */
-/* One actor of a POS. Its own machine tells of it, or the referee. */
 /* Can a player be there?  Nobody stands on the rim: WalkOn would lead off the
  * field from it. */
 static int Inside(int x, int y)
@@ -1510,6 +1594,7 @@ static int Inside(int x, int y)
            y >= UNIT && y <= (MAP_ROWS - 2) * UNIT;
 }
 
+/* One actor of a POS: its own machine tells of it, or the referee. */
 static void OnActorPos(unsigned long ip, const unsigned char *m)
 {
     int slot = m[0], x, y, dir;
@@ -1985,6 +2070,7 @@ void Session_Init(unsigned long myIp, const char *name, int speedClass,
 {
     memset(gC, 0, sizeof(*gC));
     gC->myIp = myIp ? myIp : 0x7F000001UL;
+    gC->noNet = (unsigned char)!myIp;
     gC->myClass = (unsigned char)speedClass;
     CopyName(gC->myName, name);
     gC->nlocal = 1;

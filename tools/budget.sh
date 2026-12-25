@@ -3,13 +3,14 @@
 # budget.sh size BIN ELF    a 68k build: its FuseBots.bin and .code.bin.gdb;
 #                           SIZE is the toolchain's `size`
 # budget.sh floppy BIN      the FuseBots.bin of the build for an SE only
+# budget.sh traffic FILE    what tests/test_sim.c's cases said
 # budget.sh bench FILE      the file "FuseBots Bench" of a timing build
 # Compares with tests/budget.txt and fails when something is over its most (or
 # under its least) or missing.
 set -eu
 budget=$(cd "$(dirname "$0")/.." && pwd)/tests/budget.txt
 case "${1:-}" in
-cycles) grep '^cycles: ' "$2" ;;
+cycles | traffic) grep "^$1: " "$2" ;;
 size)
     echo "bytes: the program file: $(($(wc -c < "$2")))"
     "${SIZE:-size}" "$3" | awk 'NR == 2 {
@@ -24,7 +25,7 @@ bench)
         /^stack used/ { print "bench: stack used, bytes: " $3 }
         /^free memory/ { print "bench: free memory, K: " $3 }'
     ;;
-*) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+*) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac | awk -v kind="$([ "$1" = size ] && echo bytes || echo "$1")" '
     NR == FNR {
         if (/^#/ || !NF) next

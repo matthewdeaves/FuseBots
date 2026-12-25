@@ -37,6 +37,12 @@ short Ui_Ink(short state);
 /* The mark that stands at the left end of what is chosen, at its place in
  * window pixels. */
 void Ui_Spark(const LayPlace *chosen);
+/* A triangle of n columns, its left end at x and its middle line at y, in
+ * window pixels, pointing left or right. */
+void Ui_Arrow(short x, short y, short n, int left, short ink);
+/* One at each end of a place: here is a choice, that way it goes. */
+#define UI_ARROW 4
+void Ui_Arrows(short id, short dx, short dy, short ink);
 /* How wide a heading is in the sheet of letters, and it written, its middle
  * at x.  Capitals, figures and !():'-., only. */
 short Ui_HeadWidth(const char *text);

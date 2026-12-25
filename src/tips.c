@@ -47,23 +47,20 @@ static void Look(int i, int play)
     }
 }
 
-/* The key of whoever here plays and has yet to find it. */
-static const char *Key(void)
+short Tips_Key(void)
 {
-    static const char *const kKey[2] = {
-        "Space lays a bomb", "Tab lays a bomb"
-    };
     short i;
 
-    if (gLaid == 3 || gC->now - gC->playStart < TIP_IDLE || gC->autopilot)
-        return NULL;
+    if (gLaid == 3 || gC->phase != PHASE_PLAY || gC->autopilot ||
+        gC->now - gC->playStart < TIP_IDLE)
+        return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
 
         if (Here(a) && a->alive && !(gLaid & (1 << (a->localIdx & 1))))
-            return kKey[a->localIdx & 1];
+            return (short)((a->localIdx & 1) + 1);
     }
-    return NULL;
+    return 0;
 }
 
 const char *Tips_Step(short ticks)
@@ -76,7 +73,7 @@ const char *Tips_Step(short ticks)
     if (!play) return NULL;
     if (gC->inBomb[0]) gLaid |= 1;
     if (gC->inBomb[1]) gLaid |= 2;
-    if (gLeft <= 0) return Key();
+    if (gLeft <= 0) return NULL;
     gLeft = (short)(gLeft - ticks);
     return gTip;
 }

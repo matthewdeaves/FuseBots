@@ -14,6 +14,15 @@ cycles: plan, a third with another picture | 23600
 cycles: a tick of sound | 3560
 cycles: rules, a frame on average | 107000
 cycles: rules, the dearest frame | 285000
+# A round of four people, one at a Mac SE that is the last to lead (test_cases)
+traffic: datagrams a second, into an SE | 5
+traffic: bytes a second, into an SE | 122
+traffic: datagrams a second, out of an SE | 3
+traffic: bytes a second, out of an SE | 28
+traffic: datagrams a second, into the referee | 10
+traffic: bytes a second, into the referee | 83
+traffic: datagrams a second, out of the referee | 13
+traffic: bytes a second, out of the referee | 316
 # Bytes, the 68k build as it is by default
 bytes: the program file | 1850000
 bytes: code | 392000

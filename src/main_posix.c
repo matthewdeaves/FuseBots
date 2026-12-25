@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #endif
 #include "app.h"
+#include "core.h"
 #include "screens.h"
 #include "renderer.h"
 #include "tilemap.h"
@@ -26,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <SDL2/SDL.h>
 
 /* The single global game state (defined here for the SDL build; main.c defines
@@ -214,6 +216,11 @@ static void OpenLog(void)
 unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif
 
+unsigned long App_Hour(void)
+{
+    return (unsigned long)time(NULL) / 3600;
+}
+
 long App_Ticks(void)
 {
     return TickCount();
@@ -279,7 +286,7 @@ int main(int argc, char *argv[])
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-    Net_Init("FuseBots");
+    Net_Init(GAME_NAME);
     Screens_Init();
 
     CLOG_INFO("Entering main loop");

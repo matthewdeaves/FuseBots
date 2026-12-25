@@ -1233,7 +1233,7 @@ static void TestDiscoveryRetry(void)
 
 static void Lobby(unsigned long from, unsigned long you)
 {
-    unsigned char m[17];
+    unsigned char m[LOBBY_LEN];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -1811,6 +1811,40 @@ static void TestTraffic(void)
     nq = 0;
 }
 
+/* All of a machine's traffic, from the others or to them (tests/budget.txt). */
+static void Whole(int m, int out, const char *what, long ticks)
+{
+    long msgs = 0, bytes = 0;
+    int i, t;
+
+    for (i = 0; i < nm; i++) {
+        int from = out ? m : i, to = out ? i : m;
+
+        if (i == m) continue;
+        for (t = 0; t <= MSG_LAST; t++) msgs += nMsg[from][to][t];
+        bytes += nByte[from][to];
+    }
+    printf("traffic: datagrams a second, %s: %ld\n", what,
+           (msgs * 60 + ticks - 1) / ticks);
+    printf("traffic: bytes a second, %s: %ld\n", what,
+           (bytes * 60 + ticks - 1) / ticks);
+}
+
+/* Four people, each at his own computer, one of them a Mac SE. */
+static void TestTrafficFour(void)
+{
+    StartRound(4, 0);
+    counting = 1;
+    Stroll(3600);
+    counting = 0;
+    CHECK_EQ(cores[3].phase, PHASE_PLAY, "still in play");
+    Whole(3, 0, "into an SE", 3600);
+    Whole(3, 1, "out of an SE", 3600);
+    Whole(0, 0, "into the referee", 3600);
+    Whole(0, 1, "out of the referee", 3600);
+    nq = 0;
+}
+
 /* A slow Mac that turns up during a round and only watches it. */
 static void TestTrafficWatching(void)
 {
@@ -2285,6 +2319,7 @@ static void Cases(void)
     TestKnockCredit();
     TestPlaces();
     TestTraffic();
+    TestTrafficFour();
     TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
@@ -2322,13 +2357,13 @@ static void TestDigest(void)
     static const struct { unsigned long seed, digest; } kKnown[] = {
         { 24, 0x5C6C435FUL },       /* nobody leaves */
         { 12, 0x6CE80997UL },       /* the referee crashes */
-        { 33, 0x50F63A75UL },       /* one joins late; sudden death */
-        { 46, 0xD60A8E85UL },       /* one walks out, a link is cut */
-        { 3, 0xD9411CC9UL }         /* one crashes and comes back */
+        { 33, 0xF650234EUL },       /* one joins late; sudden death */
+        { 46, 0xD5CCA566UL },       /* one walks out, a link is cut */
+        { 3, 0x0935B58CUL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
         0x9FADB6F0UL, 0x24469EFDUL, 0xAD5402E2UL,       /* easy to hard */
-        0x2777BABEUL, 0xAFDF5034UL, 0x304DD715UL        /* on an SE */
+        0x2777BABEUL, 0x424AC9CCUL, 0x304DD715UL        /* on an SE */
     };
     int i;
 

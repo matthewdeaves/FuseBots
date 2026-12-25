@@ -1065,6 +1065,12 @@ static void TestAwards(void)
     CHECK_EQ(Tally_Award(2), AWARD_NONE, "not playing");
     gC->tally.matchKnocks[1] = 3;
     CHECK_EQ(Tally_Award(0), AWARD_NONE, "a tie earns nothing");
+    gC->tally.first = 2;
+    CHECK_EQ(Tally_Award(1), AWARD_FIRST, "first blood");
+    gC->tally.matchOwn[0] = 1;
+    CHECK_EQ(Tally_Award(0), AWARD_NONE, "once by his own bomb is no habit");
+    gC->tally.matchOwn[0] = 2;
+    CHECK_EQ(Tally_Award(0), AWARD_OWN, "twice is");
     Tally_New();
 }
 

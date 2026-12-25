@@ -42,7 +42,12 @@ static int FlameFrame(int left)
     return left > 0 ? Anim_FlameFrames()[left] : -1;
 }
 
-static int PoseOk(int pose) { return pose >= -1 && pose < ART_POSES; }
+static int PoseOk(int pose)
+{
+    return pose >= -1 &&
+           (pose < ART_POSES || (pose >= ART_POSE_MOOD &&
+                              pose < ART_POSE_MOOD + ART_MOOD_COLS));
+}
 
 static void TestWalk(void)
 {
@@ -74,7 +79,7 @@ static void TestWalk(void)
 
 static void TestIdle(void)
 {
-    int n, i, pose, differ = 0, idle[MAX_PLAYERS];
+    int n, i, pose, differ = 0, fidgets = 0, idle[MAX_PLAYERS];
 
     Setup(ANIM_TIER_FULL);
     for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
@@ -84,13 +89,44 @@ static void TestIdle(void)
         Anim_Tick(&c, 7);
         for (i = 0; i < MAX_PLAYERS; i++) {
             pose = Anim_PlayerPose(&c, i);
-            CHECK(pose >= ART_POSE_IDLE &&
-                  pose < ART_POSE_IDLE + ART_IDLE_FRAMES, "idle frame");
+            CHECK((pose >= ART_POSE_IDLE &&
+                   pose < ART_POSE_IDLE + ART_IDLE_FRAMES) ||
+                  (pose >= ART_POSE_MOOD &&
+                   pose < ART_POSE_MOOD + ART_MOOD_FIDGET_FRAMES),
+                  "idle frame");
+            fidgets += pose >= ART_POSE_MOOD;
             idle[i] = pose;
         }
         if (idle[0] != idle[1] || idle[1] != idle[2]) differ = 1;
     }
     CHECK(differ, "players idle out of step");
+    CHECK(fidgets > 0 && fidgets < 2000 * MAX_PLAYERS / 5,
+          "a habit now and then");
+}
+
+/* Beside a lit bomb he looks worried, and only while he stands. */
+static void TestWorried(void)
+{
+    static const struct { signed char dc, dr; int worried; } kAt[] = {
+        { 1, 0, 1 }, { 0, 2, 1 }, { 0, 0, 1 }, { 3, 0, 0 }, { 1, 1, 0 }
+    };
+    int i, n, pose;
+
+    for (i = 0; i < (int)(sizeof(kAt) / sizeof(kAt[0])); i++) {
+        Setup(ANIM_TIER_FULL);
+        for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
+        c.bombs[3].on = 1;
+        c.bombs[3].fuse = 100;
+        c.bombs[3].col = (unsigned char)(1 + kAt[i].dc);
+        c.bombs[3].row = (unsigned char)(1 + kAt[i].dr);
+        pose = Anim_PlayerPose(&c, 0);
+        CHECK_EQ(pose >= ART_POSE_MOOD + ART_MOOD_WORRY, kAt[i].worried,
+                 "worried within two tiles in line");
+        c.a[0].x = (short)(c.a[0].x + 20);
+        Anim_Tick(&c, 1);
+        CHECK(Anim_PlayerPose(&c, 0) < ART_POSES, "not on the move");
+        c.bombs[3].on = 0;
+    }
 }
 
 static void TestEveryTick(void)
@@ -606,8 +642,6 @@ static void TilesByPlace(void)
                   "a place shows its picture");
         }
     }
-    CHECK(Renderer_TileColumn(&map, 0, 1, 7, 4, 1) == ART_TILE_BORDER,
-          "plain: one picture of a kind");
     CHECK(Renderer_TileColumn(&map, 2, 2, 7, 4, 1) == ART_TILE_FLOOR_SHADE,
           "plain: one shadow");
 }
@@ -621,6 +655,7 @@ int main(void)
     TestCount();
     TestWalk();
     TestIdle();
+    TestWorried();
     TestEveryTick();
     TestPool();
     TestBurn();

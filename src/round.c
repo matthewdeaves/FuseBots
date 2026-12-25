@@ -353,7 +353,10 @@ void Round_Knock(int slot, int by, int chain)
         gC->counted |= (unsigned char)(1 << slot);
         gC->by[slot] = (unsigned char)Round_Caught(by);
         gC->chain[slot] = (unsigned char)Round_Caught(chain);
-        if (by < MAX_PLAYERS && Round_Team(by) != Round_Team(slot)) gC->knocks[by]++;
+        if (by < MAX_PLAYERS && Round_Team(by) != Round_Team(slot)) {
+            gC->knocks[by]++;
+            if (!gC->tally.first) gC->tally.first = (unsigned char)(by + 1);
+        }
     }
     Round_Kill(slot);
 }
@@ -1220,8 +1223,8 @@ void Round_Setup(void)
         a->left = 0;
         a->facing = DIR_DOWN;
         a->moving = 0;
-        a->range = 1;
-        a->bombsMax = 1;
+        a->range = (unsigned char)(1 + (gC->ahead[i] > 0));
+        a->bombsMax = (unsigned char)(1 + (gC->ahead[i] > 1));
         a->speed = 0;
         a->nextBomb = 0;
         a->pierce = a->kick = 0;

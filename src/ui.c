@@ -187,6 +187,29 @@ void Ui_Spark(const LayPlace *chosen)
             UI_INK_BLACK);
 }
 
+void Ui_Arrow(short x, short y, short n, int left, short ink)
+{
+    short one = Ui_Scaled(1), i, high;
+
+    for (i = 0; i < n; i++) {
+        high = (short)(2 * (left ? i : n - 1 - i) + 1);
+        Renderer_DrawPaper((short)(x + i * one),
+                           (short)(y - high / 2 * one), one,
+                           (short)(high * one), (short)(ink & ~UI_PLAIN));
+    }
+}
+
+void Ui_Arrows(short id, short dx, short dy, short ink)
+{
+    LayPlace p;
+    short one = Ui_Scaled(1), mid;
+
+    Ui_Place(id, dx, dy, &p);
+    mid = (short)(p.y + p.h / 2);
+    Ui_Arrow(p.x, mid, UI_ARROW, TRUE, ink);
+    Ui_Arrow((short)(p.x + p.w - UI_ARROW * one), mid, UI_ARROW, FALSE, ink);
+}
+
 /* ---- the heading letters ---- */
 
 static const char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!():'-.,";

@@ -6,6 +6,7 @@
 #include "app.h"
 #include "core.h"
 #include <gk_file.h>
+#include <string.h>
 
 #define FILE_NAME "FuseBots Prefs"
 #define CREATOR   0x46555342UL      /* 'FUSB' */
@@ -28,9 +29,14 @@ void App_WriteChoices(const unsigned char *bytes, int len)
 }
 
 #define CHOICES_OLD 11          /* as kept before there were blast marks */
+#define KEYS_AT     15
+#define WON_AT      (KEYS_AT + KEYS_LEN)
+#define HOUR_AT     (WON_AT + MAX_PLAYERS)
 
 void Choices_Pack(const Choices *c, unsigned char *b)
 {
+    int i;
+
     b[0] = 'F';
     b[1] = 'B';
     b[2] = 1;
@@ -44,6 +50,11 @@ void Choices_Pack(const Choices *c, unsigned char *b)
     b[10] = c->level;
     b[11] = c->marks;
     b[12] = c->teams;
+    b[13] = c->head;
+    b[14] = c->words;
+    memcpy(b + KEYS_AT, c->keys, KEYS_LEN);
+    memcpy(b + WON_AT, c->won, MAX_PLAYERS);
+    for (i = 0; i < 4; i++) b[HOUR_AT + i] = (unsigned char)(c->hour >> 8 * i);
 }
 
 int Choices_Unpack(const unsigned char *b, int n, Choices *c)
@@ -60,6 +71,17 @@ int Choices_Unpack(const unsigned char *b, int n, Choices *c)
     c->level = (unsigned char)(b[10] > 2 ? 2 : b[10]);
     if (n > 11) c->marks = (unsigned char)(b[11] != 0);
     if (n > 12) c->teams = (unsigned char)(b[12] != 0);
+    if (n > 14) {
+        c->head = b[13];
+        c->words = (unsigned char)(b[14] != 0);
+    }
+    if (n >= CHOICES_LEN) {
+        memcpy(c->keys, b + KEYS_AT, KEYS_LEN);
+        memcpy(c->won, b + WON_AT, MAX_PLAYERS);
+        c->hour = b[HOUR_AT] | (unsigned long)b[HOUR_AT + 1] << 8 |
+                  (unsigned long)b[HOUR_AT + 2] << 16 |
+                  (unsigned long)b[HOUR_AT + 3] << 24;
+    }
     if (c->teams) c->bots = 3;      /* two against two fills the seats */
     return 1;
 }

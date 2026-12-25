@@ -60,6 +60,7 @@ typedef unsigned int __attribute__((may_alias, aligned(2))) FourTiles;
 
 /* ---- Player / Bomb Limits ---- */
 #define MAX_PLAYERS     4
+#define CLOSE_RINGS     3   /* walled first; then the middle field rests */
 #define MAX_BOMBS       32  /* bomb id = slot * 8 + n */
 
 /* ---- Tile grid ---- */

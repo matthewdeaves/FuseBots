@@ -34,7 +34,7 @@ for pair in "${NAMES[@]}"; do
 done
 
 ROOT="$TOOLS/.."
-sed "s/@VERSION@/$(cat "$ROOT/VERSION")/" "$ROOT/resources/README.txt" > "$OUT/FuseBots-README.txt"
+sed "s/@VERSION@/$(cat "$ROOT/VERSION")/" "$ROOT/resources/README-CLASSIC.txt" > "$OUT/FuseBots-README.txt"
 cp "$ROOT/LICENSE" "$OUT/FuseBots-LICENSE.txt"
 
 # Copy a program in, copy it back out and compare: both forks must survive.

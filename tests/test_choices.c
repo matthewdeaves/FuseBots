@@ -46,18 +46,24 @@ void App_DropOldChoices(void)
 /* Every choice comes back as it was chosen. */
 static void TestRecord(void)
 {
-    static const Choices kChosen = { 1, 5, 0, 2, 2, 1, 5, 3, 2, 1 };
-    Choices c, old = { 0, 0, 1, 0, 1, 0, 3, 0, 0, 0 };
-    unsigned char b[CHOICES_LEN];
+    static const Choices kChosen = { 1, 5, 0, 2, 2, 1, 5, 3, 2, 1, 9, 1,
+        { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, { 1, 0, 0, 7 }, 0x9ABCDEF0UL };
+    Choices c, old = { 0, 0, 1, 0, 1, 0, 3, 0, 0, 0, 0, 1,
+        { 0 }, { 0 }, 0 };
+    unsigned char b[CHOICES_LEN], again[CHOICES_LEN];
 
     Choices_Pack(&kChosen, b);
     memset(&c, 0, sizeof(c));
     CHECK(Choices_Unpack(b, CHOICES_LEN, &c), "read");
-    CHECK(memcmp(&c, &kChosen, sizeof(c)) == 0, "all of it, teams too");
+    Choices_Pack(&c, again);
+    CHECK(memcmp(b, again, CHOICES_LEN) == 0, "all of it");
+    CHECK(c.teams == 1 && c.head == 9 && c.keys[9] == 10 && c.won[3] == 7 &&
+          c.hour == kChosen.hour, "the new ones too");
     c = old;
     CHECK(Choices_Unpack(b, 11, &c), "an old record");
     CHECK_EQ(c.marks, 1, "keeps the marks");
     CHECK_EQ(c.teams, 0, "and no teams");
+    CHECK_EQ(c.words, 1, "and words are shown");
     c = old;
     CHECK_EQ(Choices_Unpack(b, 10, &c), 0, "too short");
     b[2] = 2;
