@@ -57,8 +57,10 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
  *
  * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha), and only
  * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack,
- * and QuickDraw alone takes some 5 K for a region with corners: the bench
- * found 7.2 K in use. Under the stack is the heap.
+ * and QuickDraw's PaintRect takes 6.4 K of it for a window whose visible part
+ * is not a rectangle, as the black surround's is around the game (PaintBackdrop,
+ * on an update event only: play itself uses 2.4 K). Under the stack is the
+ * heap, and the bench fails above three quarters.
  * Source: Tricks of the Mac Game Programming Gurus (1995) p.12,
  *         Black Art (1996) Ch. 2.
  */

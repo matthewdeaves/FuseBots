@@ -52,6 +52,7 @@ void Sound_SetEnabled(int on);
 int  Sound_IsEnabled(void);
 /* Quiet while the game is in the background; what the player chose stays. */
 void Sound_Suspend(int away);
+short Sound_OfEvent(short ev);     /* the SND_* of an EV_*; -1: none such */
 void Sound_SetVolume(short level);  /* 0..SND_VOLUME_MAX, clamped */
 short Sound_Volume(void);
 

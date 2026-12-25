@@ -396,7 +396,8 @@ static void BuildReport(const Scene *s)
             contig / 1024);
     AddLine(text);
     StackUsed(&used, &size);
-    sprintf(text, "stack used %ld bytes of %ld", used, size);
+    sprintf(text, "stack used %ld bytes of %ld%s", used, size,
+            used > size - size / 4 ? ": FAILED, over 3/4" : "");
     AddLine(text);
     AddLine(SaveReport() ? "Saved as FuseBots Bench. Key or click quits."
                          : "Could not save the file. Key or click quits.");
