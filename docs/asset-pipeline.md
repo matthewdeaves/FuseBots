@@ -8,6 +8,13 @@ The outputs are committed, so building the game needs none of these tools.
     GAME_ART=/path/to/game-art.sh tools/art/build.sh   # everything (renders first)
     GAME_ART=... tools/art/build.sh --no-render        # reuse tools/art/out/render
 
+One picture changed? Render what it needs (`--only PREFIX,PREFIX`), then make
+its sheet in the palette there is, and the resources:
+
+    game-art.sh blender -b -P tools/art/effects.py -- "$PWD/tools/art/out/render" --ppt 192 --samples 32 --only mark
+    game-art.sh python3 tools/art/reduce.py marks      # or --se for all the Mac SE's
+    game-art.sh sh tools/art/build.sh --resources
+
 `build.sh` works in three steps: the sheets in the art container (Blender 4.3,
 python3, Pillow, numpy, DejaVu fonts), the menus' pieces (`ui/ui.sh
 pieces`: ImageMagick, a C compiler with zlib), the resources. Where `blender` is
@@ -17,9 +24,11 @@ and `build.sh --resources`.
 | Script | Makes |
 |---|---|
 | `scene.py` | Blender scenes: bombers, tiles, bombs, power-ups, icons, title |
-| `flame.py` | SDL and colour flame pieces, computed so that neighbours join exactly |
+| `effects.py` | Blender scenes: flame, dust, sparkle, smoke, chips, the sparks on fuses, the marks on bombs and floor, trophy and computer player |
+| `flame.py` | The outline of the flame, computed so that neighbours join exactly; `effects.py` models it and the sheets are cut along it |
+| `sparks.py` | Puts the sparks on the fuses; at 32 px pixel by pixel |
 | `se_actors.py` | Mac SE bombers, 24 x 36, built from shapes and placed pose by pose |
-| `se_art.py` | Mac SE tiles, bombs, flame, power-ups, effects, icons |
+| `se_art.py` | Mac SE tiles, bombs, marks, flame, power-ups, effects, icons, and the menus' signs and maps when they are off |
 | `se_pics.py` | Mac SE title, 512 x 312 |
 | `ui/` | The menus and the panel: Blender models (`ui.py`), the cut into sheets, their places in the palette (`uipal.c`), mock-ups and the check of the words (`ui.sh`); contract in `tools/art/MENUS.md` |
 | `reduce.py` | The three tiers and the shared 8-bit palette |
@@ -34,8 +43,8 @@ and `build.sh --resources`.
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310 and the menus 320 on, magenta is transparent |
-| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409 and bigbots 419, masks 410-415, fx 416, shield 417 and bigbots 418 (black = draw); the menus 420 on, masks 440 on |
+| Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311 and the menus 320 on, magenta is transparent |
+| Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419 and marks 502, masks 410-415, fx 416, shield 417, bigbots 418 and marks 512 (black = draw); the menus 420 on, masks 440 on |
 | Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 

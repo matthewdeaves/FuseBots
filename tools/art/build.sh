@@ -36,13 +36,15 @@ fi
 if [ "${1:-}" != "--no-render" ]; then
     rm -rf tools/art/out/render
     mkdir -p tools/art/out/render
-    blender -b -P tools/art/scene.py -- "$PWD/tools/art/out/render" \
-        --ppt 192 --samples 32 > tools/art/out/render.log 2>&1 ||
-        { tail -40 tools/art/out/render.log; exit 1; }
-    if grep -q "^Traceback" tools/art/out/render.log; then
-        tail -40 tools/art/out/render.log
-        exit 1
-    fi
+    for script in scene effects; do
+        blender -b -P "tools/art/$script.py" -- "$PWD/tools/art/out/render" \
+            --ppt 192 --samples 32 > "tools/art/out/$script.log" 2>&1 ||
+            { tail -40 "tools/art/out/$script.log"; exit 1; }
+        if grep -q "^Traceback" "tools/art/out/$script.log"; then
+            tail -40 "tools/art/out/$script.log"
+            exit 1
+        fi
+    done
 fi
 
 python3 tools/art/reduce.py

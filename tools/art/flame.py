@@ -1,28 +1,35 @@
 """
-Flame pieces, computed rather than rendered so that they join without a seam:
-every edge that touches a neighbour has the same cross-section, because the
-ripple along an arm repeats exactly once per tile.
+The shape of the flame, and its sheets. effects.py models each piece in Blender
+over depth() below, so that they join without a seam: every edge that touches a
+neighbour has the same cross-section, because the ripple along an arm repeats
+exactly once per tile. The same depth cuts the pictures out: what is drawn is
+what kills.
 """
 import numpy as np
 from PIL import Image
 
-from common import A, blank_sheet, put
+from common import A, blank_sheet, load_render, put
 
-# half width of an arm (tiles), per animation frame: burst, burn loop, die
-WIDTH = [0.20, 0.36, 0.44, 0.39, 0.43, 0.38, 0.36]
-# depth thresholds (0 = outer edge, 1 = middle) and their colours
+# half width of an arm (tiles), per animation frame: burst, burn loop, die.
+# It kills from the first to the last, so none is much thinner than another.
+WIDTH = [0.40, 0.42, 0.44, 0.39, 0.43, 0.40, 0.38]
+# the ramp from the outer edge (0) to the middle (1): kept exact in the palette
 BANDS = [(0.00, (196, 30, 10)), (0.14, (242, 84, 8)), (0.34, (255, 152, 12)),
          (0.54, (255, 214, 40)), (0.76, (255, 250, 190))]
-# the dying frame: the same outline, so the deadly tile stays covered, turning
-# to smoke with a fading core
-SMOKE = [(0.00, (84, 60, 66)), (0.14, (128, 96, 96)), (0.40, (172, 140, 134)),
-         (0.62, (240, 120, 30)), (0.84, (255, 200, 80))]
 
 
 def ripple(u, frame):
     p = frame * 1.7
     return (0.085 * np.sin(2 * np.pi * u * 2 + p) + 0.055 * np.sin(2 * np.pi * u * 3 - p * 1.3)
             + 0.04 * np.sin(2 * np.pi * u * 5 + p * 2.1))
+
+
+def lumps(u, v, frame):
+    """Tongues of fire in it, 0 to 1: like ripple(), once per tile along u."""
+    p, w = frame * 1.7, np.sqrt((v - 0.5) ** 2 + 0.004)
+    a = np.sin(2 * np.pi * (u * 2 - 1.5 * w + 0.12 * np.sin(2 * np.pi * u + v * 9 + p)) + p * 1.9)
+    b = np.sin(2 * np.pi * (u * 3 + 1.1 * w) - p * 2.3 + v * 13)
+    return 0.5 + 0.3 * a + 0.2 * b
 
 
 def arm(x, y, frame):
@@ -33,7 +40,7 @@ def arm(x, y, frame):
 
 def end_right(x, y, frame):
     """An arm coming in from the left and ending in a rounded, licking tip."""
-    tip = [0.66, 0.82, 0.93, 0.89, 0.92, 0.86, 0.84][frame]
+    tip = [0.84, 0.88, 0.93, 0.89, 0.92, 0.87, 0.86][frame]
     start = 0.45
     k = np.clip((x - start) / (tip - start), 0, None)
     lick = 0.09 * np.sin((y - 0.5) * 28 + frame * 2.0) * k
@@ -74,31 +81,37 @@ def grid(n):
     return np.meshgrid(c, c)
 
 
-def colour_cell(piece, frame, t, ss=4, soft=False):
-    x, y = grid(t * ss)
-    d = depth(piece, x, y, frame)
-    rgba = np.zeros((t * ss, t * ss, 4), np.float32)
-    die = frame - A["ART_FLAME_DIE"]
-    for level, col in (SMOKE if die >= 0 else BANDS):
-        rgba[d > level] = col + (255,)
-    if soft:
-        # a faint glow outside the outer band, for the tier with real alpha
-        glow = np.clip((d + 0.35) / 0.35, 0, 1) * (d <= 0)
-        rgba[d <= 0, :3] = (255, 110, 20) if die < 0 else (90, 70, 80)
-        rgba[d <= 0, 3] = (glow * 110)[d <= 0]
-    img = rgba.reshape(t, ss, t, ss, 4)
-    alpha = img[..., 3].mean((1, 3))
-    rgb = (img[..., :3] * img[..., 3:]).mean((1, 3)) / np.maximum(alpha[..., None], 1e-3) * 1.0
-    out = np.dstack([rgb, alpha])
-    if not soft:
-        out[..., 3] = np.where(alpha >= 128, 255, 0)
+def cell_alpha(piece, frame, n, ss=4):
+    """How much of each of n x n pixels the flame covers, and its depth there."""
+    x, y = grid(n * ss)
+    d = depth(piece, x, y, frame).reshape(n, ss, n, ss)
+    return (d > 0).mean((1, 3)), d.mean((1, 3))
+
+
+def finished(piece, frame, t, picture):
+    """One cell: effects.py's picture, cut along the outline that kills."""
+    k = picture.width // t
+    rgb = np.asarray(picture.convert("RGB")).astype(np.float32).reshape(t, k, t, k, 3)
+    cover = cell_alpha(piece, frame, t * k, 2)[0].reshape(t, k, t, k)
+    alpha = cover.mean((1, 3))
+    out = np.zeros((t, t, 4), np.float32)
+    # averaged in a box, not a wider filter: a cell must not look past its edge
+    out[..., :3] = (rgb * cover[..., None]).sum((1, 3)) / np.maximum(cover.sum((1, 3)), 1e-3)[..., None]
+    if t < 64:
+        out[..., 3] = np.where(alpha >= 0.5, 255, 0)
+        return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGBA")
+    # a faint glow outside, for the tier with real alpha
+    d = cell_alpha(piece, frame, t)[1]
+    glow = np.clip((d + 0.35) / 0.35, 0, 1) * 110 / 255
+    a = alpha + glow * (1 - alpha)
+    out[..., :3] = (out[..., :3] * alpha[..., None] + np.array((255, 110, 20)) * (glow * (1 - alpha))[..., None]) / np.maximum(a, 1e-3)[..., None]
+    out[..., 3] = a * 255
     return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
-def sheet(t, mode):
+def sheet(t):
     s = blank_sheet("flame", t)
     for f in range(A["ART_FLAME_FRAMES"]):
         for p in range(A["ART_FLAME_PIECES"]):
-            c = colour_cell(p, f, t, soft=(mode == "soft"))
-            put(s, "flame", t, p, f, c)
+            put(s, "flame", t, p, f, finished(p, f, t, load_render("flame_%d_%d" % (p, f))))
     return s
