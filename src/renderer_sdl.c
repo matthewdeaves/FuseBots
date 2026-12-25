@@ -1563,6 +1563,12 @@ void Renderer_DrawCrumble(short col, short row, short frame)
     }
 }
 
+int Renderer_StampScorches(const TileBits *want)
+{
+    (void)want;
+    return 0;
+}
+
 void Renderer_DrawFalling(short col, short row)
 {
     int ts = gGame.tileSize;

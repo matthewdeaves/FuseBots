@@ -554,36 +554,57 @@ static const unsigned char *ArmsOf(int id)
     return k->arm;
 }
 
-/* Where the fire will end of each bomb a player at this computer laid. */
-static void Scorch(int id)
+/* Where the fire of a bomb will end, a bit a tile. */
+static void Scorch(int id, TileBits *want)
 {
     static const signed char kStep[4][2] = {
         { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }
     };
     const CBomb *b = &gC->bombs[id];
     const unsigned char *arm = ArmsOf(id);
-    short ts = gGame.tileSize, d;
+    short d;
 
     for (d = 0; d < 4; d++) {
         if (arm[d])
-            Renderer_DrawMarks((short)((b->col + kStep[d][0] * arm[d]) * ts),
-                               (short)((b->row + kStep[d][1] * arm[d]) * ts),
-                               ART_MARK_SCORCH, 0);
+            want[b->row + kStep[d][1] * arm[d]] |=
+                (TileBits)(1 << (b->col + kStep[d][0] * arm[d]));
     }
 }
 
+static void ScorchSprite(short col, short row)
+{
+    Renderer_DrawMarks((short)(col * gGame.tileSize),
+                       (short)(row * gGame.tileSize), ART_MARK_SCORCH, 0);
+}
+
+/* For each bomb a player at this computer laid, in the last second of its
+ * fuse.  Where they are stamped into the floor, what lies on it (a power-up,
+ * say) would hide one: that tile has it drawn on top as well. */
 static void DrawScorches(void)
 {
-    short k, n = (short)Round_LiveBombs();
+    TileBits want[MAP_ROWS];
+    short k, r, c, n = (short)Round_LiveBombs();
+    const FloorCell *f = gFloor;
 
-    if (!Screens_BlastMarks()) return;
-    for (k = 0; k < n; k++) {
+    memset(want, 0, sizeof(want));
+    for (k = 0; k < n && Screens_BlastMarks(); k++) {
         short id = gC->live[k];
         const CBomb *b = &gC->bombs[id];
         const Actor *a = &gC->a[id / BOMBS_PER_SLOT];
 
         if (b->fuse > 0 && b->fuse <= SCORCH_TICKS && HereAs(a) &&
-            a->kind == KIND_HUMAN) Scorch(id);
+            a->kind == KIND_HUMAN) Scorch(id, want);
+    }
+    if (Renderer_StampScorches(want)) {
+        for (n = gFloorCount; n > 0; n--, f++) {
+            if (want[f->r] & (1 << f->c)) ScorchSprite(f->c, f->r);
+        }
+        return;
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; want[r] && c < MAP_COLS; c++) {
+            if (want[r] & (1 << c)) ScorchSprite(c, r);
+        }
     }
 }
 

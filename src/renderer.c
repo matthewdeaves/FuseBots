@@ -1358,6 +1358,7 @@ static void LoadSheetColour(short which)
 #define INTO_FIELD      0   /* sprite over the field, in the work buffer */
 #define INTO_WINDOW     1   /* sprite anywhere in the window */
 #define INTO_BACKGROUND 2   /* tile into the background buffer, opaque */
+#define INTO_STAMP      3   /* 1-bit: a mark onto the background, masked */
 
 /* Added to a sheet number: draw every other pixel of the cell, so a player
  * who is safe for a moment stays in sight. It is part of the sprite's look,
@@ -1432,7 +1433,8 @@ typedef struct {
 static void DrawCell1(const CellPick *p, short x, short y)
 {
     const Sheet *s = p->s;
-    int background = (p->into == INTO_BACKGROUND);
+    int opaque = (p->into == INTO_BACKGROUND);
+    int background = opaque || (p->into == INTO_STAMP);
     GkPic to;
     GkCell1 cell;
     BitMap *bm = background ? &gBgBits : &gWorkBits;
@@ -1446,7 +1448,7 @@ static void DrawCell1(const CellPick *p, short x, short y)
     to.h = (p->into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
     to.deep = 0;
     cell.bits = (const unsigned char *)(s->bits + offset);
-    cell.mask = background ? NULL : (const unsigned char *)(s->mask + offset);
+    cell.mask = opaque ? NULL : (const unsigned char *)(s->mask + offset);
     cell.step = (short)(s->rowWords * 2);
     cell.w = s->cellW;
     cell.h = p->h;
@@ -1631,6 +1633,9 @@ static int RowChanged(const TileMap *map, short r)
     return changed;
 }
 
+/* The scorches in the background now. */
+static TileBits gStamped[MAX_GRID_ROWS];
+
 /* The tiles of a row whose picture changed. */
 static void RebuildRow(const TileMap *map, short r)
 {
@@ -1648,6 +1653,7 @@ static void RebuildRow(const TileMap *map, short r)
                          (short)ART_HEDGE_PICK(c, r));
         }
         gPlan->dirty[r] |= (TileBits)(1 << c);
+        gStamped[r] &= (TileBits)~(1 << c);    /* drawn over */
     }
 }
 
@@ -1689,6 +1695,31 @@ void Renderer_SetTheme(short theme)
     gTheme = theme;
     gBgValid = FALSE;
     gNeedRebuild = TRUE;
+}
+
+int Renderer_StampScorches(const TileBits *want)
+{
+    short r, c, ts = gGame.tileSize;
+
+    if (!gGame.isMacSE || !gReady || !gBgValid) return 0;
+    for (r = 0; r < gRows; r++) {
+        TileBits diff = (TileBits)(want[r] ^ gStamped[r]);
+
+        if (!diff) continue;
+        for (c = 0; c < gCols; c++) {
+            if (!(diff & (1 << c))) continue;
+            if (want[r] & (1 << c)) {
+                DrawCell(SHEET_MARKS, ART_MARK_SCORCH, 0, (short)(c * ts),
+                         (short)(r * ts), INTO_STAMP);
+            } else {
+                DrawCell(SHEET_TILES, (short)(gTileArt[r][c] - 1), gTheme,
+                         (short)(c * ts), (short)(r * ts), INTO_BACKGROUND);
+            }
+        }
+        gPlan->dirty[r] |= diff;
+        gStamped[r] = want[r];
+    }
+    return 1;
 }
 
 /* The background's tiles that are to be restored, into the work buffer. */

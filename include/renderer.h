@@ -90,6 +90,10 @@ void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* The mark where sudden death's next wall comes down. */
 void Renderer_DrawFalling(short col, short row);
+/* The tiles that are to carry a scorch, a row of bits each: stamped into the
+ * background, where one costs nothing until it goes.  0 where a tier does not
+ * do that: draw them as sprites. */
+int Renderer_StampScorches(const TileBits *want);
 /* An ART_MARK_* cell on its own: a scorch or a puff. */
 void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour);
 /* ART_FX_*; pixel position of the cell's top left. */
