@@ -14,7 +14,7 @@ SFX = os.path.join(ROOT, "resources", "sfx")
 def artdefs():
     text = open(os.path.join(ROOT, "include", "artdefs.h")).read()
     return {m.group(1): int(m.group(2))
-            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+(\d+)\b", text)}
+            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+\(?(-?\d+)\b", text)}
 
 
 A = artdefs()
@@ -34,6 +34,7 @@ SHEETS = {
     "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_ROWS"]),
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
     "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
+    "life": (1, 1.0, A["ART_LIFE_FRAMES"], THEMES),
     "moods": (1, 1.5, A["ART_MOOD_COLS"], COLOURS),
     "marks": (1, 1.0, 2 * A["ART_MARK_SIZES"] + 4, COLOURS),
 }

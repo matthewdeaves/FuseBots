@@ -121,6 +121,25 @@ def stand_on(floor, thing):
     return out
 
 
+def wall(name, t):
+    im = punch(resize(load_render(name), (t, t)), 1.1, 1.05, 60 if t >= 64 else 110)
+    im.putalpha(255)
+    return im
+
+
+def rendered_life(t):
+    """The second wall as it stirs, less what is the same as in the tile."""
+    s = blank_sheet("life", t)
+    for th in range(THEMES):
+        still = np.asarray(wall("tile_%d_%d" % (th, A["ART_TILE_BORDER_B"]), t)).astype(int)
+        for f in range(A["ART_LIFE_FRAMES"]):
+            a = np.asarray(wall("stir_%d_%d" % (th, f + 1), t)).copy()
+            other = np.abs(a.astype(int) - still)[..., :3].max(axis=2) > (12 if t >= 64 else 24)
+            a[..., 3] = np.where(other, 255, 0)
+            put(s, "life", t, f, th, Image.fromarray(a, "RGBA"))
+    return s
+
+
 def rendered_tiles(t):
     s = blank_sheet("tiles", t)
     soft = t >= 64
@@ -458,7 +477,7 @@ def rendered_marks(t):
 
 MAKE = {"tiles": rendered_tiles, "players": rendered_players, "bombs": rendered_bombs, "flame": flame.sheet,
         "powerups": rendered_powerups, "icons": rendered_icons, "fx": rendered_fx, "shield": rendered_shield,
-        "bigbots": rendered_bigbots, "marks": rendered_marks, "moods": rendered_moods}
+        "bigbots": rendered_bigbots, "marks": rendered_marks, "moods": rendered_moods, "life": rendered_life}
 
 
 def rendered_sheets(t):
@@ -658,6 +677,16 @@ def small_title(change=None):
     return punch(resize(title_field(change), (640, 416)), 1.06, 1.08, 70).convert("RGB")
 
 
+def breath():
+    """SDL's robots breathe on the title: a row for each frame."""
+    rows = [cells(resize(title_field("breath%d" % f), (1280, 832)).convert("RGB"), "ART_TITLE_BREATH_SDL")
+            for f in range(A["ART_TITLE_BREATHS"])]
+    both = Image.new("RGB", (rows[0].width, len(rows) * rows[0].height))
+    for f, row in enumerate(rows):
+        both.paste(row, (0, f * row.height))
+    both.save(os.path.join(GFX, "sdl", "titlebreath.bmp"))
+
+
 def titles(palette):
     """The title, and what its robots do on it."""
     def save(change, name, cut):
@@ -666,6 +695,7 @@ def titles(palette):
 
     save(None, "title", None)
     save("blink", "titlelife", "ART_TITLE_LIFE_SDL")
+    breath()
     diffuse(small_title(), palette).save(os.path.join(GFX, "colour", "title.png"))
     cells(diffuse(small_title("blink"), palette), "ART_TITLE_LIFE_COLOUR").save(os.path.join(GFX, "colour", "titlelife.png"))
 
@@ -682,8 +712,11 @@ def some(names):
         if name == "title":
             titles(palette)
             continue
+        if name == "titlebreath":
+            breath()
+            continue
         soft, hard = os.path.join(GFX, "sdl", name + ".bmp"), os.path.join(GFX, "colour", name + ".png")
-        sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name == "tiles" else 0.0)
+        sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name in ("tiles", "life") else 0.0)
         if name == "tiles":         # the falling mark is a piece of the menus' (ui/): it stays
             x = A["ART_TILE_FALLING"]
             sdl.paste(Image.open(soft).convert("RGBA").crop((x * 64, 0, x * 64 + 64, THEMES * 64)), (x * 64, 0))
@@ -716,7 +749,7 @@ def main():
     pic = small_title()
     palette = make_palette(col, [pic])
     for name, img in col.items():
-        to_indexed(img, palette, 10.0 if name == "tiles" else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
+        to_indexed(img, palette, 10.0 if name in ("tiles", "life") else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
     titles(palette)
 
     se_sheets()
