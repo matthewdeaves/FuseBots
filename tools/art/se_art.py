@@ -131,37 +131,6 @@ def border(theme):
     return img
 
 
-def pillar(theme):
-    img, d = new()
-    if theme == GARDEN:               # stone planter with a flowering bush
-        d.rectangle([2, 13, 21, 22], fill=K)
-        d.rectangle([1, 11, 22, 14], fill=W, outline=K)
-        pattern(img, (4, 16, 20, 21), lambda x, y: W if x % 5 == 1 and y % 3 == 1 else None)
-        for x, y, r in ((7, 8, 5), (16, 8, 5), (12, 5, 5)):
-            d.ellipse([x - r, y - r, x + r, y + r], fill=K, outline=K)
-        for x, y in ((7, 7), (15, 9), (12, 3), (17, 5)):
-            dots(img, [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], W)
-        d.line([2, 23, 21, 23], fill=K)
-    elif theme == FACTORY:            # a steel plate with bolts, its foot in hazard stripes
-        d.rectangle([1, 1, 22, 16], fill=W, outline=K, width=2)
-        for x, y in ((4, 4), (18, 4), (4, 12), (18, 12)):
-            d.rectangle([x, y, x + 1, y + 1], fill=K)
-        d.rectangle([7, 5, 16, 12], outline=K)
-        d.line([16, 6, 16, 12, 8, 12], fill=K, width=2)
-        d.rectangle([1, 16, 22, 23], fill=K)
-        pattern(img, (2, 18, 22, 22), lambda x, y: W if (x + y) % 8 < 4 else K)
-    else:                             # snow-capped boulder
-        d.polygon([(1, 22), (2, 10), (7, 3), (17, 2), (22, 9), (22, 22)], fill=K)
-        d.polygon([(3, 10), (8, 4), (16, 3), (21, 9), (18, 12), (16, 9), (13, 13), (9, 9), (6, 12)], fill=W)
-        d.line([6, 15, 9, 20], fill=W)
-        d.line([15, 16, 18, 14], fill=W)
-        d.line([13, 19, 17, 21], fill=W)
-        d.line([1, 23, 22, 23], fill=K)
-    return img
-
-
-# ------------------------------------------------------------------ blocks
-
 def border_b(theme):
     img = border(theme)
     d = ImageDraw.Draw(img)
@@ -184,141 +153,99 @@ def border_b(theme):
     return img
 
 
-def pillar_b(theme):
+# What stands and what breaks must be told apart at a glance, on every map:
+# what stands is a dark square, what breaks is light all over, slatted or
+# round, in thin lines. Solid black round white is for the robots alone. So
+# there is one pillar and two blocks a map here; colour has two and three.
+
+def pillar(theme):
     img, d = new()
-    if theme == GARDEN:               # a dark stone, cracked, a flower in the crack
-        d.rounded_rectangle([1, 1, 22, 22], 4, fill=K)
-        d.line([3, 14, 20, 14], fill=W)
-        d.line([4, 3, 17, 3], fill=W)
-        d.line([3, 4, 3, 11], fill=W)
-        d.line([9, 5, 12, 8, 11, 11], fill=W)
-        d.line([12, 15, 12, 21], fill=W)
-        for x, y in ((17, 8), (7, 18)):
+    d.rectangle([1, 1, 22, 22], fill=K)
+    d.line([1, 23, 22, 23], fill=K)
+    if theme == GARDEN:               # a clipped bush in a stone trough
+        for x, y in ((6, 6), (15, 4), (11, 10), (18, 10)):
             dots(img, [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], W)
-        d.line([2, 23, 21, 23], fill=K)
-    elif theme == FACTORY:            # a fan in the column's cap
-        d.rectangle([1, 1, 22, 15], fill=W, outline=K, width=2)
-        d.ellipse([6, 3, 17, 14], fill=K)
-        for a in ((11, 4, 12, 7), (11, 10, 12, 13), (7, 8, 10, 9), (13, 8, 16, 9)):
-            d.rectangle(a, fill=W)
-        d.rectangle([1, 16, 22, 23], fill=K)
-        for x in (4, 9, 14, 19):
-            d.line([x, 18, x, 21], fill=W)
-    else:                             # a rock with two humps of snow
-        d.polygon([(1, 22), (1, 12), (4, 4), (10, 2), (13, 6), (17, 3), (21, 7), (22, 22)], fill=K)
-        d.polygon([(3, 11), (5, 5), (10, 4), (12, 8), (9, 12), (6, 10)], fill=W)
-        d.polygon([(14, 9), (17, 5), (20, 8), (20, 12), (17, 11)], fill=W)
-        d.line([5, 16, 8, 20], fill=W)
-        d.line([13, 15, 17, 18], fill=W)
-        d.line([1, 23, 22, 23], fill=K)
+        d.line([3, 15, 20, 15], fill=W)
+        pattern(img, (4, 17, 20, 22), lambda x, y: W if x % 5 == 1 and y % 3 == 1 else None)
+        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
+    elif theme == FACTORY:            # a steel plate with bolts, its foot in hazard stripes
+        d.line([2, 15, 21, 15], fill=W)
+        for x, y in ((3, 3), (18, 3), (3, 11), (18, 11)):
+            d.rectangle([x, y, x + 1, y + 1], fill=W)
+        d.line([8, 11, 15, 4], fill=W)
+        pattern(img, (2, 18, 22, 22), lambda x, y: W if (x + y) % 8 < 3 else None)
+    else:                             # a rock with a rim of snow
+        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
+        d.line([3, 9, 5, 5, 9, 3, 16, 3, 19, 5, 20, 8], fill=W, width=2)
+        d.line([6, 14, 9, 19], fill=W)
+        d.line([15, 13, 18, 11], fill=W)
+        d.line([13, 18, 17, 20], fill=W)
     return img
 
 
-def block_b(theme):
-    """Other blocks to break, as light as the first: (image, mask)."""
-    img, d = new()
-    m = Image.new("L", (T, T), 0)
-    dm = ImageDraw.Draw(m)
-    if theme == GARDEN:               # upright boards under two battens
-        dm.rectangle([1, 1, 22, 22], fill=255)
-        d.rectangle([1, 1, 22, 22], fill=W, outline=K)
-        for x in (6, 11, 16):
-            d.line([x, 2, x, 21], fill=K)
-        for y in (4, 15):
-            d.rectangle([1, y, 22, y + 4], fill=W, outline=K)
-            dots(img, [(4, y + 2), (12, y + 2), (19, y + 2)])
-        d.rectangle([21, 3, 22, 22], fill=K)
-        d.rectangle([3, 21, 22, 22], fill=K)
-    elif theme == FACTORY:            # the drum seen from higher: ribs, a band
-        dm.ellipse([1, 0, 22, 17], fill=255)
-        dm.rectangle([1, 8, 22, 15], fill=255)
-        dm.ellipse([1, 8, 22, 23], fill=255)
-        d.ellipse([1, 8, 22, 23], fill=K)
-        d.rectangle([1, 8, 22, 15], fill=K)
-        d.arc([2, 5, 21, 20], 20, 160, fill=W, width=2)
-        d.ellipse([1, 0, 22, 17], fill=W, outline=K, width=2)
-        for x, y in ((6, 5), (17, 5), (11, 13)):
-            d.line([11, 8, x, y], fill=K, width=2)
-        d.ellipse([9, 6, 13, 10], fill=K)
-    else:                             # ice with bubbles in it
-        dm.rounded_rectangle([1, 1, 22, 22], 4, fill=255)
-        d.rounded_rectangle([1, 1, 22, 22], 4, fill=W, outline=K)
-        d.rounded_rectangle([4, 4, 19, 17], 2, outline=K)
-        for x, y, q in ((7, 11, 4), (12, 7, 3), (13, 12, 2), (8, 7, 2), (16, 9, 2)):
-            d.ellipse([x, y, x + q, y + q], outline=K)
-        d.line([21, 5, 21, 20], fill=K, width=2)
-        pattern(img, (3, 20, 22, 23), lambda x, y: K if m.getpixel((x, y)) and (x + y) % 2 == 0 else None)
-    return img, m
-
-
-def block_c(theme):
-    img, d = new()
-    m = Image.new("L", (T, T), 0)
-    dm = ImageDraw.Draw(m)
-    if theme == GARDEN:               # a crate with a cross of iron
-        dm.rectangle([1, 1, 22, 22], fill=255)
-        d.rectangle([1, 1, 22, 22], fill=W, outline=K)
-        d.rectangle([4, 4, 19, 19], outline=K)
-        d.rectangle([10, 2, 13, 21], fill=K)
-        d.rectangle([4, 10, 19, 13], fill=K)
-        dots(img, [(11, 5), (11, 11), (6, 11), (17, 11), (11, 17)], W)
-        d.rectangle([21, 3, 22, 22], fill=K)
-        d.rectangle([3, 21, 22, 22], fill=K)
-    elif theme == FACTORY:            # two drums and a can
-        for x0, y0, x1, y1 in ((1, 1, 11, 17), (12, 2, 22, 16), (7, 10, 16, 22)):
-            dm.rounded_rectangle([x0, y0, x1, y1], 3, fill=255)
-            d.rounded_rectangle([x0, y0, x1, y1], 3, fill=K)
-            d.ellipse([x0 + 1, y0 + 1, x1 - 1, y0 + 7], fill=W)
-            d.rectangle([x0 + 3, y0 + 3, x0 + 5, y0 + 4], fill=K)
-            d.line([x0 + 1, y1 - 3, x1 - 1, y1 - 3], fill=W)
-    else:                             # three cubes frozen together
-        for x0, y0, x1, y1 in ((1, 1, 11, 14), (12, 3, 22, 16), (5, 12, 17, 22)):
-            dm.rounded_rectangle([x0, y0, x1, y1], 2, fill=255)
-            d.rounded_rectangle([x0, y0, x1, y1], 2, fill=W, outline=K)
-            d.line([x0 + 1, y1 - 3, x1 - 1, y1 - 3], fill=K)
-            d.line([x0 + 3, y0 + 6, x0 + 6, y0 + 3], fill=K)
-            pattern(img, (x0 + 1, y1 - 2, x1, y1), lambda x, y: K if (x + y) % 2 == 0 else None)
-    return img, m
-
+# ------------------------------------------------------------------ blocks
 
 def block_art(theme):
     """The breakable block as (image, mask) so it can also be broken up."""
     img, d = new()
     m = Image.new("L", (T, T), 0)
     dm = ImageDraw.Draw(m)
-    if theme == GARDEN:               # wooden crate with a cross brace
+    if theme == GARDEN:               # a crate of boards
         dm.rectangle([1, 1, 22, 22], fill=255)
         d.rectangle([1, 1, 22, 22], fill=W, outline=K)
-        d.rectangle([4, 4, 19, 19], outline=K)
-        d.line([5, 18, 18, 5], fill=K, width=2)
-        for x, y in ((3, 2), (20, 2), (3, 20), (20, 20)):
-            dots(img, [(x, y)])
-        d.rectangle([21, 3, 22, 22], fill=K)
-        d.rectangle([3, 21, 22, 22], fill=K)
-    elif theme == FACTORY:            # oil drum
-        dm.rectangle([3, 3, 20, 21], fill=255)
+        for y in range(5, 21, 4):
+            d.line([2, y, 21, y], fill=K)
+        for x in (4, 16):
+            d.rectangle([x, 2, x + 3, 21], fill=W)
+            d.line([x, 2, x, 21], fill=K)
+            d.line([x + 3, 2, x + 3, 21], fill=K)
+    elif theme == FACTORY:            # a drum with ribs
+        dm.rectangle([3, 3, 20, 20], fill=255)
         dm.ellipse([3, 0, 20, 7], fill=255)
-        dm.ellipse([3, 16, 20, 23], fill=255)
-        d.ellipse([3, 16, 20, 23], fill=K)
-        d.rectangle([3, 3, 20, 20], fill=W)
-        d.line([3, 3, 3, 20], fill=K, width=1)
-        d.rectangle([17, 3, 20, 20], fill=K)
-        d.line([15, 5, 15, 19], fill=K)
-        d.line([3, 9, 20, 9], fill=K, width=2)
-        d.line([3, 16, 20, 16], fill=K, width=2)
-        d.ellipse([3, 0, 20, 7], fill=W, outline=K, width=1)
-        d.ellipse([12, 2, 16, 4], fill=K)
-        d.line([6, 11, 6, 14], fill=K)
+        dm.ellipse([3, 15, 20, 22], fill=255)
+        for y in (15, 11, 7, 3, 0):
+            d.ellipse([3, y, 20, y + 7], fill=W, outline=K)
+        d.line([3, 3, 3, 18], fill=K)
+        d.line([20, 3, 20, 18], fill=K)
+        d.line([7, 3, 9, 3], fill=K)
     else:                             # ice cube
-        dm.rounded_rectangle([1, 1, 22, 22], 4, fill=255)
-        d.rounded_rectangle([1, 1, 22, 22], 4, fill=W, outline=K, width=1)
-        d.rounded_rectangle([4, 4, 19, 19], 3, outline=K)
-        d.line([4, 4, 1, 1], fill=K)
-        d.line([19, 19, 22, 22], fill=K)
-        d.line([7, 13, 13, 7], fill=K, width=2)
-        d.line([10, 16, 16, 10], fill=K)
-        pattern(img, (3, 20, 22, 23), lambda x, y: K if m.getpixel((x, y)) and (x + y) % 2 == 0 else None)
-        d.line([21, 5, 21, 20], fill=K, width=2)
+        dm.rounded_rectangle([1, 1, 22, 22], 5, fill=255)
+        d.rounded_rectangle([1, 1, 22, 22], 5, fill=W, outline=K)
+        d.rounded_rectangle([4, 4, 19, 16], 3, outline=K)
+        d.line([7, 13, 13, 7], fill=K)
+        d.line([10, 14, 16, 8], fill=K)
+        for y in (18, 20):
+            for x in range(4 + y % 4, 20, 3):
+                img.putpixel((x, y), K)
+    return img, m
+
+
+def block_b(theme):
+    """Another to break, as light as the first."""
+    img, d = new()
+    m = Image.new("L", (T, T), 0)
+    dm = ImageDraw.Draw(m)
+    if theme == GARDEN:               # upright boards under two battens
+        dm.rectangle([1, 1, 22, 22], fill=255)
+        d.rectangle([1, 1, 22, 22], fill=W, outline=K)
+        for x in range(5, 21, 4):
+            d.line([x, 2, x, 21], fill=K)
+        for y in (4, 16):
+            d.rectangle([2, y, 21, y + 3], fill=W)
+            d.line([2, y, 21, y], fill=K)
+            d.line([2, y + 3, 21, y + 3], fill=K)
+    elif theme == FACTORY:            # a drum lying on its side
+        dm.rounded_rectangle([1, 3, 22, 20], 6, fill=255)
+        d.rounded_rectangle([1, 3, 22, 20], 6, fill=W, outline=K)
+        for x in range(10, 21, 4):
+            d.line([x, 4, x, 19], fill=K)
+        d.ellipse([1, 3, 7, 20], fill=W, outline=K)
+        d.line([4, 9, 4, 11], fill=K)
+    else:                             # ice with bubbles in it
+        dm.rounded_rectangle([1, 1, 22, 22], 5, fill=255)
+        d.rounded_rectangle([1, 1, 22, 22], 5, fill=W, outline=K)
+        for x, y, q in ((5, 12, 5), (13, 5, 4), (14, 13, 3), (7, 5, 3), (11, 10, 2), (17, 10, 2), (11, 18, 2)):
+            d.ellipse([x, y, x + q, y + q], outline=K)
     return img, m
 
 
@@ -430,8 +357,8 @@ def tiles():
                  A["ART_TILE_PILLAR"]: solid(pillar(th)), A["ART_TILE_BLOCK"]: solid(block(th)),
                  A["ART_TILE_SHADE_L"]: solid(shade(a, left=True)), A["ART_TILE_SHADE_R"]: solid(shade(a, right=True)),
                  A["ART_TILE_SHADE_LR"]: solid(shade(a, True, True)), A["ART_TILE_BORDER_B"]: solid(border_b(th)),
-                 A["ART_TILE_PILLAR_B"]: solid(pillar_b(th)), A["ART_TILE_BLOCK_B"]: solid(block(th, block_b)),
-                 A["ART_TILE_BLOCK_C"]: solid(block(th, block_c))}
+                 A["ART_TILE_PILLAR_B"]: solid(pillar(th)), A["ART_TILE_BLOCK_B"]: solid(block(th, block_b)),
+                 A["ART_TILE_BLOCK_C"]: solid(block(th))}
         for f in range(A["ART_CRUMBLE_FRAMES"]):
             cells[A["ART_TILE_CRUMBLE"] + f] = crumble(th, f)
         for col, im in cells.items():
