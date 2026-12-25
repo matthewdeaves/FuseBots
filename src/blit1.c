@@ -264,7 +264,7 @@ short Blit1_DrawList(const Blit1Surf *dst, const Blit1Sheet *sheets,
 
 /* ---- Mac SE tiles ---- */
 
-/* One tile, or two or four side by side, SE_TILE rows: 3, 6 or 12 bytes, in
+/* One tile, or two side by side, SE_TILE rows: three or six bytes a row, in
  * the widest pieces that start on even addresses. The skips are what is left
  * of a row after them. Asked for some fifty times a frame. */
 #if defined(__GNUC__) && defined(__mc68000__)
@@ -289,14 +289,6 @@ static void TileTwo(unsigned char *d, long dstSkip, const unsigned char *s,
 {
     if (odd) TILE(MOVE("b") MOVE("l") MOVE("b"));
     else TILE(MOVE("l") MOVE("w"));
-}
-
-/* Fire lies in long rows: 76 cycles for what two pairs take 96 for. */
-static void TileFour(unsigned char *d, long dstSkip, const unsigned char *s,
-                     long srcSkip, short odd)
-{
-    if (odd) TILE(MOVE("b") MOVE("l") MOVE("l") MOVE("w") MOVE("b"));
-    else TILE(MOVE("l") MOVE("l") MOVE("l"));
 }
 
 /* 28 cycles a row, where TileOne takes 40. d and s are even. */
@@ -327,8 +319,6 @@ static void TileBytes(unsigned char *d, long dstStep, const unsigned char *s,
     ((void)(odd), TileBytes(d, (dstSkip) + 3, s, (srcSkip) + 3, 3))
 #define TileTwo(d, dstSkip, s, srcSkip, odd) \
     ((void)(odd), TileBytes(d, (dstSkip) + 6, s, (srcSkip) + 6, 6))
-#define TileFour(d, dstSkip, s, srcSkip, odd) \
-    ((void)(odd), TileBytes(d, (dstSkip) + 12, s, (srcSkip) + 12, 12))
 #define TileLong(d, s)  TileBytes(d, SE_ROW, s, SE_ROW, 4)
 #endif
 
@@ -360,12 +350,7 @@ void Copy_Tiles(unsigned char *dst, short dstRowBytes,
     for (; rows > 0; rows--, dst += dstDown, src += srcDown) {
         for (left = *grid++, at = -3; left; ) {
             left = NextTile(left, &at);
-            if ((left & 7) == 7) {
-                TileFour(dst + at, dstRowBytes - 12L, src + at,
-                         srcRowBytes - 12L, (short)(at & 1));
-                left >>= 3;
-                at = (short)(at + 9);
-            } else if (left & 1) {
+            if (left & 1) {
                 TileTwo(dst + at, dstRowBytes - 6L, src + at,
                         srcRowBytes - 6L, (short)(at & 1));
                 left >>= 1;
@@ -387,12 +372,7 @@ void Show_Tiles(unsigned char *dst, const unsigned char *src,
     for (; rows > 0; rows--, dst += SE_ROW * SE_TILE, src += SE_ROW * SE_TILE) {
         for (left = *grid++, at = -3; left; ) {
             left = NextTile(left, &at);
-            if ((left & 7) == 7) {
-                TileFour(dst + at, SE_ROW - 12L, src + at, SE_ROW - 12L,
-                         (short)(at & 1));
-                left >>= 3;
-                at = (short)(at + 9);
-            } else if (left & 1) {
+            if (left & 1) {
                 TileTwo(dst + at, SE_ROW - 6L, src + at, SE_ROW - 6L,
                         (short)(at & 1));
                 left >>= 1;
