@@ -1610,18 +1610,19 @@ static void CoverFlowers(short x, short y, short pick)
     }
 }
 
-/* Is a row of the map other than when it was last looked at? */
-static int RowChanged(const TileMap *map, short r)
+/* The tiles of a row that are others than when it was last looked at. */
+static TileBits RowChanged(const TileMap *map, short r)
 {
     static unsigned char seen[MAX_GRID_ROWS][MAX_GRID_COLS];
     const unsigned char *is = map->tiles[r];
     unsigned char *was = seen[r];
-    short n, changed = 0;
+    TileBits changed = 0;
+    short c;
 
-    for (n = gCols; n > 0; n--, is++, was++) {
+    for (c = 0; c < gCols; c++, is++, was++) {
         if (*is == *was) continue;
         *was = *is;
-        changed = 1;
+        changed |= (TileBits)(1 << c);
     }
     return changed;
 }
@@ -1630,12 +1631,13 @@ static int RowChanged(const TileMap *map, short r)
 static TileBits gStamped[MAX_GRID_ROWS];
 static struct { const char *text; short from, to; } gTopWords;  /* columns */
 
-/* The tiles of a row whose picture changed. */
-static void RebuildRow(const TileMap *map, short r)
+/* Those of a row's tiles in `look` whose picture changed. */
+static void RebuildRow(const TileMap *map, short r, TileBits look)
 {
     short c, col, ts = gGame.tileSize;
 
-    for (c = 0; c < gCols; c++) {
+    for (c = 0; look; c++, look >>= 1) {
+        if (!(look & 1)) continue;
         col = Renderer_TileColumn(map, c, r, gCols, gRows);
         if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
         gTileArt[r][c] = (unsigned char)(col + 1);
@@ -1653,12 +1655,13 @@ static void RebuildRow(const TileMap *map, short r)
 }
 
 /* Redraws only the tiles whose picture changed. That hangs on the map's tile
- * and the one above it. */
+ * and the three above it, and on those to its left and right. */
 void Renderer_RebuildBackground(void)
 {
     const TileMap *map = TileMap_Get();
     PortSave save;
-    short r, changed, above = 0;
+    TileBits changed, near, above = 0, all;
+    short r;
 
     gNeedRebuild = FALSE;
     if (!gReady) return;
@@ -1667,11 +1670,14 @@ void Renderer_RebuildBackground(void)
     gPlan->cols = gCols;
     gPlan->rows = gRows;
     gPlan->tile = gGame.tileSize;
+    all = (TileBits)((1UL << gCols) - 1);
 
     if (!gGame.isMacSE) EnterBuffer(&save, TRUE);
     for (r = 0; r < gRows; r++) {
-        changed = (short)RowChanged(map, r);
-        if (changed || above || !gBgValid) RebuildRow(map, r);
+        changed = RowChanged(map, r);
+        near = (TileBits)(changed | above);
+        near |= (TileBits)(near << 1 | near >> 1);
+        RebuildRow(map, r, (TileBits)(gBgValid ? near & all : all));
         above = changed;
     }
     if (!gGame.isMacSE) RestorePort(&save);

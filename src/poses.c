@@ -37,17 +37,21 @@ short Renderer_TileColumn(const TileMap *map, short c, short r,
         ART_TILE_BLOCK, ART_TILE_BLOCK_B, ART_TILE_BLOCK,
         ART_TILE_BLOCK_C, ART_TILE_BLOCK_B
     };
-    short pick = (short)((r * 7 + c * 5 + r * c) % 5);
+    unsigned char tile = map->tiles[r][c];
+    short pick;
 
-    if (map->tiles[r][c] == TILE_WALL) {
+    if (tile != TILE_WALL && tile != TILE_BLOCK) {
+        if (r > 0 && Solid(map, c, (short)(r - 1))) return Shade(map, c, r);
+        return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
+    }
+    pick = (short)((unsigned short)(r * 7 + c * 5 + r * c) % 5U);
+    if (tile == TILE_WALL) {
         if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
             return (short)(pick == 2 ? ART_TILE_BORDER_B : ART_TILE_BORDER);
         return (short)(pick == 1 || pick == 3 ? ART_TILE_PILLAR_B
                                               : ART_TILE_PILLAR);
     }
-    if (map->tiles[r][c] == TILE_BLOCK) return kBlocks[pick];
-    if (r > 0 && Solid(map, c, (short)(r - 1))) return Shade(map, c, r);
-    return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
+    return kBlocks[pick];
 }
 
 short Renderer_BigColumn(short pose)
