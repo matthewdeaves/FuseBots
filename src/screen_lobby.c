@@ -27,6 +27,8 @@ static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
 static const char *const kLabel[ROWS] = { "Robot", "Players here",
     "Head start", "Map", "", "Bots", "Bot skill", "First to" };
 
+#define STATUS_LEN 48
+
 typedef struct {
     short row;
     unsigned char leader;
@@ -34,7 +36,7 @@ typedef struct {
     unsigned char teams;        /* two against two */
     unsigned char given;        /* the robot the seat really is */
     unsigned char say;          /* words: 0 nobody to hear, 1 off, 2 on */
-    const char *status;
+    char status[STATUS_LEN];    /* the words themselves: they count seconds */
     char note[LINE_LEN];        /* who else is about but not seated */
     /* the characters on their podiums: who sits where and what they do */
     unsigned char seatUsed[SEATS], seatColour[SEATS], seatReady[SEATS];
@@ -360,7 +362,7 @@ static int Others(View *v)
 /* It starts without those who are not ready: when, and who. */
 static const char *Leaving(int left)
 {
-    static char words[48];
+    static char words[STATUS_LEN];
     const Peer *idle = 0;
     int i, n = 0;
 
@@ -468,7 +470,7 @@ static void Gather(View *v)
     Explain(v);
     v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
     v->iris = Screens_Iris();
-    v->status = Status(others);
+    strcpy(v->status, Status(others));
 }
 
 static void Value(const View *v, int row, char *out)
@@ -765,8 +767,8 @@ static int SamePose(const View *a, const View *b, int i)
 
 static int SameFooter(const View *a, const View *b)
 {
-    return a->nlocal == b->nlocal && a->say == b->say && strcmp(a->status, b->status) == 0 &&
-           strcmp(a->note, b->note) == 0;
+    return a->nlocal == b->nlocal && a->say == b->say &&
+           strcmp(a->status, b->status) == 0 && strcmp(a->note, b->note) == 0;
 }
 
 /* What of the screen differs from what is shown. */
@@ -843,6 +845,7 @@ static void Compare(const View *v, Changes *c)
 
 static void DrawChanges(const View *v, const Changes *c)
 {
+    LayPlace note;
     int i;
 
     Renderer_DrawPicture(ART_PIC_BACKDROP);
@@ -853,7 +856,11 @@ static void DrawChanges(const View *v, const Changes *c)
     }
     for (i = 0; i < ROWS; i++)
         if (c->rows & (1 << i)) DrawRow(v, i);
-    if (c->footer) DrawFooter(v);
+    if (c->footer) {
+        Ui_Place(UI_LOBBY_NOTE, 0, 0, &note);
+        Screens_DropHits(note.x, note.y, note.w, note.h);
+        DrawFooter(v);
+    }
 }
 
 static void DrawAll(const View *v)

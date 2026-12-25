@@ -140,10 +140,26 @@ bt_test(test_blit1 blit1.c frameplan.c sndres.c)
 set_target_properties(test_blit1 PROPERTIES TEST_LAUNCHER "")   # five seconds
 bt_test(test_blit8 blit8.c)
 bt_test(test_frameplan frameplan.c)
+# these write and read by hand: one word past the end is an error
+include(CheckCSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS -fsanitize=address)
+check_c_source_compiles("int main(void) { return 0; }" BT_ASAN)
+unset(CMAKE_REQUIRED_FLAGS)
+if(BT_ASAN AND NOT CMAKE_TEST_LAUNCHER)
+    foreach(name test_blit1 test_blit8 test_frameplan)
+        target_compile_options(${name} PRIVATE -fsanitize=address)
+        target_link_options(${name} PRIVATE -fsanitize=address)
+    endforeach()
+endif()
 bt_test(test_powerups RULES)
 bt_test(test_tips tips.c RULES)
 bt_test(test_keys keys.c)
 bt_test(test_evening evening.c RULES)
+bt_test(test_screens screens.c screen_loading.c screen_menu.c screen_lobby.c
+    screen_game.c page_help.c page_keys.c ui.c layout.c tips.c keys.c evening.c
+    sounds.c anim.c nearmiss.c poses.c RULES)
+target_include_directories(test_screens BEFORE PRIVATE tests/toolbox)
+target_compile_options(test_screens PRIVATE -Wno-unused-parameter)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
 add_test(NAME budget_traffic COMMAND sh -c
     "$<TARGET_FILE:test_cases> > traffic.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh traffic traffic.txt")
@@ -180,6 +196,8 @@ foreach(part ${parts})
     set_tests_properties(${name} PROPERTIES COST 10)
 endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
+bt_test(test_ticks platform_posix.c)
+target_include_directories(test_ticks BEFORE PRIVATE tests/sdl)
 bt_test(test_choices choices.c keys.c)
 target_include_directories(test_choices PRIVATE
                            ${gamekit_SOURCE_DIR}/src/platform)

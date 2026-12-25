@@ -640,7 +640,9 @@ static void DrawScorches(void)
         shown = n;
         memset(gEnds, 0, sizeof(gEnds));
         memset(gFire, 0, sizeof(gFire));
-        if (n && key.lit) Round_Danger(gEnds, gFire);
+        /* a bomb set off by another flashes with it, marks or none */
+        if (key.lit) Round_Danger(gEnds, gFire);
+        if (!n) memset(gEnds, 0, sizeof(gEnds));
         for (any = 0, r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
     }
     if (!any && !had) return;   /* most frames */
@@ -1493,19 +1495,20 @@ static short ColumnChanges(const Card *now, short winner, UiRect *out)
     for (k = 0; k < players; k++) {
         short i = slot[k];
         short mid = CardMiddle(k, players);
+        int won = Won(i, winner);       /* two, with two against two */
 
-        if (winner == i && now->trophy != gCard.trophy) {
+        if (won && now->trophy != gCard.trophy) {
             ColumnRect(k, players, &out[n]);
             out[n++].top = 0;           /* it drops from the very top */
             continue;
         }
         if (now->pose[i] != gCard.pose[i])
-            RobotRect(mid, winner == i, &out[n++]);
+            RobotRect(mid, won, &out[n++]);
         if (now->said[i] != gCard.said[i])
-            WordRect(mid, winner == i, &out[n++]);
+            WordRect(mid, won, &out[n++]);
         if (now->score[i] != gCard.score[i] ||
             now->lift[i] != gCard.lift[i])
-            CupsRect(i, mid, winner == i, now, &out[n++]);
+            CupsRect(i, mid, won, now, &out[n++]);
     }
     return n;
 }

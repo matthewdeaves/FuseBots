@@ -28,6 +28,8 @@ void Screens_ClearHits(void);
 void Screens_KeepHits(void);        /* with Renderer_KeepScreen */
 void Screens_RecallHits(void);
 void Screens_AddHit(short id, short x, short y, short w, short h);
+/* What begins in there goes, before that part is drawn with others. */
+void Screens_DropHits(short x, short y, short w, short h);
 short Screens_Clicked(short *part);
 /* The raw click, for the field; 0 if there was none. */
 extern int gScreensClicked;   /* asked each frame, so no call */

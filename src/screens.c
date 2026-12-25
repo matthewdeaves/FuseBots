@@ -75,6 +75,19 @@ void Screens_AddHit(short id, short x, short y, short w, short h)
     t->r.bottom = (short)(y + h);
 }
 
+void Screens_DropHits(short x, short y, short w, short h)
+{
+    short i, n = 0;
+
+    for (i = 0; i < gHits; i++) {
+        const UiRect *r = &gHit[i].r;
+
+        if (r->left < x || r->left >= x + w || r->top < y || r->top >= y + h)
+            gHit[n++] = gHit[i];
+    }
+    gHits = n;
+}
+
 int Screens_HasClick(void)
 {
     return gScreensClicked;
@@ -420,15 +433,22 @@ static int AutoValue(const char *env, const char *key, int fallback)
     return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
+/* The same from 0 to most; what is beyond is not said. */
+static int AutoUpTo(const char *env, const char *key, int fallback, int most)
+{
+    int v = AutoValue(env, key, fallback);
+
+    return v < 0 || v > most ? fallback : v;
+}
+
 /* The unattended player's way from the menu into the lobby. */
 static void AutoEnter(const char *env)
 {
     gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
-    gC->bots = (unsigned char)AutoValue(env, "bots", 0);
-    gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
-    gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
-    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) %
-                                (MAP_ALL + 1));
+    gC->bots = (unsigned char)AutoUpTo(env, "bots", 0, MAX_PLAYERS - 1);
+    gC->bestOf = (unsigned char)(AutoUpTo(env, "bestof", 3, 5) | 1);
+    gC->botLevel = (unsigned char)AutoUpTo(env, "level", 1, 2);
+    gC->mapId = (unsigned char)AutoUpTo(env, "map", 0, MAP_ALL);
     Session_EnterLobby();
     Screens_TransitionTo(SCREEN_LOBBY);
 }

@@ -1157,6 +1157,29 @@ static void TestServerSeats(void)
     CHECK_EQ(robots, 1, "up to three");
 }
 
+/* One player tells the server that its address is that of another, who comes
+ * after: he is let in all the same. */
+static void TestServerAddress(void)
+{
+    unsigned char m[LOBBY_LEN];
+    int i, in = 0;
+
+    now = 10000;
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    Session_PeerUp(HER, "her", now);
+    Session_EnterLobby();
+    memset(m, 0, sizeof(m));
+    m[0] = BT_PROTOCOL_VERSION;
+    m[3] = 1;
+    m[5] = PHASE_LOBBY;
+    NetWire_PutU32(m + 10, HIM);
+    Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
+    Session_PeerUp(HIM, "him", now);
+    for (i = 0; i < MAX_PEERS; i++)
+        in += gC->peers[i].used && gC->peers[i].ip == HIM;
+    CHECK_EQ(in, 1, "he is in");
+}
+
 static void TestServes(void)
 {
     const Sent *s;
@@ -1248,6 +1271,7 @@ int main(void)
     TestServerIdle();
     TestLeaderIdle();
     TestServerSeats();
+    TestServerAddress();
     TestServes();
     TestServerEmptied();
     return TEST_RESULT();

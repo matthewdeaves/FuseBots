@@ -1284,7 +1284,9 @@ static void LearnMyIp(Peer *p, unsigned long mine)
 
     if (!mine || mine == p->ip) return;
     p->seesMe = mine;
-    if (mine == gC->myIp || InMatch() || FindPeer(mine)) return;
+    /* nor does a server take a player's word: it has no seat, and by a false
+     * address one would keep out whoever has that one */
+    if (Serving() || mine == gC->myIp || InMatch() || FindPeer(mine)) return;
     for (i = 0; i < MAX_PEERS; i++) {
         if (gC->peers[i].used && gC->peers[i].seesMe == gC->myIp) return;
     }

@@ -1319,6 +1319,7 @@ static void TestQuietAtStart(void)
 static void TestIdenticalSync(void)
 {
     static Core once;
+    unsigned long referee;
     int k;
 
     while (cores[1].phase != PHASE_PLAY && t_now < 3000) {
@@ -1331,13 +1332,16 @@ static void TestIdenticalSync(void)
     }
     CHECK_EQ(cores[1].phase, PHASE_PLAY, "in play");
     nq = 0;
-    Use(0);
+    referee = cores[1].order[cores[1].refIdx];
+    CHECK(referee == Ip(2), "the fastest");
+    Use(2);
+    CHECK(Session_IsReferee(), "it knows");
     Session_SendSync(Ip(1));
     CHECK(nq == 1 && queue[0].type == MSG_SYNC, "a SYNC");
     Use(1);
     for (k = 0; k < 2; k++) {
         memcpy(&once, gC, sizeof(once));
-        Session_Message(Ip(0), MSG_SYNC, queue[0].data, queue[0].len, t_now);
+        Session_Message(referee, MSG_SYNC, queue[0].data, queue[0].len, t_now);
     }
     CHECK(!memcmp(&once, gC, sizeof(once)), "the second SYNC changes nothing");
     nq = 0;

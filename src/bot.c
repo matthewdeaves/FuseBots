@@ -259,7 +259,8 @@ static void TimedDanger(Fused *fused, short n)
 {
     short k;
 
-    for (k = 0; k < 256; k++) gC->due[k] = (unsigned char)k;
+    if (gC->dangerKind != DANGER_TIMED)
+        for (k = 0; k < 256; k++) gC->due[k] = (unsigned char)k;
     for (k = 0; k < n; k++) fused[k].t = Due(gC->bombs[gC->live[k]].fuse);
     MarkAllBlasts(fused, n);
     MarkClosing(gC->danger);

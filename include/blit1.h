@@ -47,7 +47,8 @@ typedef struct {
 #define BLIT1_PACK_W    24      /* the widest cell that can be packed */
 #define BLIT1_PACK_H    36      /* and the highest */
 
-/* Lays out a masked cell at pairs and pairs + half, cell->h * 2 longs each. */
+/* Lays out a masked cell at pairs and pairs + half, cell->h * 2 longs each.
+ * Its rows are at least two words long. */
 void Blit1_Pack(const Blit1Src *cell, unsigned int *pairs, long half,
                 Blit1Packed *out);
 
