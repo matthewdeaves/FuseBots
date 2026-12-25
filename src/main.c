@@ -668,10 +668,10 @@ static void CatchExit(void)
 static void SayLoading(void)
 {
     ConstStr255Param words = (ConstStr255Param)"\pFuseBots is loading\xC9";
-    const Rect *r = &gGame.window->portRect;
+    const Rect *r = &((WindowPtr)gGame.window)->portRect;
 
     SetCursor(*GetCursor(watchCursor));
-    SetPort(gGame.window);
+    SetPort((WindowPtr)gGame.window);
     PaintRect(r);
     TextFont(0);
     TextSize(12);
