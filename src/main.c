@@ -320,11 +320,15 @@ static long StaleTicks(void)
 /* A desk accessory in front, on a System that runs it inside us.  The game
  * draws straight onto the screen, so it holds still until the window is gone
  * or behind. */
-static int DeskOpen(void)
+static int gDeskOpen;
+
+/* Asked after events, which alone can change it: the trap takes a Mac SE 1 % of
+ * a quiet picture when asked wherever it matters. */
+static void LookForDesk(void)
 {
     WindowPeek front = (WindowPeek)FrontWindow();
 
-    return front != NULL && front->windowKind < 0;
+    gDeskOpen = front != NULL && front->windowKind < 0;
 }
 
 static void HandleKey(const EventRecord *event)
@@ -425,10 +429,11 @@ static int KeyWaiting(void)
 
 /*
  * Every WaitNextEvent hands time to other programs: some 20 ms a pass on a real
- * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from GetKeys(), so the
- * queue is only looked at twice a second, and then emptied, which is soon
- * enough for update and suspend events, or at once when a key press waits. Auto-key events are left out:
- * a held key would never let the queue run dry.
+ * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from
+ * GetKeys(), so the queue is only looked at twice a second, and then emptied,
+ * which is soon enough for update and suspend events, or at once when a key
+ * press waits. Auto-key events are left out: a held key would never let the
+ * queue run dry.
  */
 static void PumpEvents(long sleep)
 {
@@ -436,7 +441,7 @@ static void PumpEvents(long sleep)
     static long lastLook;
     short n;
 
-    if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !DeskOpen()) {
+    if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !gDeskOpen) {
         if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
             return;
         }
@@ -447,9 +452,11 @@ static void PumpEvents(long sleep)
             }
             HandleEvent(&event);
         }
+        LookForDesk();
         return;
     }
     if (WaitNextEvent(everyEvent, &event, sleep, NULL)) HandleEvent(&event);
+    LookForDesk();
 }
 
 /* On a colour Mac the menu bar is away.  It comes while the arrow is at the
@@ -489,7 +496,7 @@ static void Poll(void)
     PROF_END(PROF_NET);
     PROF_BEGIN(PROF_INPUT);
     /* key edges here, and not just once a frame */
-    if (!gSuspended && !DeskOpen()) Input_Poll();
+    if (!gSuspended && !gDeskOpen) Input_Poll();
     Sound_Idle();
     PROF_END(PROF_INPUT);
     UpdateCursor();
@@ -500,7 +507,7 @@ static void DrawAll(void)
 {
     static int covered = FALSE;
 
-    if (DeskOpen()) {
+    if (gDeskOpen) {
         SystemTask();
         covered = TRUE;
         return;
