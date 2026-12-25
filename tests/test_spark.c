@@ -173,6 +173,32 @@ static void TestGivesWay(void)
     }
 }
 
+/* ... and to a bomb laid, or a fire that came, while it was on its way. */
+static void TestTileTaken(void)
+{
+    int what;
+
+    for (what = 0; what < 3; what++) {
+        Out(1);
+        Bare(5, 1);
+        COOL_OVER(SLOT_ME);
+        Spark_RefShove(SLOT_ME, MAP_COLS + 5);
+        Tick(SHOVE_MARK - 1);
+        CHECK(gC->shove[SLOT_ME].mark > 0, "on its way");
+        if (what == 1) Round_AddBomb(8, 5, 1, 1, 0);
+        if (what == 2) {
+            gC->flameT[1][5] = 9;
+            gC->lit |= 1 << 1;
+        }
+        Tick(1);
+        CHECK_EQ(gC->map.tiles[1][5], what ? TILE_FLOOR : TILE_BLOCK,
+                 "never on a bomb nor into a fire");
+        CHECK_EQ(Last(MSG_SHOVE)->data[4], what ? SHOVE_LOST : SHOVE_LANDS,
+                 "told of");
+        CHECK_EQ(gC->bombGrid[1][5] != 0, what == 1, "the bomb is there yet");
+    }
+}
+
 /* Where none may come, and who may not send one. */
 static void TestRefused(void)
 {
@@ -376,6 +402,7 @@ int main(void)
     TestRuns();
     TestShove();
     TestGivesWay();
+    TestTileTaken();
     TestRefused();
     TestAsks();
     TestAsked();
