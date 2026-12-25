@@ -30,7 +30,7 @@ static short gIrisShown;
 #define SPARK_TICKS_SE 16           /* some 57 ms of work each there */
 #define SPARK_CYCLE 10              /* the frames, then a rest */
 static const short kFuseSE[FUSES][2] = {
-    {43, 204}, {135, 204}, {419, 203}, {497, 207}, {484, 50}
+    {40, 237}, {135, 225}, {410, 219}, {492, 213}, {484, 50}
 };
 static const short kFuseColour[FUSES][2] = {
     {51, 189}, {161, 226}, {517, 225}, {616, 177}, {598, 67}
