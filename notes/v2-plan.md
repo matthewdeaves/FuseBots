@@ -121,6 +121,10 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 
 - VM tests of classic Mac OS need a ROM and system disks, which are not in any repo.
 - Real-hardware tests need the Macs switched on.
+- Eight computers with a Mac among them, nine without: a Mac makes at most 7 links
+  (`PT_MAC_MAX_PEERS` in PeerTalk 1.x), so a ninth does not reach it. PeerTalk 2.0.0
+  joins them by one computer that passes messages on; until the game is on it, this stays.
+- The PowerPC part of the Mac app is built and started by hand only: docs/building.md.
 - `books/` is no longer in the public repo: a local folder that git ignores.
 
 Animation: see [animation.md](animation.md). Its frame counts replace any smaller ones above.

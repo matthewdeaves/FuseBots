@@ -43,11 +43,17 @@ clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 | Linux server with its hub | built and played on, in a container | |
 | PowerPC classic (MacTCP, Open Transport) | compiled | `tools/smoke-ppc.sh` in an emulator; real Macs |
 | Intel part of the Mac app | the same code built and started for 10.13 on an Intel Mac | the 10.6 build we ship, its i386 part; real Macs |
-| PowerPC part of the Mac app | not built; the rules and wire format run as big-endian PowerPC code | its build script; real Macs |
+| PowerPC part of the Mac app | **not built, a known gap**; the rules and wire format run as big-endian PowerPC code | see below |
 
 The last two cannot be built there as we ship them: the Intel part needs Xcode
 4.6 on Mac OS X 10.7, the PowerPC part Apple's 10.3 SDK, and neither may be put
 in a public image.
+
+So nothing automatic sees a broken window, sound or network in the PowerPC part.
+Whoever makes a release does it by hand: builds it with `tools/build-osx-ppc.sh`,
+in a container of his own that has Apple's SDK, and starts it on a PowerPC Mac with
+Mac OS X 10.3.9 to 10.5: the window and full screen, sound, the keys, and a round with another
+computer.
 
 CI cannot start a classic build: that needs Apple's ROMs and system disks, which
 it may not have. With your own, the maxivmac emulator and hfsutils:

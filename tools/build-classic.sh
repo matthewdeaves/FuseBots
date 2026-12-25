@@ -46,6 +46,27 @@ PT="$(dep peertalk "${PEERTALK_DIR:-$SRC/../peertalk}" "${PEERTALK_REF:-}")"
 CL="$(dep clog "${CLOG_DIR:-$SRC/../clog}" "${CLOG_REF:-}")"
 GK="$(dep gamekit "${GAMEKIT_DIR:-$SRC/../gamekit}" "${GAMEKIT_REF:-}")"
 
+# A library that is not the one CMakeLists.txt pins gives other sizes and other
+# speeds: say so, or a bench is believed that nobody else can repeat.
+pinned() {  # name dir
+    local pin want have
+    pin="$(sed -n "/FetchContent_Declare($1\$/,/)/s/.*GIT_TAG  *//p" "$SRC/CMakeLists.txt")"
+    case "$2" in
+    "$OUT"/deps/*) echo "$1: as exported; the pin is $pin"; return ;;
+    esac
+    if [ "$(git -C "$2" rev-parse --show-toplevel 2>/dev/null)" != "$2" ]; then
+        echo "$1: a folder without its history; the pin is $pin"
+        return
+    fi
+    have="$(git -C "$2" rev-parse HEAD)"
+    want="$(git -C "$2" rev-parse -q --verify "$pin^{commit}" || echo unknown)"
+    [ "$have" = "$want" ] && [ -z "$(git -C "$2" status --porcelain)" ] ||
+        echo "WARNING: $1 is not at its pin $pin but at $(git -C "$2" describe --tags --always --dirty)" >&2
+}
+pinned clog "$CL"
+pinned peertalk "$PT"
+pinned gamekit "$GK"
+
 [ $# -gt 0 ] || set -- 68k 68k-se ppc-mactcp ppc-ot
 status=0
 
