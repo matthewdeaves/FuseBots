@@ -1,0 +1,9 @@
+piece Chain, for one small speaker
+; Three bombs in one chain. For machines where no tune plays under it.
+ticks 2 2
+bar 10
+sample
+part lead wire
+section a 1
+lead d5.2 f#5.2 a5.4 r.2
+order a

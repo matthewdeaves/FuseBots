@@ -12,10 +12,12 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-# The menus' pieces (tools/art/ui) need ImageMagick and a C compiler, which are
-# in other containers: so three steps, sheets, pieces, resources.
+# The sounds and music (tools/art/music) need a C compiler and the menus' pieces
+# (tools/art/ui) ImageMagick too, which are in other containers: so four steps,
+# music, sheets, pieces, resources.
 if ! command -v blender >/dev/null 2>&1; then
     : "${GAME_ART:?blender not found: set GAME_ART to the game-art.sh wrapper}"
+    sh tools/art/music/make.sh tools/art/out/music
     CPUS="${CPUS:-2}" bash "$GAME_ART" -C . sh tools/art/build.sh --sheets "$@"
     [ "${1:-}" = "--no-render" ] || tools/art/ui/ui.sh render tools/art/out/ui
     tools/art/ui/ui.sh pieces tools/art/out/ui

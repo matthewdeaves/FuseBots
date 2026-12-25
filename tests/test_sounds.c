@@ -41,7 +41,8 @@ int main(void)
         int heard[8] = { 0 };
 
         files += k->takes;
-        CHECK(k->few >= 1 && k->few <= k->takes && k->takes <= 8,
+        CHECK((k->few >= 1 || id == SND_BURNT) && k->few <= k->takes
+                  && k->takes >= 1 && k->takes <= 8,
               "at least one take, and no more on a small Mac");
         CHECK(k->rank >= 1 && k->rank <= 9, "a rank");
         last = -1;

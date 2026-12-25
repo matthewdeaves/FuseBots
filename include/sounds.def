@@ -19,3 +19,10 @@ SOUND(SND_HURRY,       "hurry",     1, 1, 6)
 SOUND(SND_ROUND_WIN,   "win",       1, 1, 9)
 SOUND(SND_DRAW,        "draw",      1, 1, 9)
 SOUND(SND_WHISTLE,     "whistle",   1, 1, 4)    /* a blast only just missed */
+SOUND(SND_BURNT,       "burnt",     1, 0, 4)    /* a pick-up: it follows the bang by itself, and one voice has no room for it */
+SOUND(SND_TAUNT_PIP,   "pip",       1, 1, 2)    /* each robot his own voice */
+SOUND(SND_TAUNT_RUSTY, "rusty",     1, 1, 2)
+SOUND(SND_TAUNT_BOLT,  "bolt",      1, 1, 2)
+SOUND(SND_TAUNT_ZIG,   "zig",       1, 1, 2)
+SOUND(SND_SHOVE,       "shove",     1, 1, 3)    /* a crate comes in from the rim */
+SOUND(SND_LAND,        "land",      2, 1, 4)    /* ... and stands */

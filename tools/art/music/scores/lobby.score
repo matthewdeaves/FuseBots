@@ -1,0 +1,70 @@
+piece Who Has a Match?
+; The fuse again and again without its bang, so the harmony does not move while
+; it sounds; it strolls on only in the pauses. One robot, one layer: reed,
+; woodblock, bass, bell.
+ticks 9 7
+loops
+enter 8 1
+part lead reed layer 1
+part alto tin  layer 4
+part up   box
+part dn   box
+part bass bass layer 3
+part drum drums layer 2
+part pad  pad modern
+
+let wait  R4.4 T4.3 V4.2~ Q4.1 r.6
+let wait8 R5.4 T5.3 V5.2~ Q5.1 r.6
+let walk  R2.3 R3.1 r.2 S2.2 Q2.3 T2.1 r.2 Q2.2
+let road  R2.4 T2.4 Q2.4 T2.4
+let comp  r.4 x3.1 r.5 x3.2 r.4
+let comp2 r.4 x2.1 r.5 x2.2 r.4
+let snap  kick.4 tick.3 hat.1 r.2 kick.2 tick.3 hat.1
+
+section a 8
+walk D.64 R=Bm.32 L=G.32
+voices a3 d4 f#4
+lead $wait | r.16 | $wait | r.8 a4.2 f#4.2 d4.4 | $wait | r.16 | $wait | b4.2 a4.2 g4.4 r.8
+alto r.16 | r.4 d5.2 a4.2 f#4.4 r.4 | r.16 | r.16 | r.16 | r.4 f#5.2 d5.2 b4.4 r.4 | r.16 | r.12 g5.2 b5.2
+up   ($comp)x8
+dn   ($comp2)x8
+bass ($walk)x8
+drum ($snap)x8
+pad  hold1
+
+; a stroll into the dark, and back by a step to the side
+section b 8
+walk Cm.32 R=Eb.32 P=Ebm.32 S=D.32
+voices g3 c4 eb4
+lead r.8 c5.3 eb5.1 r.4 | eb5.3 d5.1 c5.4 r.8 | r.8 bb4.3 eb5.1 r.4 | g5.3 f5.1 eb5.4 r.8
+lead r.8 bb4.3 eb5.1 r.4 | gb5.3 f5.1 eb5.4 r.8 | $wait | r.8 a4.4 f#4.4
+alto g4.2 c5.2 eb5.2 r.10 | r.16 | g4.2 bb4.2 eb5.2 r.10 | r.16 | gb4.2 bb4.2 eb5.2 r.10 | r.16 | r.12 a5.2 f#5.2 | d5.4 r.12
+up   ($comp)x8
+dn   ($comp2)x8
+bass ($road)x6 ($walk)x2
+drum ($snap)x8
+pad  hold1
+
+; the robots tap their feet
+section c 8
+walk D.32 P=Dm.32 L=Bb.32 R=Gm.32
+voices a3 d4 f#4
+alto (x3^.2 r.2 x1^.2 r.2 x3^.2 r.2 x1^.2 r.2 | r.16)x4
+lead r.16 | d4.1 r.1 d4.1 r.5 f#4.1 r.1 a4.2 r.4 | r.16 | d4.1 r.1 d4.1 r.5 f4.1 r.1 a4.2 r.4 | r.16 | r.16 | r.16 | $wait
+up   ($comp)x8
+bass (R2.2 r.6)x16
+drum (tick.4 tick.3 tick.1 r.4 tick.4)x7 (tick.2)x4 (tick.1)x8
+pad  hold2
+
+section a2 8
+walk D.64 R=Bm.32 L=G.32
+voices a3 d4 f#4
+lead $wait | r.8 d5.2 a4.2 f#4.4 | $wait8 | r.16 | $wait | d5.3 c#5.1 b4.4 r.8 | $wait | r.16
+alto f#5.6 e5.2 d5.8 | r.16 | r.16 | r.4 a5.2 f#5.2 d5.4 r.4 | r.16 | r.8 f#5.2 d5.2 b4.4 | r.16 | r.12 g5.4
+up   ($comp)x8
+dn   ($comp2)x8
+bass ($walk)x4 ($road)x4
+drum ($snap)x7 kick.4 tick.4 r.8
+pad  hold1
+
+order a b c a2

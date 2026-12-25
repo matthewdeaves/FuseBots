@@ -1,0 +1,12 @@
+piece Damp Powder, for one small speaker
+ticks 7 7
+part lead wire
+part bass string
+part drum drums
+section a 2
+walk Bbm.6 P=Bb.10 L=Dm.16
+voices f4 bb4 db5
+lead f5.1 e5.2 db5.3 bb4.4 r.6 | f5.4 e5.2 d5.4 r.6
+bass bb3.6 bb3.4 r.6 | d3.10 r.6
+drum tick.1 tick.2 tick.3 tick.4 tick.6 | thud.16
+order a

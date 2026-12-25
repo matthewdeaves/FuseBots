@@ -1,0 +1,89 @@
+; FuseBots: robots of tin, wire and a burning fuse.
+; Levels are steps of 2 dB (15 is full), times are ticks of 1/60.15 s.
+; detune, room and bright are heard only on modern computers.
+
+; the voice of the tune: a reed made of tin
+instrument reed   harmonics 1 .55 .7 .25 .4 .12 .2 .08 .1 .05 .06 .03 .04
+  attack 8 fall .35 hold 10 release 3 gate 1 vibrato 7 delay 14
+  detune 5 room .2 bright .9
+
+; a toy's metal tongue
+instrument tin    harmonics 1 .1 .5 .05 .12 .3 .03 .08 0 .1
+  attack 15 fall .4 hold 0 release 1.5 gate 0
+  detune 3 room .35 bright 1
+
+; short chords
+instrument box    harmonics 1 .4 .33 .2 .2 .1 .12 .06 .08
+  attack 15 fall .7 hold 4 release 3 gate 0
+  detune 7 room .15 bright .8
+
+instrument bass   harmonics 1 .8 .6 .45 .3 .25 .2 .15 .12 .1 .08 .06 .05
+  attack 15 fall .3 hold 8 release 4 gate 1
+  detune 2 room .05 bright .8
+
+; only modern computers have a hand free for it
+instrument pad    harmonics 1 .3 .3 .1 .12 .05 .06
+  attack .7 fall 0 hold 15 release .7 gate 2
+  detune 9 room .5 bright .5
+
+; the Mac SE's band: one small speaker that gives nothing below 300 Hz
+instrument wire   harmonics 1 .8 .9 .6 .6 .35 .35 .2 .2 .1
+  attack 8 fall .3 hold 11 release 3 gate 1 vibrato 7 delay 14
+instrument pluck  harmonics 1 .5 .7 .2 .4 .3 .1 .15
+  attack 15 fall .5 hold 2 release 2 gate 0
+instrument string harmonics .35 .8 1 .9 .8 .65 .55 .5 .4 .35 .3 .25 .2 .2 .15 .15 .1 .1
+  attack 15 fall .4 hold 6 release 4 gate 1
+
+drum kick  from 170 to 50   bend .05 tone 1   noise .12 dull .6 length .15
+drum snare from 230 to 170  bend .03 tone .4  noise .75 dull .2 length .12 room .3
+drum hat   from 9000 to 9000 bend 1  tone 0   noise .45 dull 0  length .04
+drum tick  from 1700 to 1350 bend .01 tone .55 noise .08 dull 0 length .03 room .3
+drum boom  from 140 to 38   bend .12 tone .9  noise .7  dull .8 length .55 room .5
+; for the SE: the same strokes, where its speaker can give them
+drum thud  from 620 to 210  bend .03 tone .9  noise .25 dull .5 length .06
+drum snap  from 900 to 700  bend .02 tone .3  noise .8  dull .1 length .07
+
+; The room modern computers play it in: how long it rings (0 to .9), how dull.
+ring .74  damp .45
+
+; ---- events: a few notes over the triad that sounds, lengths in ticks ----
+; R T V Q S: root, third, sharp fourth, fifth, flat seventh.
+figure chain   tin  -1  R5.4 T5.4 Q5.10
+figure gain    tin  -2  T5.4 Q5.8
+figure stumble reed -2  Q4.5 V4.10
+figure out     reed -1  Q4.2 V4.4 T4.6 R4.10
+
+; ---- how loud: this table and nothing else ----
+; loud: dB(A) of the whole piece, for the modern version and for samples;
+; then each part, in steps of 2 dB.
+mix title      loud -21  lead 0 alto -2 up -4 dn -4 bass -1 drum 0 pad -5 glit -5
+mix title.se             lead 0 sec -1 bass -1 drum 0
+mix lobby      loud -24  lead -2 alto -2 up -5 dn -5 bass -1 drum 0 pad -6
+mix lobby.se             lead -2 sec -1 bass -2 drum 0
+mix go         loud -13  lead 0 alto 0 bass 0 drum 0
+mix go.se      loud -13  lead 0 sec 0 drum 0
+mix play       loud -25  lead -2 alto -3 up -5 dn -5 bass -1 drum 0 pad -6
+mix hurry      loud -11  lead 0 alto 0 drum 0
+mix hurry.se   loud -11  lead 1 drum 0
+mix sudden     loud -21  lead -3 alto -3 up -5 dn -5 bass -2 drum 0 pad -6
+mix wincard    loud -13  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
+mix wincard.se loud -13  lead 0 sec 0 bass -1 drum 0
+mix cheer      loud -13  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
+mix drawcard   loud -16  lead -1 alto -1 bass -1 drum 0
+mix drawcard.se loud -16 lead -1 sec 0 drum 0
+mix win        loud -19  lead 0 alto -2 up -5 dn -5 bass -3 drum 0
+mix win.se               lead 0 sec 0 bass -1 drum 0
+mix lose       loud -22  lead -1 alto -2 bass -1 drum 0
+mix lose.se              lead -1 bass -1 drum 0
+mix draw       loud -21  lead -1 alto -1 bass -1 drum 0
+mix draw.se              lead -1 sec 0 drum 0
+mix match      loud -20  lead -1 alto -3 up -6 dn -6 bass -3 drum 0 pad -5
+mix match.se             lead 0 sec -1 bass -1 drum 0
+mix chain      loud -14  lead 0
+mix chain.se   loud -14  lead 0
+mix gain       loud -15  lead 0
+mix gain.se    loud -15  lead 0
+mix stumble    loud -15  lead 0
+mix stumble.se loud -15  lead 0
+mix out        loud -13  lead 0
+mix out.se     loud -13  lead 0
