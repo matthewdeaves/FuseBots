@@ -391,21 +391,39 @@ static int Hunts(int slot, int i)
     return Level() > 0 || (gC->plan.press && t->kind == KIND_BOT);
 }
 
+/* The rivals there are, or of them only those Hunts() is true of. Returns how
+ * many. */
+static short Foes(int slot, int hunted, const Actor **foe)
+{
+    const Actor *t = gC->a, *me = t + slot, *pal = t + Partner(slot);
+    short i, n = 0, robots = (short)(hunted && Level() == 0);
+
+    if (robots && !gC->plan.press) return 0;
+    for (i = MAX_PLAYERS; i > 0; i--, t++) {
+        if (!t->alive || t == me || t == pal || t->kind == KIND_NONE ||
+            (robots && t->kind != KIND_BOT)) continue;
+        *foe++ = t;
+        n++;
+    }
+    return n;
+}
+
+static short Tile(short at) { return (short)((unsigned short)(at + UNIT / 2) / UNIT); }
+
 /* Steps to the nearest actor worth walking to, as the crow flies (30 if
  * none).  Before pressing, every rival draws a bot. */
 static int NearestRival(int slot, int col, int row, int hunted)
 {
-    int i, dc, dr, near = 30, pal = Partner(slot);
+    const Actor *foe[MAX_PLAYERS], **f = foe;
+    short n = Foes(slot, hunted, foe), c = (short)col, r = (short)row;
+    short dc, dr, near = 30;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (i == slot || i == pal || gC->a[i].kind == KIND_NONE ||
-            !gC->a[i].alive || (hunted && !Hunts(slot, i)))
-            continue;
-        dc = col - (gC->a[i].x + UNIT / 2) / UNIT;
-        if (dc < 0) dc = -dc;
-        dr = row - (gC->a[i].y + UNIT / 2) / UNIT;
-        if (dr < 0) dr = -dr;
-        if (dc + dr < near) near = dc + dr;
+    for (; n > 0; n--, f++) {
+        dc = (short)(c - Tile((*f)->x));
+        if (dc < 0) dc = (short)-dc;
+        dr = (short)(r - Tile((*f)->y));
+        if (dr < 0) dr = (short)-dr;
+        if (dc + dr < near) near = (short)(dc + dr);
     }
     return near;
 }
@@ -469,34 +487,33 @@ static int HitsFriend(int slot, int col, int row, const unsigned char *arm)
  * would reach a partner. */
 static int Aim(int slot, int col, int row, int *blocks, int *enemy)
 {
-    const Actor *a = &gC->a[slot];
-    const unsigned char *t;
-    short hunted[MAX_PLAYERS];
+    const Actor *a = &gC->a[slot], *foe[MAX_PLAYERS], **f = foe;
+    short at = (short)((short)row * MAP_COLS + (short)col);
+    const unsigned char *t, *tiles = &gC->map.tiles[row][col];
     unsigned char arm[4];
-    short dir, i, k, n = 0, spoil = 0, cell, step, reach;
+    short dir, i, n, spoil = 0, cell, step, reach, crates = 0;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (Hunts(slot, i)) hunted[n++] = (short)Cell(&gC->a[i]);
-    }
     Round_Arms(col, row, a->range, a->pierce, arm);
     if (HitsFriend(slot, col, row, arm)) return 0;
-    for (k = 0; k < n; k++) {
-        if (Hit(arm, (short)(sCol[hunted[k]] - col),
-                (short)(sRow[hunted[k]] - row))) *enemy = 1;
+    for (n = Foes(slot, 1, foe); n > 0; n--, f++) {
+        if (Hit(arm, (short)(Tile((*f)->x) - (short)col),
+                (short)(Tile((*f)->y) - (short)row))) *enemy = 1;
     }
     for (dir = 0; dir < 4; dir++) {
         reach = arm[dir];
-        t = &gC->map.tiles[row][col];
-        cell = (short)((short)row * MAP_COLS + (short)col);
+        if (reach == 0) continue;           /* a wall: half of them */
+        t = tiles;
+        cell = at;
         step = kTileStep[dir];
-        for (i = 0; i < reach; i++) {
+        for (i = reach; i > 0; i--) {
             t += step;
             cell += kStep[dir];
-            if (*t == TILE_BLOCK) (*blocks)++;
+            if (*t == TILE_BLOCK) crates++;
             else if (gC->drop[cell] > 1 && Loot(slot, cell)) spoil = 1;
         }
     }
-    if (EnemyAt(slot, row * MAP_COLS + col)) *enemy = 1;
+    *blocks += crates;
+    if (EnemyAt(slot, at)) *enemy = 1;
     if (spoil && !gC->plan.press) *blocks = 0;
     return 1;
 }
