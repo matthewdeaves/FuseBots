@@ -360,6 +360,9 @@ Ticks for the 200 frames, quiet / busy; the matches are the same in every row.
 | `-fwrapv`: clocks may run over their end | 401 / 724 |
 | Fire marked for every bomb, power-ups named when first picked up | 501 / 788 |
 | The name stamped into the top row, once, not drawn in each frame | 411 / 740 |
+| Round 7's pictures: a floor's shade ends where its neighbours' do | 420 / 771 |
+| Only tiles beside a changed one are looked at again | 415 / 760 |
+| Three calls for a long divide or multiply gone | 412 / 756 |
 
 Without the names it is 408 / 736: the other 7 / 12 are what the marks for every
 bomb cost. The names were outlined words, for which QuickDraw takes 25 ms a
@@ -379,3 +382,44 @@ Tried and dropped:
 What it may cost is in `tests/budget.txt` now: cycles of ten routines and of the
 rules on a simulated 68000, and the program's size, by `ctest` in the 68k build;
 the bench by `tools/bench-se.sh`.
+
+### Where a busy scene goes
+
+`PROFILE=1 tools/bench-se.sh` on the tree at 411 / 740: 400 samples, 27 ms apart,
+of the busy scene. Shares of the time, each with what it calls:
+
+| Routine | Share |
+|---|---|
+| Drawing the field (`Game_Draw`) | 54.5 % |
+| - plan, restoring and sprites (`FinishSprites`) | 28.8 % |
+| - - the sprites' rows (`Blit1_DrawList`) | 12.3 % |
+| - - tiles restored (`Copy_Tiles`) | 6.8 % |
+| - - the plan (`Plan_Resolve`) | 6.3 % |
+| - tiles to the screen (`Show_Tiles`) | 4.0 % |
+| The rules (`Round_Tick`) | 19.8 % |
+| - what robots plan (`Bot_Plan`) | 5.3 % |
+| - how far blasts reach (`Round_Arms`) | 5.0 % |
+| Animations, near misses and the rest of the update (`Screens_Update`) | 7.0 % |
+| The ROM, called from anywhere | 9.8 % |
+
+### The slowest busy frame
+
+Looked into with a sample every millisecond, on the tree at 415 / 760. It takes
+157 ms, 9 ticks: a chain goes off, so in one frame crates break, tiles change and
+every flame is new.
+
+| Part | ms |
+|---|---|
+| The sprites' rows, nearly all of them new flames | 35 |
+| The rules: the chain, the danger to robots, moves | 24 |
+| The frame plan | 20 |
+| Tiles of the background drawn anew | 14 |
+| Sound at interrupt level, 1.2 ms a tick | 11 |
+| Animations | 9 |
+| What was found to draw, tiles restored and shown, all else | 44 |
+
+The aim was 150 ms on a real SE, about 103 here. **It is not reached**: no part is
+large enough to bring a third, and none is done twice. It would take a chain
+spread over two frames, which players on other machines would see as two chains,
+or flames that come up one arm after the other. A frame like this comes about
+once in 200, the next longest took 127 ms.

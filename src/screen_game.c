@@ -478,7 +478,7 @@ static void ListFloor(void)
             f->c = (unsigned char)c;
             f->r = (unsigned char)r;
             f->power = (unsigned char)p;
-            f->phase = (unsigned char)((c * 2 + r) % ART_POWER_FRAMES);
+            f->phase = (unsigned char)MOD16(c * 2 + r, ART_POWER_FRAMES);
             f->x = (short)(c * gGame.tileSize);
             f->y = (short)(r * gGame.tileSize);
             f++;

@@ -44,7 +44,7 @@ short Renderer_TileColumn(const TileMap *map, short c, short r,
         if (r > 0 && Solid(map, c, (short)(r - 1))) return Shade(map, c, r);
         return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
     }
-    pick = (short)((unsigned short)(r * 7 + c * 5 + r * c) % 5U);
+    pick = (short)MOD16(r * 7 + c * 5 + r * c, 5);
     if (tile == TILE_WALL) {
         if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
             return (short)(pick == 2 ? ART_TILE_BORDER_B : ART_TILE_BORDER);

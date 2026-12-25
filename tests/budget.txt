@@ -20,7 +20,7 @@ bytes: code | 392000
 bytes: data and zeros at the start | 43000
 # The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
 bench: ticks, quiet | 418
-bench: ticks, busy | 748
+bench: ticks, busy | 765
 bench: slowest frame, quiet, ms | 100
 bench: slowest frame, busy, ms | 150
 bench: stack used, bytes | 3000

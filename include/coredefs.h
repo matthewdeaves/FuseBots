@@ -69,4 +69,10 @@ typedef struct {
     unsigned char tiles[MAX_GRID_ROWS][MAX_GRID_COLS];
 } TileMap;
 
+/* What is asked for every sprite in every frame: both sides fit 16 bits and are
+ * not negative, so these are one hardware divide each on a 68000 and not a call
+ * to the 32-bit routine. */
+#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
+#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
+
 #endif /* COREDEFS_H */

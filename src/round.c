@@ -187,7 +187,7 @@ static void Kick(Actor *a, int dx, int dy)
     int cross = dx ? a->y : a->x;
     int pos = dx ? a->x : a->y;
     int line = (cross + UNIT / 2) / UNIT;
-    int next, col, row, slot = (int)(a - gC->a);
+    int next, col, row, slot;
     unsigned char m[6];
 
     if (Apart(cross, line * UNIT) > NUDGE ||
@@ -198,6 +198,7 @@ static void Kick(Actor *a, int dx, int dy)
     row = dx ? line : next;
     if (!gC->bombGrid[row][col]) return;    /* the border keeps it inside */
     a->kickAt = gC->now;
+    slot = (int)(a - gC->a);
     if (Session_IsReferee()) {
         Round_RefKick(slot, col, row, a->facing);
         return;

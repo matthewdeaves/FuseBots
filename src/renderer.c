@@ -1447,9 +1447,9 @@ static void DrawCell1(const CellPick *p, short x, short y)
     GkPic to;
     GkCell1 cell;
     BitMap *bm = background ? &gBgBits : &gWorkBits;
-    long offset = (long)p->row * s->cellH * s->rowWords
-                  + p->col * (BLIT1_PITCH / 16)
-                  + (long)p->skip * s->rowWords;
+    /* 16 bits times 16: no call for a long multiply */
+    long offset = (long)(short)(p->row * s->cellH + p->skip) * s->rowWords
+                  + p->col * (BLIT1_PITCH / 16);
 
     to.bits = (unsigned char *)bm->baseAddr;
     to.rowBytes = bm->rowBytes;
