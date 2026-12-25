@@ -89,7 +89,6 @@ def shade(img):
 
 def border(theme):
     img, d = new(K)
-    rnd = random.Random(70 + theme)
     if theme == GARDEN:               # clipped hedge: black mass, leaves in light
         for gy in range(0, 16, 5):
             for gx in range(0, T, 6):
@@ -397,7 +396,6 @@ def flame_cell(piece, f):
     yy, xx = np.mgrid[0:T, 0:T]
     burst = f < A["ART_FLAME_BURN"]
     across = piece in (A["ART_FLAME_H"], A["ART_FLAME_END_L"], A["ART_FLAME_END_R"])
-    u = xx if across else yy
     # teeth round the outline: two pixels in, two out
     inside = d > 0.02 + 0.12 * (((xx + yy + (2 if burst else 0)) // 2) % 2)
     mid = (T - 1) / 2.0
@@ -650,7 +648,6 @@ def shield_cell(frame):
         return Image.fromarray(a, "RGBA")
     k = frame - A["ART_SHIELD_BREAK"]
     grow = [1.0, 1.04, 1.07, 1.09, 1.10][k]
-    half = [0.0, 0.30, 0.20, 0.10, 0.0][k]
     for i in range(8):
         at = i * np.pi / 4 + 0.35 + (i % 3 - 1) * 0.12
         x = cx + rx * grow * np.cos(at) * (1.0 if i % 2 else 0.94)

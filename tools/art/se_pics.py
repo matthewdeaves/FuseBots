@@ -9,7 +9,6 @@ from PIL import ImageFilter, Image, ImageDraw, ImageFont
 
 import se_actors
 import se_art
-from common import A
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 WH, BK = (255, 255, 255, 255), (0, 0, 0, 255)

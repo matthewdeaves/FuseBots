@@ -1,0 +1,5 @@
+# Mistakes, not matters of taste. The Blender scripts share their shapes by a
+# star import, and a loop may count without looking at its number.
+target-version = "py39"
+lint.select = ["E9", "F", "B"]
+lint.ignore = ["B007", "B905", "F403", "F405"]

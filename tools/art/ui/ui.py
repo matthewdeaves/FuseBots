@@ -251,7 +251,7 @@ def bunting(w, h):
     colours = ("e9ebf2", "e0362c", "2f6fe8", "ffc61a")
     k = 0
     for x0, x1 in ((-10, w / 2), (w / 2, w + 10)):
-        def y(x):
+        def y(x, x0=x0, x1=x1):
             t = (x - x0) / (x1 - x0)
             return 6 + 84 * t * (1 - t) * .8
         fuse([(x0 + (x1 - x0) * i / 24, y(x0 + (x1 - x0) * i / 24)) for i in range(25)], 0, 1.6, 8)

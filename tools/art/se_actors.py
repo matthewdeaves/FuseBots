@@ -322,7 +322,6 @@ def loose_behind(cv, c, cx, cy, a, b, p):
 
 def loose_front(cv, c, cx, cy, a, b, p):
     lx, ly = p.lag
-    top = cy - b
     if c == BOLT:                         # and two solid cups
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
