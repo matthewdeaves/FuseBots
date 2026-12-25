@@ -534,6 +534,7 @@ static void TestLobby(void)
 
 static void TestSync(void)
 {
+    unsigned short tiles;
     static const unsigned char kFull[6] = { RANGE_MAX, BOMBS_MAX, SPEED_MAX, 3, 1, 0 };
     static const unsigned char kMore[6] = { RANGE_MAX + 1, BOMBS_MAX + 1,
                                             SPEED_MAX + 1, 4, 0, 0 };
@@ -590,6 +591,13 @@ static void TestSync(void)
     MASK_SET(m + TAKEN_AT, 21);
     Hear(HIM, MSG_SYNC, m, BOMBS_AT + 15);
     CHECK(MASK_GET(gC->taken, 20) && MASK_GET(gC->taken, 21), "both");
+    /* but the referee can say that it was not, and then it is drawn again */
+    tiles = gC->tileSeq;
+    Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
+    CHECK(!MASK_GET(gC->taken, 20) && MASK_GET(gC->taken, 21), "one is back");
+    CHECK(gC->tileSeq != tiles, "and the floor is listed anew");
+    MASK_SET(m + TAKEN_AT, 20);
+    Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
 
     /* another member's word only adds, and says nothing of bombs */
     PutSync(m);

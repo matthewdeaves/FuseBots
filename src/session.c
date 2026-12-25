@@ -1440,6 +1440,8 @@ static void OnSync(const unsigned char *m, long len, int authority)
 
         if (!authority) t |= gC->taken[i];
         if (t == gC->taken[i]) continue;
+        /* one I had as taken lies there still: the floor is looked at anew */
+        if (gC->taken[i] & (unsigned char)~t) gC->tileSeq++;
         gC->taken[i] = t;
         gC->takenSeq++;
     }

@@ -454,13 +454,18 @@ static void DrawBanner(int banner, short lift)
 static void ListFloor(void)
 {
     FloorCell *f = gFloor;
+    const unsigned char *drop = gC->drop;
     int c, r, p;
 
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gC->map.tiles[r][c] != TILE_FLOOR) continue;
+        const unsigned char *tile = gC->map.tiles[r];
+        const unsigned char *crumble = gC->crumbleT[r];
+
+        for (c = 0; c < MAP_COLS; c++, tile++, crumble++, drop++) {
+            if (*tile != TILE_FLOOR) continue;
+            if (*drop == PW_NONE + 1 && !*crumble) continue; /* known bare */
             p = Round_Powerup(c, r);
-            if (p == PW_NONE && !gC->crumbleT[r][c]) continue;
+            if (p == PW_NONE && !*crumble) continue;
             f->c = (unsigned char)c;
             f->r = (unsigned char)r;
             f->power = (unsigned char)p;
