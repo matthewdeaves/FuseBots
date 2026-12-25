@@ -291,15 +291,19 @@ static int Others(View *v)
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
 
-        if (!p->used || !p->lobbyAt) continue;
+        if (!p->used || !p->lobbyAt || p->cls == CLASS_SERVER) continue;
         if (p->version == BT_PROTOCOL_VERSION &&
             (p->phase & 0x7F) == PHASE_OFF)
             continue;
         others++;
         if (!v->note[0]) Aside(v, p);
     }
-    if (!others && !v->teams)   /* two against two says who is with whom */
+    /* two against two says who is with whom; a server says itself */
+    if (!others && !v->teams && !gC->serverHere)
         strcpy(v->note, "Run FuseBots on another computer to join in");
+    if (gC->serverFull)
+        strcpy(v->note,
+               "When somebody leaves you get the place by itself");
     if (gC->dropped)
         strcpy(v->note, "You lost contact with the match");
     return others;
@@ -309,6 +313,7 @@ static const char *Status(int others)
 {
     if (gC->startAt) return "Here we go!";
     if (gC->netPending) return "Network busy, retrying";
+    if (gC->serverFull) return "The server is full";
     if (Session_OtherVersion()) return "Someone runs another version";
     if (Session_MatchElsewhere())
         return gC->ready ? "You join at the next round"
@@ -328,6 +333,10 @@ static void Explain(View *v)
     const Peer *lead = Session_LeaderPeer();
 
     if (v->note[0]) return;
+    if (gC->serverHere && !v->teams) {
+        strcpy(v->note, "Server runs the match");
+        return;
+    }
     if (v->teams) {             /* the seats pair off, left and right */
         if (v->seatUsed[0] && v->seatUsed[1] && v->seatUsed[2] &&
             v->seatUsed[3])

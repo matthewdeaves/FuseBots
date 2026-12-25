@@ -4,6 +4,7 @@
  * What it takes from them is test_edge.c's.
  */
 #include "one_machine.h"
+#include "spark.h"
 
 /* A LOBBY as `from` would send it */
 static void HearLobby(unsigned long from, int ready, int phase, int cls)
@@ -955,6 +956,127 @@ static void TestTaunt(void)
     CHECK(!Session_Taunting(SLOT_ME), "in a round only");
 }
 
+static int Plays(int slot)
+{
+    unsigned char mine[MAX_PLAYERS];
+
+    Session_Mine(mine);
+    return mine[slot];
+}
+
+/* ---- With a server: a referee that has no seat ---- */
+
+#define SERVER STRANGER
+
+/* The server is seen: it says it runs the match and whether it is full, and
+ * no Mac starts one beside it. */
+static void TestServerSeen(void)
+{
+    int i;
+
+    Wait();
+    HearLobby(HER, 1, PHASE_LOBBY, 1);
+    HearLobby(HIM, 1, PHASE_LOBBY, 1);
+    HearLobby(SERVER, 0, PHASE_LOBBY, CLASS_SERVER);
+    gC->ready = 1;
+    nSent = 0;
+    for (i = 0; i < 3 * LOBBY_SEND_TICKS; i++) Tick(1);
+    CHECK(!Last(MSG_START), "the server's to start");
+    CHECK(gC->serverHere && !gC->serverFull, "it is here");
+    HearLobby(SERVER, LOBBY_FULL, PHASE_LOBBY, CLASS_SERVER);
+    Tick(1);
+    CHECK(gC->serverFull, "no place for me");
+    Session_PeerDown(SERVER);
+    Tick(1);
+    CHECK(!gC->serverHere && !gC->serverFull, "gone");
+}
+
+/* Its START: it is the referee and seats those the message names. A spark
+ * asks it for a crate, and when it goes the next Mac referees. */
+static void TestServerRound(void)
+{
+    unsigned char m[START_BYTES];
+
+    Wait();
+    HearLobby(SERVER, 0, PHASE_LOBBY, CLASS_SERVER);
+    PutStartOf(m, ROUND, 1);
+    m[13] = START_NOSEAT;
+    Hear(SERVER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_WAIT, "taken");
+    CHECK(!Session_IsReferee() && gC->order[0] == SERVER && gC->refIdx == 0,
+          "the server referees");
+    CHECK(!Plays(SLOT_BOT), "the robot is its");
+    CHECK(Plays(SLOT_ME), "my seat is mine");
+    Session_PeerDown(SERVER);
+    CHECK(Session_IsReferee() && Plays(SLOT_BOT),
+          "I am the fastest left");
+}
+
+/* This machine is the server, with two Macs waiting. */
+static void Serve(void)
+{
+    int i;
+
+    now = 10000;
+    nSent = 0;
+    Session_Init(ME, "Server", CLASS_SERVER, 7);
+    Session_PeerUp(HER, "her", now);
+    Session_PeerUp(HIM, "him", now);
+    Session_EnterLobby();
+    HearLobby(HER, 1, PHASE_LOBBY, 2);
+    HearLobby(HIM, 1, PHASE_LOBBY, 1);
+    for (i = 0; i < 1000 && !Last(MSG_START); i++) Tick(1);
+}
+
+static void TestServes(void)
+{
+    const Sent *s;
+    unsigned char m[2], ask[5];
+    int i, slot, humans = 0;
+
+    Serve();
+    s = Last(MSG_START);
+    CHECK(s && s->data[13] == START_NOSEAT, "it takes no seat and referees");
+    if (!s) return;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        CHECK(NetWire_GetU32(s->data + SEATS_AT + i * 8) != ME, "no seat");
+        humans += s->data[SEATS_AT + i * 8 + 5] == KIND_HUMAN;
+    }
+    CHECK_EQ(humans, 2, "both are seated");
+    CHECK(Session_IsReferee(), "with no seat");
+    m[0] = s->data[1];
+    m[1] = s->data[2];
+    Hear(HER, MSG_READY, m, 2);
+    Hear(HIM, MSG_READY, m, 2);
+    for (i = 0; i < 1000 && gC->phase == PHASE_WAIT; i++) Tick(1);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "played");
+    TileMap_Load(0, 0);
+    for (slot = 0; slot < MAX_PLAYERS && gC->a[slot].ip != HER; slot++) {}
+    if (slot == MAX_PLAYERS) return;
+    gC->a[slot].alive = 0;
+    gC->spark[slot].cool = 0;
+    gC->map.tiles[1][5] = TILE_FLOOR;
+    NetWire_PutU16(ask, gC->round);
+    ask[2] = (unsigned char)slot;
+    ask[3] = MAP_COLS + 5;
+    ask[4] = SHOVE_ASK;
+    nSent = 0;
+    Hear(HER, MSG_SHOVE, ask, 5);
+    s = Last(MSG_SHOVE);
+    CHECK(s && s->data[2] == slot && s->data[3] == MAP_COLS + 5 &&
+          s->data[4] == SHOVE_COMES, "a spark gets its crate from it");
+}
+
+/* One at the server's machine, and nobody left to play: the match is over. */
+static void TestServerEmptied(void)
+{
+    Serve();
+    Session_PeerDown(HER);
+    Session_PeerDown(HIM);
+    Tick(1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "back to waiting");
+}
+
 int main(void)
 {
     TestTaunt();
@@ -982,5 +1104,9 @@ int main(void)
     TestPositions();
     TestNoReferee();
     TestLeaving();
+    TestServerSeen();
+    TestServerRound();
+    TestServes();
+    TestServerEmptied();
     return TEST_RESULT();
 }

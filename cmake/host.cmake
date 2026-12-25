@@ -222,7 +222,7 @@ endforeach()
 add_custom_target(health
     COMMAND lizard -C 15 -a 7 -T nloc=80 -W tools/lizard-whitelist.txt
             --warnings_only src include
-    COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
+    COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --enable=unusedFunction
             --check-level=exhaustive --suppress=staticFunction
             -DBT_PROFILE -DBT_AUTOPLAY_TEXT=1 -D__m68k__=1 -Iinclude src
     COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --std=c89

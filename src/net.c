@@ -126,6 +126,8 @@ void Net_Init(const char *playerName)
         Session_Init(0, playerName, SpeedClass(), (unsigned long)App_Ticks());
         return;
     }
+    /* so that a game server's hub can tell this game from others */
+    PT_SetAppID(gPTCtx, NET_APP_ID);
 
 #ifdef NETLOG
     PT_StartDebugBroadcast(gPTCtx, 0);

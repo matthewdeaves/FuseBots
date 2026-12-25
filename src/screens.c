@@ -385,7 +385,9 @@ static void AutoReady(const char *env, long lobbyAt)
     int i, n = 1;
 
     for (i = 0; i < MAX_PEERS; i++) {
-        if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
+        const Peer *p = &gC->peers[i];
+
+        if (p->used && p->lobbyAt && p->cls != CLASS_SERVER) n++;
     }
     if (n >= AutoValue(env, "machines", 1) && App_Ticks() - lobbyAt >= 120) {
         gC->ready = 1;

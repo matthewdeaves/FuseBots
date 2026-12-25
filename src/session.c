@@ -7,10 +7,12 @@
  * (or from the next in line once the referee has gone quiet here too).
  *
  * Layouts (u16/u32 big-endian; every in-round message starts with round):
- *   LOBBY  ver, ready, colour, nlocal, class, phase|0x80 watching, map (3: all in turn),
- *          bestOf, bots, level, yourIp32, round16, teams                17
+ *   LOBBY  ver, ready (2: a server has no room for you), colour, nlocal, class (255: a
+ *          server), phase|0x80 watching, map (3: all in turn), bestOf, bots (a server:
+ *          the seats it fills), level, yourIp32, round16, teams         17
  *   START  ver, round16, matchRound, bestOf, map, mapCrc16, seed32, level,
- *          referee (order index), scores[4], 4 x {ip32, localIdx, kind, colour, class},
+ *          referee (order index among those with a seat; 0x80: the sender, a server
+ *          without one), scores[4], 4 x {ip32, localIdx, kind, colour, class},
  *          map chosen (3: all in turn), teams                           52
  *   READY  round16                 LEAVE  round16                        2
  *   POS    round16, then for each actor told of {slot, facing (+ 8: walks, 32: taunts), x16, y16} 2+6n
@@ -42,7 +44,6 @@
 #include "spark.h"
 #include <string.h>
 
-#define LOBBY_LEN   17
 #define POS_ENTRY   6
 #define START_LEN   52
 #define END_BASE    35              /* then the tally (tally.h) */
@@ -110,6 +111,7 @@ static Peer *AddPeer(unsigned long ip)
             memset(p, 0, sizeof(*p));
             p->used = 1;
             p->ip = ip;
+            p->waitFrom = gC->now;
             return p;
         }
     }
@@ -569,6 +571,22 @@ typedef struct {
     unsigned long seed;
 } RoundInfo;
 
+static int Serving(void)
+{
+    return gC->myClass == CLASS_SERVER;
+}
+
+/* START's referee: an index into the members who have a seat, or the mark
+ * that the sender referees without one.  Who joins late is not told of a
+ * server that has gone. */
+static unsigned char RefereeByte(unsigned short round)
+{
+    /* a new round: its sender */
+    if (round != gC->round) return (unsigned char)(Serving() ? START_NOSEAT : 0);
+    if (!gC->noSeatRef) return gC->refIdx;
+    return (unsigned char)(gC->refIdx ? gC->refIdx - 1 : START_NOSEAT);
+}
+
 static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
 {
     int i;
@@ -581,8 +599,7 @@ static void PutStart(unsigned char *m, const Seat *s, const RoundInfo *r)
     NetWire_PutU16(m + 6, Map_Crc(r->mapId));
     NetWire_PutU32(m + 8, r->seed);
     m[12] = (unsigned char)r->level;
-    /* who referees now: not the first seat for one who joins late */
-    m[13] = (unsigned char)(r->round == gC->round ? gC->refIdx : 0);
+    m[13] = RefereeByte(r->round);
     memcpy(m + 14, gC->scores, MAX_PLAYERS);
     for (i = 0; i < MAX_PLAYERS; i++) {
         unsigned char *p = m + 18 + i * 8;
@@ -756,11 +773,49 @@ static void FreshenMembers(void)
     }
 }
 
-/* Take over a round: from a START, mine or the referee's. */
-static void ApplyStart(const unsigned char *m)
+/* The members, referee order: the machines in the seats, fastest class
+ * first, ties in roster order; a server before them all. */
+static void Members(const unsigned char *m, unsigned long from)
 {
-    int i, j, members = 0, mine = 0;
-    unsigned char seatClass[MAX_PLAYERS];
+    int i, j, members = 0;
+    unsigned char seatClass[MAX_PLAYERS + 1];
+
+    gC->nOrder = 0;
+    gC->noSeatRef = (unsigned char)((m[13] & START_NOSEAT) != 0);
+    if (gC->noSeatRef) {
+        gC->order[0] = from;
+        seatClass[0] = CLASS_SERVER;
+        gC->nOrder = (unsigned char)++members;
+    }
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+
+        if (a->kind != KIND_HUMAN || OrderIndex(a->ip) >= 0) continue;
+        for (j = members; j > 0 && seatClass[j - 1] < a->cls; j--) {
+            gC->order[j] = gC->order[j - 1];
+            seatClass[j] = seatClass[j - 1];
+        }
+        gC->order[j] = a->ip;
+        seatClass[j] = a->cls;
+        gC->nOrder = (unsigned char)++members;     /* OrderIndex looks */
+    }
+}
+
+/* The server: those who now have a seat have waited no longer. */
+static void Seated_Now(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Peer *p = gC->a[i].kind == KIND_HUMAN ? FindPeer(gC->a[i].ip) : 0;
+        if (p) p->waitFrom = gC->now;
+    }
+}
+
+/* Take over a round: from a START, mine or the referee's. */
+static void ApplyStart(const unsigned char *m, unsigned long from)
+{
+    int i, mine = 0, ref = m[13] & ~START_NOSEAT;
 
     gC->round = NetWire_GetU16(m + 1);
     gC->matchRound = m[3];
@@ -772,7 +827,6 @@ static void ApplyStart(const unsigned char *m)
     gC->mBotLevel = m[12];
     gC->mTeams = m[51];
     memcpy(gC->scores, m + 14, MAX_PLAYERS);
-    gC->nOrder = 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const unsigned char *p = m + 18 + i * 8;
         Actor *a = &gC->a[i];
@@ -782,19 +836,13 @@ static void ApplyStart(const unsigned char *m)
         a->kind = p[5];
         a->colour = (unsigned char)(p[6] & 3);
         a->cls = p[7];
-        if (a->kind != KIND_HUMAN) continue;
-        if (a->ip == gC->myIp) mine = 1;
-        if (OrderIndex(a->ip) >= 0) continue;
-        /* insert: fastest class first, ties in roster order */
-        for (j = members; j > 0 && seatClass[j - 1] < a->cls; j--) {
-            gC->order[j] = gC->order[j - 1];
-            seatClass[j] = seatClass[j - 1];
-        }
-        gC->order[j] = a->ip;
-        seatClass[j] = a->cls;
-        gC->nOrder = (unsigned char)++members;     /* OrderIndex looks */
+        if (a->kind == KIND_HUMAN && a->ip == gC->myIp) mine = 1;
     }
-    gC->refIdx = (unsigned char)(m[13] < gC->nOrder ? m[13] : 0);
+    Members(m, from);
+    /* a server is a member without a seat */
+    if (gC->noSeatRef && from == gC->myIp) mine = 1;
+    if (Serving()) Seated_Now();
+    gC->refIdx = (unsigned char)(ref < gC->nOrder ? ref : 0);
     gone = (unsigned char)((1 << gC->refIdx) - 1);
     gC->haveResult = 0;
     gC->matchOver = 0;
@@ -911,7 +959,7 @@ static void SendStart(const Seat *s, int matchRound, int bestOf, int mapSet,
     PutStart(m, s, &r);
     Session_Send(0, MSG_START, m, START_LEN);
     gC->startedBy = gC->myIp;
-    ApplyStart(m);
+    ApplyStart(m, gC->myIp);
 }
 
 static int LobbyPeer(const Peer *p)
@@ -969,6 +1017,36 @@ static void SeatLobby(Seat *s, int readyOnly)
     }
 }
 
+/* The server: the ready one who has waited longest and has no seat yet; the
+ * lower address of two who came together. */
+static const Peer *NextWaiting(const unsigned char *taken)
+{
+    const Peer *best = 0;
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+
+        if (!LobbyPeer(p) || !p->ready || taken[i]) continue;
+        if (!best || p->waitFrom - best->waitFrom < 0 ||
+            (p->waitFrom == best->waitFrom && p->ip < best->ip))
+            best = p;
+    }
+    return best;
+}
+
+static void SeatWaiting(Seat *s)
+{
+    unsigned char taken[MAX_PEERS];
+    const Peer *p;
+
+    memset(taken, 0, sizeof(taken));
+    while ((p = NextWaiting(taken)) != 0) {
+        taken[p - gC->peers] = 1;
+        SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
+    }
+}
+
 /* The bots asked for, and enough for a match of two. */
 static void SeatBots(Seat *s, int bots)
 {
@@ -985,17 +1063,58 @@ static void SeatBots(Seat *s, int bots)
     }
 }
 
-/* Leader: a new match from the lobby. */
+/* How many robots to add: the leader's choice, or what brings the seats
+ * taken up to the server's number. */
+static int BotsWanted(const Seat *s, int teams, int fill)
+{
+    if (teams) return MAX_PLAYERS;
+    return fill - Seated(s, (1 << KIND_HUMAN) | (1 << KIND_BOT));
+}
+
+/* The server plays by the choices of the Mac that would lead without it. */
+static void TakeChoices(void)
+{
+    const Peer *lead = Session_LeaderPeer();
+
+    if (!lead) return;
+    gC->mapId = lead->mapId;
+    gC->bestOf = lead->bestOf;
+    gC->botLevel = lead->botLevel;
+    gC->teams = lead->teams;
+}
+
+/* A new match from the lobby: the leader's to start, or the server's. */
 static void StartMatch(void)
 {
     Seat s[MAX_PLAYERS];
+    int bots = gC->teams ? MAX_PLAYERS : gC->bots;
 
     memset(s, 0, sizeof(s));
-    SeatLobby(s, 1);
-    SeatBots(s, gC->teams ? MAX_PLAYERS : gC->bots);
+    if (Serving()) {
+        TakeChoices();
+        SeatWaiting(s);
+        bots = BotsWanted(s, gC->teams, gC->bots);
+    } else {
+        SeatLobby(s, 1);
+    }
+    SeatBots(s, bots);
     memset(gC->scores, 0, sizeof(gC->scores));
     SendStart(s, 1, gC->bestOf, gC->mapId, gC->botLevel,
               gC->teams);
+}
+
+/* Those who watched or came during the round take the free seats. */
+static void SeatNewcomers(Seat *s)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+        if (p->used && p->ready && p->version == BT_PROTOCOL_VERSION &&
+            (p->phase == PHASE_LOBBY || (p->phase & WATCH_FLAG)) &&
+            !HasSeat(s, p->ip))
+            SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
+    }
 }
 
 /* Referee: the next round of this match. */
@@ -1010,15 +1129,10 @@ static void StartNextRound(void)
         idx = OrderIndex(s[i].ip);
         if (idx < 0 || (gone & (1 << idx))) memset(&s[i], 0, sizeof(s[i]));
     }
-    for (i = 0; i < MAX_PEERS; i++) {
-        const Peer *p = &gC->peers[i];
-        if (p->used && p->ready && p->version == BT_PROTOCOL_VERSION &&
-            (p->phase == PHASE_LOBBY || (p->phase & WATCH_FLAG)) &&
-            !HasSeat(s, p->ip))
-            SeatMachine(s, p->ip, p->nlocal, p->colour, p->cls);
-    }
+    SeatNewcomers(s);
     /* two against two, whoever has gone */
     if (gC->mTeams && Seated(s, 1 << KIND_HUMAN)) SeatBots(s, MAX_PLAYERS);
+    else if (Serving()) SeatBots(s, BotsWanted(s, 0, gC->bots));
     if (Seated(s, (1 << KIND_HUMAN) | (1 << KIND_BOT)) < 2) {
         gC->matchOver = 1;
         SendEnd(0);
@@ -1131,14 +1245,17 @@ static void OnLobby(Peer *p, const unsigned char *m)
     p->version = m[0];
     p->lobbyAt = gC->now;
     if (p->version != BT_PROTOCOL_VERSION) return;
-    p->ready = (unsigned char)(m[1] != 0);
-    p->colour = (unsigned char)(m[2] & 3);
-    p->nlocal = (unsigned char)(m[3] == 2 ? 2 : 1);
     p->cls = m[4];
+    p->ready = (unsigned char)(m[1] != 0 && m[1] != LOBBY_FULL);
+    p->full = (unsigned char)(m[1] == LOBBY_FULL && p->cls == CLASS_SERVER);
+    p->colour = (unsigned char)(m[2] & 3);
+    /* a server has no players, and fills up to all four seats */
+    p->nlocal = (unsigned char)(p->cls == CLASS_SERVER ? 0 : m[3] == 2 ? 2 : 1);
     p->phase = m[5];
     p->mapId = (unsigned char)(m[6] % (MAP_ALL + 1));
     p->bestOf = (unsigned char)(m[7] == 1 || m[7] == 5 ? m[7] : 3);
-    p->bots = (unsigned char)(m[8] > 3 ? 3 : m[8]);
+    p->bots = (unsigned char)(m[8] > 3 + (p->cls == CLASS_SERVER)
+                              ? 3 : m[8]);
     p->botLevel = (unsigned char)(m[9] > 2 ? 2 : m[9]);
     p->teams = (unsigned char)(m[16] != 0);
     LearnMyIp(p, NetWire_GetU32(m + 10));
@@ -1161,7 +1278,7 @@ static int ValidStart(const unsigned char *m)
     int i, humans = 0, seated = 0;
 
     if (m[0] != BT_PROTOCOL_VERSION || !ValidMap(m) || m[12] > 2 ||
-        m[13] >= MAX_PLAYERS || m[51] > 1 ||
+        (m[13] & ~START_NOSEAT) >= MAX_PLAYERS || m[51] > 1 ||
         (m[4] != 1 && m[4] != 3 && m[4] != 5))
         return 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -1229,7 +1346,7 @@ static void OnStart(unsigned long ip, const unsigned char *m)
         if (!InMatch()) return;
     }
     gC->startedBy = ip;
-    ApplyStart(m);
+    ApplyStart(m, ip);
 }
 
 static int ValidSync(const unsigned char *m, long len)
@@ -1348,7 +1465,7 @@ static void OnEnd(const unsigned char *m, int authority)
     int fresh = !gC->haveResult;
     unsigned char ref = m[2];
 
-    if (ref >= MAX_PLAYERS) return;
+    if (ref > MAX_PLAYERS) return;      /* a server and four Macs */
     if (!fresh && ref >= gC->resultRef) {
         /* the same referee may still call the match off */
         if (ref == gC->resultRef && m[8]) gC->matchOver = 1;
@@ -1609,16 +1726,35 @@ void Session_PeerDown(unsigned long ip)
 
 /* ---- Lobby ---- */
 
+/* Never a server.  A server itself leads nobody: it asks who does. */
 const Peer *Session_LeaderPeer(void)
 {
     const Peer *lead = 0;
+    unsigned long below = Serving() ? 0xFFFFFFFFUL : gC->myIp;
     int i;
 
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
-        if (LobbyPeer(p) && p->ip < (lead ? lead->ip : gC->myIp)) lead = p;
+        if (LobbyPeer(p) && p->cls != CLASS_SERVER && p->ip < below) {
+            lead = p;
+            below = p->ip;
+        }
     }
     return lead;
+}
+
+/* A server that is up, in its lobby or in a match. */
+static const Peer *ServerPeer(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PEERS; i++) {
+        const Peer *p = &gC->peers[i];
+        if (p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
+            p->cls == CLASS_SERVER && p->phase != PHASE_OFF)
+            return p;
+    }
+    return 0;
 }
 
 int Session_Leader(void)
@@ -1629,12 +1765,15 @@ int Session_Leader(void)
 void Session_LobbySeats(Seat *seats)
 {
     const Peer *lead = Session_LeaderPeer();
+    const Peer *server = ServerPeer();
+    int bots = lead ? lead->bots : gC->bots;
 
     memset(seats, 0, MAX_PLAYERS * sizeof(*seats));
     SeatLobby(seats, 0);
+    if (server)
+        bots = BotsWanted(seats, lead ? lead->teams : gC->teams, server->bots);
     /* waiting to join a running match: no bots are coming to this lobby */
-    if (!Session_MatchElsewhere())
-        SeatBots(seats, lead ? lead->bots : gC->bots);
+    if (!Session_MatchElsewhere()) SeatBots(seats, bots);
 }
 
 /* Whether that is true of a machine that has told of itself. */
@@ -1732,14 +1871,12 @@ static void WaitTick(void)
     }
 }
 
-static void LobbyTick(void)
+/* How many there is still to wait for; *others: machines in the lobby. */
+static int Waiting(int *others)
 {
-    int i, waiting = 0, others = 0;
+    int i, waiting = 0;
 
-    if (!gC->ready || !Session_Leader() || Session_MatchElsewhere()) {
-        gC->startAt = 0;
-        return;
-    }
+    *others = 0;
     for (i = 0; i < MAX_PEERS; i++) {
         const Peer *p = &gC->peers[i];
         /* connected and not heard from yet: not alone after all.  LOBBY is
@@ -1749,10 +1886,26 @@ static void LobbyTick(void)
             waiting++;
         waiting += OnCard(p, gC->now);
         if (!LobbyPeer(p)) continue;
-        others++;
-        if (!gC->peers[i].ready) waiting++;
+        (*others)++;
+        if (!p->ready) waiting++;
     }
-    if (waiting) {
+    return waiting;
+}
+
+/* Is the start mine?  A server's, where there is one; else the leader's. */
+static int MayStart(void)
+{
+    if (Session_MatchElsewhere()) return 0;
+    if (Serving()) return 1;
+    return gC->ready && Session_Leader() && !ServerPeer();
+}
+
+static void LobbyTick(void)
+{
+    int others = 0;
+
+    /* a server with nobody there has nobody to play with */
+    if (!MayStart() || Waiting(&others) || (Serving() && !others)) {
         gC->startAt = 0;
         return;
     }
@@ -1772,6 +1925,10 @@ void Session_Init(unsigned long myIp, const char *name, int speedClass,
     gC->nlocal = 1;
     gC->bestOf = 3;
     gC->bots = 0;
+    if (Serving()) {            /* no players; robots for all four seats */
+        gC->nlocal = 0;
+        gC->bots = MAX_PLAYERS;
+    }
     gC->botLevel = 1;
     gC->colour = (unsigned char)(myIp & 3);
     gC->rng = seed ^ myIp ^ 0x5A5A5A5AUL;
@@ -1939,10 +2096,50 @@ static void RefereeUpkeep(void)
         Session_SendSync(0);
 }
 
+/* A match with no person left in it is not played out. */
+static int AnyPerson(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_HUMAN && !Session_SlotLeft(i)) return 1;
+    }
+    return 0;
+}
+
+/* The server reads no card, and plays no match by itself. */
+static void ServerTick(void)
+{
+    if (gC->phase == PHASE_MATCH) ToLobby();
+    else if (InMatch() && !AnyPerson()) Session_LeaveMatch();
+}
+
+/* For the lobby screen. */
+static void NoteServer(void)
+{
+    const Peer *p = ServerPeer();
+    int i;
+
+    gC->serverHere = (unsigned char)(p != 0);
+    gC->serverFull = 0;
+    for (i = 0; i < MAX_PEERS; i++) {
+        if (gC->peers[i].used && gC->peers[i].full) gC->serverFull = 1;
+    }
+}
+
+/* cppcheck-suppress unusedFunction ; server/server.c calls it */
+void Session_PutFull(unsigned char *m)
+{
+    PutLobby(m, 0);
+    m[1] = LOBBY_FULL;
+}
+
 void Session_Tick(long now, short dt)
 {
     gC->now = now;
     Liveness();
+    if (Serving()) ServerTick();
+    else NoteServer();
     if (Stalled()) {
         Session_LeaveMatch();
         gC->dropped = 1;
