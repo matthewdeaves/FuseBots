@@ -557,7 +557,9 @@ def actor(c, pose):
                 r = make_bot(c, 0.0, 0, "happy")
                 r.scale = (0.42, 0.42, 0.55)
             elif k == 1:
-                make_bot(c, 0.0, 0, "open", "up", squash=1.22, lift=0.08, lag=(0, 0, -0.09))
+                r = make_bot(c, 0.0, 0, "open", "up", squash=1.22, lift=0.08, lag=(0, 0, -0.09))
+                if c == 3:      # his hat would leave the picture
+                    r.scale = (0.86, 0.86, 0.86)
                 puffs(4, 6, 0.28, 0.06, 0.055)
             elif k == 2:
                 make_bot(c, 0.0, 0, "blink", "out", squash=0.76, lag=(0, 0, 0.10))
@@ -825,6 +827,131 @@ def block_parts(theme):
     return obs
 
 
+def border_b(theme):
+    """The same wall, with something of its own now and then."""
+    border(theme)
+    if theme == 0:       # red berries and one tall sprig
+        for i, (x, y) in enumerate(((-0.30, -0.12), (-0.24, -0.05), (0.10, 0.10), (0.17, 0.05), (0.33, -0.16))):
+            sphere(0.042, (x, y, 0.43), mat("d8402c" if i % 2 else "ef5a3a", 0.35), seg=12)
+        for i in range(9):
+            rock(0.05, (-0.05 + 0.03 * math.sin(i * 2.4), -0.18 + 0.03 * math.cos(i * 2.4), 0.42 + i * 0.012),
+                 mat("5aa648", 0.85), 0.25, i, (1, 1, 0.8))
+    elif theme == 1:     # a valve wheel on the pipe
+        y, z = MID_Y - 0.02, 0.62
+        cyl(0.035, 0.14, (0, y, 0.58), mat("8992a6", 0.3, 0.8))
+        wheel = mat("d8402c", 0.35, 0.2)
+        ring = [(0.15 * math.cos(math.tau * i / 16), y + 0.15 * math.sin(math.tau * i / 16), z) for i in range(17)]
+        for a, b in zip(ring, ring[1:]):
+            rod(a, b, 0.028, wheel)
+        for i in range(0, 16, 4):
+            rod((0, y, z), ring[i], 0.022, wheel)
+        sphere(0.05, (0, y, z), mat("f2bc18", 0.4), seg=14)
+    else:                # crystals grow through it
+        for x, y, r, h, tilt in ((-0.13, 0.02, 0.085, 0.30, -0.35), (0.02, 0.05, 0.11, 0.42, 0.0), (0.16, 0.00, 0.08, 0.28, 0.4),
+                                 (0.06, -0.09, 0.06, 0.18, 0.2)):
+            lathe([(r, 0), (r * 0.9, h * 0.6), (0.001, h)], (x, MID_Y + y, 0.40), mat("58c4e8", 0.12), 6,
+                  rot=(0.25, tilt, 0), smooth=False)
+        for i, x in enumerate((-0.36, -0.12, 0.12, 0.40)):
+            lathe([(0.001, -0.17 - 0.05 * (i % 2)), (0.034, 0.0)], (x, FRONT_Y - 0.02, 0.36), mat("d8f2ff", 0.15), 12)
+
+
+def pillar_b(theme):
+    rnd = random.Random(210 + theme)
+    if theme == 0:       # the stone in two courses, cracked, with a tuft on it
+        for x, w in ((-0.245, 0.43), (0.245, 0.43)):
+            box((w, 0.70, 0.21), (x, MID_Y, 0.105), mat("85878c", 0.85, noise=0.18, noise_scale=8), 0.05)
+        box((0.90, 0.68, 0.22), (0, MID_Y, 0.31), mat("94969b", 0.85, noise=0.18, noise_scale=8), 0.07)
+        crack = mat("55575e", 0.9)
+        pts = [(-0.30, MID_Y + 0.22), (-0.12, MID_Y + 0.10), (-0.16, MID_Y - 0.03), (0.04, MID_Y - 0.14), (0.02, MID_Y - 0.31)]
+        for a, b in zip(pts, pts[1:]):
+            rod((*a, 0.418), (*b, 0.418), 0.014, crack)
+        for i in range(14):
+            rock(rnd.uniform(0.035, 0.065), (rnd.uniform(0.18, 0.42), rnd.uniform(-0.16, 0.10), rnd.uniform(0.38, 0.43)),
+                 mat("5c8a3a", 0.95), 0.3, i, (1, 1, 0.6))
+        for x, y in ((0.25, 0.02), (0.36, -0.08)):
+            for k in range(5):
+                a = k * math.tau / 5
+                sphere(0.026, (x + 0.034 * math.cos(a), y + 0.034 * math.sin(a), 0.47), mat("f4f0ff", 0.7), seg=10)
+            sphere(0.022, (x, y, 0.485), mat("f2c230", 0.7), seg=10)
+    elif theme == 1:     # a column with a fan under a grille
+        box((0.90, 0.70, 0.40), (0, MID_Y, 0.20), mat("8c95a8", 0.38, 0.65), 0.07)
+        cyl(0.27, 0.05, (0, MID_Y, 0.40), mat("aab3c6", 0.32, 0.7), scale=(1.1, 1, 1))
+        cyl(0.22, 0.03, (0, MID_Y, 0.425), mat("20242e", 0.6), scale=(1.1, 1, 1))
+        for i in range(4):
+            box((0.20, 0.085, 0.02), (0.10 * math.cos(i * math.pi / 2 + 0.5), MID_Y + 0.10 * math.sin(i * math.pi / 2 + 0.5), 0.445),
+                mat("5f687c", 0.35, 0.6), 0.008, rot=(0.25, 0, i * math.pi / 2 + 0.5))
+        sphere(0.05, (0, MID_Y, 0.45), mat("f2bc18", 0.4), seg=14)
+        box((0.82, 0.03, 0.22), (0, FRONT_Y + 0.012, 0.19), mat("3a4152", 0.5), 0.006)
+        for x in (-0.27, -0.09, 0.09, 0.27):
+            box((0.09, 0.02, 0.15), (x, FRONT_Y - 0.004, 0.19), mat("7ff6ff", 0.4, emit=0.5 if x < 0 else 0.15), 0.01)
+    else:                # a taller rock with two humps of snow
+        rock(0.45, (0.02, MID_Y, 0.14), mat("4a5874", 0.7, noise=0.15), 0.14, 15, (1.08, 0.82, 0.8))
+        box((0.9, 0.68, 0.24), (0, MID_Y, 0.12), mat("404c68", 0.75), 0.09)
+        rock(0.26, (-0.19, MID_Y + 0.03, 0.40), mat("eef7ff", 0.6), 0.09, 19, (1.0, 0.95, 0.55))
+        rock(0.22, (0.22, MID_Y - 0.02, 0.38), mat("e4f1fc", 0.6), 0.09, 29, (1.0, 0.95, 0.50))
+
+
+def block_b(theme):
+    """Another crate, drum and ice block, in the same colours: what may break."""
+    if theme == 0:       # boards side by side under two battens
+        wood, frame = mat("c28a45", 0.7, noise=0.18, noise_scale=10), mat("8a5626", 0.65, noise=0.15, noise_scale=12)
+        for i in range(5):
+            box((0.155, 0.64, 0.38), (-0.34 + i * 0.17, MID_Y, 0.19), wood, 0.014)
+        for y in (MID_Y - 0.19, MID_Y + 0.19):
+            box((0.88, 0.12, 0.06), (0, y, 0.40), frame, 0.015)
+            for x in (-0.34, 0.0, 0.34):
+                sphere(0.024, (x, y, 0.43), mat("e8d0a0", 0.4, 0.5), seg=10)
+        for z in (0.06, 0.32):
+            box((0.88, 0.04, 0.08), (0, MID_Y - 0.33, z), frame, 0.01)
+    elif theme == 1:     # the drum with a yellow band and three ribs on its lid
+        paint, rim = mat("2f9d78", 0.42, 0.2), mat("17604a", 0.4, 0.4)
+        cyl(0.355, 0.42, (0, MID_Y, 0.21), paint, bevel=0.03)
+        for z in (0.05, 0.43):
+            cyl(0.375, 0.05, (0, MID_Y, z), rim, bevel=0.015)
+        cyl(0.362, 0.15, (0, MID_Y, 0.23), mat("e8c23a", 0.4, 0.2), bevel=0.01)
+        cyl(0.30, 0.03, (0, MID_Y, 0.445), paint, bevel=0.01)
+        for a in (0.6, 2.7, 4.8):
+            box((0.20, 0.07, 0.03), (0.13 * math.cos(a), MID_Y + 0.13 * math.sin(a), 0.465), rim, 0.01, rot=(0, 0, a))
+        cyl(0.06, 0.05, (0, MID_Y, 0.475), mat("30343e", 0.4, 0.6))
+    else:                # ice with a bubble trail frozen in
+        box((0.82, 0.64, 0.38), (0, MID_Y, 0.20), mat("58d0e6", 0.12, noise=0.12, noise_scale=4), 0.11)
+        box((0.56, 0.40, 0.04), (0, MID_Y, 0.40), mat("a4ecf6", 0.1), 0.018)
+        for x, y, r in ((-0.15, -0.09, 0.05), (-0.03, 0.0, 0.034), (0.07, -0.06, 0.026), (0.13, 0.08, 0.042), (0.02, 0.12, 0.02)):
+            sphere(r, (x, MID_Y + y, 0.425), mat("f4fdff", 0.2), (1, 1, 0.4), seg=14)
+
+
+def block_c(theme):
+    if theme == 0:       # the crate with a cross of iron
+        wood = mat("c28a45", 0.7, noise=0.18, noise_scale=10)
+        frame, iron = mat("8a5626", 0.65, noise=0.15, noise_scale=12), mat("6c7486", 0.4, 0.6)
+        box((0.84, 0.64, 0.36), (0, MID_Y, 0.18), wood, 0.02)
+        for y in (MID_Y - 0.28, MID_Y + 0.28):
+            box((0.86, 0.10, 0.07), (0, y, 0.38), frame, 0.015)
+        for x in (-0.37, 0.37):
+            box((0.12, 0.66, 0.07), (x, MID_Y, 0.386), frame, 0.015)
+        box((0.12, 0.66, 0.05), (0, MID_Y, 0.395), iron, 0.012)
+        box((0.64, 0.11, 0.05), (0, MID_Y, 0.39), iron, 0.012)
+        for x, y in ((0, 0), (0.24, 0), (-0.24, 0), (0, 0.2), (0, -0.2)):
+            sphere(0.026, (x, MID_Y + y, 0.42), mat("c3cad8", 0.3, 0.8), seg=10)
+        for z in (0.05, 0.34):
+            box((0.86, 0.04, 0.08), (0, MID_Y - 0.33, z), frame, 0.01)
+        box((0.12, 0.05, 0.36), (0, MID_Y - 0.33, 0.18), iron, 0.01)
+    elif theme == 1:     # two small drums and a can, strapped
+        paint, rim = mat("2f9d78", 0.42, 0.2), mat("17604a", 0.4, 0.4)
+        for x, y, r, h in ((-0.20, MID_Y + 0.05, 0.215, 0.42), (0.21, MID_Y + 0.07, 0.205, 0.36), (0.05, MID_Y - 0.20, 0.17, 0.26)):
+            cyl(r, h, (x, y, h / 2), paint, bevel=0.02)
+            for z in (0.05, h - 0.02):
+                cyl(r + 0.018, 0.045, (x, y, z), rim, bevel=0.012)
+            cyl(r * 0.28, 0.03, (x + 0.05, y + 0.03, h + 0.012), mat("30343e", 0.4, 0.6))
+            box((r * 0.7, 0.05, 0.02), (x - 0.03, y - 0.06, h + 0.01), mat("dfe8ee", 0.5), 0.006, rot=(0, 0, 0.5))
+    else:                # a heap of three cubes frozen together
+        ice, top = mat("58d0e6", 0.12, noise=0.12, noise_scale=4), mat("a4ecf6", 0.1)
+        for x, y, s, h, a in ((-0.19, MID_Y + 0.08, 0.40, 0.40, 0.12), (0.21, MID_Y + 0.03, 0.38, 0.32, -0.16), (0.0, MID_Y - 0.17, 0.33, 0.24, 0.3)):
+            box((s, s * 0.95, h), (x, y, h / 2), ice, 0.06, rot=(0, 0, a))
+            box((s * 0.66, s * 0.6, 0.03), (x, y, h + 0.005), top, 0.012, rot=(0, 0, a))
+            rod((x - 0.09, y - 0.02, h + 0.03), (x + 0.0, y + 0.07, h + 0.03), 0.014, mat("f4fdff", 0.3))
+
+
 CHUNK = [["c28a45", "8a5626", "d9a35c"], ["2f9d78", "17604a", "58be8c"], ["58d0e6", "a4ecf6", "f4fdff"]]
 
 
@@ -858,12 +985,8 @@ def tile_job(theme, col):
             floor(theme, col)
             return
         floor(theme, 0)
-        if col == 3:
-            border(theme)
-        elif col == 4:
-            pillar(theme)
-        else:
-            block_parts(theme)
+        {3: border, 4: pillar, 5: block_parts,
+         16: border_b, 17: pillar_b, 18: block_b, 19: block_c}[col](theme)
     return build
 
 
@@ -1243,7 +1366,7 @@ def tile_field(cols, rows, hole, seed, y0=0.0):
              [(0, 1, 2, 3)], mat("3c6e30", 0.95))
     for i in range(-cols // 2, cols // 2 + 1):
         for j in range(rows):
-            box((0.99, 0.99, 0.1), (i, y0 + j, -0.05), grass[(i + j) % 2], 0.012)
+            box((1.0, 1.0, 0.1), (i, y0 + j, -0.05), grass[(i + j) % 2])       # no gaps: they were black lines
             for _ in range(5):
                 x, y = i + rnd.uniform(-0.4, 0.4), y0 + j + rnd.uniform(-0.4, 0.4)
                 for k in (-1, 0, 1):
@@ -1333,7 +1456,7 @@ def logo():
 def main():
     os.makedirs(OUT, exist_ok=True)
     for t in range(3):
-        for col in (0, 1, 3, 4, 5):
+        for col in (0, 1, 3, 4, 5, 16, 17, 18, 19):
             job("tile_%d_%d" % (t, col), tile_job(t, col))
         for f in range(6):
             job("crumble_%d_%d" % (t, f), crumble_job(t, f))
@@ -1352,9 +1475,10 @@ def main():
         job("shield_%d" % f, shield_job(f))
     for c in range(4):
         job("icon_%d" % c, portrait_job(c))
-    job("icon_6", icon_job(6))       # the trophy and the computer player are drawn in 2D
+    job("icon_6", icon_job(6))       # the trophy and the computer player: effects.py
     job("appicon", appicon)
     job("title", title)
 
 
-main()
+if __name__ == "__main__":
+    main()

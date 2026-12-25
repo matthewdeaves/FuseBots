@@ -21,7 +21,7 @@
 
 #define MAX_SHEETS 48
 #define KEY 1                               /* magenta */
-#define TILE_COLS 13                        /* artdefs.h, ART_TILE_COLS */
+#define FALLING 12                          /* artdefs.h, ART_TILE_FALLING */
 #define THEMES 3
 
 typedef struct {
@@ -426,38 +426,26 @@ static void Piece(const char *gfx, const char *path)
     free(p.px);
 }
 
-/* leaves only the first `w` columns of dots */
-static void Narrow(Sheet *s, int w)
+/* Column FALLING of the tiles is the mark for the next wall to fall, in every
+ * row: nothing at first (no colour is kept for the old one), then the piece. */
+static void Falling(Sheet *tiles, const Sheet *mark)
 {
-    int y;
+    int cell = tiles->h / THEMES, x, y;
 
-    if (s->w <= w) return;
-    for (y = 1; y < s->h; y++) memmove(s->at + (long)y * w, s->at + (long)y * s->w, (size_t)w);
-    s->w = w;
+    for (y = 0; y < tiles->h; y++)
+        for (x = 0; x < cell; x++)
+            tiles->at[(long)y * tiles->w + FALLING * cell + x] =
+                mark ? mark->at[(long)(y % cell) * cell + x] : KEY;
 }
 
-/* The mark for the next wall to fall is the tiles' last column, in every row. */
-static void Falling(void)
+static Sheet *Find(const char *name)
 {
-    Sheet *tiles = NULL, *mark = NULL;
-    unsigned char *wide;
-    int k, y, w;
+    int k;
 
-    for (k = 0; k < sSheets; k++) {
-        if (strstr(sSheet[k].path, "/tiles.png")) tiles = &sSheet[k];
-        if (strstr(sSheet[k].path, "/falling.png")) mark = &sSheet[k];
-    }
-    if (!tiles || !mark) return;
-    w = mark->w * TILE_COLS;
-    wide = calloc((size_t)w, (size_t)tiles->h);
-    for (y = 0; y < tiles->h; y++) {
-        memcpy(wide + (long)y * w, tiles->at + (long)y * tiles->w, (size_t)(w - mark->w));
-        memcpy(wide + (long)y * w + w - mark->w, mark->at + (long)(y % mark->h) * mark->w, (size_t)mark->w);
-    }
-    free(tiles->at);
-    tiles->at = wide;
-    tiles->w = w;
-    mark->path[0] = 0;                          /* no sheet of its own */
+    for (k = 0; k < sSheets; k++)
+        if (strstr(sSheet[k].path, name)) return &sSheet[k];
+    Stop("no such sheet:", name);
+    return NULL;
 }
 
 int main(int argc, char **argv)
@@ -482,8 +470,7 @@ int main(int argc, char **argv)
         snprintf(path, sizeof(path), "%s/%s", gfx, list[i]->d_name);
         ReadSheet(path);
     }
-    for (k = 0; k < sSheets; k++)               /* the falling mark is a piece */
-        if (strstr(sSheet[k].path, "/tiles.png")) Narrow(&sSheet[k], sSheet[k].h / THEMES * (TILE_COLS - 1));
+    Falling(Find("/tiles.png"), NULL);
     for (i = 0; i < 256; i++) sLab[i] = ToLab(sPal[i]);
     for (k = 0; k < sSheets; k++)
         for (n = 0; n < (long)sSheet[k].w * sSheet[k].h; n++) sUse[sSheet[k].at[n]]++;
@@ -494,7 +481,8 @@ int main(int argc, char **argv)
     dot = Wanted(argv + 3, argc - 3, &n);
     Settle(dot, n, gone);
     for (i = 3; i < argc; i++) Piece(gfx, argv[i]);
-    Falling();
+    Falling(Find("/tiles.png"), Find("/falling.png"));
+    Find("/falling.png")->path[0] = 0;          /* no sheet of its own */
     if (!dry)
         for (k = 0; k < sSheets; k++)
             if (sSheet[k].path[0]) WriteSheet(&sSheet[k]);

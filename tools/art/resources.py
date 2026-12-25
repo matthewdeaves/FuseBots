@@ -1,8 +1,9 @@
 """
 resources.py -- write the classic Mac resources and icons from the reduced art.
 
-  resources/fusebots_art_colour.r   'clut' 300, PICT 300-310 and 320 on (8-bit, one palette)
-  resources/fusebots_art_se.r       PICT 400-419, 420 on and masks 410-418, 440 on (1-bit, version 1)
+  resources/fusebots_art_colour.r   'clut' 300, PICT 300-311 and 320 on (8-bit, one palette)
+  resources/fusebots_art_se.r       PICT 400-419, 420 on and masks 410-418, 440 on, 502 and 512
+                                    (1-bit, version 1)
   resources/fusebots_snd.r          'snd ' 1000 on (22 kHz, every take) and 1090 (title loop)
   resources/fusebots_snd_se.r       'snd ' 1100 on (11 kHz, the takes for one voice)
   resources/fusebots_icons.r        ICN#, icl4, icl8, ics#, ics4, ics8 128
@@ -31,7 +32,8 @@ RES = os.path.join(ROOT, "resources")
 # sheets are 300/400 plus the sheet number; fx came later and takes 308/408/416
 PICS = [(n, 300 + i, 400 + i, 410 + i) for i, n in enumerate(SHEET_ORDER[:6])]
 PICS += [("title", 306, 406, None), ("backdrop", 307, 407, None), ("fx", 308, 408, 416),
-         ("shield", 309, 409, 417), ("bigbots", 310, 419, 418)]
+         ("shield", 309, 409, 417), ("bigbots", 310, 419, 418),
+         ("marks", 311, 502, 512)]
 
 
 def ui_sheets():
