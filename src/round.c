@@ -1299,26 +1299,22 @@ static void RefereeResult(void)
 static int FadeRow(unsigned char *flame, unsigned char *crumble, short dt)
 {
     unsigned char left = 0;
-    short i;
+    short four, i;
 
-    for (i = ROW_BYTES; i > 0; i--, flame++, crumble++) {
-        if (!(i & 3) && !ANY4(flame) && !ANY4(crumble)) {
-            i -= 3;                         /* nearly every tile */
-            flame += 3;
-            crumble += 3;
-            continue;
+    for (four = ROW_BYTES / 4; four > 0; four--, flame += 4, crumble += 4) {
+        if (!ANY4(flame) && !ANY4(crumble)) continue;   /* nearly always */
+        for (i = 0; i < 4; i++) {
+            /* one lit since the last frame is seen at least once */
+            if (flame[i]) {
+                flame[i] = (unsigned char)(flame[i] > dt ? flame[i] - dt :
+                                           flame[i] == FLAME_TICKS);
+                if (!flame[i]) gC->dangerKind = 0;      /* bots look again */
+            }
+            if (crumble[i])
+                crumble[i] = (unsigned char)(crumble[i] > dt ? crumble[i] - dt :
+                                             crumble[i] == CRUMBLE_TICKS);
+            left |= (unsigned char)(flame[i] | crumble[i]);
         }
-        if (!(*flame | *crumble)) continue;
-        /* one lit since the last frame is seen at least once */
-        if (*flame) {
-            *flame = (unsigned char)(*flame > dt ? *flame - dt :
-                                     *flame == FLAME_TICKS);
-            if (!*flame) gC->dangerKind = 0;    /* the bots look again */
-        }
-        if (*crumble)
-            *crumble = (unsigned char)(*crumble > dt ? *crumble - dt :
-                                       *crumble == CRUMBLE_TICKS);
-        left |= (unsigned char)(*flame | *crumble);
     }
     return left != 0;
 }
