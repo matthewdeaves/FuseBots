@@ -50,10 +50,11 @@
                                  * must not look like a dead machine */
 #define LOBBY_FORGET_TICKS  600  /* ten lost datagrams in a row */
 #define START_SETTLE_TICKS  60
-#define SUDDEN_DEATH_TICKS  7200
-#define CLOSE_TICKS         30
+#define DANGER_TICKS        60   /* the last second of a fuse: marked */
+#define SUDDEN_DEATH_TICKS  4800
+#define CLOSE_TICKS         15
 #define CLOSE_WARN          60   /* the first walls are marked, then fall */
-#define CLOSE_REST          1800 /* the middle field stands this long */
+#define CLOSE_REST          900  /* the middle field stands this long */
 #define CLOSE_AHEAD         4    /* walls to mark: half a second and more
                                   * whatever the time between them */
 #define CLOSE_UNSET         0xFF
@@ -491,6 +492,9 @@ int  Round_Solid(int col, int row);     /* wall or block */
 int  Round_LiveBombs(void);
 /* Round_Reach in all four directions. */
 void Round_Arms(int col, int row, int range, int pierce, unsigned char *arm);
+/* Where the fire about to come will end, a bit a tile: of every bomb in its
+ * last DANGER_TICKS, anybody's, and of each that one of those sets off. */
+void Round_Danger(TileBits *ends, TileBits *fire);
 
 /* ---- bot.c ---- */
 void Bot_Reset(void);

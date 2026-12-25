@@ -2291,15 +2291,15 @@ static void Robots(int level, int speedClass, int dt)
 static void TestDigest(void)
 {
     static const struct { unsigned long seed, digest; } kKnown[] = {
-        { 24, 0x1FF7D6B8UL },       /* nobody leaves */
+        { 24, 0x5C6C435FUL },       /* nobody leaves */
         { 12, 0x99617669UL },       /* the referee crashes */
-        { 33, 0x791EF53CUL },       /* one joins late; sudden death */
-        { 46, 0xE72C7290UL },       /* one walks out, a link is cut */
+        { 33, 0x54825468UL },       /* one joins late; sudden death */
+        { 46, 0xC528037EUL },       /* one walks out, a link is cut */
         { 3, 0xD9411CC9UL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
-        0x575C3815UL, 0x4E7FF7A4UL, 0x6FE8D276UL,       /* easy to hard */
-        0x6E79B2FAUL, 0x2B1F6062UL, 0xD36ED601UL        /* on an SE */
+        0x575C3815UL, 0x24469EFDUL, 0x6FE8D276UL,       /* easy to hard */
+        0x2777BABEUL, 0xAFDF5034UL, 0x304DD715UL        /* on an SE */
     };
     int i;
 

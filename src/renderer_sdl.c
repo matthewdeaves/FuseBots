@@ -2076,8 +2076,17 @@ static void PanelHeader(void)
         Renderer_DrawText(at.x, at.y, buf, UI_BIG, at.align,
                           gHud.secondsLeft <= 30 ? UI_WARN : UI_WHITE);
     } else {
-        /* the clock has run out and the walls are closing */
-        HudWords(UI_HUD_SUDDEN, 0, "SUDDEN DEATH", UI_WARN);
+        /* the clock has run out and the walls are closing, or rest before
+         * they take the middle */
+        if (gHud.secondsLeft < -1) {
+            char rest[16];
+
+            SDL_snprintf(rest, sizeof(rest), "MIDDLE IN %d",
+                         -1 - gHud.secondsLeft);
+            HudWords(UI_HUD_SUDDEN, 0, rest, UI_WARN);
+        } else {
+            HudWords(UI_HUD_SUDDEN, 0, "SUDDEN DEATH", UI_WARN);
+        }
     }
     if (gHud.muted && !asked) {
         HudPlace(UI_HUD_MUTE, 0, 0, &at);

@@ -28,6 +28,7 @@
 #include "frameplan.h"
 #include "bt_profile.h"
 #include <gk_bits1.h>
+#include <Dialogs.h>
 #include <clog.h>
 #include <string.h>
 
@@ -3187,7 +3188,14 @@ static void DrawClock(short secondsLeft)
     short n;
 
     if (secondsLeft < 0) {
-        HudWords(UI_HUD_SUDDEN, 0, "SUDDEN DEATH",
+        const char *say = "SUDDEN DEATH";
+
+        if (secondsLeft < -1) {
+            strcpy(line, "MIDDLE IN ");
+            NumberText((short)(-1 - secondsLeft), line + 10);
+            say = line;
+        }
+        HudWords(UI_HUD_SUDDEN, 0, say,
                  (short)(gGame.isMacSE ? UI_WHITE | UI_PLAIN : UI_WARN));
         return;
     }
@@ -3721,11 +3729,14 @@ void Renderer_DrawFPS(short fps)
 
 /* ==== Init / Shutdown ==== */
 
+#define rAlertNoRoom 130
+
 static void Fatal(const char *what)
 {
     CLOG_ERR("Renderer: %s", what);
     (void)what;
-    SysBeep(30);
+    InitCursor();
+    StopAlert(rAlertNoRoom, NULL);
     ExitToShell();      /* main.c lets go of the screen and the rest */
 }
 

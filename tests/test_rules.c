@@ -987,6 +987,56 @@ static void TestWhy(void)
     }
 }
 
+/* The marks of what is coming: a bomb about to go off, and whatever its fire
+ * will set off, however long that one's own fuse. */
+static void TestDanger(void)
+{
+    TileBits ends[MAP_ROWS], fire[MAP_ROWS];
+    int r;
+
+    Open(1);
+    Round_AddBomb(8, 7, 7, 2, 0);
+    Round_AddBomb(9, 9, 7, 2, 0);
+    Round_AddBomb(10, 1, 1, 2, 0);
+    gC->bombs[8].fuse = DANGER_TICKS + 1;
+    gC->bombs[9].fuse = gC->bombs[10].fuse = FUSE_TICKS;
+    Round_Danger(ends, fire);
+    for (r = 0; r < MAP_ROWS; r++) CHECK_EQ(ends[r], 0, "none due yet");
+    gC->bombs[8].fuse = DANGER_TICKS;
+    Round_Danger(ends, fire);
+    CHECK_EQ(ends[5], (1 << 7) | (1 << 9), "both upper ends");
+    CHECK_EQ(ends[9], (1 << 7) | (1 << 9), "both lower ends");
+    CHECK_EQ(ends[7], (1 << 5) | (1 << 9) | (1 << 7) | (1 << 11), "across");
+    CHECK_EQ(ends[1], 0, "not the one out of its reach");
+    CHECK(fire[7] & (1 << 9), "the second stands in the first's fire");
+}
+
+/* The last card's awards: only to one who alone earned them. */
+static void TestAwards(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) gC->a[i].kind = KIND_BOT;
+    Tally_New();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        CHECK_EQ(Tally_Award(i), AWARD_NONE, "nothing done, nothing earned");
+    gC->tally.matchKnocks[0] = 3;
+    gC->tally.matchKnocks[1] = 1;
+    gC->tally.matchKnocks[3] = 1;
+    gC->tally.matchCrates[0] = gC->tally.matchCrates[1] = 9;
+    gC->tally.matchCrates[2] = 12;
+    CHECK_EQ(Tally_Award(0), AWARD_BLASTER, "most knocked out");
+    CHECK_EQ(Tally_Award(2), AWARD_CRATES, "most crates");
+    CHECK_EQ(Tally_Award(1), AWARD_NONE, "second at both");
+    gC->tally.matchCrates[2] = 9;
+    CHECK_EQ(Tally_Award(2), AWARD_GENTLE, "alone in harming nobody");
+    gC->a[2].kind = KIND_NONE;
+    CHECK_EQ(Tally_Award(2), AWARD_NONE, "not playing");
+    gC->tally.matchKnocks[1] = 3;
+    CHECK_EQ(Tally_Award(0), AWARD_NONE, "a tie earns nothing");
+    Tally_New();
+}
+
 /* ---- Players of other machines ---- */
 
 /* An error in where one is shown is made good in six ticks, a large one at
@@ -1052,6 +1102,8 @@ int main(void)
     TestPlacing();
     TestFuse();
     TestShapes();
+    TestAwards();
+    TestDanger();
     TestTouch();
     TestShield();
     TestWhose();

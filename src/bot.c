@@ -24,7 +24,7 @@
 #define MARGIN          20    /* ticks to spare when crossing a blast */
 #define CLOSE_LOOK      8     /* walls of sudden death to beware of */
 #define NO_CELL         0xFF
-#define PRESS_TICKS     2700  /* this far into a round, or ... */
+#define PRESS_TICKS     2100  /* this far into a round, or ... */
 #define PRESS_CRATES    30    /* ... with this few crates left, bots press */
 #define PRESS_REACH     2     /* a pressing bot bombs a rival this near */
 #define PRESS_DIG       3     /* pressing: digging towards them */
