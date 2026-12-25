@@ -167,13 +167,14 @@ static HudState gHud;
 static int gOnBlack;       /* Mac SE: the text goes onto the black panel */
 
 /* What of the side panel was redrawn.  Header: PANEL_ALL, PANEL_CLOCK.
- * Slot: PANEL_ALL, PANEL_TOP, PANEL_SHIELD and a PANEL_COUNT for each
- * number. */
+ * Slot: PANEL_ALL, PANEL_TOP, a PANEL_MARK for each mark and a PANEL_COUNT
+ * for each number. */
 #define PANEL_COUNT(i) (1 << (i))       /* i: the icon's order */
 #define PANEL_TOP      8                /* all above the icons */
 #define PANEL_CLOCK    8
 #define PANEL_ALL      16
-#define PANEL_SHIELD   32               /* of the top, only that mark */
+#define PANEL_MARK(i)  (32 << (i))      /* of the top, only that mark */
+#define PANEL_MARKS    (PANEL_MARK(HUD_MARKS) - PANEL_MARK(0))
 static unsigned char gPanelDirty[1 + MAX_PLAYERS];  /* header, slots */
 
 static unsigned long gBandSum[SCREEN_BANDS];
@@ -2260,8 +2261,9 @@ static void PresentSlot(const Present *p, int parts, short top, short height)
         HudRect(UI_HUD_SLOT_TOP, 0, top, &rc);
         PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
     }
-    if (parts & PANEL_SHIELD) {
-        MarkRect(0, top, &rc);
+    for (i = 0; parts & PANEL_MARKS && i < HUD_MARKS; i++) {
+        if (!(parts & PANEL_MARK(i))) continue;
+        MarkRect(i, top, &rc);
         PresentRect(p, rc.left, rc.top, rc.right, rc.bottom);
     }
     for (i = 0; i <= ART_POWER_SPEED; i++) {
@@ -3151,15 +3153,20 @@ static void DrawMarks(short marks, int pop, short top)
         DrawMark(i, marks & (HUD_MARK_SHIELD << i), pop && i == 0, top);
 }
 
-/* The mark alone, on a Mac SE: in a fight it changes far more often than the
- * name, trophy and portrait, which take much longer. */
-static void DrawShield(const HudSlot *slot, short top)
+/* The marks that changed alone, on a Mac SE: in a fight they do so far more
+ * often than the name, trophy and portrait, which take much longer. */
+static void RedrawMarks(const HudSlot *slot, int parts, short top)
 {
     Rect rc;
+    short i;
 
-    MarkRect(0, top, &rc);
-    PanelClear(&rc);
-    DrawMark(0, slot->marks & HUD_MARK_SHIELD, slot->pop > 0, top);
+    for (i = 0; i < HUD_MARKS; i++) {
+        if (!(parts & PANEL_MARK(i))) continue;
+        MarkRect(i, top, &rc);
+        PanelClear(&rc);
+        DrawMark(i, slot->marks & (HUD_MARK_SHIELD << i),
+                 i == 0 && slot->pop > 0, top);
+    }
 }
 
 /* Across the face of a player who is out. */
@@ -3239,7 +3246,7 @@ static void DrawHudSlot(const HudSlot *slot, int parts, short top,
         PanelClear(&rc);
     }
     if (parts & (PANEL_ALL | PANEL_TOP)) DrawSlotTop(slot, top);
-    else if (parts & PANEL_SHIELD) DrawShield(slot, top);
+    else if (parts & PANEL_MARKS) RedrawMarks(slot, parts, top);
     for (i = 0; i <= ART_POWER_SPEED; i++) {
         if (parts & PANEL_ALL) {
             HudPlace(UI_HUD_POWER, PowerX(i), top, &icon);
@@ -3274,16 +3281,18 @@ static int SameSlot(const HudSlot *a, const HudSlot *b)
     /* cppcheck-suppress-end knownConditionTrueFalse */
 }
 
-/* What differs above the counts: PANEL_TOP, PANEL_SHIELD or 0. */
+/* What differs above the counts: PANEL_TOP, some of PANEL_MARKS or 0. */
 static int TopParts(const HudSlot *a, const HudSlot *b)
 {
+    int marks = a->marks ^ b->marks;
+
     if (a->alive != b->alive || a->left != b->left
         || a->colour != b->colour || a->score != b->score
-        || ((a->marks ^ b->marks) & ~HUD_MARK_SHIELD)
         || strncmp(a->name, b->name, sizeof(a->name)) != 0)
         return PANEL_TOP;
-    if (a->marks == b->marks && (a->pop > 0) == (b->pop > 0)) return 0;
-    return a->alive && gGame.isMacSE ? PANEL_SHIELD : PANEL_TOP;
+    if ((a->pop > 0) != (b->pop > 0)) marks |= HUD_MARK_SHIELD;
+    if (!marks) return 0;
+    return a->alive && gGame.isMacSE ? marks * PANEL_MARK(0) : PANEL_TOP;
 }
 
 /* The parts of a slot that differ: 0 for none. */
