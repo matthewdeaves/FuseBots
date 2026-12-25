@@ -450,14 +450,14 @@ static int KeyWaiting(void)
 static void PumpEvents(long sleep)
 {
     EventRecord event;
-    static long lastLook;
+    static long nextLook;       /* worked out once: every pass asks */
     short n;
 
     if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !gDeskOpen) {
-        if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
+        if ((long)(TickCount() - nextLook) < 0 && !KeyWaiting()) {
             return;
         }
-        lastLook = TickCount();
+        nextLook = TickCount() + ROUND_EVENT_TICKS;
         for (n = 0; n < 8; n++) {
             if (!WaitNextEvent(everyEvent & ~autoKeyMask, &event, 0L, NULL)) {
                 break;
