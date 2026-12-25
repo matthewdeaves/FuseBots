@@ -92,6 +92,20 @@ static const Said kSaid[] = {
       { { 2, 5 } } }
 };
 
+static void Stand(int slot, int col, int row)
+{
+    gC->a[slot].tx = (short)(col * UNIT);
+    gC->a[slot].ty = (short)(row * UNIT);
+}
+
+/* HIM, when nobody hears HER any more, who was the referee: so long as she is
+ * heard, his word on the round is none (test_split.c). */
+static void HearHim(int type, const unsigned char *m, int len)
+{
+    gC->peers[0].lastHeard = now - SUSPECT_TICKS;
+    Hear(HIM, type, m, len);
+}
+
 /* The case's message: a CLAIM's tile is found first. */
 static void Make(const Said *s, unsigned char *m)
 {
@@ -105,6 +119,7 @@ static void Make(const Said *s, unsigned char *m)
         gC->map.tiles[7][6] = gC->map.tiles[7][7] = TILE_FLOOR;
         gC->a[SLOT_HER].kick = gC->a[SLOT_HIM].kick = gC->a[SLOT_ME].kick = 1;
         Round_AddBomb(8, 7, 7, 1, 0);
+        Stand(SLOT_HER, 7, 7);
     }
     if (s->type != MSG_CLAIM) return;
     for (r = 1; r < MAP_ROWS; r++) {
@@ -114,6 +129,7 @@ static void Make(const Said *s, unsigned char *m)
             if (Round_Powerup(c, r) == PW_NONE) continue;
             m[3] = (unsigned char)c;
             m[4] = (unsigned char)r;
+            Stand(SLOT_HER, c, r);
             return;
         }
     }
@@ -137,7 +153,7 @@ static void TestNotReferee(void)
 
 static void TestSaid(void)
 {
-    unsigned char m[64];
+    unsigned char m[MSG_MAXLEN];
     int i, k, phase;
 
     for (i = 0; i < (int)(sizeof(kSaid) / sizeof(kSaid[0])); i++) {
@@ -152,7 +168,7 @@ static void TestSaid(void)
         CHECK(!Changes(s->from, s->type, m, s->len - 1), "one byte short");
         CHECK(!Changes(STRANGER, s->type, m, s->len), "from outside the match");
         CHECK(!Changes(ME, s->type, m, s->len), "from myself");
-        if (s->type != MSG_END)     /* anyone's END counts: see OnEnd */
+        if (s->type != MSG_END)     /* that may be passed on: see OnEnd */
             CHECK(!Changes(s->from == HER ? HIM : HER, s->type, m, s->len),
                   "from one who may not say it");
         m[1]++;
@@ -210,13 +226,15 @@ static void TestLimits(void)
     m[7] = 1;
     CHECK(!Changes(HER, MSG_POS, m, 8), "and the bottom one");
     m[7] = 0;
-    /* shown far behind, it goes along with its walk, but not off the field */
+    /* said to stand in the rim, it goes along with its walk, but not off the
+     * field */
     gC->a[SLOT_HER].x = 0;
-    gC->a[SLOT_HER].tx = 3 * UNIT;
+    gC->a[SLOT_HER].tx = 8;
     gC->a[SLOT_HER].facing = DIR_LEFT;
     gC->a[SLOT_HER].walks = 1;
     Tick(1);
-    CHECK(gC->a[SLOT_HER].x >= 0, "on it");
+    CHECK_EQ(gC->a[SLOT_HER].tx, 0, "no farther than its edge");
+    CHECK(gC->a[SLOT_HER].x >= 0, "nor is it shown there");
     m[4] = 5;
     m[2] = SLOT_HIM;
     Hear(HER, MSG_POS, m, 8);
@@ -273,7 +291,7 @@ static void TestResult(void)
     m[4 + SLOT_HIM] = 1;
     MASK_SET(m + 9, MAP_COLS + 5);
     m[34] = 1 << SLOT_HER;
-    Hear(HIM, MSG_END, m, END_BYTES);
+    HearHim(MSG_END, m, END_BYTES);
     CHECK_EQ(gC->phase, PHASE_SCORE, "the round is over");
     CHECK_EQ(gC->winner, SLOT_HIM, "he has won");
     CHECK_EQ(gC->scores[SLOT_HIM], 1, "his point");
@@ -286,7 +304,7 @@ static void TestResult(void)
     m[8] = 1;
     CHECK(!Changes(HIM, MSG_END, m, END_BYTES), "a later referee's is too late");
     m[2] = 1;
-    Hear(HIM, MSG_END, m, END_BYTES);
+    HearHim(MSG_END, m, END_BYTES);
     CHECK_EQ(gC->matchOver, 1, "called off");
     CHECK_EQ(gC->winner, SLOT_HIM, "he has still won");
     m[2] = 0;
@@ -442,7 +460,7 @@ static void TestNextStart(void)
 static void TestTwoStarts(void)
 {
     static const struct { int round, first, played, takes; } kSecond[] = {
-        { ROUND, 1, 0, 1 }, { ROUND + 3, 1, 0, 1 }, { ROUND - 1, 1, 0, 0 },
+        { ROUND, 1, 0, 1 }, { ROUND + 3, 1, 0, 1 }, { ROUND - 1, 1, 0, 1 },
         { ROUND, 2, 0, 0 }, { ROUND, 1, 1, 0 }
     };
     unsigned char m[START_BYTES];
@@ -674,7 +692,7 @@ static void TestSync(void)
     Hear(HER, MSG_SYNC, m, BOMBS_AT + 15);
     memset(m + TAKEN_AT, 0, MASK_BYTES);
     MASK_SET(m + TAKEN_AT, 21);
-    Hear(HIM, MSG_SYNC, m, BOMBS_AT + 15);
+    HearHim(MSG_SYNC, m, BOMBS_AT + 15);
     CHECK(MASK_GET(gC->taken, 20) && MASK_GET(gC->taken, 21), "both");
     /* but the referee can say that it was not, and then it is drawn again */
     tiles = gC->tileSeq;
@@ -686,6 +704,7 @@ static void TestSync(void)
 
     /* another member's word only adds, and says nothing of bombs */
     PutSync(m);
+    gC->peers[0].lastHeard = now - SUSPECT_TICKS;
     CHECK(!Changes(HIM, MSG_SYNC, m, BOMBS_AT), "his takes nothing back");
     memcpy(m + POWERS_AT + 6, kMore, 6);
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
@@ -703,10 +722,10 @@ static void TestSync(void)
     /* crates: hers is the truth, his only adds */
     PutSync(m);
     MASK_SET(m + 2, MAP_COLS + 4);
-    Hear(HIM, MSG_SYNC, m, BOMBS_AT);
+    HearHim(MSG_SYNC, m, BOMBS_AT);
     CHECK_EQ(gC->map.tiles[1][4], TILE_FLOOR, "broken");
     PutSync(m);
-    Hear(HIM, MSG_SYNC, m, BOMBS_AT);
+    HearHim(MSG_SYNC, m, BOMBS_AT);
     CHECK_EQ(gC->map.tiles[1][4], TILE_FLOOR, "he may not know it yet");
     Hear(HER, MSG_SYNC, m, BOMBS_AT);
     CHECK_EQ(gC->map.tiles[1][4], TILE_BLOCK, "she would");
@@ -747,7 +766,7 @@ static void TestClock(void)
         was = gC->playStart;
         PutSync(m);
         NetWire_PutU16(m + DEAD_AT + 3, (unsigned short)(100 + off));
-        Hear(HIM, MSG_SYNC, m, BOMBS_AT);
+        HearHim(MSG_SYNC, m, BOMBS_AT);
         CHECK(gC->playStart == was, "only the referee's clock counts");
         Hear(HER, MSG_SYNC, m, BOMBS_AT);
         CHECK(gC->playStart == (off == 31 || off == -31 ? was - off : was),

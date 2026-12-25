@@ -26,6 +26,7 @@
 #include "tilemap.h"
 #include "test_util.h"
 #include "input_order.h"
+#include "spark.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -416,7 +417,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, from, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char closed, from, alive[MAX_PLAYERS], left[MAX_PLAYERS], held[MAX_PLAYERS][7];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -437,6 +438,7 @@ static void Look(const Core *c, View *v)
     for (k = 0; k < MAX_PLAYERS; k++) {
         const Actor *a = &c->a[k];
         v->alive[k] = a->alive;
+        v->left[k] = a->left;
         v->held[k][0] = a->range;
         v->held[k][1] = a->bombsMax;
         v->held[k][2] = a->speed;
@@ -633,6 +635,8 @@ static void Compare(void)
                 Differs("roster", r, first, j);
             if (memcmp(a->destroyed, snap[r][j].destroyed, MASK_BYTES))
                 Differs("blocks", r, first, j);
+            if (memcmp(a->left, snap[r][j].left, sizeof(a->left)))
+                Differs("who left", r, first, j);
             if (!SamePowers(a, &snap[r][j])) Differs("powers", r, first, j);
         }
     }
@@ -1564,7 +1568,7 @@ static void Frames(long until, const int *dir)
         t_now++;
         Deliver();
         for (i = 0; i < nm; i++) {
-            if (t_now % period[i]) continue;
+            if (!alive[i] || t_now % period[i]) continue;
             Use(i);
             gC->inDx[0] = 0;
             for (s = 0; dir && s < MAX_PLAYERS; s++) {
@@ -2080,6 +2084,34 @@ static void TestLateLeave(void)
     nq = 0;
 }
 
+/* One of four machines stops: the other three say that its player left, in
+ * the round and on the card, not that it is out and a spark now. */
+static void TestCrashSeen(void)
+{
+    int who, silent, i, s;
+
+    for (who = 0; who < 4; who++) {
+        for (silent = 0; silent < 2; silent++) {
+            StartRound(4, 0);
+            s = SlotOf(who);
+            failSilent[who] = silent;
+            Crash(who);
+            Frames(t_now + LIVENESS_TICKS + CONVERGE_TICKS / 2, 0);
+            for (i = 0; i < nm; i++) {
+                if (i == who) continue;
+                Use(i);
+                CHECK(gC->phase == PHASE_PLAY || gC->phase == PHASE_SCORE,
+                      "the others play on");
+                CHECK(gC->a[s].left && !gC->a[s].alive, "everybody sees it gone");
+                CHECK(!Spark_On(s), "and no spark of it");
+            }
+            failSilent[who] = 0;
+            alive[who] = 1;
+        }
+    }
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -2315,6 +2347,7 @@ static void Cases(void)
     TestCutOff();
     TestOtherVersion();
     TestLateLeave();
+    TestCrashSeen();
     TestSuddenDeath();
     TestNewestKey();
     TestNoHumanLeft();

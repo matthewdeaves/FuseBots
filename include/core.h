@@ -14,7 +14,7 @@
 
 #include "coredefs.h"
 
-#define BT_PROTOCOL_VERSION 10
+#define BT_PROTOCOL_VERSION 11
 
 #define MAP_CELLS       (MAP_COLS * MAP_ROWS)
 #define MASK_BYTES      ((MAP_CELLS + 7) / 8)
@@ -133,7 +133,7 @@ enum { EV_PLACE = 0, EV_EXPLODE, EV_DEATH, EV_PICKUP, EV_ROUND_START,
        EV_SAY,          /* somebody says a word: Session_Said */
        EV_COUNT };      /* how many there are */
 
-/* Protocol 10 message types. LOBBY and POS are fast (UDP), the rest
+/* Protocol 11 message types. LOBBY and POS are fast (UDP), the rest
  * reliable (TCP). Layouts are in session.c. */
 #define MSG_LOBBY   0x10
 #define MSG_START   0x11
@@ -400,6 +400,11 @@ typedef struct {
 
     Bot           bot[MAX_PLAYERS];
     Planner       plan;
+
+    /* session.c: has a bomb's owner told of it, and when did the referee's
+     * word that it blew up come before his (0: it did not) */
+    unsigned char told[MAX_BOMBS];
+    long          blownAt[MAX_BOMBS];
 } Core;
 
 /* The tests have one for each machine. In the game it is a fixed address: a

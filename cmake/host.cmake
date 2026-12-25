@@ -135,6 +135,7 @@ bt_test(test_tilemap RULES)
 bt_test(test_rules RULES)
 bt_test(test_edge RULES)
 bt_test(test_session RULES)
+bt_test(test_split RULES)
 bt_test(test_spark RULES)
 bt_test(test_bot RULES)
 bt_test(test_blit1 blit1.c frameplan.c sndres.c)
@@ -159,7 +160,7 @@ bt_test(test_text text.c)
 bt_test(test_evening evening.c text.c RULES)
 bt_test(test_screens screens.c screen_loading.c screen_menu.c screen_lobby.c
     screen_game.c page_help.c page_keys.c ui.c layout.c tips.c keys.c evening.c
-    sounds.c anim.c nearmiss.c poses.c text.c RULES)
+    panel.c sounds.c anim.c nearmiss.c poses.c text.c RULES)
 target_include_directories(test_screens BEFORE PRIVATE tests/toolbox)
 target_compile_options(test_screens PRIVATE -Wno-unused-parameter)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches

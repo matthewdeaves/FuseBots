@@ -1195,6 +1195,8 @@ void Round_Setup(void)
 
     TileMap_Load(gC->mMap, gC->seed);
     memset(gC->bombs, 0, sizeof(gC->bombs));
+    memset(gC->told, 0, sizeof(gC->told));
+    memset(gC->blownAt, 0, sizeof(gC->blownAt));
     memset(gC->bombGrid, 0, sizeof(gC->bombGrid));
     memset(gC->flameT, 0, sizeof(gC->flameT));
     memset(gC->crumbleT, 0, sizeof(gC->crumbleT));
@@ -1529,10 +1531,11 @@ static void WalkOn(Actor *a, short dt)
     Move(&ghost, a->facing == DIR_LEFT ? -1 : a->facing == DIR_RIGHT,
          a->facing == DIR_UP ? -1 : a->facing == DIR_DOWN, dt);
     a->accum = ghost.accum;
-    a->tx = ghost.x;
-    a->ty = ghost.y;
-    /* what is shown goes along: only the error is left to make good. After a
-     * jump that is large, and going along would lead off the field. */
+    /* nobody walks off the field, but a machine may say that its player stands
+     * in the rim */
+    a->tx = OnField(ghost.x, MAP_COLS);
+    a->ty = OnField(ghost.y, MAP_ROWS);
+    /* what is shown goes along: only the error is left to make good */
     a->x = OnField(a->x + a->tx - x, MAP_COLS);
     a->y = OnField(a->y + a->ty - y, MAP_ROWS);
 }

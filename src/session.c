@@ -1,6 +1,6 @@
 /*
  * session.c -- Lobby, roster, referee, rounds and every message handler
- * (protocol 10). See notes/v2-plan.md and core.h.
+ * (protocol 11). See notes/v2-plan.md and core.h.
  *
  * A sender is identified by its address; it may speak only for the roster
  * slots that machine owns. Referee messages are taken only from the referee
@@ -31,9 +31,9 @@
  *   SLIDE  round16, bomb id, col, row it ends on                         5
  *   SHOVE  round16, slot, cell, SHOVE_* (spark.h; ASK to the referee)     5
  *   END    round16, refIdx, winner, scores[4], matchOver, destroyed[25],
- *          dead, then the tally (tally.h)                               70
+ *          out: a bit a slot, and << 4 who has left, then the tally (tally.h)    70
  *   SYNC   round16, destroyed[25], taken[25], crates ever in the
- *          field, a word of bits for each row but the rim's[22], dead, walls closed, where
+ *          field, a word of bits for each row but the rim's[22], out (as END), walls closed, where
  *          they began (0xFF: not drawn yet),
  *          elapsed16 (ticks of play so far, 0xFFFF if the sender is not playing),
  *          4 x {range, bombs, speed, pierce|kick<<1, shields, broken}, n,
@@ -68,6 +68,7 @@ Core gCore;
 
 /* match state that needs no screen access */
 #define SYNC_BOMB_AGE 120
+#define NEAR_TILES  5
 #define gone (gC->goneMask)
 
 /* ---- Small helpers ---- */
@@ -311,24 +312,41 @@ static void ApplyLaid(const unsigned char *p)
     }
 }
 
-static unsigned char DeadMask(void)
+/* Who is out, a bit a slot, and four bits higher who has left. */
+#define LEFT_BIT(i) (1 << (MAX_PLAYERS + (i)))
+
+static unsigned char OutMask(void)
 {
+    const Actor *a = gC->a;
     unsigned char m = 0;
     int i;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind != KIND_NONE && !gC->a[i].alive)
+    for (i = 0; i < MAX_PLAYERS; i++, a++) {
+        if (a->kind != KIND_NONE && !a->alive)
             m |= (unsigned char)(1 << i);
+        if (a->left) m |= (unsigned char)LEFT_BIT(i);
     }
     return m;
 }
 
-static void ApplyDead(unsigned char mask)
+static void MemberGone(int idx);
+
+/* Only the referee notices a crash: from here the others know that the player
+ * left, show neither a death nor a spark, and wait for him no longer. */
+static void ApplyOut(unsigned char mask, int authority)
 {
     int i;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
-        if (mask & (1 << i)) Round_Kill(i);
+        const Actor *a = &gC->a[i];
+
+        if (mask & LEFT_BIT(i)) {
+            if (a->kind != KIND_HUMAN) continue;
+            if (!a->left) Round_SlotGone(i);
+            if (authority && a->ip != gC->myIp) MemberGone(OrderIndex(a->ip));
+        } else if (mask & (1 << i)) {
+            Round_Kill(i);
+        }
     }
 }
 
@@ -709,7 +727,7 @@ void Session_SendSync(unsigned long ip)
     memcpy(m + 2 + MASK_BYTES, gC->taken, MASK_BYTES);
     PutLaid(m + SYNC_LAID);
     p = m + SYNC_LAID + LAID_BYTES;
-    *p++ = DeadMask();
+    *p++ = OutMask();
     *p++ = (unsigned char)gC->closed;
     *p++ = gC->closeFrom;
     NetWire_PutU16(p, Elapsed());
@@ -741,7 +759,7 @@ static void SendEnd(unsigned long ip)
     memcpy(m + 4, gC->scores, MAX_PLAYERS);
     m[8] = gC->matchOver;
     DestroyedMask(m + 9);
-    m[9 + MASK_BYTES] = DeadMask();
+    m[9 + MASK_BYTES] = OutMask();
     Tally_Put(m + END_BASE);
     Session_Send(ip, MSG_END, m, END_LEN);
 }
@@ -903,7 +921,7 @@ static void ApplyStart(const unsigned char *m, unsigned long from)
     gC->watching = (unsigned char)!mine;
     gC->phaseStart = gC->now;
     gC->lastSync = gC->now;
-    gC->refHeard = gC->now;
+    gC->refHeard = gC->refSince = gC->now;
     FreshenMembers();
     gC->countAt = 0;
     gC->countShown = 0;
@@ -1229,7 +1247,11 @@ static void MemberGone(int idx)
             gC->phase <= PHASE_PLAY)
             Round_SlotGone(i);
     }
-    if (idx != gC->refIdx) return;
+    if (idx != gC->refIdx) {
+        /* the others wait for him still, or show his death */
+        if (Session_IsReferee() && gC->phase <= PHASE_PLAY) Session_SendSync(0);
+        return;
+    }
     for (next = gC->refIdx; next < gC->nOrder && (gone & (1 << next)); next++)
         ;
     if (next >= gC->nOrder) {
@@ -1431,11 +1453,11 @@ static int JoinStart(unsigned short round, int mine)
 }
 
 /* Two machines, each believing it led, started a match at once (one had
- * missed the other's LOBBYs): everyone takes the lower address's. */
-static int BetterStart(unsigned long ip, unsigned short round, int mine)
+ * missed the other's LOBBYs): everyone takes the lower address's, whatever
+ * its round's number, for each counts on from what it has heard of. */
+static int Rival(const unsigned char *m, int mine)
 {
-    return mine && gC->phase == PHASE_WAIT && gC->matchRound == 1 &&
-           ip < gC->startedBy && (short)(round - gC->round) >= 0;
+    return mine && gC->phase == PHASE_WAIT && gC->matchRound == 1 && m[3] == 1;
 }
 
 static void OnStart(unsigned long ip, const unsigned char *m)
@@ -1443,12 +1465,14 @@ static void OnStart(unsigned long ip, const unsigned char *m)
     unsigned short round;
     int mine;
 
-    if (!ValidStart(m)) return;
+    if (Serving() || !ValidStart(m)) return;
     round = NetWire_GetU16(m + 1);
     mine = SeatsMe(m);
     if (!InMatch()) {
         if (!JoinStart(round, mine)) return;
-    } else if (!BetterStart(ip, round, mine)) {
+    } else if (Rival(m, mine) && ip != gC->startedBy) {
+        if (ip > gC->startedBy) return;
+    } else {
         if ((short)(round - gC->round) <= 0 || !FromReferee(ip)) return;
         /* FromReferee may have dropped a stale watch */
         if (!InMatch()) return;
@@ -1510,6 +1534,7 @@ static void SyncBombs(const unsigned char *p, int n, int authority)
             continue;
         }
         Round_AddBomb(p[0], p[1], p[2], p[3] & 0x7F, p[3] >> 7);
+        gC->told[p[0]] = 0;
         if (gC->bombs[p[0]].on)     /* it is, unless there is no such tile */
             gC->bombs[p[0]].fuse = p[4];
     }
@@ -1533,13 +1558,21 @@ static void FollowClock(unsigned short elapsed)
         SetClock(elapsed);
 }
 
+/* Is this only what somebody says who has lost my referee?  I hear it still,
+ * so nothing is taken from him: he would have it dead.  One who hears it no
+ * more, or is the referee, wants to know what the others saw. */
+static int Overruled(int fromRef)
+{
+    return !fromRef && !Session_IsReferee() && RefereeLive();
+}
+
 static void OnSync(const unsigned char *m, long len, int authority)
 {
     const unsigned char *p;
     int i;
-    unsigned char dead, closed;
+    unsigned char out, closed;
 
-    if (!ValidSync(m, len)) return;
+    if (!ValidSync(m, len) || Overruled(authority)) return;
     if (authority) ApplyLaid(m + SYNC_LAID);
     ApplyDestroyed(m + 2, authority);
     for (i = 0; i < MASK_BYTES; i++) {
@@ -1553,7 +1586,7 @@ static void OnSync(const unsigned char *m, long len, int authority)
         gC->takenSeq++;
     }
     p = m + SYNC_LAID + LAID_BYTES;
-    dead = *p++;
+    out = *p++;
     closed = *p++;
     if (!gC->closed && *p < CLOSE_WAYS) {
         if (*p != gC->closeFrom) gC->closeAt = gC->now;
@@ -1565,9 +1598,17 @@ static void OnSync(const unsigned char *m, long len, int authority)
     SyncPowers(p, authority);
     p += MAX_PLAYERS * SYNC_ACTOR + 1;
     Round_SetClosed(closed);
-    ApplyDead(dead);
+    ApplyOut(out, authority);
     /* otherwise members hear of bombs from their owners */
     if (authority || gC->watching) SyncBombs(p, m[SYNC_HEAD - 1], authority);
+}
+
+/* A result from another than my referee: what one before it decided, or it
+ * itself, may be passed on.  A referee decides for itself. */
+static int PassedOn(int ref)
+{
+    if (Session_IsReferee()) return ref < gC->refIdx;
+    return ref <= gC->refIdx || !RefereeLive();
 }
 
 static void OnEnd(const unsigned char *m, int authority)
@@ -1576,6 +1617,7 @@ static void OnEnd(const unsigned char *m, int authority)
     unsigned char ref = m[2];
 
     if (ref > MAX_PLAYERS) return;      /* a server and four Macs */
+    if (!authority && !PassedOn(ref)) return;
     if (!fresh && ref >= gC->resultRef) {
         /* the same referee may still call the match off */
         if (ref == gC->resultRef && m[8]) gC->matchOver = 1;
@@ -1586,7 +1628,7 @@ static void OnEnd(const unsigned char *m, int authority)
     memcpy(gC->scores, m + 4, MAX_PLAYERS);
     gC->matchOver = (unsigned char)(m[8] != 0);
     ApplyDestroyed(m + 9, authority);
-    ApplyDead(m[9 + MASK_BYTES]);
+    ApplyOut(m[9 + MASK_BYTES], authority);
     Tally_Get(m + END_BASE);
     if (fresh) EnterResult();
 }
@@ -1643,14 +1685,64 @@ static void OnPos(unsigned long ip, const unsigned char *m, long len)
         OnActorPos(ip, m + at);
 }
 
+/* Is this tile where a player can be by now, whose last place I know?  A slow
+ * Mac's may be a good way back. */
+static int Near(const Actor *a, int col, int row)
+{
+    int dx = a->tx / UNIT - col, dy = a->ty / UNIT - row;
+
+    return dx <= NEAR_TILES && dx >= -NEAR_TILES &&
+           dy <= NEAR_TILES && dy >= -NEAR_TILES;
+}
+
+/* The referee, of a bomb laid: has the player one to lay, and there?  Right
+ * after a change of referee I may not know yet that his last one blew up. */
+static int MayLay(int slot, int col, int row)
+{
+    const CBomb *b = &gC->bombs[slot * BOMBS_PER_SLOT];
+    int i, live = 0;
+
+    for (i = 0; i < BOMBS_PER_SLOT; i++) live += b[i].on;
+    return Near(&gC->a[slot], col, row) &&
+           (live < gC->a[slot].bombsMax ||
+            (gC->refIdx && gC->now - gC->refSince < LIVENESS_TICKS));
+}
+
+/* The bomb this tells of has blown up already: the referee's word of that
+ * came first.  Only this once, and not long after. */
+static int Blown(int id)
+{
+    long at = gC->blownAt[id];
+
+    gC->blownAt[id] = 0;
+    return at && gC->now - at < SYNC_BOMB_AGE;
+}
+
+static int ValidBomb(unsigned long ip, const unsigned char *m)
+{
+    return m[2] < MAX_BOMBS && m[3] == m[2] / BOMBS_PER_SLOT &&
+           gC->phase <= PHASE_PLAY && SlotOwner(m[3]) == ip &&
+           gC->a[m[3]].alive && !Round_Solid(m[4], m[5]) &&
+           (gC->phase == PHASE_PLAY ||
+            gC->now - gC->phaseStart >= 2 * COUNT_STEP);   /* nobody walks */
+}
+
 static void OnBomb(unsigned long ip, const unsigned char *m)
 {
-    if (m[2] >= MAX_BOMBS || m[3] != m[2] / BOMBS_PER_SLOT ||
-        gC->phase > PHASE_PLAY)
-        return;
-    if (SlotOwner(m[3]) != ip || Round_Solid(m[4], m[5])) return;
-    if (gC->bombs[m[2]].on) return;     /* the referee's SYNC told me first */
-    Round_AddBomb(m[2], m[4], m[5], m[6], m[7]);
+    const Actor *a;
+    int range = m[6], pierce = m[7];
+
+    if (!ValidBomb(ip, m) || Blown(m[2])) return;
+    a = &gC->a[m[3]];
+    if (!gC->bombs[m[2]].on) {      /* else the referee's SYNC told me first */
+        if (Session_IsReferee()) {
+            if (!MayLay(m[3], m[4], m[5])) return;
+            if (range > a->range) range = a->range;
+            pierce = pierce && a->pierce;
+        }
+        Round_AddBomb(m[2], m[4], m[5], range, pierce);
+    }
+    gC->told[m[2]] = 1;
 }
 
 static int ValidBlast(const unsigned char *m)
@@ -1659,12 +1751,26 @@ static int ValidBlast(const unsigned char *m)
            m[5] < MAX_PLAYERS;
 }
 
+/* A bomb goes whose owner has not told me of it, and it is young or new to me:
+ * his word is on its way, and must not lay it again. */
+static void NoteBlown(unsigned long ip, int id)
+{
+    const CBomb *b = &gC->bombs[id];
+    unsigned long owner = SlotOwner(id / BOMBS_PER_SLOT);
+
+    if (!gC->told[id] && owner != ip && owner != gC->myIp &&
+        (!b->on || b->fuse > FUSE_TICKS - SYNC_BOMB_AGE))
+        gC->blownAt[id] = gC->now ? gC->now : 1;
+    gC->told[id] = 0;
+}
+
 static void OnBlast(unsigned long ip, const unsigned char *m, long len)
 {
     int i, cell;
 
     if (!ValidBlast(m) || len < BLAST_HEAD + m[10] || !FromReferee(ip))
         return;
+    NoteBlown(ip, m[2]);
     Round_Blast(m[2], m[3], m[4], m[5], m + 6);
     for (i = 0; i < m[10]; i++) {
         cell = m[BLAST_HEAD + i];
@@ -1681,12 +1787,14 @@ static int MayAsk(unsigned long ip, const unsigned char *m)
 
 static void OnClaim(unsigned long ip, const unsigned char *m)
 {
-    if (MayAsk(ip, m)) Round_RefGrant(m[2], m[3], m[4]);
+    if (MayAsk(ip, m) && Near(&gC->a[m[2]], m[3], m[4]))
+        Round_RefGrant(m[2], m[3], m[4]);
 }
 
 static void OnKick(unsigned long ip, const unsigned char *m)
 {
-    if (MayAsk(ip, m)) Round_RefKick(m[2], m[3], m[4], m[5]);
+    if (MayAsk(ip, m) && Near(&gC->a[m[2]], m[3], m[4]))
+        Round_RefKick(m[2], m[3], m[4], m[5]);
 }
 
 static void OnSlide(unsigned long ip, const unsigned char *m)
@@ -1754,7 +1862,11 @@ static void OnRound(unsigned long ip, unsigned char type,
     case MSG_SLIDE:  OnSlide(ip, m);          break;
     case MSG_SHOVE:  OnShove(ip, m);          break;
     case MSG_END:    OnEnd(m, fromRef);       break;
-    case MSG_SYNC:   OnSync(m, len, fromRef); break;
+    case MSG_SYNC:
+        OnSync(m, len, fromRef);
+        /* he follows me now, and may have refused the result before */
+        if (!fromRef && Session_IsReferee() && gC->haveResult) SendEnd(ip);
+        break;
     default:         break;
     }
 }
