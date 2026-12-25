@@ -751,13 +751,13 @@ static void TestWalls(void)
     CHECK_EQ(gC->closed, 1, "one");
     CHECK_EQ(gC->map.tiles[1][1], TILE_WALL, "in the corner");
     for (i = 0; i < 4; i++) CHECK_EQ(NextWall(100), CLOSE_TICKS, "every half second");
-    /* faster with one out */
+    /* no faster with one out */
     gC->a[SLOT_HIM].alive = 0;
-    CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "one waits");
-    CHECK_EQ(Round_ClosingIn(CLOSE_AHEAD - 1), CLOSE_AHEAD * OUT_CLOSE_TICKS,
+    CHECK_EQ(NextWall(100), CLOSE_TICKS, "one waits");
+    CHECK_EQ(Round_ClosingIn(CLOSE_AHEAD - 1), CLOSE_AHEAD * CLOSE_TICKS,
              "the last one marked has more than half a second");
     Round_AddBomb(8, 7, 1, 1, 0);
-    CHECK_EQ(NextWall(100), OUT_CLOSE_TICKS, "a tile");
+    CHECK_EQ(NextWall(100), CLOSE_TICKS, "a tile");
     CHECK(!gC->bombs[8].on, "a bomb under it is gone");
 }
 

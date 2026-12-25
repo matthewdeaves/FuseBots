@@ -1099,19 +1099,12 @@ static long ClockCap(void)
     return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
 }
 
-/* Between two walls.  They come sooner while a person who is out waits or
- * none is left to play. */
-static int CloseStep(void)
-{
-    return ClockCap() == SUDDEN_DEATH_TICKS ? CLOSE_TICKS : OUT_CLOSE_TICKS;
-}
-
 /* From the last wall to the next: the middle field is left standing for a
  * while, for those in it to settle the round. */
 static int ClosePause(void)
 {
     if (!gC->closed) return CLOSE_WARN;
-    return gC->closed == Map_CloseField() ? CLOSE_REST : CloseStep();
+    return gC->closed == Map_CloseField() ? CLOSE_REST : CLOSE_TICKS;
 }
 
 /* With only bots in it the rest is cut to what marks the next wall. */
@@ -1128,7 +1121,7 @@ int Round_ClosingIn(int n)
 {
     int left = ClosePause() - (int)(gC->now - gC->closeAt);
 
-    return (left > 0 ? left : 0) + n * CloseStep();
+    return (left > 0 ? left : 0) + n * CLOSE_TICKS;
 }
 
 /* Round_ClosingAt goes by the walls this machine knows of, so a machine that

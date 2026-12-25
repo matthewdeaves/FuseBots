@@ -61,10 +61,10 @@
                                   * whatever the time between them */
 #define CLOSE_UNSET         0xFF
 /* with a person out: the most left before sudden death, the same with two
- * out, and between walls */
+ * out.  The walls themselves keep their pace: at ten ticks they, not the
+ * players, ended more than a third of the rounds */
 #define OUT_FIRST_TICKS     2100
 #define OUT_MORE_TICKS      1500
-#define OUT_CLOSE_TICKS     10
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */
 #define POS_SEND_TICKS      12

@@ -2138,8 +2138,8 @@ static void TestOutBringsDeath(void)
     Frames(t_now + OUT_MORE_TICKS, 0);
     closed = cores[0].closed;
     CHECK(closed > 0, "and then the walls close");
-    Frames(t_now + 4 * OUT_CLOSE_TICKS, 0);
-    CHECK(cores[0].closed - closed >= 3, "faster than with everybody in");
+    Frames(t_now + 4 * CLOSE_TICKS, 0);
+    CHECK(cores[0].closed - closed >= 3, "one after the other");
     nq = 0;
 }
 
@@ -2315,12 +2315,12 @@ static void TestDigest(void)
     static const struct { unsigned long seed, digest; } kKnown[] = {
         { 24, 0x5C6C435FUL },       /* nobody leaves */
         { 12, 0x6CE80997UL },       /* the referee crashes */
-        { 33, 0x54825468UL },       /* one joins late; sudden death */
-        { 46, 0x92DCD57FUL },       /* one walks out, a link is cut */
+        { 33, 0x50F63A75UL },       /* one joins late; sudden death */
+        { 46, 0xD60A8E85UL },       /* one walks out, a link is cut */
         { 3, 0xD9411CC9UL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
-        0x575C3815UL, 0x24469EFDUL, 0x6FE8D276UL,       /* easy to hard */
+        0x9FADB6F0UL, 0x24469EFDUL, 0xAD5402E2UL,       /* easy to hard */
         0x2777BABEUL, 0xAFDF5034UL, 0x304DD715UL        /* on an SE */
     };
     int i;
