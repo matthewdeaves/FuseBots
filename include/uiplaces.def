@@ -67,6 +67,7 @@ UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top
 UI_BOX(HELP,                   16,  6,480,300,    20,  8,600,400)   /* ui-steel */
 UI_TEXT(HELP_HEAD, C, U,      256, 14,440,   320, 22,540)
 UI_TEXT(HELP_LINE, L, S,       32, 36,264,    40, 54,330)
+UI_TEXT(HELP_BACK, L, S,      336,286,150,   442,388,160)
 UI_BOX(HELP_STEP,               0, 18,  0,  0,     0, 24,  0,  0)   /* step */
 UI_BOX(GIFT,                  304, 40, 24, 24,   392, 60, 40, 40)   /* ui-gift: the first of six */
 UI_BOX(GIFT_STEP,               0, 42,  0,  0,     0, 56,  0,  0)

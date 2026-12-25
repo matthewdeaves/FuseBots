@@ -144,6 +144,7 @@ static void Rules(void)
     }
     for (i = 0; i < (short)(sizeof(kRules) / sizeof(kRules[0])); i++)
         Line(n++, kRules[i]);
+    Ui_Words(UI_HELP_BACK, 0, 0, "Esc: back", UI_WHITE | UI_PLAIN);
 }
 
 void HelpPage_Draw(int patch, unsigned short beat)

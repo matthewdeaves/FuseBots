@@ -326,24 +326,37 @@ static void PanelName(int i, char *out)
 
 enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY };
 
-/* Nobody at this computer is still in the round. */
-static int OutHere(void)
+/* Those at this computer who are out and can push crates: 1 for the first
+ * player, 2 for the second. */
+static int SparksHere(void)
 {
-    int i;
+    int i, who = 0;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (HereAs(&gC->a[i]) && gC->a[i].kind == KIND_HUMAN && gC->a[i].alive)
-            return 0;
-    }
-    return 1;
+    if (Round_Decided()) return 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (Spark_On(i)) who |= HereAs(&gC->a[i]);
+    return who;
+}
+
+static const char *BombKey(int player)
+{
+    return Keys_Name(gKeys[(player == 2 ? ACTS : 0) + ACT_BOMB]);
 }
 
 static void NoteText(HudState *h, int state, int who)
 {
-    const char *key = Keys_Name(gKeys[(who == 2 ? ACTS : 0) + ACT_BOMB]);
+    const char *key = BombKey(who);
 
     strcpy(h->note, state == NOTE_ASK ? "Esc again: leave" : "Esc: leave");
-    if (state == NOTE_OUT) sprintf(h->note, "%s: push crate", key);
+    if (state == NOTE_OUT && who == 3) {
+        LayPlace room;
+
+        sprintf(h->note, "%s / %s: push crate", BombKey(1), BombKey(2));
+        Ui_Place(UI_HUD_NOTE, 0, 0, &room);
+        if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
+            sprintf(h->note, "%s / %s: crate", BombKey(1), BombKey(2));
+    } else if (state == NOTE_OUT)
+        sprintf(h->note, "%s: push crate", key);
     if (state == NOTE_WAIT)
         sprintf(h->note, "Waiting for %s",
                 Screens_RobotName(gC->a[who].colour));
@@ -357,15 +370,15 @@ static void NoteText(HudState *h, int state, int who)
 }
 
 /* What the line under the clock is about.  *who: the one waited for, or whose
- * key it is. */
+ * key it is, for NOTE_OUT perhaps both. */
 static int NoteState(int asked, int *who)
 {
     *who = Session_Awaited();
     if (asked) return NOTE_ASK;
-    if (gC->phase >= PHASE_PLAY && !gC->watching && *who < 0 && OutHere())
-        return NOTE_OUT;
     if (gC->watching) return NOTE_WATCH;
     if (*who >= 0) return NOTE_WAIT;
+    *who = SparksHere();
+    if (*who) return NOTE_OUT;
     *who = Tips_Key();
     return *who ? NOTE_KEY : NOTE_PLAY;
 }
@@ -391,7 +404,7 @@ static void HeaderText(HudState *h)
           (state == NOTE_WAIT ? gC->a[who].colour :
            state == NOTE_WATCH ? Session_SeatFree() :
            state == NOTE_ASK ? Game_Stands() :
-           state == NOTE_KEY ? who : 0)));
+           state == NOTE_KEY || state == NOTE_OUT ? who : 0)));
     if (key == was) return;
     was = key;
     h->textSeq++;
@@ -1415,7 +1428,7 @@ static void CardAsk(void)
     Ui_Box(UI_CARD_ASK, 0, 0, UIS_HAZARD, 0);
     Ui_Words(UI_CARD_ASK_T, 0, 0, "Leave the match?",
              (short)((Ui_Size() == LAY_SE ? UI_WHITE : UI_ACCENT) | UI_PLAIN));
-    Ui_Words(UI_CARD_ASK_T2, 0, 0, "The others play on",
+    Ui_Words(UI_CARD_ASK_T2, 0, 0, Session_Alone() ? "The match is given up" : "The others play on",
              UI_WHITE | UI_PLAIN);
     Ui_Button(HIT_LEAVE, UI_ASK_LEAVE, 0, 0, UI_BTN_REST);
     Ui_Cap(UI_ASK_LEAVE_CAP, "Esc");

@@ -62,12 +62,14 @@ CARD_LEAVE_T     Leave
 CARD_LEAVE_T     Title
 CARD_ASK_T       Leave the match?
 CARD_ASK_T2      The others play on
+CARD_ASK_T2      The match is given up
 ASK_STAY_T       Stay
 HUD_TITLE        Round 10, first to 3
 HUD_TITLE        Leave? Play goes on
 HUD_TITLE        Watching, Esc: leave
 HUD_NOTE         Esc: leave
 HUD_NOTE         Out.  Esc: leave
+HUD_NOTE         Space / Tab: crate
 HUD_NOTE         Esc again: leave
 HUD_NOTE         Waiting for Rusty
 HUD_NOTE         You play next round
@@ -103,3 +105,4 @@ HUD_TITLE        Paused. Return: play
 HUD_NOTE         Space: lay a bomb
 KEYS_SAY         Second player, press the key for: Right
 KEYS_SAY2        One of them is the other player's: go on
+HELP_BACK        Esc: back

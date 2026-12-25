@@ -1346,6 +1346,13 @@ int Round_Why(int winner)
     return Merit(winner) > top ? WHY_CRATES : WHY_LOT;
 }
 
+int Round_Decided(void)
+{
+    int last;
+
+    return gC->settleAt != 0 || SidesIn(&last) < 2;
+}
+
 static void RefereeResult(void)
 {
     int last = WINNER_DRAW;

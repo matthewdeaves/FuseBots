@@ -111,6 +111,8 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     breaths[robot]++;
     if (frame == 0) early[robot]++;
 }
+static HudState hud;            /* as the panel last had it */
+void Renderer_DrawHud(const HudState *h) { hud = *h; }
 void Renderer_TitleLids(short robot, UiRect *at)
 {
     (void)robot;
@@ -134,7 +136,6 @@ NOTHING(Renderer_EndScreenDraw, (void))
 NOTHING(Renderer_KeepScreen, (void))
 NOTHING(Renderer_Prepare, (void))
 NOTHING(Renderer_PrepareMarks, (void))
-NOTHING(Renderer_ReleaseSplash, (void))
 NOTHING(Renderer_RequestRebuildBackground, (void))
 NOTHING(Renderer_ShowSoFar, (void))
 NOTHING(Renderer_Wipe, (void))
@@ -146,7 +147,6 @@ NOTHING(Renderer_SetShake, (short x, short y))
 NOTHING(Renderer_MarkDirty, (short c, short r))
 NOTHING(Renderer_DrawFalling, (short c, short r))
 NOTHING(Renderer_DrawLife, (short c, short r, short f))
-NOTHING(Renderer_DrawHud, (const HudState *h))
 NOTHING(Renderer_DrawCrumble, (short c, short r, short f))
 NOTHING(Renderer_DrawIris, (short x, short y, short s))
 NOTHING(Renderer_DrawIcon, (short x, short y, short i))
@@ -194,6 +194,8 @@ static Core cores[MACHINES];
 static long now = 10000;
 static int key = -1;            /* pressed since the last picture */
 
+static int cut;                 /* no message arrives */
+
 long App_Ticks(void) { return now; }
 int  Input_WasKeyPressed(unsigned char k) { return k == key; }
 void Input_ConsumeFrame(void) { key = -1; }
@@ -203,6 +205,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     Core *was = gC;
     int i;
 
+    if (cut) return;
     for (i = 0; i < MACHINES; i++) {
         gC = &cores[i];
         if (gC != was && (!ip || ip == IP(i)))
@@ -260,6 +263,7 @@ static void Together(int se)
 {
     int i, k;
 
+    cut = 0;
     gGame.isMacSE = se;
     gGame.tileSize = (short)(se ? 24 : 32);
     gGame.playWidth = (short)(MAP_COLS * gGame.tileSize);
@@ -334,6 +338,134 @@ static void TestOldPlace(int se)
     Screens_Click((short)(w->x + 2), (short)(w->y + 2));
     Picture(2);
     CHECK_EQ(gGame.currentScreen, SCREEN_MENU, "its new one leaves");
+}
+
+static int WordUp(const char *text)
+{
+    const Word *w = Said(text);
+
+    return w && strcmp(w->text, text) == 0;
+}
+
+/* Others' words: shown, switched off with 0 so that nobody is pestered, and
+ * back; my own I always see. */
+static void TestWords(int se)
+{
+    int i;
+
+    Together(se);
+    gC = &cores[1];
+    CHECK(Session_Say(1), "she says it");
+    gC = &cores[0];
+    Picture(2);
+    CHECK(WordUp("Ready!"), "her word is shown");
+    Press(KEY_0);
+    Picture(2);
+    CHECK(!Screens_WordsShown() && !WordUp("Ready!"), "0 takes it away");
+    for (i = 0; i < 100; i++) Picture(2);
+    gC = &cores[1];
+    CHECK(Session_Say(3), "she says more");
+    gC = &cores[0];
+    Picture(2);
+    CHECK(Session_Said(IP(1)) == 3 && !WordUp("Well played!"),
+          "which is not shown either");
+    Press(KEY_2);
+    Picture(2);
+    CHECK(WordUp("Again!"), "my own is");
+    Press(KEY_0);
+    Picture(2);
+    CHECK(Screens_WordsShown() && WordUp("Well played!"), "0 brings them back");
+}
+
+/* A match of mine against bots, `local` of us at this keyboard. */
+static void AloneInPlay(int se, int local)
+{
+    int i;
+
+    Together(se);
+    cut = 1;
+    for (i = 1; i < MACHINES; i++) Session_PeerDown(IP(i));
+    Picture(2);
+    CHECK(Session_Alone(), "alone");
+    gC->nlocal = (unsigned char)local;
+    gC->bots = 2;
+    Session_Changed();
+    Picture(2);
+    for (i = 0; i < 3 && gC->phase != PHASE_WAIT && gC->phase != PHASE_PLAY; i++)
+        Press(KEY_RETURN);
+    for (i = 0; i < 1000 && gC->phase != PHASE_PLAY; i++) Picture(2);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "in play");
+}
+
+static int Mine(int second)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (gC->a[i].kind == KIND_HUMAN && gC->a[i].ip == gC->myIp
+            && gC->a[i].localIdx == second) return i;
+    return -1;
+}
+
+/* The panel's line, half a second later: it is looked at now and then. */
+static const char *Note(void)
+{
+    int i;
+
+    for (i = 0; i < 10; i++) Picture(2);
+    return hud.note;
+}
+
+/* It names the key that pushes crates: of each who is out, and only while the
+ * round is open, for afterwards the key does nothing. */
+static void TestNotes(int se)
+{
+    int i, k;
+
+    AloneInPlay(se, 2);
+    CHECK(Mine(0) >= 0 && Mine(1) >= 0, "two of us");
+    CHECK(strstr(Note(), "crate") == 0, "both in: no crates");
+    gC->a[Mine(1)].alive = 0;
+    CHECK(strcmp(Note(), "Tab: push crate") == 0, "the second player's key");
+    gC->a[Mine(0)].alive = 0;
+    CHECK(strcmp(Note(), "Space / Tab: push crate") == 0 ||
+          strcmp(hud.note, "Space / Tab: crate") == 0, "both keys");
+    AloneInPlay(se, 1);
+    gC->a[Mine(0)].alive = 0;
+    CHECK(strcmp(Note(), "Space: push crate") == 0, "my own key");
+    AloneInPlay(se, 1);
+    for (i = 0, k = Mine(0); i < MAX_PLAYERS; i++)      /* one bot is left */
+        gC->a[i].alive = i == (k + 1) % MAX_PLAYERS;
+    CHECK(strcmp(Note(), "Esc: leave") == 0 && gC->phase == PHASE_PLAY,
+          "decided: no key that does nothing");
+}
+
+/* What the round card says when leaving is asked. */
+static void TestLeaveAsked(int se)
+{
+    int others, i;
+
+    for (others = 0; others < 2; others++) {
+        if (others) {
+            Together(se);
+            OthersReady();
+            Press(KEY_RETURN);
+            for (i = 0; i < 1000 && gC->phase != PHASE_PLAY; i++) Picture(2);
+        } else {
+            AloneInPlay(se, 1);
+        }
+        gC->phase = PHASE_SCORE;
+        gC->phaseStart = now;
+        gC->winner = 0;
+        Picture(2);
+        for (i = 0; i < 100 && !Game_CardUp(); i++) Picture(2);
+        Picture(2);
+        Press(KEY_ESCAPE);
+        Picture(2);
+        CHECK(WordUp("Leave the match?"), "it asks");
+        CHECK_EQ(WordUp("The others play on"), others, "only where there are any");
+        CHECK_EQ(WordUp("The match is given up"), !others, "alone: what it is");
+    }
 }
 
 /* Two bombs in a row, the first about to go: the second flashes with it, with
@@ -422,6 +554,8 @@ static void TestPageLives(int se, int keys)
     Press(keys ? KEY_K : KEY_H);
     before = words;
     CHECK(before > 8, "the page is up");
+    if (keys) CHECK(Said("Delete: as at first     Esc: back") != 0, "the way back");
+    else CHECK(WordUp("Esc: back"), "the way back");
     places = 0;
     for (i = 0; i < 300; i++) Picture(2);
     CHECK(patches > 0, "only the small pieces are drawn again");
@@ -463,6 +597,9 @@ int main(void)
         TestOldPlace(se);
         TestFlash(se);
         TestTrophies(se);
+        TestWords(se);
+        TestNotes(se);
+        TestLeaveAsked(se);
         TestPageLives(se, 0);
         TestPageLives(se, 1);
     }

@@ -508,6 +508,7 @@ void Round_SlideBomb(int id, int col, int row);
 void Round_RefKick(int slot, int col, int row, int dir);
 int  Round_RefGrant(int slot, int col, int row);
 void Round_SetClosed(int n);
+int  Round_Decided(void);       /* one side is left, or none */
 /* Sudden death's n-th wall from now, 0 the next: 1 if it is to be marked. A
  * pillar on its way is not, though one after it may be. */
 int  Round_ClosingAt(int n, short *col, short *row);
