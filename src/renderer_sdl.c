@@ -18,6 +18,7 @@
 #include "panel.h"
 #include "sdl_backend.h"
 #include "sdl_font.h"
+#include "text.h"
 #include <gk_font.h>
 #include "bt_profile.h"
 #include <clog.h>
@@ -598,6 +599,18 @@ static void PointerForWindow(void)
     SDL_ShowCursor(full ? SDL_DISABLE : SDL_ENABLE);
 }
 
+/* Unseen, the game would still play its music and answer the others. */
+static void NoWindow(void)
+{
+    char why[200];
+
+    Text_Form(ROOM(why), "FuseBots cannot open its window (%s).", SDL_GetError());
+    CLOG_ERR("%s", why);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FuseBots", why, NULL);
+    SDL_Log("%s", why);
+    Game_RequestQuit();
+}
+
 void Renderer_Init(void *window)
 {
     SDL_RendererInfo info;
@@ -619,7 +632,7 @@ void Renderer_Init(void *window)
                                SDL_WINDOWPOS_CENTERED, cols * s, rows * s,
                                WindowFlags());
     if (gWindow == NULL) {
-        CLOG_ERR("SDL_CreateWindow failed: %s", SDL_GetError());
+        NoWindow();
         return;
     }
     gSDL = SDL_CreateRenderer(gWindow, -1, SDL_RENDERER_ACCELERATED);
@@ -634,7 +647,7 @@ void Renderer_Init(void *window)
         gSDL = SDL_CreateRenderer(gWindow, -1, SDL_RENDERER_SOFTWARE);
     }
     if (gSDL == NULL) {
-        CLOG_ERR("SDL_CreateRenderer failed: %s", SDL_GetError());
+        NoWindow();
         return;
     }
     if (SDL_GetRendererInfo(gSDL, &info) == 0) {

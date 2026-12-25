@@ -219,8 +219,8 @@ void Screens_KeepChoices(void)
     if (Unattended()) return;
     PackChoices(b);
     if (memcmp(b, gKept, CHOICES_LEN) == 0) return;
-    memcpy(gKept, b, CHOICES_LEN);
-    App_WriteChoices(b, CHOICES_LEN);
+    /* what a full disk did not take is tried again at the next screen */
+    if (App_WriteChoices(b, CHOICES_LEN)) memcpy(gKept, b, CHOICES_LEN);
 }
 
 void Screens_Init(void)

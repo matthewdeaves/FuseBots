@@ -19,3 +19,18 @@ RUN=()
 # The game opens full screen; the window checks start from a window.
 BT_WINDOW=off SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}" ${RUN[@]+"${RUN[@]}"} \
     "$OUT/sdl_drive" "$OUT/drive"
+
+# Without a window it must say so and end, not play on unseen.
+if [ "$(uname)" = Linux ]; then
+    OUT="$OUT" TARGET=FuseBots bash tools/build-sdl.sh
+    echo 'void *SDL_CreateWindow(void) { return 0; }' |
+        "${CC:-cc}" -shared -fPIC -x c -o "$OUT/nowindow.so" -
+    rc=0
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy LD_PRELOAD="$OUT/nowindow.so" \
+        timeout 20 "$OUT/FuseBots" > "$OUT/nowindow.txt" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -q "cannot open its window" "$OUT/nowindow.txt"
+    then
+        echo "without a window it ended with status $rc" >&2
+        exit 1
+    fi
+fi

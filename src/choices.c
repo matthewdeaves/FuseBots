@@ -23,9 +23,9 @@ int App_ReadChoices(unsigned char *bytes, int len)
     return (int)got;
 }
 
-void App_WriteChoices(const unsigned char *bytes, int len)
+int App_WriteChoices(const unsigned char *bytes, int len)
 {
-    (void)GkFile_Write(FILE_NAME, bytes, len);
+    return GkFile_Write(FILE_NAME, bytes, len);
 }
 
 #define CHOICES_OLD 11          /* as kept before there were blast marks */

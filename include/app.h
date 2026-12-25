@@ -82,7 +82,7 @@ void Choices_Pack(const Choices *c, unsigned char *bytes);
  * untouched, where they are no record of ours. */
 int  Choices_Unpack(const unsigned char *bytes, int n, Choices *c);
 int  App_ReadChoices(unsigned char *bytes, int len);
-void App_WriteChoices(const unsigned char *bytes, int len);
+int  App_WriteChoices(const unsigned char *bytes, int len);
 /* Those of version 2.0.0, which had another place for them. */
 int  App_ReadOldChoices(unsigned char *bytes, int len);
 void App_DropOldChoices(void);

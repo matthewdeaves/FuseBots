@@ -22,7 +22,7 @@ void Ui_Place(short id, short dx, short dy, LayPlace *p);
 
 /* ---- the pieces (uiplaces.def's sheets, UIS_*), in window pixels ---- */
 /* One cell of a sheet with its top left at (x, y); ink: Renderer_UiPart. */
-void Ui_Cell(short sheet, short col, short row, short x, short y, short ink);
+int  Ui_Cell(short sheet, short col, short row, short x, short y, short ink);
 /* The same at a place of the table. */
 void Ui_Piece(short id, short dx, short dy, short sheet, short col,
               short row, short ink);

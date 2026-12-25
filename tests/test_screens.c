@@ -192,7 +192,8 @@ ALWAYS(int, Renderer_StampScorches, (const TileBits *w), 1)
 ALWAYS(int, Renderer_StampTop, (const char *t), 0)
 ALWAYS(int, Renderer_UiRepeats, (short s), 0)
 ALWAYS(short, Renderer_LineHeight, (short s), 12)
-ALWAYS(int, Renderer_UiPart, (short s, const UiRect *p, short x, short y, short i), 1)
+static int noPieces;            /* memory is short: the sheets do not come */
+ALWAYS(int, Renderer_UiPart, (short s, const UiRect *p, short x, short y, short i), !noPieces)
 ALWAYS(short, Renderer_UiInkWidth, (short s, short x, short y, short w, short h), w)
 
 NOTHING(Sound_Post, (short id))
@@ -208,8 +209,19 @@ NOTHING(Game_RequestQuit, (void))
 ALWAYS(const char *, App_Autoplay, (void), 0)
 ALWAYS(unsigned long, App_Hour, (void), 1000)
 ALWAYS(int, App_ReadChoices, (unsigned char *b, int n), 0)
-NOTHING(App_WriteChoices, (const unsigned char *b, int n))
-NOTHING(Choices_Pack, (const Choices *c, unsigned char *b))
+static int diskFull, writes;
+int App_WriteChoices(const unsigned char *b, int n)
+{
+    writes++;
+    return !diskFull;
+}
+
+void Choices_Pack(const Choices *c, unsigned char *b)
+{
+    memset(b, 0, CHOICES_LEN);
+    b[0] = c->map;
+}
+
 ALWAYS(int, Choices_Unpack, (const unsigned char *b, int n, Choices *c), 0)
 /* NOLINTEND(misc-unused-parameters) */
 
@@ -525,6 +537,7 @@ static void TestFlash(int se)
     Game_Draw();
     CHECK_EQ(bombsDrawn, 2, "two bombs");
     memcpy(with, bombLook, sizeof(with));
+    CHECK(with[1] >= ART_BOMB_HOT, "the one it takes along is as hot");
     Screens_ToggleBlastMarks();
     bombsDrawn = 0;
     Game_Redraw();
@@ -781,6 +794,36 @@ static void TestLongest(int se)
     Keys_Usual();
 }
 
+/* The letters of a heading do not come back into a full memory: then it is
+ * plain text, though their widths are known. */
+static void TestHeadPlain(void)
+{
+    Together(1);
+    words = patches = 0;
+    Ui_Head(200, 100, "Ready");
+    CHECK_EQ(words, 0, "drawn with its own letters");
+    noPieces = 1;
+    Ui_Head(200, 100, "Ready");
+    noPieces = 0;
+    CHECK(words == 1 && strcmp(word[0].text, "Ready") == 0, "as text");
+}
+
+/* What a full disk did not take is written once there is room. */
+static void TestKept(void)
+{
+    Together(1);
+    gC->mapId = 2;
+    diskFull = 1;
+    writes = 0;
+    Screens_KeepChoices();
+    CHECK_EQ(writes, 1, "tried");
+    diskFull = 0;
+    Screens_KeepChoices();
+    CHECK_EQ(writes, 2, "and again");
+    Screens_KeepChoices();
+    CHECK_EQ(writes, 2, "but not what is there");
+}
+
 int main(void)
 {
     int se;
@@ -797,6 +840,8 @@ int main(void)
         TestPageLives(se, 1);
     }
     TestBreath();
+    TestHeadPlain();
+    TestKept();
     for (se = 0; se < 2; se++) TestLongest(se);
     return TEST_RESULT();
 }

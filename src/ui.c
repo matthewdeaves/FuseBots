@@ -46,13 +46,13 @@ static const UiRect *Cut(short sx, short sy, short w, short h)
     return &part;
 }
 
-void Ui_Cell(short sheet, short col, short row, short x, short y, short ink)
+int Ui_Cell(short sheet, short col, short row, short x, short y, short ink)
 {
     LaySheet s;
 
     Sheet(sheet, &s);
-    Renderer_UiPart(sheet, Cut((short)(col * s.cw), (short)(row * s.ch),
-                               s.cw, s.ch), x, y, ink);
+    return Renderer_UiPart(sheet, Cut((short)(col * s.cw), (short)(row * s.ch),
+                                      s.cw, s.ch), x, y, ink);
 }
 
 void Ui_Piece(short id, short dx, short dy, short sheet, short col,
@@ -240,9 +240,9 @@ static short Letters(short x, short y, const char *text, int draw)
             if (w == 0) return 0;
             gInk[i] = (unsigned char)(w + 1);
         }
-        if (draw)
-            Ui_Cell(UIS_LETTERS, (short)(i % s.cols), (short)(i / s.cols),
-                    (short)(x + at), y, UI_INK_WHITE);
+        if (draw && !Ui_Cell(UIS_LETTERS, (short)(i % s.cols),
+                             (short)(i / s.cols), (short)(x + at), y,
+                             UI_INK_WHITE)) return 0;
         at = (short)(at + gInk[i] - 1 + gap);
     }
     return (short)(at - gap);
@@ -259,8 +259,9 @@ void Ui_Head(short x, short y, const char *text)
 {
     short w = Letters(0, 0, text, 0);
 
-    if (w) Letters((short)(x - w / 2), y, text, 1);
-    else Renderer_DrawText(x, y, text, UI_NORMAL, UI_CENTRE, UI_WHITE);
+    /* their widths are known for good, the sheet may not have come back */
+    if (!w || !Letters((short)(x - w / 2), y, text, 1))
+        Renderer_DrawText(x, y, text, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
 void Ui_Words(short id, short dx, short dy, const char *text, short colour)

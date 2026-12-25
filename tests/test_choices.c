@@ -90,7 +90,10 @@ int main(void)
     CHECK_EQ(gOldLen, 0, "gone from the old place");
     CHECK(gNewLen == 4 && memcmp(gNew, "old!", 4) == 0, "in the new one");
 
-    App_WriteChoices((const unsigned char *)"new!", 4);
+    gFull = 1;
+    CHECK(!App_WriteChoices((const unsigned char *)"none", 4), "it says so");
+    gFull = 0;
+    CHECK(App_WriteChoices((const unsigned char *)"new!", 4), "written");
     gOldLen = 4;                    /* the old version was started again */
     CHECK_EQ(App_ReadChoices(b, 4), 4, "read");
     CHECK(memcmp(b, "new!", 4) == 0, "from the new place");

@@ -3096,15 +3096,17 @@ void Renderer_DrawTitleBreath(short robot, short frame)
 
 void Renderer_DrawTitleLids(short robot)
 {
-    PicHandle pic = GetPicture((short)(gGame.isMacSE ? ID_SE_LIFE
-                                                     : ID_COLOUR_LIFE));
-    RgnHandle clip = pic != NULL ? NewRgn() : NULL;
+    PicHandle pic;              /* stays: they blink every few seconds */
+    RgnHandle clip;
     PortSave save;
     UiRect at;
     Rect cell, all;
     short w;
 
-    if (!gReady || clip == NULL) return;
+    if (!gReady) return;
+    pic = GetPicture((short)(gGame.isMacSE ? ID_SE_LIFE : ID_COLOUR_LIFE));
+    clip = pic != NULL ? NewRgn() : NULL;
+    if (clip == NULL) return;
     Renderer_TitleLids(robot, &at);
     SetRect(&cell, at.left, at.top, at.right, at.bottom);
     w = (short)(at.right - at.left);
@@ -3688,9 +3690,9 @@ static void LoadExtra(short which)
     long cells = (long)kSheetCols[which] * SheetRows(which);
     short id = (short)(gGame.isMacSE ? ID_SE_LIFECELLS : kColourSheetId[which]);
 
-    if (GetResource('PICT', id) == NULL) return;
     /* its pixels and their mask, twice while they are made */
     if (!Room(cells * gGame.tileSize * s->cellH * 3)) return;
+    if (GetResource('PICT', id) == NULL) return;
     if (gGame.isMacSE) LoadSheetMono(which);
     else LoadSheetColour(which);
 }

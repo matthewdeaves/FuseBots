@@ -94,9 +94,9 @@ static void TestStart(long at)
 }
 
 /* Nothing works for him: eight seconds without a bomb. */
-static void TestKey(void)
+static void TestKey(long at)
 {
-    Begin(1000);
+    Begin(at);
     Play();
     CHECK_EQ(KeyAfter(TIP_IDLE - 8), 0, "time to find it");
     CHECK_EQ(KeyAfter(8), 1, "then the key is named");
@@ -106,7 +106,7 @@ static void TestKey(void)
     core.inBomb[0] = 0;
     CHECK_EQ(KeyAfter(2000), 0, "for good");
 
-    Begin(1000);
+    Begin(at);
     core.nlocal = 2;
     core.a[1].kind = KIND_HUMAN;
     core.a[1].localIdx = 1;
@@ -118,17 +118,17 @@ static void TestKey(void)
     core.inBomb[1] = 1;
     CHECK_EQ(KeyAfter(4), 0, "which he has found");
 
-    Begin(1000);
+    Begin(at);
     core.watching = 1;
     core.a[0].ip = 5;
     core.a[1].ip = 5;
     Play();
     CHECK_EQ(KeyAfter(2000), 0, "who watches has no bomb to lay");
-    Begin(1000);
+    Begin(at);
     core.autopilot = 1;
     Play();
     CHECK_EQ(KeyAfter(2000), 0, "nor has an unattended game a reader");
-    Begin(1000);
+    Begin(at);
     Play();
     core.a[0].alive = 0;
     CHECK_EQ(KeyAfter(2000), 0, "nor who is out");
@@ -138,7 +138,7 @@ int main(void)
 {
     printf("tips:\n");
     TestStart(1000);
-    TestStart((long)0x80000000UL + 5);
-    TestKey();
+    TestKey(1000);
+    TestKey(-2147000000L);      /* a Mac that has run for 414 days */
     return TEST_RESULT();
 }

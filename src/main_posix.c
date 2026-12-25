@@ -285,6 +285,10 @@ int main(int argc, char *argv[])
 
     Input_Init();
     Renderer_Init(gGame.window);
+    if (gQuitting) {            /* no window: it has said so */
+        SDL_Quit();
+        return 1;
+    }
     Sound_Init();
     Net_Init(GAME_NAME);
     Screens_Init();
