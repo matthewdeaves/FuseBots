@@ -110,6 +110,7 @@ static Peer *AddPeer(unsigned long ip)
             p = &gC->peers[i];
             memset(p, 0, sizeof(*p));
             p->used = 1;
+            if (i >= gC->peerEnd) gC->peerEnd = (short)(i + 1);
             p->ip = ip;
             p->waitFrom = gC->now;
             return p;
@@ -527,7 +528,7 @@ void Session_SendPositions(const unsigned char *mine)
 
     if (gC->watching) return;
     NoteMoves(mine);
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         if (gC->peers[i].used && Follows(&gC->peers[i]))
             PositionsTo(&gC->peers[i]);
     }
@@ -553,7 +554,7 @@ static void Heartbeat(void)
 {
     int i;
 
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         if (gC->peers[i].used && LobbyDue(&gC->peers[i]))
             SendLobbyTo(&gC->peers[i]);
     }
@@ -1748,7 +1749,7 @@ static const Peer *ServerPeer(void)
 {
     int i;
 
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         const Peer *p = &gC->peers[i];
         if (p->used && p->lobbyAt && p->version == BT_PROTOCOL_VERSION &&
             p->cls == CLASS_SERVER && p->phase != PHASE_OFF)
@@ -2016,7 +2017,7 @@ static void Liveness(void)
               : gC->now - gC->phaseStart >= LIVENESS_TICKS)
             MemberGone(i);
     }
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         if (gC->peers[i].used &&
             gC->now - gC->peers[i].lastHeard >= LOBBY_FORGET_TICKS &&
             gC->peers[i].lobbyAt) {
@@ -2034,7 +2035,7 @@ static void AdmitLateJoiners(void)
     RoundInfo r;
     int i;
 
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         Peer *p = &gC->peers[i];
         if (!LobbyPeer(p) || !p->ready || p->joinSent == gC->round)
             continue;
@@ -2122,7 +2123,7 @@ static void NoteServer(void)
 
     gC->serverHere = (unsigned char)(p != 0);
     gC->serverFull = 0;
-    for (i = 0; i < MAX_PEERS; i++) {
+    for (i = 0; i < gC->peerEnd; i++) {
         if (gC->peers[i].used && gC->peers[i].full) gC->serverFull = 1;
     }
 }

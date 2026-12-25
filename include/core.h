@@ -280,6 +280,7 @@ typedef struct {
     /* a server is on the network, and it says it has no room for me */
     unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
+    short         peerEnd;      /* none from here on has been used */
 
     /* my lobby choices */
     unsigned char ready, colour, nlocal, mapId, bestOf, bots, botLevel;

@@ -5,11 +5,12 @@
  */
 #include "one_machine.h"
 
-/* The round as it stands, without when somebody was last heard */
+/* The round as it stands, without who is about and when they were last heard */
 static void Picture(Core *c)
 {
     memcpy(c, gC, sizeof(*c));
     memset(c->peers, 0, sizeof(c->peers));
+    c->peerEnd = 0;
     c->now = c->refHeard = 0;
 }
 

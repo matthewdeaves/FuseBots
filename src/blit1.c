@@ -66,11 +66,14 @@ static void PairsStraight(const unsigned int *pair, unsigned short *d,
                           long step, short n)
 {
     unsigned int m;
-    long skip = (short)((BLIT1_PACK_H - n) * 10);  /* bytes: a row is five words */
+    unsigned short left = (unsigned short)(BLIT1_PACK_H - n);
+    unsigned short skip = (unsigned short)((left << 3) + (left << 1));
+
+    /* skip: bytes, a row is five words of code */
 
     /* 60 cycles a row and none for a loop */
     __asm__ volatile(
-        "jmp 1f(%%pc,%[skip].l)\n"
+        "jmp 1f(%%pc,%[skip].w)\n"
         "1:\n\t"
         ".rept " QUOTE(BLIT1_PACK_H) "\n\t"
         "move.l (%[pair])+,%[m]\n\t"
