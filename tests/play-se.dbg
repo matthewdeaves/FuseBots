@@ -1,0 +1,149 @@
+# What tools/play-se.sh does on a Mac SE: every page, every drawer, a match on
+# all maps for two at the keyboard, its card, the volume, the menus, the end.
+wait for 40s
+click 471 105 hold 80ms
+wait for 100ms
+click 471 105 hold 80ms
+wait for 6s
+click 109 108 hold 80ms
+wait for 100ms
+click 109 108 hold 80ms
+wait for 25s
+screenshot "/out/01-title.png"
+# the page of help, the page of keys: one is changed, then taken back
+key h
+wait for 4s
+screenshot "/out/02-help.png"
+key return
+wait for 3s
+key k
+wait for 4s
+key return
+wait for 1s
+key i
+wait for 1s
+screenshot "/out/03-keys.png"
+key escape
+wait for 1s
+key escape
+wait for 3s
+# the title's rows: volume, blast marks
+key down
+wait for 1s
+key right
+wait for 1s
+key left
+wait for 1s
+key down
+wait for 1s
+key return
+wait for 1s
+key return
+wait for 1s
+key m
+wait for 1s
+screenshot "/out/04-rows.png"
+key m
+wait for 1s
+key up
+wait for 1s
+key up
+wait for 1s
+# the lobby, every drawer: bots, skill, first to, robot, players, head, map
+key return
+wait for 8s
+key down
+wait for 1s
+key right
+wait for 1s
+key right
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key right
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key left
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key right
+wait for 1s
+key down
+wait for 1s
+key right
+wait for 1s
+key right
+wait for 1s
+key right
+wait for 2s
+screenshot "/out/05-lobby.png"
+# back to the title and in again: the lobby as it was kept
+key escape
+wait for 5s
+key return
+wait for 5s
+key return
+wait for 14s
+screenshot "/out/06-round.png"
+# both players lay a bomb and walk; a question whether to leave, and no
+key space
+wait for 500ms
+key tab
+wait for 500ms
+key down hold 600ms
+wait for 200ms
+key right hold 600ms
+wait for 200ms
+key s hold 600ms
+wait for 1s
+key escape
+wait for 2s
+screenshot "/out/07-asked.png"
+key return
+wait for 60s
+screenshot "/out/08-later.png"
+wait for 30s
+screenshot "/out/09-later.png"
+wait for 20s
+screenshot "/out/10-later.png"
+wait for 20s
+screenshot "/out/11-later.png"
+wait for 20s
+screenshot "/out/12-later.png"
+wait for 60s
+screenshot "/out/13-later.png"
+# out of it, to the title, and the end by its last row
+key escape
+wait for 3s
+key escape
+wait for 10s
+screenshot "/out/14-out.png"
+key escape
+wait for 8s
+move 200 2
+wait for 2s
+screenshot "/out/15-bar.png"
+move 200 200
+wait for 2s
+key up
+wait for 1s
+key return
+wait for 15s
+screenshot "/out/16-finder.png"
+exit 0

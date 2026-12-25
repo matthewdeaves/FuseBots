@@ -39,7 +39,7 @@ clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
-| 68k and 68k-se | compiled, packed; the assembler and what routines cost on a simulated 68000 (`-DFUSEBOTS_TESTS=ON`, then `ctest`) | `tools/smoke-classic.sh`, `tools/smoke-lacking.sh`, `tools/bench-se.sh` in an emulator; real Macs |
+| 68k and 68k-se | compiled, packed; the assembler and what routines cost on a simulated 68000 (`-DFUSEBOTS_TESTS=ON`, then `ctest`) | `tools/smoke-classic.sh`, `tools/smoke-lacking.sh`, `tools/bench-se.sh`, `tools/play-se.sh` in an emulator; real Macs |
 | Linux server with its hub | built and played on, in a container | |
 | PowerPC classic (MacTCP, Open Transport) | compiled | `tools/smoke-ppc.sh` in an emulator; real Macs |
 | Intel part of the Mac app | the same code built and started for 10.13 on an Intel Mac | the 10.6 build we ship, its i386 part; real Macs |
@@ -60,6 +60,10 @@ tools/smoke-classic.sh maxivmac MacSE.ROM system.hfs build-auto/68k-se/FuseBots.
 
 `tools/smoke-lacking.sh` takes the same arguments and starts the game without its
 pictures, without its sounds and with little memory.
+
+`MACS=folder EMULATOR=maxivmac tools/play-se.sh PROGRAM.bin OUT` opens every page,
+plays a match and quits on the emulated Mac SE, and fails when the game touches a word
+at an odd address: a real 68000 stops there, an emulator does not. Before every release.
 
 `MACS=folder tools/bench-se.sh` plays the timing build on the emulated Mac SE and
 compares it with `tests/budget.txt`, which also has the most cycles and bytes the
