@@ -191,12 +191,17 @@ static Ptr gDriverFill;         /* the driver's own; NULL: never replaced */
 /* It uses more registers than a C function may. */
 static void DriverFill(void)
 {
-    __asm__ volatile ("jsr (%0)" : : "a" (gDriverFill)
+    register Ptr fill __asm__("a0") = gDriverFill;
+
+    __asm__ volatile ("jsr (%0)" : "+a" (fill) :
                       : "d0", "d1", "d2", "d3", "a1", "a2", "a3",
                         "cc", "memory");
 }
 
-/* VBL task, at interrupt level. */
+/* VBL task, at interrupt level, and at times while another program is in front:
+ * a5 is then that one's. Nothing here goes by a5: Retro68 gives globals and
+ * functions their address when the program is loaded, as a disassembly of this
+ * routine shows (movea.l address,a0; jsr address). */
 static void Fill(void)
 {
     const Ptr dce = DRV_DCE;
@@ -442,10 +447,7 @@ static int HaveSoundManager(void)
 
 static int System7(void)
 {
-    long version = 0;
-
-    return Gestalt(gestaltSystemVersion, &version) == noErr
-        && version >= 0x0700;
+    return Mac_Version(gestaltSystemVersion) >= 0x0700;
 }
 
 /*
@@ -606,7 +608,7 @@ static void StartMusic(void)
 void Sound_Idle(void)
 {
     if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
-    if (TickCount() >= gMusicEnd) StartMusic();
+    if ((long)(TickCount() - gMusicEnd) >= 0) StartMusic();
 }
 
 /* All busy: the least important one that id may interrupt. */

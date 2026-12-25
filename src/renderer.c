@@ -211,6 +211,13 @@ static void RestorePort(const PortSave *save)
     SetGWorld(save->port, save->device);
 }
 
+/* The window's port, and on a colour Mac its screen's colours with it. */
+static void ToWindow(WindowPtr window)
+{
+    if (gGame.isMacSE) SetPort(window);
+    else SetGWorld((CGrafPtr)window, GetMainDevice());
+}
+
 /* CopyBits needs black foreground and white background on the port. */
 static void NormalColours(void)
 {
@@ -1304,7 +1311,8 @@ static short Armed(short frame, short look, short colour)
 {
     short row;
 
-    if (!gSheet[SHEET_ARMED].ok || frame < 0 || frame >= ART_BOMB_FRAMES)
+    if (!gSheet[SHEET_ARMED].ok || frame < 0 || frame >= ART_BOMB_FRAMES ||
+        look < 0 || look >= ART_MARK_SCORCH)
         return -1;
     row = (short)((colour & 3) * ART_MARK_SCORCH + look);
     if (!gArmed[row * ART_BOMB_FRAMES + frame]) ArmCell(frame, row);
@@ -1339,6 +1347,9 @@ static GWorldPtr NewColourWorld(short w, short h)
         return NULL;
     }
     LockPixels(WorldPixels(gw));
+    /* the record too: CopyBits is given its address (WorldBits) and may move
+     * memory */
+    HLock((Handle)WorldPixels(gw));
     return gw;
 }
 
@@ -2165,7 +2176,7 @@ static int DeviceHasOurColours(void)
 }
 
 typedef struct {
-    GrafPtr    savePort;
+    PortSave   save;
     WindowPtr  window;
     CTabHandle table;
     long       seed;
@@ -2192,11 +2203,10 @@ static unsigned char *ScreenDirect(WindowPtr window)
     RgnHandle vis = window->visRgn;
     Point at, none;
     Rect r;
-    long version = 0;
 
     if (colour < 0) {
-        colour = (short)(Gestalt(gestaltQuickdrawVersion, &version) == noErr
-                         && version >= gestalt8BitQD);
+        colour = (short)(Mac_Version(gestaltQuickdrawVersion)
+                         >= gestalt8BitQD);
     }
     if (colour || !gGame.isMacSE || window != FrontWindow()
         || qd.screenBits.rowBytes != SE_ROW
@@ -2222,9 +2232,9 @@ static unsigned char *ScreenDirect(WindowPtr window)
 static int PresentBegin(Present *p, WindowPtr window)
 {
     if (window == NULL || !gReady) return FALSE;
-    GetPort(&p->savePort);
+    SaveCurrentPort(&p->save);
     UsePalette(window);
-    SetPort(window);
+    ToWindow(window);
     p->window = window;
     p->table = NULL;
     if (DeviceHasOurColours()) {
@@ -2251,6 +2261,7 @@ static void PresentRect(const Present *p, short l, short t, short r, short b)
         if (rc.top < 0) rc.top = 0;
         if (rc.right > gGame.winWidth) rc.right = gGame.winWidth;
         if (rc.bottom > gGame.winHeight) rc.bottom = gGame.winHeight;
+        if (EmptyRect(&rc)) return;
         from = (long)rc.top * gWorkBits.rowBytes;
         GkBits1_Copy(p->screen + from, gWorkBits.rowBytes,
                      (const unsigned char *)gWorkBits.baseAddr + from,
@@ -2275,7 +2286,7 @@ static void PresentEnd(const Present *p)
 {
     if (p->screen != NULL) ShowCursor();
     if (p->table != NULL) (**p->table).ctSeed = p->seed;
-    SetPort(p->savePort);
+    RestorePort(&p->save);
 }
 
 /* Part of the field, moved by the shake and kept inside the field. */
@@ -3241,8 +3252,12 @@ void Renderer_DrawPicture(short pic)
                  srcCopy, NULL);
     } else {                /* no memory for a copy: draw it every time */
         p = GetPicture((short)(ID_COLOUR_PIC + pic));
-        if (p != NULL) DrawPicture(p, &r);
-        else ShapePicture(pic);
+        if (p != NULL) {
+            DrawPicture(p, &r);
+            ReleaseResource((Handle)p);     /* memory is short */
+        } else {
+            ShapePicture(pic);
+        }
     }
     RestorePort(&save);
 }
@@ -3821,7 +3836,7 @@ void Renderer_ShowSoFar(void)
 
 void Renderer_DrawFPS(short fps)
 {
-    GrafPtr savePort;
+    PortSave save;
     char line[16];
     Str255 s;
     short w, x, y;
@@ -3833,8 +3848,8 @@ void Renderer_DrawFPS(short fps)
     s[0] = 0;  /* cppcheck cannot see that Str255 is an array */
     UiPascal(line, s);
 
-    GetPort(&savePort);
-    SetPort(gGame.window);
+    SaveCurrentPort(&save);
+    ToWindow(gGame.window);
     UiFont(UI_SMALL);
     w = StringWidth((ConstStr255Param)s);
     x = (short)(gGame.playWidth - w - 3);
@@ -3844,7 +3859,7 @@ void Renderer_DrawFPS(short fps)
     ForeColor(whiteColor);
     TextAt(x, y, (ConstStr255Param)s);
     NormalColours();
-    SetPort(savePort);
+    RestorePort(&save);
 
     /* show these tiles again next frame, so turning it off clears it */
     Renderer_MarkDirty((short)(gCols - 1), (short)(gRows - 1));
@@ -4027,6 +4042,7 @@ static void FreeColour(void)
     gPicWorld = gBgWorld = gWorkWorld = NULL;
     gPicLoaded = -1;
     if (gPalette != NULL) {
+        if (gGame.window != NULL) SetPalette(gGame.window, NULL, FALSE);
         DisposePalette(gPalette);
         gPalette = NULL;
     }
@@ -4051,13 +4067,14 @@ void Renderer_Shutdown(void)
      * into it and the next application crashes drawing text (Sex, Lies and
      * Video Games p.104). */
     if (gGame.window) {
-        if (gGame.isMacSE) {
-            SetPort(gGame.window);
-        } else {
-            SetGWorld((CGrafPtr)gGame.window, GetMainDevice());
-        }
+        ToWindow(gGame.window);
     }
 
+    if (gPatchRgn != NULL) DisposeRgn(gPatchRgn);
+    if (gOneRgn != NULL) DisposeRgn(gOneRgn);
+    gPatchRgn = gOneRgn = NULL;
+    if (gKept != NULL) DisposePtr(gKept);
+    gKept = NULL;
     if (gGame.isMacSE) {
         FreeMono();
         return;

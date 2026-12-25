@@ -225,7 +225,10 @@ static void Pretend(int count, int ready)
 
 static int Is(const char *screen, const char *list)
 {
-    return strstr(list, screen) != NULL;
+    char word[32];
+
+    SDL_snprintf(word, sizeof(word), " %s ", screen);
+    return strstr(list, word) != NULL;
 }
 
 /* Choose what the lobby shows, or start the match behind it. */
@@ -376,7 +379,7 @@ static int Due(const char *path, const char *screen, int frame, int frames)
     int follows = strcmp(screen, "end") == 0;
 
     if (getenv("BT_SHOT_SERIES") != NULL)
-        return (!follows || frame >= frames) && Series(path, frame) > 0;
+        return (!follows || frame >= frames) && Series(path, frame) != 0;
     if (follows || frame < frames) return 0;
     /* screens redraw only on change, so ask for a fresh one */
     Screens_Redraw();

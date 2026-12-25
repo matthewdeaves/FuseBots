@@ -130,6 +130,8 @@ static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
 }
 
 /* Load resources/sfx/sdl/<name>.wav as 22050 Hz mono in native byte order. */
+#define WAV_MOST 0x1000000U     /* bytes: 16 MB, minutes of music */
+
 static void LoadClip(const char *name, Clip *clip)
 {
     char rel[64], path[1200];
@@ -146,13 +148,19 @@ static void LoadClip(const char *name, Clip *clip)
         CLOG_WARN("Sound %s not loaded", rel);
         return;
     }
+    if (len > WAV_MOST) {       /* what it grows to is counted in an int */
+        CLOG_WARN("Sound %s is too long", rel);
+        SDL_FreeWAV(wav);
+        return;
+    }
     if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
                           AUDIO_S16SYS, 1, RATE) < 0) {
         CLOG_WARN("Sound %s: cannot convert", rel);
         SDL_FreeWAV(wav);
         return;
     }
-    buf = (Uint8 *)SDL_malloc(len * (cvt.needed ? cvt.len_mult : 1) + 2);
+    buf = (Uint8 *)SDL_malloc((size_t)len *
+                              (size_t)(cvt.needed ? cvt.len_mult : 1) + 2);
     if (buf != NULL) {
         SDL_memcpy(buf, wav, len);
         cvt.buf = buf;
@@ -224,7 +232,7 @@ void Sound_Shutdown(void)
         SDL_free(gClip[i].data);
         gClip[i].data = NULL;
     }
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i <= MUS_MATCH; i++) {
         SDL_free(gMusicClip[i].data);
         gMusicClip[i].data = NULL;
     }

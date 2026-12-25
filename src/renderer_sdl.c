@@ -187,7 +187,8 @@ static Uint32 Get32(const Uint8 *p) { return Get16(p) | (Get16(p + 2) << 16); }
 static Uint8 Channel(Uint32 v, Uint32 mask)
 {
     if (mask == 0) return 255;
-    while (!(mask & 1)) { mask >>= 1; v >>= 1; }
+    /* and no more than 24 bits, or the product is too long */
+    while (!(mask & 1) || mask > 0xFFFFFFu) { mask >>= 1; v >>= 1; }
     return (Uint8)((v & mask) * 255 / mask);
 }
 
@@ -222,6 +223,7 @@ static int BmpHeader(SDL_RWops *rw, BmpInfo *b)
     b->h = (int)Get32(head + 22);
     b->bpp = (int)Get16(head + 28);
     comp = Get32(head + 30);
+    if (b->h < -4096) return 0;         /* the least has no opposite */
     b->topDown = b->h < 0;
     if (b->topDown) b->h = -b->h;
     if (!BmpFits(b, comp)) return 0;

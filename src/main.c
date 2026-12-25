@@ -132,6 +132,17 @@ static void SetupMenus(void)
     DrawMenuBar();
 }
 
+/* What Gestalt says of this, 0 if nothing. System 6 before 6.0.4 has no
+ * Gestalt, and to call it there is the end of the program. */
+long Mac_Version(OSType what)
+{
+    long version = 0;
+
+    if (NGetTrapAddress(0xA1AD, OSTrap) == NGetTrapAddress(0xA89F, ToolTrap)
+        || Gestalt(what, &version) != noErr) return 0;
+    return version;
+}
+
 /*
  * DetectMachine -- choose the drawing tier.
  *
@@ -142,13 +153,11 @@ static void SetupMenus(void)
  */
 static void DetectMachine(void)
 {
-    long qdVersion = 0;
     Rect screenRect;
 
     gGame.isMacSE = TRUE;       /* until shown otherwise */
     BT_GetScreenBounds(&screenRect);
-    if (Gestalt(gestaltQuickdrawVersion, &qdVersion) == noErr
-        && qdVersion >= gestalt32BitQD
+    if (Mac_Version(gestaltQuickdrawVersion) >= gestalt32BitQD
         && screenRect.right - screenRect.left >= 640
         && screenRect.bottom - screenRect.top >= 480
         && (**(**GetMainDevice()).gdPMap).pixelSize > 1) {
@@ -677,7 +686,10 @@ static UniversalProcPtr gRealExit;
 /*
  * ExitToShell is patched because everything ends there: Quit, a library that
  * gives up, "Force Quit" and the button of a debugger. The patch lies in our
- * memory too, so it goes first. Under the Finder alone a Mac starts anew after
+ * memory too, so it goes first. Another program that quits does not come here:
+ * under MultiFinder and System 7 each has its own copy of the trap table
+ * (Operating System Utilities, Trap Manager, "Patch for One Application").
+ * Under the Finder alone a Mac starts anew after
  * a bomb; under MultiFinder it goes on, and there too the game can be started
  * again after one in the middle of a sound (tried on an emulated SE).
  */
