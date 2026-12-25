@@ -1592,13 +1592,49 @@ static void CoverFlowers(short x, short y, short pick)
     }
 }
 
-/* Redraws only the tiles whose picture changed. */
+/* Is a row of the map other than when it was last looked at? */
+static int RowChanged(const TileMap *map, short r)
+{
+    static unsigned char seen[MAX_GRID_ROWS][MAX_GRID_COLS];
+    const unsigned char *is = map->tiles[r];
+    unsigned char *was = seen[r];
+    short n, changed = 0;
+
+    for (n = gCols; n > 0; n--, is++, was++) {
+        if (*is == *was) continue;
+        *was = *is;
+        changed = 1;
+    }
+    return changed;
+}
+
+/* The tiles of a row whose picture changed. */
+static void RebuildRow(const TileMap *map, short r)
+{
+    short c, col, ts = gGame.tileSize;
+
+    for (c = 0; c < gCols; c++) {
+        col = TileColumn(map, c, r);
+        if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
+        gTileArt[r][c] = (unsigned char)(col + 1);
+        DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts), (short)(r * ts),
+                 INTO_BACKGROUND);
+        if (col == ART_TILE_BORDER && gTheme == 0 && !gGame.isMacSE
+            && gSheet[SHEET_TILES].ok) {
+            CoverFlowers((short)(c * ts), (short)(r * ts),
+                         (short)ART_HEDGE_PICK(c, r));
+        }
+        gPlan->dirty[r] |= (TileBits)(1 << c);
+    }
+}
+
+/* Redraws only the tiles whose picture changed. That hangs on the map's tile
+ * and the one above it. */
 void Renderer_RebuildBackground(void)
 {
     const TileMap *map = TileMap_Get();
     PortSave save;
-    short c, r, col;
-    short ts = gGame.tileSize;
+    short r, changed, above = 0;
 
     gNeedRebuild = FALSE;
     if (!gReady) return;
@@ -1606,23 +1642,13 @@ void Renderer_RebuildBackground(void)
     gRows = TileMap_GetRows();
     gPlan->cols = gCols;
     gPlan->rows = gRows;
-    gPlan->tile = ts;
+    gPlan->tile = gGame.tileSize;
 
     if (!gGame.isMacSE) EnterBuffer(&save, TRUE);
     for (r = 0; r < gRows; r++) {
-        for (c = 0; c < gCols; c++) {
-            col = TileColumn(map, c, r);
-            if (gBgValid && gTileArt[r][c] == (unsigned char)(col + 1)) continue;
-            gTileArt[r][c] = (unsigned char)(col + 1);
-            DrawCell(SHEET_TILES, col, gTheme, (short)(c * ts),
-                     (short)(r * ts), INTO_BACKGROUND);
-            if (col == ART_TILE_BORDER && gTheme == 0 && !gGame.isMacSE
-                && gSheet[SHEET_TILES].ok) {
-                CoverFlowers((short)(c * ts), (short)(r * ts),
-                             (short)ART_HEDGE_PICK(c, r));
-            }
-            gPlan->dirty[r] |= (TileBits)(1 << c);
-        }
+        changed = (short)RowChanged(map, r);
+        if (changed || above || !gBgValid) RebuildRow(map, r);
+        above = changed;
     }
     if (!gGame.isMacSE) RestorePort(&save);
     gBgValid = TRUE;
