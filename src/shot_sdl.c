@@ -3,7 +3,7 @@
  *
  *   SDL_VIDEODRIVER=dummy BT_SCREENSHOT=out.bmp ./FuseBots
  *
- *   BT_SCREEN       menu (default), loading, lobby: the real screens
+ *   BT_SCREEN       menu (default), help, keys, loading, lobby: the real screens
  *                   (lobby alone has three bots);
  *                   starting: the lobby with everyone ready;
  *                   ready: a match waiting for the other machine;
@@ -39,7 +39,9 @@
 #include "renderer.h"
 #include "tilemap.h"
 #include "artdefs.h"
+#include "app.h"
 #include "core.h"
+#include "evening.h"
 #include "spark.h"
 #include "sdl_backend.h"
 #include <stdlib.h>
@@ -214,6 +216,9 @@ static void Pretend(int count, int ready)
         p->nlocal = 1;
         p->ready = (unsigned char)ready;
         p->phase = PHASE_LOBBY;
+        p->head = (unsigned char)i;
+        gC->talk[i].word = (unsigned char)(3 + i);  /* and each says a word */
+        gC->talk[i].at = p->lobbyAt;
         SDL_strlcpy(p->name, kName[i], sizeof(p->name));
     }
 }
@@ -266,6 +271,9 @@ static void Stage(const char *screen, int frame, int frames)
         gC->shove[2].mark = SCORE_TICKS;
     } else if (Is(screen, " score match draw ")) {
         /* how the others went, for the card's lines */
+        static const unsigned char kWon[MAX_PLAYERS] = { 1, 3, 0, 2 };
+
+        Evening_Set(kWon, App_Hour());
         gC->by[1] = gC->chain[1] = 0;
         gC->by[2] = gC->chain[2] = CAUGHT_WALL;
         gC->by[3] = gC->chain[3] = 3;
@@ -389,7 +397,9 @@ static int Live(const char *path, const char *screen, int frames, int *done)
     Screens_Update();
     if (!entered && gGame.currentScreen == SCREEN_MENU) {
         entered = 1;
-        if (strcmp(screen, "menu") != 0) SetUp(screen);
+        if (Is(screen, " help keys "))
+            Menu_OpenPage(strcmp(screen, "keys") == 0);
+        else if (strcmp(screen, "menu") != 0) SetUp(screen);
     }
     /* wait for the round to start before counting frames */
     if (Waiting(screen)) {

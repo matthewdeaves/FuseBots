@@ -601,7 +601,9 @@ static int Dying(int ticks)
                                   ART_DEATH_FRAMES - 1);
 }
 
-/* Stands in reach of a lit bomb: walls between them do not calm him. */
+/* The moods are not for a Mac SE: a look round for bombs for each robot in
+ * every picture, and 14 K of sheets.
+ * Stands in reach of a lit bomb: walls between them do not calm him. */
 static int Worried(const Core *c, const Actor *a)
 {
     int i, col = (a->x + UNIT / 2) / UNIT;
@@ -620,7 +622,8 @@ static int Worried(const Core *c, const Actor *a)
 /* Standing a while: each robot's own habit once, then breathing. */
 static int Standing(int slot, int still)
 {
-    if (still < ART_MOOD_FIDGET_FRAMES * FIDGET_STEP)
+    if (still < ART_MOOD_FIDGET_FRAMES * FIDGET_STEP &&
+        g.tier != ANIM_TIER_SE)
         return ART_POSE_MOOD + ART_MOOD_FIDGET + still / FIDGET_STEP;
     return Idle(slot, still);
 }
@@ -648,7 +651,7 @@ int Anim_PlayerPose(const Core *c, int slot)
         if (t < ART_SPAWN_FRAMES * SPAWN_STEP)
             return ART_POSE_SPAWN + (t < 0 ? 0 : t / SPAWN_STEP);
     }
-    if (c->phase == PHASE_PLAY && Worried(c, a))
+    if (g.tier != ANIM_TIER_SE && c->phase == PHASE_PLAY && Worried(c, a))
         return ART_POSE_MOOD + ART_MOOD_WORRY +
                (DIV16(g.loop, WORRY_STEP) & 1);
     if (p->still >= IDLE_AFTER) return Standing(slot, p->still - IDLE_AFTER);

@@ -60,7 +60,6 @@
 #define ID_SE_BIG       419     /* the big bombers, which break that rule */
 #define ID_SE_MARKS     502     /* and the marks, whose rule's ids are taken */
 #define ID_SE_MARKS_MASK 512
-#define ID_SE_MOODS     503
 
 /* Effects and shield came later: 306 and 307 are pictures. */
 static const short kColourSheetId[SHEET_COUNT] = {
@@ -1172,10 +1171,8 @@ static void LoadSheetMono(short which)
     short h = (short)(SheetRows(which) * s->cellH);
     short id = (short)(which == SHEET_BIG ? ID_SE_BIG
                        : which == SHEET_MARKS ? ID_SE_MARKS
-                       : which == SHEET_MOODS ? ID_SE_MOODS
                        : kColourSheetId[which] + ID_SE_OFFSET);
-    short maskId = (short)(which >= SHEET_MARKS
-                           ? id + ID_SE_MARKS_MASK - ID_SE_MARKS
+    short maskId = (short)(which == SHEET_MARKS ? ID_SE_MARKS_MASK
                            : ID_SE_MASK + which);
     BitMap bits, mask;
     PicHandle pic, maskPic;
@@ -3881,16 +3878,13 @@ static void RequireSheets(void)
 /* The moods, where there is art and room for them: else the plain poses. */
 static void LoadMoods(void)
 {
-    short id = (short)(gGame.isMacSE ? ID_SE_MOODS
-                                     : kColourSheetId[SHEET_MOODS]);
     long cells = (long)ART_COLOURS * ART_MOOD_COLS;
-    Handle pic = GetResource('PICT', id);
+    Handle pic = GetResource('PICT', kColourSheetId[SHEET_MOODS]);
 
     if (pic == NULL) return;
     /* its pixels and their mask, twice while they are made */
     if (!Room(cells * gGame.tileSize * gGame.tileSize * 3 / 2 * 3)) return;
-    if (gGame.isMacSE) LoadSheetMono(SHEET_MOODS);
-    else LoadSheetColour(SHEET_MOODS);
+    LoadSheetColour(SHEET_MOODS);
 }
 
 static void InitColour(void)
@@ -3948,7 +3942,6 @@ static void InitMono(void)
         ReleaseResource((Handle)pic);
     }
     AllocArmed();               /* last: the pictures come before it */
-    LoadMoods();
 }
 
 void Renderer_Init(void *window)

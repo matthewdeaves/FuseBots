@@ -146,6 +146,10 @@ endforeach()
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
     src/screen_game.c src/anim.c src/nearmiss.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
+# What waits for a key or runs once is made small: it stays in memory.
+set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
+    src/page_keys.c src/ui.c src/layout.c src/keys.c src/evening.c src/choices.c
+    src/main.c PROPERTIES COMPILE_OPTIONS "-Os")
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application

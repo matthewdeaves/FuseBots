@@ -112,6 +112,11 @@ const char *Peer_NameAt(unsigned long ip)
     return Peer_OwnName(FindPeer(ip));
 }
 
+#ifdef __m68k__
+/* does not compile when it is no longer found with a shift */
+typedef char PeerIs64Bytes[sizeof(Peer) == 64 ? 1 : -1];
+#endif
+
 static Peer *AddPeer(unsigned long ip)
 {
     Peer *p = FindPeer(ip);
@@ -122,6 +127,7 @@ static Peer *AddPeer(unsigned long ip)
         if (!gC->peers[i].used) {
             p = &gC->peers[i];
             memset(p, 0, sizeof(*p));
+            memset(&gC->talk[i], 0, sizeof(gC->talk[i]));
             p->used = 1;
             if (i >= gC->peerEnd) gC->peerEnd = (short)(i + 1);
             p->ip = ip;
@@ -1308,28 +1314,32 @@ int Session_Say(int word)
 /* Every LOBBY repeats the last word: the count tells a new one, so none is
  * lost with a datagram.  One who has just come is not heard on what he said
  * before; one who says more than he may is heard as often as he may. */
-static void HearWord(Peer *p, int said, int known)
+static void HearWord(const Peer *p, int said, int known)
 {
+    Talk *t = &gC->talk[p - gC->peers];
     int word = said & 7;
 
-    if (said == p->said) return;
-    p->said = (unsigned char)said;
+    if (said == t->said) return;
+    t->said = (unsigned char)said;
     if (!known || word < 1 || word > SAY_WORDS ||
-        (p->saidAt && gC->now - p->saidAt < SAY_WAIT - 60))
+        (t->at && gC->now - t->at < SAY_WAIT - 60))
         return;
-    p->saidAt = gC->now ? gC->now : 1;
-    p->word = (unsigned char)word;
+    t->at = gC->now ? gC->now : 1;
+    t->word = (unsigned char)word;
     EVENT(EV_SAY);
 }
 
 int Session_Said(unsigned long ip)
 {
     const Peer *p;
+    const Talk *t;
 
     if (ip == gC->myIp)
         return gC->said && gC->now - gC->saidAt < SAY_SHOWN ? gC->said & 7 : 0;
     p = FindPeer(ip);
-    return p && p->saidAt && gC->now - p->saidAt < SAY_SHOWN ? p->word : 0;
+    if (!p) return 0;
+    t = &gC->talk[p - gC->peers];
+    return t->at && gC->now - t->at < SAY_SHOWN ? t->word : 0;
 }
 
 static void OnLobby(Peer *p, const unsigned char *m)

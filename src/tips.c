@@ -7,6 +7,7 @@
 #include "tips.h"
 
 static unsigned char gWas[MAX_PLAYERS][POWERS];
+static unsigned char gSeen[MAX_PLAYERS][8];     /* see Same */
 static unsigned char gTold;             /* a bit for each power-up */
 static unsigned char gLaid;             /* and for each player's bomb key */
 static const char *gTip;
@@ -15,6 +16,7 @@ static short gLeft;                     /* ticks of it */
 void Tips_Forget(void)
 {
     memset(gWas, 0, sizeof(gWas));
+    memset(gSeen, 0, sizeof(gSeen));
     gTold = gLaid = 0;
     gLeft = 0;
 }
@@ -63,13 +65,34 @@ short Tips_Key(void)
     return 0;
 }
 
+/* Whether slot i's powers are as they were: asked in every picture, and a
+ * 68000 is slow to look at each. */
+static int Same(int i)
+{
+    const Actor *a = &gC->a[i];
+    unsigned char *w = gSeen[i];
+
+    if (w[0] == a->range && w[1] == a->bombsMax && w[2] == a->speed &&
+        w[3] == a->pierce && w[4] == a->kick && w[5] == a->shields &&
+        w[6] == a->broken && w[7] == gC->phase) return 1;
+    w[0] = a->range;
+    w[1] = a->bombsMax;
+    w[2] = a->speed;
+    w[3] = a->pierce;
+    w[4] = a->kick;
+    w[5] = a->shields;
+    w[6] = a->broken;
+    w[7] = gC->phase;
+    return 0;
+}
+
 const char *Tips_Step(short ticks)
 {
     int play = gC->phase == PHASE_PLAY;
     short i;
 
     for (i = 0; i < MAX_PLAYERS; i++)
-        if (Here(&gC->a[i])) Look(i, play);
+        if (Here(&gC->a[i]) && !Same(i)) Look(i, play);
     if (!play) return NULL;
     if (gC->inBomb[0]) gLaid |= 1;
     if (gC->inBomb[1]) gLaid |= 2;

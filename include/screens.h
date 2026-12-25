@@ -83,6 +83,7 @@ void Menu_Init(void);
 void Menu_Update(void);
 void Menu_Draw(void);
 void Menu_Redraw(void);
+void Menu_OpenPage(int keys);       /* the page of help, or that of keys */
 
 void Lobby_Init(void);
 void Lobby_Update(void);

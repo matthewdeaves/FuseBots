@@ -133,10 +133,10 @@ static void Activate(void)
     }
 }
 
-static void Open(short page)
+void Menu_OpenPage(int keys)
 {
-    gPage = page;
-    if (page == PAGE_KEYS) KeysPage_Open();
+    gPage = (short)(keys ? PAGE_KEYS : PAGE_HELP);
+    if (keys) KeysPage_Open();
     gDirty = TRUE;
 }
 
@@ -148,7 +148,7 @@ static void Clicks(void)
 
     if (row == HIT_NONE) return;
     if (row == HIT_HELP || row == HIT_KEYS) {
-        Open((short)(row == HIT_HELP ? PAGE_HELP : PAGE_KEYS));
+        Menu_OpenPage(row == HIT_KEYS);
         return;
     }
     gSelection = row;
@@ -181,8 +181,8 @@ void Menu_Update(void)
         UpdatePage();
         return;
     }
-    if (Input_WasKeyPressed(KEY_H)) Open(PAGE_HELP);
-    if (Input_WasKeyPressed(KEY_K)) Open(PAGE_KEYS);
+    if (Input_WasKeyPressed(KEY_H)) Menu_OpenPage(FALSE);
+    if (Input_WasKeyPressed(KEY_K)) Menu_OpenPage(TRUE);
     if (gPage != PAGE_NONE) return;
     if (Input_WasKeyPressed(KEY_UP_ARROW)) Select(MENU_ROWS - 1);
     if (Input_WasKeyPressed(KEY_DOWN_ARROW)) Select(1);

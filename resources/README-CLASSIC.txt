@@ -24,6 +24,10 @@ PLAYING
   Lay a bomb    Space                first: Space, second: Tab
   Taunt         Period or T          first: Period, second: E
 
+K on the title page is where you choose other keys to walk and lay a bomb
+with. With others in the match, 1 to 5 say a word to them in the lobby and
+after a round; 0 hides theirs.
+
 Return is ready, Esc leaves, M turns the sound off, - and + change the volume.
 Everything on the menus can be clicked as well. H on the title page shows the
 page of help. On a colour Mac the menu bar comes when the arrow is at the top
@@ -37,6 +41,9 @@ Crates hide power-ups:
   Shield    takes one hit
   Pierce    blasts go through crates, up to a wall
   Kick      walk into a bomb and it slides away
+
+Against somebody better, give yourself a head start in the lobby: a longer
+blast, or one more bomb as well. Everybody sees it.
 
 A blast sets off any bomb it reaches. Who is knocked out is a spark on the
 rim: walk round it and push crates at the others with the bomb key. Late in a

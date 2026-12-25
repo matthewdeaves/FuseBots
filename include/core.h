@@ -165,6 +165,7 @@ typedef struct {
     unsigned char localIdx, kind, colour, cls, head;
 } Seat;
 
+/* 64 bytes on a 68000, which finds one of them with a shift and no multiply. */
 typedef struct {
     unsigned long ip;
     long          lastHeard;
@@ -175,8 +176,6 @@ typedef struct {
     unsigned char used, version, ready, colour, nlocal, cls, phase;
     unsigned char mapId, bestOf, bots, botLevel;
     unsigned char teams, head;
-    unsigned char said, word;    /* as LOBBY has it; the last taken from it */
-    long          saidAt;        /* 0: nothing yet */
     unsigned char full;          /* a server that has no room for me */
     unsigned char startsIn;      /* seconds, as of lobbyAt; 0 = not counting */
     long          waitFrom;      /* the server seats who has waited longest */
@@ -184,6 +183,12 @@ typedef struct {
     unsigned short readyRound;   /* last MSG_READY */
     char          name[NAME_LEN];
 } Peer;
+
+/* The words a peer says, beside it: see Peer's size. */
+typedef struct {
+    long          at;            /* 0: nothing yet */
+    unsigned char said, word;    /* as LOBBY has it; the last taken from it */
+} Talk;
 
 /* 68 bytes on a 68000, which finds one of them with shifts and no multiply:
  * NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding) */
@@ -294,6 +299,7 @@ typedef struct {
     /* a server is on the network, and it says it has no room for me */
     unsigned char serverHere, serverFull;
     Peer          peers[MAX_PEERS];
+    Talk          talk[MAX_PEERS];
     short         peerEnd;      /* none from here on has been used */
 
     /* my lobby choices */
