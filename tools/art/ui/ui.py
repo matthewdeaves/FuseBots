@@ -36,25 +36,27 @@ def hang(x, y):
 
 
 def tools():
-    """Kept close to the wall's own tone: robots stand before them."""
+    """Kept close to the wall's own tone: robots stand before them. They hang
+    whole between the cards' plate, which ends at 92, and the lobby's crates,
+    which begin at 150."""
     iron, grip = mat("6a7698", "metal"), mat("4a3a4c", "wood", "y", .25)
-    x, y = 160, 52                                  # a hammer
-    hang(x, y - 3)
-    slab([(x - 17, y - 3), (x + 9, y - 3), (x + 16, y + 1), (x + 9, y + 9), (x - 17, y + 9)], -20, -10, iron, 2)
-    box(x - 4, y + 6, x + 4, y + 74, -18, -11, grip, 3)
-    x, y = 480, 50                                  # a spanner
+    x, y = 160, 101                                 # a hammer
+    hang(x, y - 2)
+    slab([(x - 14, y - 2), (x + 7, y - 2), (x + 13, y + 1), (x + 7, y + 8), (x - 14, y + 8)], -20, -10, iron, 1.6)
+    box(x - 3.2, y + 6, x + 3.2, y + 45, -18, -11, grip, 2.4)
+    x, y = 480, 97                                  # a spanner
     hang(x, y + 2)
-    for v, k in ((y + 4, 1), (y + 74, -1)):
-        pts = [(x + 14 * math.cos(math.radians(a)), v + k * 12 * math.sin(math.radians(a))) for a in range(-50, 231, 20)]
-        slab((pts + [(x - 5, v - k * 9), (x - 4, v + k * 1), (x + 4, v + k * 1), (x + 5, v - k * 9)])[::k], -19, -12, iron, 1.6)
-    box(x - 5, y + 14, x + 5, y + 64, -19, -13, iron, 2)
-    x, y = 320, 96                                  # a coil of fuse
-    hang(x, y - 22)
-    for r in (24, 19, 14):
+    for v, k in ((y + 3, 1), (y + 45, -1)):
+        pts = [(x + 10 * math.cos(math.radians(a)), v + k * 8.6 * math.sin(math.radians(a))) for a in range(-50, 231, 20)]
+        slab((pts + [(x - 3.6, v - k * 6.4), (x - 3, v + k * .7), (x + 3, v + k * .7), (x + 3.6, v - k * 6.4)])[::k], -19, -12, iron, 1.2)
+    box(x - 3.8, y + 10, x + 3.8, y + 38, -19, -13, iron, 1.6)
+    x, y = 320, 116                                 # a coil of fuse
+    hang(x, y - 15)
+    for r in (17, 13, 9):
         fuse([(x + r * math.cos(math.tau * i / 40), y + r * math.sin(math.tau * i / 40)) for i in range(41)],
-             -17 + (24 - r) * .3, 2.6, 8, "7c7484", "4c4860")
-    fuse([(p.x, p.y) for p in smooth([(x + 23, y + 6, 0), (x + 26, y + 26, 0), (x + 16, y + 40, 0), (x + 22, y + 56, 0)])],
-         -16, 2.2, 8, "7c7484", "4c4860")
+             -17 + (17 - r) * .3, 2.2, 6, "7c7484", "4c4860")
+    fuse([(p.x, p.y) for p in smooth([(x + 16, y + 4, 0), (x + 19, y + 13, 0), (x + 13, y + 20, 0), (x + 17, y + 29, 0)])],
+         -16, 1.9, 6, "7c7484", "4c4860")
 
 
 def shade(x):
