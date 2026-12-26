@@ -316,27 +316,26 @@ def ring(theme):
 # there is one pillar and two blocks a map here; colour has two and three.
 
 def pillar(theme):
+    """Half grey with a dark foot: only robots and bombs are big and black."""
     img, d = new()
-    d.rectangle([1, 1, 22, 22], fill=K)
-    d.line([1, 23, 22, 23], fill=K)
-    if theme == GARDEN:               # a clipped bush in a stone trough
-        for x, y in ((6, 6), (15, 4), (11, 10), (18, 10)):
-            dots(img, [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], W)
-        d.line([3, 15, 20, 15], fill=W)
-        pattern(img, (4, 17, 20, 22), lambda x, y: W if x % 5 == 1 and y % 3 == 1 else None)
-        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
+    d.rectangle([1, 1, 22, 23], fill=K)
+    pattern(img, (2, 2, 21, 17), lambda x, y: W if (x + y) % 2 else None)
+    d.line([2, 2, 21, 2], fill=W)               # the light's edge
+    d.line([2, 2, 2, 17], fill=W)
+    if theme == GARDEN:               # a stone
+        pattern(img, (3, 20, 21, 21), lambda x, y: W if x % 5 == 1 and y == 20 else None)
+        dots(img, [(1, 1), (22, 1)], W)
     elif theme == FACTORY:            # a steel plate with bolts, its foot in hazard stripes
-        d.line([2, 15, 21, 15], fill=W)
-        for x, y in ((3, 3), (18, 3), (3, 11), (18, 11)):
-            d.rectangle([x, y, x + 1, y + 1], fill=W)
-        d.line([8, 11, 15, 4], fill=W)
-        pattern(img, (2, 18, 22, 22), lambda x, y: W if (x + y) % 8 < 3 else None)
-    else:                             # a rock with a rim of snow
-        dots(img, [(1, 1), (2, 1), (1, 2), (22, 1), (21, 1), (22, 2)], W)
-        d.line([3, 9, 5, 5, 9, 3, 16, 3, 19, 5, 20, 8], fill=W, width=2)
-        d.line([6, 14, 9, 19], fill=W)
-        d.line([15, 13, 18, 11], fill=W)
-        d.line([13, 18, 17, 20], fill=W)
+        for x, y in ((4, 4), (17, 4), (4, 13), (17, 13)):
+            d.rectangle([x - 1, y - 1, x + 2, y + 2], fill=W)
+            d.rectangle([x, y, x + 1, y + 1], fill=K)
+        pattern(img, (2, 19, 22, 22), lambda x, y: W if (x + y) % 8 < 3 else None)
+    else:                             # a rock under snow
+        dots(img, [(1, 1), (22, 1)], W)
+        d.polygon([(3, 3), (20, 3), (20, 7), (17, 9), (14, 7), (10, 9), (7, 7), (3, 9)], fill=W)
+        d.line([3, 9, 7, 7, 10, 9, 14, 7, 17, 9, 20, 7], fill=K)
+        d.line([6, 19, 7, 21], fill=W)
+        d.line([14, 21, 16, 19], fill=W)
     return img
 
 
