@@ -801,6 +801,7 @@ def hedge(seed):
 
 
 BRICKS = ["9c4a34", "8a3f2e", "a8563a"]
+BRICKS_LIT = ["633024", "572920", "6b3728"]      # at the right, where the light falls on them: as dark as at the left
 ICE_BRICKS = ["6fa6d2", "7db4da"]
 PIPE_Y, PIPE_Z = MID_Y - 0.02, 0.50
 
@@ -896,7 +897,7 @@ def side_half(theme, s, y, seed, foot=False):
         for row in range(3):                 # the lowest stands out farthest
             u = INNER + 0.05 - 0.07 * (3 - row)
             box((0.20, 0.47, 0.112), at(u + 0.10, 0 if row % 2 else 0.25, 0.07 + row * 0.12),
-                mat(BRICKS[(k + row) % 2 + (row == 1)], 0.85, noise=0.12, noise_scale=12), 0.012)
+                mat((BRICKS_LIT if s > 0 else BRICKS)[(k + row) % 2 + (row == 1)], 0.85, noise=0.12, noise_scale=12), 0.012)
     else:
         for row in range(2):
             u = INNER - 0.09 * (2 - row)
