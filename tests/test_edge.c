@@ -277,6 +277,104 @@ static void TestBombOnce(void)
     CHECK(!MASK_GET(gC->taken, MAP_CELLS), "and none after it");
 }
 
+/* The referee takes a kick, a claim or a bomb only from one who can be there
+ * by now: five tiles off in any direction, and no more. */
+static void TestNear(void)
+{
+    static const signed char kOff[][3] = {      /* tiles off, near enough? */
+        { 5, 0, 1 }, { -5, 0, 1 }, { 0, 5, 1 }, { 0, -5, 1 },
+        { 6, 0, 0 }, { -6, 0, 0 }, { 0, 6, 0 }, { 0, -6, 0 }
+    };
+    unsigned char m[64], kick[6];
+    int i, near;
+
+    for (i = 0; i < 8; i++) {
+        near = kOff[i][2];
+        Make(&kSaid[3], m);
+        CHECK_EQ(kSaid[3].type, MSG_KICK, "the case of the kick");
+        memcpy(kick, m, 6);
+        Stand(SLOT_HER, 7 + kOff[i][0], 6 + kOff[i][1]);
+        Round_RemoveBomb(8);
+        Round_AddBomb(8, 7, 6, 1, 0);
+        gC->map.tiles[6][7] = gC->map.tiles[6][6] = TILE_FLOOR;
+        kick[4] = 6;
+        CHECK_EQ(Changes(HER, MSG_KICK, kick, 6), near, "a kick");
+
+        Begin(1);
+        gC->map.tiles[6][7] = TILE_FLOOR;
+        Stand(SLOT_HER, 7 + kOff[i][0], 6 + kOff[i][1]);
+        NetWire_PutU16(m, ROUND);
+        m[2] = 8;
+        m[3] = SLOT_HER;
+        m[4] = 7;
+        m[5] = 6;
+        m[6] = 1;
+        m[7] = 0;
+        Hear(HER, MSG_BOMB, m, 8);
+        CHECK_EQ(gC->bombs[8].on, near, "a bomb");
+    }
+}
+
+/* One bomb at a time is all she may have down.  A referee who has only just
+ * taken over may not know yet that the last one blew up, and lets it pass. */
+static void TestOneTooMany(void)
+{
+    unsigned char m[8];
+    int late;
+
+    for (late = 0; late < 4; late++) {
+        Begin(1);
+        gC->map.tiles[1][2] = gC->map.tiles[1][3] = TILE_FLOOR;
+        Stand(SLOT_HER, 2, 1);
+        Round_AddBomb(8, 2, 1, 1, 0);
+        gC->refIdx = (unsigned char)(late > 0);
+        gC->order[0] = late ? HER : ME;
+        gC->order[1] = late ? ME : HER;
+        gC->refSince = now - (late == 1 ? 0 : late == 2 ? LIVENESS_TICKS - 1
+                                                       : LIVENESS_TICKS);
+        memset(m, 0, sizeof(m));
+        NetWire_PutU16(m, ROUND);
+        m[2] = 9;
+        m[3] = SLOT_HER;
+        m[4] = 3;
+        m[5] = m[6] = 1;
+        CHECK(Session_IsReferee(), "I am the referee");
+        Hear(HER, MSG_BOMB, m, 8);
+        CHECK_EQ(gC->bombs[9].on, late == 1 || late == 2, "only just then");
+    }
+}
+
+/* The referee's word that a bomb blew up overtakes its owner's that it was
+ * laid: it is not laid again.  The referee's own bombs come in order. */
+static void TestBlownFirst(void)
+{
+    static const unsigned char kOwner[2] = { SLOT_HIM, SLOT_HER };
+    unsigned char m[13];
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        const unsigned long ip = i ? HER : HIM;
+        const int id = kOwner[i] * BOMBS_PER_SLOT;
+
+        Begin(0);
+        gC->map.tiles[1][2] = TILE_FLOOR;
+        memset(m, 0, sizeof(m));
+        NetWire_PutU16(m, ROUND);
+        m[2] = (unsigned char)id;
+        m[3] = 2;
+        m[4] = 1;
+        Hear(HER, MSG_BLAST, m, 11);
+        m[3] = kOwner[i];
+        m[4] = 2;
+        m[5] = m[6] = 1;
+        m[7] = 0;
+        Hear(ip, MSG_BOMB, m, 8);
+        CHECK_EQ(gC->bombs[id].on, i, "his word comes late, hers is new");
+        Hear(ip, MSG_BOMB, m, 8);
+        CHECK_EQ(gC->bombs[id].on, 1, "only once: the next is another");
+    }
+}
+
 /* The first result stands, unless an earlier referee gave another; its own
  * referee may still call the match off. */
 static void TestResult(void)
@@ -621,6 +719,8 @@ static void TestHeadStart(void)
     CHECK(s[2].ip == HER && s[2].head == 2, "her second has more");
     HearLobby(0, 3 | 3 << 2);
     CHECK_EQ(gC->peers[0].head, 0, "no such head start");
+    HearLobby(0, 1 | 3 << 2);
+    CHECK_EQ(gC->peers[0].head, 1, "her second's is none, her first's stands");
     PutStartOf(m, ROUND, 0);
     m[SEATS_AT + 4] = 2 << 1;
     m[SEATS_AT + 8 + 4] = 1 << 1;
@@ -805,6 +905,9 @@ int main(void)
     TestNotReferee();
     TestLimits();
     TestBombOnce();
+    TestNear();
+    TestOneTooMany();
+    TestBlownFirst();
     TestResult();
     TestTallied();
     TestStart();

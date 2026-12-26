@@ -97,6 +97,7 @@ if(SDL2_FOUND)
     target_link_libraries(test_sdl_order PRIVATE gk_platform peertalk clog
                           PkgConfig::SDL2 m)
     add_test(NAME test_sdl_order COMMAND test_sdl_order)
+    set_target_properties(test_sdl_order PROPERTIES TEST_LAUNCHER "")   # no rules
     set_tests_properties(test_sdl_order PROPERTIES TIMEOUT 120 ENVIRONMENT
         "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;BT_WINDOW=off;BT_RESOURCES=${CMAKE_SOURCE_DIR}/resources")
 endif()

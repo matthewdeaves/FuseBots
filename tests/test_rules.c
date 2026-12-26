@@ -1081,6 +1081,15 @@ static void TestAwards(void)
     gC->tally.matchOwn[0] = 2;
     CHECK_EQ(Tally_Award(0), AWARD_OWN, "twice is");
     Tally_New();
+    for (i = 1; i <= 3; i++) {                  /* and counted round by round */
+        memset(gC->by, CAUGHT_NONE, sizeof(gC->by));
+        gC->by[1] = 1;
+        gC->by[3] = 1;
+        Tally_Close(0);
+        CHECK_EQ(gC->tally.matchOwn[1], i, "his own bomb");
+        CHECK_EQ(gC->tally.matchOwn[3], 0, "another's");
+    }
+    Tally_New();
 }
 
 /* ---- Players of other machines ---- */

@@ -212,6 +212,41 @@ static void TestSides(void)
     Keys(0, 0, 0);
 }
 
+/* Every tile that a crate can come to, and from no farther than where somebody
+ * stands: the way in is free up to column 4 on the left, and so on round. */
+static void TestReaches(void)
+{
+    static const struct { short c, r; } kTile[4] = {
+        { 4, 5 }, { MAP_COLS - 5, 5 }, { 5, 4 }, { 5, MAP_ROWS - 5 }
+    };
+    int i, k, dc, dr, c, r;
+
+    for (i = 0; i < 4; i++) {
+        Out(1);
+        for (k = 0; k < MAX_PLAYERS; k++) {
+            gC->a[k].x = gC->a[k].tx = UNIT;
+            gC->a[k].y = gC->a[k].ty = UNIT;
+        }
+        for (r = 1; r < MAP_ROWS - 1; r++)
+            for (c = 1; c < MAP_COLS - 1; c++)
+                gC->map.tiles[r][c] = TILE_BLOCK;
+        dc = i == 0 ? -1 : i == 1;
+        dr = i == 2 ? -1 : i == 3;
+        c = kTile[i].c;
+        r = kTile[i].r;
+        CHECK(!Spark_Reaches(r * MAP_COLS + c), "a crate is there");
+        for (k = 0; k < 4; k++) Bare(c + k * dc, r + k * dr);
+        for (k = 0; k < 4; k++)
+            CHECK(Spark_Reaches((r + k * dr) * MAP_COLS + c + k * dc),
+                  "from one side only");
+        gC->a[SLOT_HER].x = gC->a[SLOT_HER].tx = (short)((c + dc) * UNIT);
+        gC->a[SLOT_HER].y = gC->a[SLOT_HER].ty = (short)((r + dr) * UNIT);
+        CHECK(!Spark_Reaches(r * MAP_COLS + c), "not past her");
+        CHECK(!Spark_Reaches((r + dr) * MAP_COLS + c + dc), "nor onto her");
+        CHECK(Spark_Reaches((r + 2 * dr) * MAP_COLS + c + 2 * dc), "before her");
+    }
+}
+
 /* ... and to a bomb laid, or a fire that came, while it was on its way. */
 static void TestTileTaken(void)
 {
@@ -485,6 +520,7 @@ int main(void)
     TestRuns();
     TestShove();
     TestGivesWay();
+    TestReaches();
     TestTileTaken();
     TestSides();
     TestRefused();
