@@ -95,7 +95,7 @@ done
 # the panel: header, header with the question's hazard frame, one player
 for d in 1 2; do
 
-    w=$((160 * d)) h=$((88 * d)) s=$((82 * d)) c=$((16 * d))
+    w=$((160 * d)) h=$((88 * d)) s=$((82 * d))
     magick "$tmp/$d/panel.png" -crop "${w}x${h}+0+0" +repage "$tmp/$d/head.png"
     magick "$tmp/$d/panel.png" -crop "${w}x${s}+0+$((h + s))" +repage -background '#141a34' -extent "${w}x${h}" "$tmp/$d/slot.png"
     magick "$tmp/$d/head.png" "$tmp/$d/hazard-head.png" -geometry "+$d+$d" -composite "$tmp/$d/ask.png"

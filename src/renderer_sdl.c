@@ -82,11 +82,13 @@ typedef struct {
 
 #define PIC_LIFE ART_PICS       /* the title's robots with their eyes shut */
 #define PIC_BREATH (ART_PICS + 1)
-#define PICS     (ART_PICS + 2)
+#define PIC_WIND   (ART_PICS + 2)
+#define PICS     (ART_PICS + 3)
 static Picture gPic[PICS] = {
     { "gfx/sdl/title.bmp", NULL, NULL }, { "gfx/sdl/backdrop.bmp", NULL, NULL },
     { "gfx/sdl/titlelife.bmp", NULL, NULL },
-    { "gfx/sdl/titlebreath.bmp", NULL, NULL }
+    { "gfx/sdl/titlebreath.bmp", NULL, NULL },
+    { "gfx/sdl/titlewind.bmp", NULL, NULL }
 };
 
 /* pose or shield -1: none of that to draw */
@@ -127,17 +129,14 @@ static int         gSpriteBracket;
 static short gJoltX, gJoltY;                 /* Renderer_SetShake */
 static short gIrisX, gIrisY, gIris = RENDERER_IRIS_STEPS;
 
-/* Text: every one at 4.5:1 or better on a panel box over any backdrop.
- * The players' colours are lighter tints than their characters wear. */
+#define SDL_RGB(rgb) { (rgb) >> 16, (rgb) >> 8 & 255, (rgb) & 255, 255 },
 static const SDL_Color kUiColour[] = {
-    { 255, 246, 220, 255 }, { 170, 176, 204, 255 }, { 255, 204, 34, 255 },
-    { 255, 122, 102, 255 }, { 233, 235, 242, 255 }, { 255, 144, 128, 255 },
-    { 140, 184, 255, 255 }, { 255, 198, 26, 255 }, { 0, 0, 0, 255 }
+#define UI_COLOUR SDL_RGB
+#include "uicolours.def"
 };
-
 static const SDL_Color kBodyColour[4] = {
-    { 242, 242, 242, 255 }, { 236, 72, 60, 255 },
-    { 84, 142, 255, 255 },  { 250, 212, 48, 255 }
+#define BODY_COLOUR SDL_RGB
+#include "uicolours.def"
 };
 
 /* ==== Coordinates ==== */
@@ -2059,6 +2058,59 @@ void Renderer_DrawTitleLids(short robot)
     from.h = h;
     to = MapRect(at.left, at.top, at.right - at.left, at.bottom - at.top);
     SDL_RenderCopy(gSDL, gPic[PIC_LIFE].tex, &from, &to);
+}
+
+/* Column k of titlewind.bmp, from row y on, at its place in the title. */
+static void WindCell(int k, int y, int w, int h, const short *at)
+{
+    const int wide = gGame.winWidth;
+    SDL_Rect from, to;
+
+    from.x = k * w;
+    from.y = y;
+    from.w = w;
+    from.h = h;
+    to = MapRect((short)(at[0] * wide / 1280), (short)(at[1] * wide / 1280),
+                 (short)(w * wide / 1280), (short)(h * wide / 1280));
+    SDL_RenderCopy(gSDL, gPic[PIC_WIND].tex, &from, &to);
+}
+
+/* A gust goes over the grass from the left every four seconds, and now one,
+ * now two of the stars go bright and then dim.  In between the title itself is
+ * there. */
+void Renderer_DrawTitleWind(unsigned short beat)
+{
+    static const short kGrass[ART_TITLE_WIND_SDL_COUNT][2] = {
+        { ART_TITLE_WIND_SDL_X0, ART_TITLE_WIND_SDL_Y0 },
+        { ART_TITLE_WIND_SDL_X1, ART_TITLE_WIND_SDL_Y1 },
+        { ART_TITLE_WIND_SDL_X2, ART_TITLE_WIND_SDL_Y2 },
+        { ART_TITLE_WIND_SDL_X3, ART_TITLE_WIND_SDL_Y3 },
+        { ART_TITLE_WIND_SDL_X4, ART_TITLE_WIND_SDL_Y4 },
+        { ART_TITLE_WIND_SDL_X5, ART_TITLE_WIND_SDL_Y5 }
+    };
+    static const short kStar[ART_TITLE_STAR_SDL_COUNT][2] = {
+        { ART_TITLE_STAR_SDL_X0, ART_TITLE_STAR_SDL_Y0 },
+        { ART_TITLE_STAR_SDL_X1, ART_TITLE_STAR_SDL_Y1 },
+        { ART_TITLE_STAR_SDL_X2, ART_TITLE_STAR_SDL_Y2 },
+        { ART_TITLE_STAR_SDL_X3, ART_TITLE_STAR_SDL_Y3 },
+        { ART_TITLE_STAR_SDL_X4, ART_TITLE_STAR_SDL_Y4 },
+        { ART_TITLE_STAR_SDL_X5, ART_TITLE_STAR_SDL_Y5 }
+    };
+    int k, t;
+
+    if (gSDL == NULL || gPic[PIC_WIND].tex == NULL) return;
+    for (k = 0; k < ART_TITLE_WIND_SDL_COUNT; k++) {
+        t = (beat + 32 - 2 * k) % 32 / 2;       /* leans, further, back */
+        if (t < 3)
+            WindCell(k, (t & 1) * ART_TITLE_WIND_SDL_H, ART_TITLE_WIND_SDL_W,
+                     ART_TITLE_WIND_SDL_H, kGrass[k]);
+    }
+    for (k = 0; k < ART_TITLE_STAR_SDL_COUNT; k++) {
+        t = (beat + 48 - 8 * k) % 48 / 3;       /* bright, itself, dim */
+        if (t == 0 || t == 2)
+            WindCell(k, 2 * ART_TITLE_WIND_SDL_H + t / 2 * ART_TITLE_STAR_SDL_H,
+                     ART_TITLE_STAR_SDL_W, ART_TITLE_STAR_SDL_H, kStar[k]);
+    }
 }
 
 int Renderer_TitleBreathes(void)

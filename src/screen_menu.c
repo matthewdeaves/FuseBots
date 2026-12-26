@@ -1,5 +1,5 @@
 /*
- * screen_menu.c -- Main menu: Play, Volume, Blast marks or Quit, and the pages
+ * screen_menu.c -- Main menu: Play, Volume, Blast crosses or Quit, and the pages
  * over it (pages.h). Redrawn when it changes; the sparks on the title's fuses
  * and the robots' eyes redraw only their own small pieces.
  */
@@ -277,7 +277,7 @@ static void Buttons(void)
               Ui_Ink((short)(Sound_IsEnabled() || gSelection == MENU_VOLUME
                                  ? UI_BTN_REST : UI_BTN_OFF)));
     Button(MENU_MARKS,
-           Screens_BlastMarks() ? "Blast marks: on" : "Blast marks: off");
+           Screens_BlastMarks() ? "Blast crosses: on" : "Blast crosses: off");
     Button(MENU_QUIT, "Quit");
     Ui_Place(UI_TITLE_KEYS, 0, 0, &keys);
     if (keys.w)                 /* none on the SE: its picture is calm there */
@@ -321,6 +321,7 @@ void Menu_Draw(void)
     if (!patch) Renderer_BeginScreenDraw();
     /* the title and the characters are in the picture */
     Renderer_DrawPicture(ART_PIC_TITLE);
+    Renderer_DrawTitleWind(gBeat);
     if (gPage != PAGE_NONE) {
         if (!patch) Screens_ClearHits();
         Page(patch);

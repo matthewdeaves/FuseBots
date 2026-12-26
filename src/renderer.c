@@ -2041,7 +2041,6 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     DrawSprite(SHEET_MARKS, look, (short)(colour & 3), pixelX, pixelY);
 }
 
-/* A blast lights some thirty tiles, and each is asked for in every frame. */
 /* DrawSprite() written out for a row of one sheet: a big blast has dozens. */
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
@@ -2886,8 +2885,8 @@ short Renderer_TextWidth(const char *text, short size)
 }
 
 static const unsigned long kTextRGB[] = {
-    0xFFF6DCUL, 0xAAB0CCUL, 0xFFCC22UL, 0xFF7A66UL,
-    0xE9EBF2UL, 0xFF9080UL, 0x8CB8FFUL, 0xFFC61AUL, 0x000000UL
+#define UI_COLOUR(rgb) rgb,
+#include "uicolours.def"
 };
 
 static void TextAt(short x, short y, ConstStr255Param s)
@@ -3007,7 +3006,7 @@ int Renderer_StampTop(const char *text)
     gTopWords.to = (short)(w < mid ? (mid + w) / ts : gCols - 1);
     EnterBuffer(&save, TRUE);
     Plate((short)(mid - w), (short)(mid + w)); /* words alone are lost on the ice */
-    TextInPort(mid, 4, text, UI_NORMAL, UI_CENTRE,
+    TextInPort(mid, 1, text, UI_NORMAL, UI_CENTRE,
                UI_WHITE | UI_PLAIN);
     RestorePort(&save);
     TopTiles(FALSE);
@@ -3039,7 +3038,8 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour)
 {
     static const unsigned long kPaper[4] = {
-        0xF2F2F2UL, 0xEC483CUL, 0x548EFFUL, 0xFAD430UL
+#define BODY_COLOUR(rgb) rgb,
+#include "uicolours.def"
     };
     PortSave save;
 
@@ -3116,7 +3116,11 @@ void Renderer_TitleLids(short robot, UiRect *at)
                                        : ART_TITLE_LIFE_COLOUR_H));
 }
 
-/* From the resource each time: it is small, and a blink is seldom. */
+void Renderer_DrawTitleWind(unsigned short beat)
+{
+    (void)beat;
+}
+
 int Renderer_TitleBreathes(void)
 {
     return FALSE;
@@ -3128,6 +3132,7 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     (void)frame;
 }
 
+/* From the resource each time: it is small, and a blink is seldom. */
 void Renderer_DrawTitleLids(short robot)
 {
     PicHandle pic;              /* stays: they blink every few seconds */

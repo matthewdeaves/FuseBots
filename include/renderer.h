@@ -279,6 +279,8 @@ void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
 /* The title's robots, from left to right, with their eyes shut, and where. */
 void  Renderer_DrawTitleLids(short robot);
 void  Renderer_TitleLids(short robot, UiRect *at);
+/* Grass and stars, a step a beat; only a fast machine has the art for it. */
+void  Renderer_DrawTitleWind(unsigned short beat);
 /* And breathing out: 0 half way, 1 all the way. Only where there is art for
  * it, in the SDL version's large window. */
 int   Renderer_TitleBreathes(void);

@@ -269,7 +269,7 @@ endif()
 # tool fails the target. Off: variables declared at the top of a function,
 # functions that only a test calls too, and the types of PeerTalk's callbacks. A finding is mended, or excused where it stands.
 file(GLOB BT_SCRIPTS RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
-     build-all.sh tools/*.sh tools/art/*.sh tests/*.sh server/*.sh)
+     build-all.sh tools/*.sh tools/art/*.sh tools/art/*/*.sh tests/*.sh server/*.sh)
 # One file a run: clang-tidy 18 invents a va_list finding in the second.
 set(tidy)
 foreach(file ${RULES} anim.c nearmiss.c poses.c blit1.c blit8.c frameplan.c sndres.c)

@@ -89,7 +89,7 @@ Never: a file that arrives broken with no hint.
 Open: steps not all tried on real Macs.
 
 ## J6 "Enough for today"
-Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, Return goes on. Where no other machine is connected the game stands still until that is answered, and it asks by itself when another program comes to the front. With others play goes on, the header says so, and the question closes by itself after 3 seconds. On the round card's question Stay is chosen. Volume, Blast marks (the scorch; on unless switched off on the title) and the lobby's choices are there again at the next start.
+Esc goes back one step, always shown, also when out or watching; Quit gives back the screen, menu bar and sound as they were. In play Esc only asks, in the panel's header: a second Esc or a click there leaves, Return goes on. Where no other machine is connected the game stands still until that is answered, and it asks by itself when another program comes to the front. With others play goes on, the header says so, and the question closes by itself after 3 seconds. On the round card's question Stay is chosen. Volume, Blast crosses (where a blast will reach; on unless switched off on the title) and the lobby's choices are there again at the next start.
 Never: a match lost to one stray key.
 
 ## J7 "A good game for both of us"
