@@ -706,9 +706,7 @@ int Anim_BombFrame(const CBomb *b)
 {
     int age;
 
-    if (b->fuse <= BOMB_HOT_TICKS)
-        return ART_BOMB_HOT +
-               (b->fuse > 0 ? DIV16(b->fuse, BOMB_FLASH) & 1 : 0);
+    if (b->fuse <= BOMB_HOT_TICKS) return Anim_BombDue(b);
     age = Clamp(FUSE_TICKS - b->fuse, FUSE_TICKS);
     /* the spark runs faster for the second half */
     age = age < BOMB_SLOW_END

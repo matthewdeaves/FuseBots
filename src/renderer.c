@@ -2287,7 +2287,6 @@ static int PresentBegin(Present *p, WindowPtr window)
         p->seed = (**p->table).ctSeed;
         (**p->table).ctSeed = gDeviceSeed;
     }
-    p->screen = NULL;
     p->screen = ScreenDirect(window);
     if (p->screen == NULL) NormalColours();     /* for CopyBits */
     return TRUE;

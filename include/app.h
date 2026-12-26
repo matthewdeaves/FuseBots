@@ -66,8 +66,6 @@ long Game_Clock(void);              /* less those the game stood still: the
                                      * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
 const char *App_Autoplay(void);
-/* The choices kept between launches, as the game packs them.  Read returns
- * how much it got, 0 if there is nothing kept. */
 /* The choices kept from one launch to the next, and their bytes: a mark and a
  * version, then one byte each.  Old records are shorter. */
 typedef struct {
@@ -85,6 +83,8 @@ void Choices_Pack(const Choices *c, unsigned char *bytes);
 /* What the n bytes hold laid over c, which keeps what they do not say; 0, c
  * untouched, where they are no record of ours. */
 int  Choices_Unpack(const unsigned char *bytes, int n, Choices *c);
+/* The choices kept between launches, as the game packs them.  Read returns
+ * how much it got, 0 if there is nothing kept. */
 int  App_ReadChoices(unsigned char *bytes, int len);
 int  App_WriteChoices(const unsigned char *bytes, int len);
 /* Those of version 2.0.0, which had another place for them. */

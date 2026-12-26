@@ -3,6 +3,7 @@
  * and what is asked of the renderer out.  The renderer here keeps the words
  * and the bombs it was given, and which parts of the picture may change.
  */
+#include "evening.h"
 #include "app.h"
 #include "artdefs.h"
 #include "core.h"
@@ -231,10 +232,7 @@ static int noPieces;            /* memory is short: the sheets do not come */
 ALWAYS(int, Renderer_UiPart, (short s, const UiRect *p, short x, short y, short i), !noPieces)
 ALWAYS(short, Renderer_UiInkWidth, (short s, short x, short y, short w, short h), w)
 
-NOTHING(Sound_Post, (short id))
 NOTHING(Sound_Music, (short t))
-NOTHING(Sound_SetEnabled, (int on))
-NOTHING(Sound_SetVolume, (short v))
 ALWAYS(int, Sound_IsEnabled, (void), 1)
 ALWAYS(short, Sound_Volume, (void), 5)
 
@@ -244,7 +242,6 @@ NOTHING(Game_RequestQuit, (void))
 ALWAYS(const char *, App_Autoplay, (void), 0)
 ALWAYS(unsigned long, App_Hour, (void), 1000)
 ALWAYS(char, App_KeyLetter, (int k), 0)
-ALWAYS(int, App_ReadChoices, (unsigned char *b, int n), 0)
 static int diskFull, writes;
 int App_WriteChoices(const unsigned char *b, int n)
 {
@@ -256,10 +253,30 @@ void Choices_Pack(const Choices *c, unsigned char *b)
 {
     memset(b, 0, CHOICES_LEN);
     b[0] = c->map;
+    memcpy(b + 1, c->won, sizeof(c->won));
 }
 
-ALWAYS(int, Choices_Unpack, (const unsigned char *b, int n, Choices *c), 0)
 /* NOLINTEND(misc-unused-parameters) */
+
+static const Choices *kept;     /* from the last launch; 0: none */
+static int posted, soundOn = 1, soundVolume = 5;
+
+int App_ReadChoices(unsigned char *b, int n)
+{
+    memset(b, 0, (size_t)n);
+    return kept ? n : 0;
+}
+
+int Choices_Unpack(const unsigned char *b, int n, Choices *c)
+{
+    (void)b;
+    if (n) *c = *kept;
+    return n != 0;
+}
+
+void Sound_Post(short id) { posted |= 1 << id; }
+void Sound_SetEnabled(int on) { soundOn = on; }
+void Sound_SetVolume(short v) { soundVolume = v; }
 
 /* ==== The machines ==== */
 
@@ -925,6 +942,103 @@ static void TestHeld(void)
         Screens_Held();
     }
     CHECK_EQ(Game_Clock(), at, "alone, it waits");
+    Picture(2);
+    CHECK_EQ(Game_Clock(), at, "and goes on from there");
+    Picture(2);
+    CHECK_EQ(Game_Clock(), at + 2, "at its usual pace");
+}
+
+/* The key held when the menu opened does nothing behind it. */
+static void TestHeldKeys(void)
+{
+    AloneInPlay(COLOUR, 2);
+    gC->inDx[0] = gC->inDy[1] = 1;
+    gC->inBomb[0] = gC->inBomb[1] = 1;
+    Screens_Held();
+    CHECK(!gC->inDx[0] && !gC->inDy[1], "nobody walks on");
+    CHECK(!gC->inBomb[0] && !gC->inBomb[1], "nor drops a bomb");
+    Picture(2);
+}
+
+/* All that was chosen the last time is there at the next start. */
+static void TestLoaded(void)
+{
+    static Choices was;
+    unsigned char won[MAX_PLAYERS];
+    unsigned long hour;
+
+    Together(COLOUR);
+    CHECK_EQ(gC->botLevel, 0, "a first evening: Easy robots");
+    CHECK(Screens_WordsShown(), "and the others' words");
+
+    Keys_Usual();
+    was.volume = 3;
+    was.marks = 1;
+    was.colour = 2;
+    was.nlocal = 2;
+    was.map = 1;
+    was.bestOf = 5;
+    was.bots = 1;
+    was.level = 2;
+    was.teams = 1;
+    was.head = 2 << 2;
+    memcpy(was.keys, gKeys, KEYS_LEN);
+    was.keys[ACT_BOMB] = 6;       /* Z */
+    was.won[3] = 4;
+    was.hour = 999;
+    kept = &was;
+    Together(COLOUR);
+    CHECK(!soundOn && soundVolume == 3, "sound");
+    CHECK(gC->colour == 2 && gC->nlocal == 2 && gC->head == 2 << 2, "who plays");
+    CHECK(gC->mapId == 1 && gC->bestOf == 5, "the match");
+    CHECK(gC->bots == 1 && gC->botLevel == 2 && gC->teams == 1, "the robots");
+    CHECK_EQ(gKeys[ACT_BOMB], 6, "the keys");
+    Evening_Get(won, &hour);
+    CHECK(won[3] == 4 && hour == 999, "the evening's wins");
+    CHECK(!Screens_WordsShown(), "no words of others");
+    posted = 0;
+    gC->events |= 1 << EV_SAY;
+    Picture(2);
+    CHECK(!(posted & 1 << Sound_OfEvent(EV_SAY)), "nor their sound");
+
+    was.nlocal = 1;
+    was.words = 1;
+    Together(COLOUR);
+    CHECK_EQ(gC->head, 0, "the second player's head start goes with him");
+    posted = 0;
+    gC->events |= 1 << EV_SAY;
+    Picture(2);
+    CHECK(posted & 1 << Sound_OfEvent(EV_SAY), "words are heard");
+    kept = 0;
+    Keys_Usual();
+    soundOn = 1;
+}
+
+/* A match that ends counts for the evening once, at once, and only for those
+ * who play in it. */
+static void TestEvening(void)
+{
+    unsigned char won[MAX_PLAYERS];
+    unsigned long hour;
+    int watched;
+
+    for (watched = 1; watched >= 0; watched--) {
+        memset(won, 0, sizeof(won));
+        Evening_Set(won, 1000);
+        AloneInPlay(COLOUR, 1);
+        gC->watching = (unsigned char)watched;
+        gC->scores[0] = 2;
+        gC->matchOver = 1;
+        gC->phase = PHASE_MATCH;
+        gC->phaseStart = gC->now;
+        writes = 0;
+        Picture(2);
+        Picture(2);
+        Evening_Get(won, &hour);
+        CHECK_EQ(won[gC->a[0].colour], !watched, "a win");
+        CHECK_EQ(writes, !watched, "kept before anybody can quit");
+        gC->watching = 0;
+    }
 }
 
 /* The letters of a heading do not come back into a full memory: then it is
@@ -975,6 +1089,9 @@ int main(void)
     }
     TestBreath();
     TestHeld();
+    TestHeldKeys();
+    TestLoaded();
+    TestEvening();
     TestHeadPlain();
     TestKept();
     for (se = 0; se < 3; se++) TestLongest(se);
