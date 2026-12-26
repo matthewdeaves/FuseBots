@@ -32,6 +32,18 @@ edge, runs the tests, and lists every change that no test noticed. Files:
 into a SYNC; it has a test since. `tally.c` came later: 53 changes, run alone;
 the one left is a clamp at 0.
 
+## 26 December 2026: the lines changed since
+
+`MUTANTS_SINCE` at 7d0b96a, the last commit to this note, over the state of
+115e5bf: 540 changes in `session.c`, `round.c`, `spark.c`, `tally.c`,
+`tilemap.c`, `bot.c` and `frameplan.c`. 453 were noticed at first. Then tests came
+for who is near enough for a kick, a claim or a bomb, for one bomb too many right
+after a change of referee, for a BLAST that overtakes its BOMB, for the tiles a
+crate can come to, for the counting of one's own bombs, for the first knock-out of
+a match and for the head starts as they are told: **481 of 540, 89 %**, and some
+more by the last of these tests, which that run did not have yet. What is left is
+in the list below, or in code that `test_sim` alone looks at.
+
 What the first runs led to:
 
 - **Tests that were missing.** The limits of what a message may say (`test_edge.c`),
@@ -63,6 +75,9 @@ left are in the list below.
 | `gone & (1 << i)` in `session.c` | never seen as gone | `MemberGone` asks again and does nothing twice |
 | `InMatch() &&` before a question of the referee | left out | the caller has asked, or nobody is in the order of referees then |
 | `spark.c`: the corners of the rim (`pos < RIM_RIGHT`), `Less`, `Within`, `Short` | `<` to `<=` | both sides give the same tile, the same number, or a way as long |
+| `spark.c`: `Slides` | on past the rim, or to a cell of a side it does not come from | `Free` stops it at the edge, and that side's answer is then another cell |
+| `session.c`: `posAt`, `lobbySentAt` of one just met | another time long ago | the first message goes out either way |
+| `Session_PutFull`, `Tally_Holds` | wrong bytes | not in these programs: `server/test.sh` and `test_screens` look at them |
 | `CountCompany` in `session.c` | `n++` to `n--` | only "are there any" is asked |
 | Seed mixing (winner of a draw, places of three) | another sum | another lot, as fair, and the same on every machine |
 | `frameplan.c`: the hash, "same place as before?", tables past 1024 pixels | another choice | the same picture; the bench would show the time |

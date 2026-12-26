@@ -1081,6 +1081,15 @@ static void TestAwards(void)
     gC->tally.matchOwn[0] = 2;
     CHECK_EQ(Tally_Award(0), AWARD_OWN, "twice is");
     Tally_New();
+    gC->counted = 0;
+    gC->mTeams = 0;
+    Round_Knock(1, 1, 1);
+    CHECK_EQ(gC->tally.first, 0, "his own bomb knocks nobody else out");
+    Round_Knock(3, 2, 2);
+    CHECK_EQ(gC->tally.first, 2 + 1, "the first of the match");
+    Round_Knock(2, 0, 0);
+    CHECK_EQ(gC->tally.first, 2 + 1, "not the next");
+    Tally_New();
     for (i = 1; i <= 3; i++) {                  /* and counted round by round */
         memset(gC->by, CAUGHT_NONE, sizeof(gC->by));
         gC->by[1] = 1;

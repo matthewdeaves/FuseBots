@@ -312,6 +312,11 @@ static void TestNear(void)
         m[7] = 0;
         Hear(HER, MSG_BOMB, m, 8);
         CHECK_EQ(gC->bombs[8].on, near, "a bomb");
+
+        CHECK_EQ(kSaid[4].type, MSG_CLAIM, "the case of the claim");
+        Make(&kSaid[4], m);
+        Stand(SLOT_HER, m[3] + kOff[i][0], m[4] + kOff[i][1]);
+        CHECK_EQ(Changes(HER, MSG_CLAIM, m, 5), near, "a claim");
     }
 }
 
@@ -670,6 +675,9 @@ static void TestWords(void)
     int i, n;
 
     Wait();
+    CHECK(strcmp(Peer_NameAt(HER), "her") == 0, "she has a name");
+    Session_PeerUp(STRANGER, GAME_NAME, now);
+    CHECK(Peer_NameAt(STRANGER) == 0, "the game's own tells nothing");
     HearLobby(1 << 3 | 4, 0);
     CHECK_EQ(Session_Said(HER), 0, "said before we met");
     HearLobby(1 << 3 | 4, 0);
@@ -715,6 +723,12 @@ static void TestHeadStart(void)
     HearLobby(0, 2 << 2);
     Session_LobbySeats(s);
     CHECK(s[0].ip == ME && s[0].head == 1, "mine");
+    gC->head = 2 | 1 << 2;
+    nSent = 0;
+    Session_Changed();
+    Tick(LOBBY_SEND_TICKS);
+    CHECK(Last(MSG_LOBBY) && Last(MSG_LOBBY)->data[3] >> 2 == (2 | 1 << 2),
+          "and told, both");
     CHECK(s[1].ip == HER && s[1].head == 0, "her first player has none");
     CHECK(s[2].ip == HER && s[2].head == 2, "her second has more");
     HearLobby(0, 3 | 3 << 2);
