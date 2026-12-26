@@ -1226,13 +1226,18 @@ static void CardConfetti(void)
 
     for (i = 0; Anim_Confetti(i, &x, &y, &turn); i++) {
         short full = (short)(i % 3 ? unit : unit * 2);      /* strip, square */
-        short w = (short)(full * turn / 4);
+        short w = (short)(full * turn / 4), colour = (short)((i + i / 4) % 4);
 
+        x = (short)((long)x * gGame.winWidth / 1000);
+        y = (short)((long)y * gGame.winHeight / 1000);
+        /* cut from paper; the SE has black and white slips instead */
+        if (Ui_Size() == LAY_COLOUR &&
+            Ui_Cell(UIS_PAPER, (short)((i % 3 ? 4 : 0) + 4 - turn), colour,
+                    (short)(x - unit * 3 / 2), y, UI_INK_BLACK)) continue;
         if (w < 1) w = 1;
-        Renderer_DrawPaper((short)((long)x * gGame.winWidth / 1000 - w / 2),
-                           (short)((long)y * gGame.winHeight / 1000),
-                           w, (short)(unit * 2 + unit / 2 * (i % 2)),
-                           (short)(UI_P0 + (i + i / 4) % 4));
+        Renderer_DrawPaper((short)(x - w / 2), y, w,
+                           (short)(unit * 2 + unit / 2 * (i % 2)),
+                           (short)(UI_P0 + colour));
     }
 }
 
@@ -1509,8 +1514,8 @@ static short PieceRects(UiRect *out)
         x = (short)((long)x * gGame.winWidth / 1000);
         y = (short)((long)y * gGame.winHeight / 1000);
         /* the largest slip CardConfetti draws there */
-        out[i].left = (short)(x - unit - 1);
-        out[i].right = (short)(x + unit + 1);
+        out[i].left = (short)(x - unit * 3 / 2 - 1);
+        out[i].right = (short)(x + unit * 3 / 2 + 1);
         out[i].top = y;
         out[i].bottom = (short)(y + unit * 3);
     }
