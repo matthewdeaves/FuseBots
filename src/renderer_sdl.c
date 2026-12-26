@@ -28,6 +28,7 @@
 #define MAX_CELL     144    /* largest resampled tile; above this the GPU scales */
 #define MIN_CELL     16     /* the window cannot be dragged smaller than this */
 #define MAX_QUEUE    16
+#define BIG_FILES    4      /* of one sheet at 128 (ART_128_*) */
 
 enum {
     SHEET_TILES, SHEET_PLAYERS, SHEET_BOMBS, SHEET_FLAME, SHEET_POWERUPS,
@@ -39,7 +40,10 @@ typedef struct {
     const char  *file;
     short        cols, rows;
     short        cw, ch;        /* cell size in the source art */
+    short        files, across; /* at twice the size: files, cells in a row */
     SDL_Surface *src;           /* as loaded */
+    SDL_Surface *big[BIG_FILES];    /* twice the size, for large windows */
+    char         bigTried;
     SDL_Surface *scaled;        /* resampled to the current tile size */
     SDL_Texture *tex;
     short        tw, th;        /* cell size in scaled/tex */
@@ -57,21 +61,22 @@ static void DropSurface(SDL_Surface **surface)
     *surface = NULL;
 }
 
+#define NOT_YET NULL, { NULL }, 0, NULL, NULL, 0, 0
 static Sheet gSheet[SHEET_COUNT] = {
-    { "gfx/sdl/tiles.bmp",    ART_TILE_COLS,    ART_THEMES,  64, 64, NULL, NULL, NULL, 0, 0 },
+    { "gfx/sdl/tiles.bmp",    ART_TILE_COLS,    ART_THEMES,  64, 64, ART_THEMES, ART_128_TILES_ACROSS, NOT_YET },
     { "gfx/sdl/players.bmp",  ART_POSE_COLS,    ART_COLOURS * ART_POSE_ROWS,
-                                                 64, 96, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/bombs.bmp",    ART_BOMB_FRAMES,  1,           64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_ROWS, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, NULL, NULL, NULL, 0, 0 },
+                                                 64, 96, ART_COLOURS, ART_128_POSES_ACROSS, NOT_YET },
+    { "gfx/sdl/bombs.bmp",    ART_BOMB_FRAMES,  1,           64, 64, 1, ART_BOMB_FRAMES, NOT_YET },
+    { "gfx/sdl/flame.bmp",    ART_FLAME_PIECES, ART_FLAME_FRAMES, 64, 64, 1, ART_FLAME_PIECES, NOT_YET },
+    { "gfx/sdl/powerups.bmp", ART_POWER_TYPES,  ART_POWER_FRAMES, 64, 64, 1, ART_POWER_TYPES, NOT_YET },
+    { "gfx/sdl/icons.bmp",    ART_ICONS,        1,           64, 64, 1, ART_ICONS, NOT_YET },
+    { "gfx/sdl/fx.bmp",       ART_FX_FRAMES,    ART_FX_ROWS, 64, 64, 1, ART_FX_FRAMES, NOT_YET },
+    { "gfx/sdl/shield.bmp",   ART_SHIELD_FRAMES, 1,          64, 96, 1, ART_SHIELD_FRAMES, NOT_YET },
     { "gfx/sdl/bigbots.bmp",  ART_BIG_COLS,      ART_COLOURS,
-      ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/moods.bmp",    ART_MOOD_COLS,    ART_COLOURS, 64, 96, NULL, NULL, NULL, 0, 0 },
-    { "gfx/sdl/life.bmp",     ART_LIFE_FRAMES,  ART_THEMES,  64, 64, NULL, NULL, NULL, 0, 0 }
+      ART_BIG_SCALE_SDL * 64, ART_BIG_SCALE_SDL * 96, 0, 0, NOT_YET },
+    { "gfx/sdl/marks.bmp",    ART_MARK_COLS,    ART_COLOURS, 64, 64, 1, ART_MARK_COLS, NOT_YET },
+    { "gfx/sdl/moods.bmp",    ART_MOOD_COLS,    ART_COLOURS, 64, 96, 1, ART_MOOD_COLS, NOT_YET },
+    { "gfx/sdl/life.bmp",     ART_LIFE_FRAMES,  ART_THEMES,  64, 64, 1, ART_LIFE_FRAMES, NOT_YET }
 };
 
 typedef struct {
@@ -114,6 +119,10 @@ static SDL_Texture *gFontTex;
 static SDL_Rect     gGlyph[SDL_FONT_SIZES][SDL_FONT_GLYPHS];
 
 static SDL_Texture *gShadowTex, *gGlowTex;
+
+/* A window larger than the art: the title is put together here at the art's
+ * own size and enlarged as one. NULL where it is not. */
+static SDL_Texture *gTitleTex;
 
 
 static short       gTheme;
@@ -421,6 +430,60 @@ static int SheetCell(const Sheet *sh)
     return cell;
 }
 
+static void DropBig(Sheet *sh)
+{
+    int n;
+
+    for (n = 0; n < BIG_FILES; n++) DropSurface(&sh->big[n]);
+}
+
+/* The sheet at 128 pixels a tile, the first time a window is that large: all
+ * its files, or none and the smaller art is enlarged. */
+static void LoadBig(Sheet *sh)
+{
+    int n, cells = sh->cols * sh->rows, high;
+    char name[64], which[2] = { 0, 0 };
+
+    if (sh->bigTried || sh->files == 0) return;
+    sh->bigTried = 1;
+    cells /= sh->files;
+    high = (cells + sh->across - 1) / sh->across * sh->ch * 2;
+    for (n = 0; n < sh->files; n++) {
+        const char *stem = sh->file + sizeof("gfx/sdl/") - 1;
+        int len = (int)(strchr(stem, '.') - stem);
+
+        which[0] = (char)(sh->files > 1 ? '0' + n : 0);
+        SDL_snprintf(name, sizeof(name), "gfx/sdl128/%.*s%s.bmp", len, stem,
+                     which);
+        sh->big[n] = LoadBmp(name);
+        if (sh->big[n] == NULL || sh->big[n]->w < sh->across * sh->cw * 2 ||
+            sh->big[n]->h < high) {
+            CLOG_WARN("No %s; enlarging the small one", name);
+            DropBig(sh);
+            return;
+        }
+    }
+}
+
+/* Resample one cell from the art that suits the window. */
+static void SheetCellInto(Sheet *sh, int c, int r)
+{
+    const SDL_Surface *from = sh->src;
+    int x = c, y = r, times = 1;
+
+    if (gS > SRC_T && sh->big[0] != NULL) {
+        int rows = sh->rows / sh->files, k = r % rows * sh->cols + c;
+
+        from = sh->big[r / rows];
+        x = k % sh->across;
+        y = k / sh->across;
+        times = 2;
+    }
+    Resample(from, x * sh->cw * times, y * sh->ch * times, sh->cw * times,
+             sh->ch * times, sh->scaled, c * sh->tw, r * sh->th, sh->tw,
+             sh->th);
+}
+
 static void BuildSheet(Sheet *sh)
 {
     int c, r;
@@ -428,15 +491,13 @@ static void BuildSheet(Sheet *sh)
     DropTexture(&sh->tex);
     DropSurface(&sh->scaled);
     if (sh->src == NULL) return;
+    if (gS > SRC_T) LoadBig(sh);
     sh->tw = (short)SheetCell(sh);
     sh->th = (short)((sh->tw * sh->ch + sh->cw / 2) / sh->cw);
     sh->scaled = NewSurface(sh->cols * sh->tw, sh->rows * sh->th);
     if (sh->scaled == NULL) return;
     for (r = 0; r < sh->rows; r++) {
-        for (c = 0; c < sh->cols; c++) {
-            Resample(sh->src, c * sh->cw, r * sh->ch, sh->cw, sh->ch,
-                     sh->scaled, c * sh->tw, r * sh->th, sh->tw, sh->th);
-        }
+        for (c = 0; c < sh->cols; c++) SheetCellInto(sh, c, r);
     }
     SDL_SetSurfaceBlendMode(sh->scaled, SDL_BLENDMODE_NONE);
     sh->tex = Upload(sh->scaled, 1);
@@ -487,6 +548,53 @@ static void BuildFont(void)
     SDL_FreeSurface(s);
 }
 
+/* The title's own canvas, if this window needs one and the driver has it. */
+static void BuildTitleCanvas(void)
+{
+    DropTexture(&gTitleTex);
+    if (gS <= SRC_T || gGame.tileSize != SRC_T || !gAccel ||
+        !SDL_RenderTargetSupported(gSDL)) return;
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    gTitleTex = SDL_CreateTexture(gSDL, SDL_PIXELFORMAT_ARGB8888,
+                                  SDL_TEXTUREACCESS_TARGET, gGame.winWidth,
+                                  gGame.winHeight);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    if (gTitleTex != NULL)
+        SDL_SetTextureBlendMode(gTitleTex, SDL_BLENDMODE_NONE);
+}
+
+/* A piece of the title at (x, y) of it, in game pixels. On the canvas first,
+ * where there is one; then the whole tiles it touches go to the window, so
+ * that they fall on whole pixels there and no piece has an edge of its own. */
+static void TitlePiece(SDL_Texture *tex, const SDL_Rect *from, int x, int y,
+                       int w, int h)
+{
+    SDL_Rect to, part;
+
+    if (gTitleTex != NULL) {
+        to.x = x;
+        to.y = y;
+        to.w = w;
+        to.h = h;
+        if (SDL_SetRenderTarget(gSDL, gTitleTex) == 0) {
+            SDL_RenderCopy(gSDL, tex, from, &to);
+            SDL_SetRenderTarget(gSDL, NULL);
+            part.x = SDL_max(x - 1, 0) / SRC_T * SRC_T;
+            part.y = SDL_max(y - 1, 0) / SRC_T * SRC_T;
+            part.w = SDL_min((x + w + SRC_T) / SRC_T * SRC_T,
+                             gGame.winWidth) - part.x;
+            part.h = SDL_min((y + h + SRC_T) / SRC_T * SRC_T,
+                             gGame.winHeight) - part.y;
+            to = MapRect(part.x, part.y, part.w, part.h);
+            SDL_RenderCopy(gSDL, gTitleTex, &part, &to);
+            return;
+        }
+        DropTexture(&gTitleTex);
+    }
+    to = MapRect(x, y, w, h);
+    SDL_RenderCopy(gSDL, tex, from, &to);
+}
+
 static void BuildPictures(void)
 {
     short i;
@@ -503,9 +611,14 @@ static void BuildPictures(void)
         s = NewSurface(tw, th);
         if (s == NULL) continue;
         Resample(p->src, 0, 0, p->src->w, p->src->h, s, 0, 0, tw, th);
+        /* the wall is enlarged as it is, the title from its canvas */
+        if (gS > SRC_T && i == ART_PIC_BACKDROP)
+            SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
         p->tex = Upload(s, 0);
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
         SDL_FreeSurface(s);
     }
+    BuildTitleCanvas();
 }
 
 /* Soft round sprites made in code: the drop shadow and the flame glow. */
@@ -678,6 +791,8 @@ static void FreeSheets(void)
         DropTexture(&gSheet[i].tex);
         DropSurface(&gSheet[i].scaled);
         DropSurface(&gSheet[i].src);
+        DropBig(&gSheet[i]);
+        gSheet[i].bigTried = 0;
     }
 }
 
@@ -693,6 +808,7 @@ void Renderer_Shutdown(void)
     }
     DropTexture(&gFontTex);
     DropSurface(&gFontSrc);
+    DropTexture(&gTitleTex);
     DropTexture(&gShadowTex);
     DropTexture(&gGlowTex);
     DropTexture(&gBgTexture);
@@ -2016,7 +2132,11 @@ void Renderer_DrawPicture(short pic)
     if (gSDL == NULL || pic < 0 || pic >= ART_PICS) return;
     r = MapRect(0, 0, gGame.winWidth, gGame.winHeight);
     if (gPic[pic].tex != NULL) {
-        SDL_RenderCopy(gSDL, gPic[pic].tex, NULL, &r);
+        if (pic == ART_PIC_TITLE)
+            TitlePiece(gPic[pic].tex, NULL, 0, 0, gGame.winWidth,
+                       gGame.winHeight);
+        else
+            SDL_RenderCopy(gSDL, gPic[pic].tex, NULL, &r);
         return;
     }
     h = gGame.winHeight / 16;
@@ -2046,7 +2166,7 @@ void Renderer_TitleLids(short robot, UiRect *at)
 
 void Renderer_DrawTitleLids(short robot)
 {
-    SDL_Rect from, to;
+    SDL_Rect from;
     UiRect at;
     int w, h;
 
@@ -2057,23 +2177,22 @@ void Renderer_DrawTitleLids(short robot)
     from.y = 0;
     from.w = w / ART_COLOURS;
     from.h = h;
-    to = MapRect(at.left, at.top, at.right - at.left, at.bottom - at.top);
-    SDL_RenderCopy(gSDL, gPic[PIC_LIFE].tex, &from, &to);
+    TitlePiece(gPic[PIC_LIFE].tex, &from, at.left, at.top,
+               at.right - at.left, at.bottom - at.top);
 }
 
 /* Column k of titlewind.bmp, from row y on, at its place in the title. */
 static void WindCell(int k, int y, int w, int h, const short *at)
 {
     const int wide = gGame.winWidth;
-    SDL_Rect from, to;
+    SDL_Rect from;
 
     from.x = k * w;
     from.y = y;
     from.w = w;
     from.h = h;
-    to = MapRect((short)(at[0] * wide / 1280), (short)(at[1] * wide / 1280),
-                 (short)(w * wide / 1280), (short)(h * wide / 1280));
-    SDL_RenderCopy(gSDL, gPic[PIC_WIND].tex, &from, &to);
+    TitlePiece(gPic[PIC_WIND].tex, &from, at[0] * wide / 1280,
+               at[1] * wide / 1280, w * wide / 1280, h * wide / 1280);
 }
 
 /* A gust goes over the grass from the left every four seconds, and now one,
@@ -2130,7 +2249,7 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     };
     int x = kAt[robot][0], y = kAt[robot][1];
     int cut = x < 0 ? -x : 0, wide = ART_TITLE_BREATH_SDL_W - cut;
-    SDL_Rect from, to;
+    SDL_Rect from;
 
     if (gSDL == NULL || !Renderer_TitleBreathes()) return;
     if (x + cut + wide > gGame.winWidth) wide = gGame.winWidth - x - cut;
@@ -2138,8 +2257,8 @@ void Renderer_DrawTitleBreath(short robot, short frame)
     from.y = frame * ART_TITLE_BREATH_SDL_H;
     from.w = wide;
     from.h = ART_TITLE_BREATH_SDL_H;
-    to = MapRect(x + cut, y, wide, ART_TITLE_BREATH_SDL_H);
-    SDL_RenderCopy(gSDL, gPic[PIC_BREATH].tex, &from, &to);
+    TitlePiece(gPic[PIC_BREATH].tex, &from, x + cut, y, wide,
+               ART_TITLE_BREATH_SDL_H);
 }
 
 static void IconAt(int x, int y, int size, short icon)

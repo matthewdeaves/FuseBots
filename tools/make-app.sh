@@ -25,7 +25,7 @@ cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 sed "s/@VERSION@/$VERSION/" "$ROOT/resources/README.txt" > "$APP/Contents/Resources/README.txt"
 
 # Game data, laid out as assets_sdl.c looks it up.
-for dir in gfx/sdl sfx/sdl font; do
+for dir in gfx/sdl gfx/sdl128 sfx/sdl font; do
   if ls "$ROOT/resources/$dir"/* >/dev/null 2>&1; then
     mkdir -p "$APP/Contents/Resources/$dir"
     cp "$ROOT/resources/$dir"/* "$APP/Contents/Resources/$dir/"

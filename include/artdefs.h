@@ -51,7 +51,7 @@
 /* 1920 pixels wide at 64: no column more, old graphics cards end at 2048 */
 #define ART_TILE_COLS       30
 
-/* A set at 128 pixels a cell for SDL, not in the game yet: tiles0.bmp to tiles2.bmp a map each,
+/* A set at 128 pixels a cell for SDL (resources/gfx/sdl128): tiles0.bmp to tiles2.bmp a map each,
  * players0.bmp to players3.bmp a robot each. The columns above and the poses
  * below run on from row to row, so many in a row: nothing is over 2048. */
 #define ART_128_TILES_ACROSS 15

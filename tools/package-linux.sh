@@ -24,7 +24,7 @@ cp "$ROOT/LICENSE" "$OUT/$NAME/LICENSE.txt"
 sed "s/@VERSION@/$VERSION/" "$ROOT/resources/README.txt" > "$OUT/$NAME/README.txt"
 cp "$ROOT/resources/font/LICENSE.txt" "$OUT/$NAME/FONT-LICENSE.txt"
 # data next to the binary, where assets_sdl.c looks for it
-for dir in gfx/sdl sfx/sdl font; do
+for dir in gfx/sdl gfx/sdl128 sfx/sdl font; do
   mkdir -p "$OUT/$NAME/resources/$dir"
   cp "$ROOT/resources/$dir"/* "$OUT/$NAME/resources/$dir/"
 done
