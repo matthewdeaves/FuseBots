@@ -52,6 +52,7 @@ then run `ui.sh pieces tools/art/out/ui`, `reduce.py --again` and
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
+| 128 px, on trial | `tools/art/out/sdl128/*.bmp`, by `reduce.py --128 [MAP...]` from the same renders: tiles a map each, players a robot each, folded so that no side is over 2048 (`ART_128_*`), 6 bits a colour so that it packs to little more than half. Not in the game or the packages |
 | Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311, moods 312, titlelife 313, life 314 and the menus 320 on, magenta is transparent |
 | Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419, marks 502 and titlelife 504, life 505, masks 410-415, fx 416, shield 417, bigbots 418, marks 512, life 515 (black = draw); the menus 420 on, masks 440 on |
 | Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |

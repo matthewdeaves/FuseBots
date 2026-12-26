@@ -51,6 +51,12 @@
 /* 1920 pixels wide at 64: no column more, old graphics cards end at 2048 */
 #define ART_TILE_COLS       30
 
+/* A set at 128 pixels a cell for SDL, not in the game yet: tiles0.bmp to tiles2.bmp a map each,
+ * players0.bmp to players3.bmp a robot each. The columns above and the poses
+ * below run on from row to row, so many in a row: nothing is over 2048. */
+#define ART_128_TILES_ACROSS 15
+#define ART_128_POSES_ACROSS 13
+
 /* The garden's hedge is one tile with two flowers, which all round the field
  * read as ruled dots.  So each border tile keeps both, one or neither, chosen
  * from its place alone (every machine shows the same garden): a flower is
