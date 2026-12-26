@@ -493,3 +493,18 @@ two. Each step alone, ticks for 200 pictures quiet / busy, and the longest busy 
 116 ms here would be about 170 ms on a real SE, which is 1.45 times slower: over the
 goal of 150 still. What is left in such a picture is spread wide: the sprites' rows
 some 20 ms, the plan 16, tiles restored and shown 12, the rules 10 to 15.
+
+## Open in council-r12 (stopped 2026-12-26, before any gate or bench)
+
+- In: art-r11 up to b5a4a4c (128 generator cb9d13f, hedge 317ea48, floor shade
+  25a8754, flame ends b5a4a4c); Shade() in poses.c, where a shadow goes on only
+  into floor in the shade; the set at 128 (resources/gfx/sdl128); the title
+  enlarged as one picture.
+- Seen: SDL at 2560 x 1664 (three maps) and the title at 1920 x 1248.
+  test_anim and test_screens pass.
+- To do: the whole gate; the SE bench (the shade and the flame ends change what
+  an SE draws); a look at both on the emulated SE and the Mac II; the package's
+  size with 41 MB more of art (about 7 MB packed); on ice, the straight edge of
+  the glow beside a flame.
+- The longest picture: 116 ms emulated, about 170 estimated for a real SE, goal
+  150. Open, not to be hunted now.
