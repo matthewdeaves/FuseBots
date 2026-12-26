@@ -142,7 +142,6 @@ static void MainLoop(void)
         PROF_END(PROF_NET);
         PROF_BEGIN(PROF_INPUT);
         Input_Poll();
-        Sound_Idle();
         PROF_END(PROF_INPUT);
 
         currentTick = TickCount();

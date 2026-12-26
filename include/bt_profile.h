@@ -12,7 +12,7 @@
 #define BENCH_SEED   12345UL   /* the classic build's session seed */
 
 #define PROF_NET      0   /* Net_Poll */
-#define PROF_INPUT    1   /* Input_Poll, Sound_Idle */
+#define PROF_INPUT    1   /* Input_Poll */
 #define PROF_UPDATE   2   /* all of Screens_Update, the bots included */
 #define PROF_BOTS     3   /* inside update */
 #define PROF_DRAW     4   /* all of Screens_Draw, the rest inside it */

@@ -96,6 +96,7 @@ else()
     )
     FetchContent_MakeAvailable(gamekit)
 endif()
+gk_music(BT_MUSIC resources/music)      # and music.h in ${BT_MUSIC_DIR}
 include(cmake/sources.cmake)
 
 # Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
@@ -138,6 +139,8 @@ foreach(layer rules network screens backends main)
     set_source_files_properties(${files} PROPERTIES
                                 INCLUDE_DIRECTORIES ${BT_LAYER_${layer}})
 endforeach()
+set_source_files_properties(src/sound_mac.c PROPERTIES
+                            INCLUDE_DIRECTORIES "${BT_LAYER_backends};${BT_MUSIC_DIR}")
 
 # The rules, and what lists and draws a frame, run many times a second: on a
 # 68000 -O3 takes a further tenth off the rules for 13K of code, and 2% off a
@@ -155,7 +158,7 @@ set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
 # serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.
-# FUSEBOTS_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
+# FUSEBOTS_SE_ONLY leaves the colour art and 22 kHz sounds and the music out of the file.
 option(FUSEBOTS_SE_ONLY "Build without the colour-tier resources" OFF)
 
 # The version is in one place, the file VERSION, like 2.0.0. 'vers' wants it
@@ -202,6 +205,7 @@ set(GAME_RESOURCES
 set(BT_ART fusebots_art_se fusebots_snd_se)
 if(NOT FUSEBOTS_SE_ONLY)
     list(APPEND BT_ART fusebots_art_colour fusebots_snd)
+    list(APPEND GAME_RESOURCES ${BT_MUSIC})
 endif()
 foreach(BT_RSRC ${BT_ART})
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${BT_RSRC}.r)

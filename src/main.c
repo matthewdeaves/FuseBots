@@ -276,7 +276,6 @@ static pascal void WhileHeld(void)
 {
     Net_Poll();
     if (FrameDue()) Screens_Held();
-    Sound_Idle();
 }
 
 static void WatchMenus(void)
@@ -566,7 +565,6 @@ static void Poll(void)
     PROF_BEGIN(PROF_INPUT);
     /* key edges here, and not just once a frame */
     if (!gSuspended && !gDeskOpen) Input_Poll();
-    Sound_Idle();
     PROF_END(PROF_INPUT);
     UpdateCursor();
 }

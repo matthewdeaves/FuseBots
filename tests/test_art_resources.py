@@ -135,14 +135,9 @@ def check_sounds():
                 assert (samples, rate) == wav(sub, '%s-%d' % (name, n + 1)) and end == 0, name
                 total += len(res[('snd ', at + n)])
             at += takes
-        assert at <= base + 90, 'the numbers run into the title loop'
+        assert at <= base + 100, 'the numbers run into the next set'
         # the SE's kick and takes of place are paid for by art it never draws
         assert total < (265 if sub == '22k' else 68) * 1024, '%s: %d bytes' % (filename, total)
-        if sub == '22k':
-            samples, rate, start, end = decode_snd(res[('snd ', 1090)])
-            assert (samples, rate) == wav('11k', 'mus_title') and start == 0 and end == len(samples)
-            total += len(res[('snd ', 1090)])
-            assert total < 345 * 1024, 'colour sound total %d' % total
 
 
 def se_size(name):

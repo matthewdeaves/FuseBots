@@ -1,13 +1,16 @@
 /*
  * sound_mac.c -- sound effects for the classic builds
  *
- * Sound Manager 3 on a colour Mac: three effect channels, 22 kHz, plus a
- * channel for the title loop. Mac SE and System 6: one voice, 11 kHz.
+ * Sound Manager 3 on a colour Mac: three effect channels, 22 kHz, and the music
+ * by GameKit's gk_tune.h. Mac SE and System 6: one voice, 11 kHz, no music.
  *
  * Without Sound Manager 3 the effects go straight to the Sound Driver (the
  * free-form synthesiser: an asynchronous Write to .Sound, KillIO to stop).
  * No channel and no command queue. See OldDriver(). On a Mac whose ROM has
  * the driver we know, a faster routine fills the hardware's buffer: Fill().
+ * GameKit's gk_sound.h does the same without the stretched copies, for half the
+ * memory, but the bench on an SE then takes 412 and 715 ticks and not 405 and
+ * 697 (notes/performance.md). The two cannot share the driver, so no music there.
  *
  * Everything is asynchronous and every
  * sound is loaded and locked at startup, so playing one costs a few traps
@@ -23,6 +26,8 @@
 #include "sound.h"
 #include "sndres.h"
 #include <clog.h>
+#include <gk_tune.h>
+#include "music.h"
 #include <string.h>
 
 #include <Devices.h>
@@ -32,10 +37,10 @@
 
 #define ID_SND_22K      1000    /* and on: the takes in sounds.def's order */
 #define ID_SND_11K      1100
-#define ID_SND_TITLE    1090
 #define MAX_EFFECT_CH   3
 #define RETRIGGER_TICKS 4       /* same sound again this soon is dropped */
-#define MUSIC_SHARE     55      /* the title loop, in % of the effects */
+#define MUSIC_SHARE     55      /* in % of the effects */
+#define MUSIC_FADE      12      /* ticks from one piece to the next */
 #define SOUND_REFNUM    (-4)    /* the .Sound driver */
 #define SOUND_SET_LEVEL 2       /* its Control code for the speaker level */
 #define FF_OFFSET       16      /* free-form record, over the header's tail */
@@ -61,11 +66,9 @@ typedef struct {
 static Sample gSample[SND_FILES];       /* every take */
 static short  gFirst[SND_COUNT];        /* a sound's first in it, and */
 static short  gTakes[SND_COUNT];        /* how many are there from it on */
-static Sample gTitle;
 static Voice  gVoice[MAX_EFFECT_CH];
 static short  gVoices = 0;
-static SndChannelPtr gMusicChan = NULL;
-static unsigned long gMusicEnd = 0;
+static int    gMusic = FALSE;   /* gk_tune.h is open */
 static short  gTrack = MUS_NONE;
 static int    gEnabled = TRUE;
 static int    gAway = FALSE;    /* in the background: quiet, choice kept */
@@ -82,6 +85,7 @@ static short  gOurLevel = -1;   /* the one in force, -1 = the Mac's own */
 
 /* left free for the game when a sound is read in: it plays without one */
 #define SOUND_SPARE (64L * 1024)
+#define MUSIC_SPARE (SOUND_SPARE + 80L * 1024)  /* gk_tune.h takes 55 at most */
 
 static int LoadSample(Sample *s, short id)
 {
@@ -396,7 +400,6 @@ static void DriverLevel(void)
 static void ApplyVolume(void)
 {
     long side = 0x0100L * gVolume / SND_VOLUME_MAX;
-    long under = side * MUSIC_SHARE / 100;
     Ptr both = (Ptr)((side << 16) | side);
     short i;
 
@@ -405,8 +408,8 @@ static void ApplyVolume(void)
         return;
     }
     for (i = 0; i < gVoices; i++) Command(gVoice[i].chan, volumeCmd, both);
-    if (gMusicChan != NULL)
-        Command(gMusicChan, volumeCmd, (Ptr)((under << 16) | under));
+    if (gMusic)
+        GkTune_Volume((short)(gVolume * MUSIC_SHARE / SND_VOLUME_MAX));
 }
 
 static void StopVoice(const Voice *v)
@@ -564,9 +567,7 @@ void Sound_Init(void)
         return;
     }
     loaded = LoadTakes(base, want == 1);
-    if (want > 1 && LoadSample(&gTitle, ID_SND_TITLE)) {
-        gMusicChan = OpenChannel();
-    }
+    gMusic = want > 1 && FreeMem() >= MUSIC_SPARE && GkTune_Open();
     ApplyVolume();
     CLOG_WARN("Sound: %d voices, %d takes of %d sounds, %ld K left",
               (int)gVoices, (int)loaded, (int)SND_COUNT, FreeMem() / 1024);
@@ -589,27 +590,11 @@ void Sound_Shutdown(void)
         gVoice[i].chan = NULL;
     }
     gVoices = 0;
-    if (gMusicChan != NULL) {
-        SndDisposeChannel(gMusicChan, TRUE);
-        gMusicChan = NULL;
-    }
+    if (gMusic) GkTune_Close();
+    gMusic = FALSE;
     for (i = 0; i < SND_FILES; i++) FreeSample(&gSample[i]);
     memset(gTakes, 0, sizeof(gTakes));
-    FreeSample(&gTitle);
     gTrack = MUS_NONE;
-}
-
-static void StartMusic(void)
-{
-    if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
-    Command(gMusicChan, bufferCmd, gTitle.header);
-    gMusicEnd = TickCount() + (unsigned long)gTitle.ticks;
-}
-
-void Sound_Idle(void)
-{
-    if (gMusicChan == NULL || !Audible() || gTrack != MUS_TITLE) return;
-    if ((long)(TickCount() - gMusicEnd) >= 0) StartMusic();
 }
 
 /* All busy: the least important one that id may interrupt. */
@@ -667,17 +652,16 @@ void Sound_Post(short id)
     pick->end = now + (unsigned long)s->ticks;
 }
 
-/* The only classic music is the title loop. */
+/* Nothing where gk_tune.h is not open. */
 void Sound_Music(short track)
 {
-    /* classic has the title's loop only */
-    if (track == MUS_MATCH) track = MUS_TITLE;
-    if (track == MUS_SUDDEN) track = MUS_GAME;
-    if (track == gTrack) return;
+    static const short kPiece[] = {     /* one per track, in MUS_* order */
+        GK_SILENCE, MUSIC_TITLE, MUSIC_PLAY, MUSIC_SUDDEN, MUSIC_MATCH
+    };
+
+    if (track < MUS_NONE || track > MUS_MATCH || track == gTrack) return;
     gTrack = track;
-    if (gMusicChan == NULL) return;
-    Silence(gMusicChan);
-    StartMusic();
+    if (gMusic) GkTune_Play(kPiece[track], MUSIC_FADE);
 }
 
 /* Brings the sound up or cuts it off, if Audible() is no longer was. */
@@ -686,16 +670,15 @@ static void Follow(int was)
     short i;
 
     if (Audible() == was) return;
+    if (gMusic) GkTune_On(!was);
     if (!was) {
         ApplyVolume();
-        StartMusic();
         return;
     }
     for (i = 0; i < gVoices; i++) {
         StopVoice(&gVoice[i]);
         gVoice[i].end = TickCount();
     }
-    if (gMusicChan != NULL) Silence(gMusicChan);
     if (gDriver) DriverLevelBack();
 }
 

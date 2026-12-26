@@ -3,6 +3,8 @@
 #include "game.h"
 #include "sound.h"
 #include "test_util.h"
+#include <gk_tune.h>
+#include "music.h"
 #include <string.h>
 
 GameState gGame;
@@ -37,7 +39,7 @@ Handle GetResource(ResType type, short id)
 {
     CHECK_EQ(type, 'snd ', "a sound");
     CHECK(gFree >= 64L * 1024, "none is read when memory is short");
-    if (id >= 1000 && id < 1090 ? !gHas22 : !gHas11) return NULL;
+    if (id >= 1000 && id < 1100 ? !gHas22 : !gHas11) return NULL;
     gHeld++;
     gFree -= 8 * 1024;
     return &gMaster;
@@ -105,6 +107,25 @@ long Mac_Version(OSType what)
 {
     CHECK_EQ(what, gestaltSystemVersion, "asked for");
     return gManager == 3 ? 0x0755 : 0x0607;
+}
+
+/* GameKit's music */
+static int gTune, gTuneOn = 1, gPiece = GK_SILENCE, gPercent = 100;
+
+int GkTune_Open(void)
+{
+    CHECK_EQ(gManager, 3, "only beside the Sound Manager: our filler has the driver");
+    return gTune = gHas22 ? GK_TUNE_FREE : GK_TUNE_NONE;
+}
+
+void GkTune_Close(void) { CHECK(gTune, "once"); gTune = 0; gPiece = GK_SILENCE; }
+void GkTune_On(int on) { gTuneOn = on; }
+void GkTune_Volume(short percent) { gPercent = percent; }
+void GkTune_Play(short piece, short fade)
+{
+    CHECK(gTune, "it is open");
+    CHECK(fade > 0 && fade < 60, "a short fade");
+    gPiece = piece;
 }
 
 /* The Sound Driver: busy with what it was given until it is told to stop,
@@ -184,7 +205,6 @@ static int Use(void)
     for (i = 0; i < SND_COUNT; i++) {
         Sound_Post((short)i);
         gNow += 200;
-        Sound_Idle();
     }
     Sound_Suspend(1);
     Sound_Post(0);
@@ -202,6 +222,7 @@ static void End(void)
     Sound_Shutdown();
     Sound_Shutdown();                   /* safe twice */
     CHECK_EQ(gChannels, 0, "every channel closed");
+    CHECK(!gTune, "the music too");
     CHECK_EQ(gHeld, 0, "every sound given back");
     CHECK(gBusy == NULL, "the driver has let go of our memory");
     CHECK(!gHooks, "and nothing of ours runs any more");
@@ -225,13 +246,14 @@ static void Test_Away(void)
     Sound_Music(MUS_TITLE);
     Sound_Post(SND_EXPLODE);
     Sound_Post(SND_PICKUP);
-    CHECK_EQ(Sounds(), 3, "two effects over the title");
+    CHECK_EQ(Sounds(), 2, "two effects");
     Sound_Suspend(1);
-    CHECK_EQ(Sounds(), 0, "all of it silent behind another program");
+    CHECK(Sounds() == 0 && !gTuneOn, "all silent behind another program");
+    Sound_Music(MUS_SUDDEN);
     Sound_Suspend(0);
-    CHECK_EQ(Sounds(), 1, "the title goes on");
+    CHECK(gTuneOn && gPiece == MUSIC_SUDDEN, "the music goes on, where the game is");
     Sound_SetEnabled(0);
-    CHECK_EQ(Sounds(), 0, "and off is off");
+    CHECK(!gTuneOn, "and off is off");
     Sound_SetEnabled(1);
     End();
 }
@@ -244,10 +266,11 @@ static void Test_Voices(void)
     Start(3, 4, 4000L * 1024);
     CHECK_EQ(gChan[0].volume, half, "5 of 10");
     CHECK_EQ(gChan[2].volume, half, "on all three");
-    CHECK_EQ(gChan[3].volume, 0x00460046L, "the title lies under them");
+    CHECK_EQ(gPercent, 27, "the music lies under them");
     Sound_SetVolume(SND_VOLUME_MAX + 5);
     CHECK_EQ(Sound_Volume(), SND_VOLUME_MAX, "no more than all");
     CHECK_EQ(gChan[1].volume, 0x01000100L, "full");
+    CHECK_EQ(gPercent, 55, "and still under them");
     Sound_SetVolume(-1);
     CHECK_EQ(Sound_Volume(), 0, "nor less than none");
     Sound_SetVolume(SND_VOLUME_DEFAULT);
@@ -270,6 +293,32 @@ static void Test_Voices(void)
     Sound_Post(SND_MENU_MOVE);
     CHECK_EQ(gChan[0].plays, 3, "all are free again");
     CHECK_EQ(Sound_IsEnabled(), 1, "it is on");
+    End();
+}
+
+/* Each moment of the game has a piece of its own. */
+static void Test_Music(void)
+{
+    static const short kPiece[] = {
+        GK_SILENCE, MUSIC_TITLE, MUSIC_PLAY, MUSIC_SUDDEN, MUSIC_MATCH
+    };
+    short i;
+
+    Start(3, 4, 4000L * 1024);
+    for (i = MUS_MATCH; i >= MUS_NONE; i--) {
+        Sound_Music(i);
+        CHECK_EQ(gPiece, kPiece[i], "the piece of the moment");
+    }
+    Sound_Music(MUS_TITLE);
+    gPiece = -9;
+    Sound_Music(MUS_TITLE);
+    Sound_Music(MUS_MATCH + 1);
+    Sound_Music(-1);
+    CHECK_EQ(gPiece, -9, "not begun again, nor what there is not");
+    End();
+
+    Start(3, 4, 400L * 1024);
+    CHECK(!gTune, "nor where the sounds left too little memory");
     End();
 }
 
@@ -310,7 +359,8 @@ int main(void)
     MakeResource();
     gHas22 = gHas11 = 1;
     Start(3, 4, 4000L * 1024);
-    CHECK_EQ(gChannels, 4, "three effects and the title");
+    CHECK_EQ(gChannels, 3, "three for the effects");
+    CHECK(gTune, "and the music");
     all = Use();
     CHECK(all >= SND_COUNT, "every sound is heard");
     End();
@@ -322,19 +372,6 @@ int main(void)
 
     Start(3, 1, 4000L * 1024);          /* others have the rest */
     CHECK_EQ(Use(), SND_COUNT, "one channel plays them all, no title");
-    End();
-
-    /* the Mac's clock begins anew while the title is played: it is not begun
-     * at every turn until then */
-    Start(3, 4, 4000L * 1024);
-    gNow = -1;
-    Sound_Music(MUS_TITLE);
-    all = Plays();
-    Sound_Idle();
-    CHECK_EQ(Plays(), all, "it goes on");
-    gNow = 1000;
-    Sound_Idle();
-    CHECK_EQ(Plays(), all + 1, "and again at its end");
     End();
 
     gHas22 = 0;                         /* the other rate stands in */
@@ -373,13 +410,13 @@ int main(void)
     gHas11 = 1;                         /* and quit while one is heard */
     Start(0, 0, 4000L * 1024);
     Sound_Post(0);
-    Sound_Idle();
     CHECK_EQ(gWrites, 1, "the driver plays it");
     CHECK(gHooks, "with our filler");
     End();
     gHas22 = 1;
     Test_Voices();
     Test_Away();
+    Test_Music();
     Test_Driver();
     return TEST_RESULT();
 }

@@ -48,7 +48,6 @@ short Sound_NextTake(short id, short takes);
 
 void Sound_Init(void);
 void Sound_Shutdown(void);
-void Sound_Idle(void);              /* once per main loop pass */
 void Sound_Post(short id);          /* a take of it; one that ranks as high may interrupt */
 void Sound_Music(short track);      /* no-op where music is not supported */
 void Sound_SetEnabled(int on);

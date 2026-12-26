@@ -241,8 +241,6 @@ void Sound_Shutdown(void)
     gTail = 0;
 }
 
-void Sound_Idle(void) { /* the audio thread does the work */ }
-
 /* Whether this sound is only just starting: another is not put on top. */
 static int JustStarted(short id)
 {

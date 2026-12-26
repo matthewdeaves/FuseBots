@@ -224,7 +224,8 @@ bt_test(test_input input.c keys.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 bt_test(test_sound_mac sound_mac.c sounds.c sndres.c)
 target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox
-                           ${gamekit_SOURCE_DIR}/tests/fake_mac)
+                           ${gamekit_SOURCE_DIR}/tests/fake_mac
+                           ${gamekit_SOURCE_DIR}/src/platform ${BT_MUSIC_DIR})
 target_compile_definitions(test_sound_mac PRIVATE TOOLBOX_SOUND)
 target_compile_options(test_sound_mac PRIVATE -Wno-multichar)
 
