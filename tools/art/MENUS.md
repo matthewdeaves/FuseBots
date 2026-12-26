@@ -33,8 +33,8 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
 - `ui-tag`: a frame that lies over the field in play: first a tip's, then the one
   for a name over a robot's head (YOU, ALLY, 1, 2). Words white, one line of
   `UI_NORMAL` and 2 rows more; the words' width and 24 for a tip, 14 for a name.
-  The SE's tip is as high as its cell, 18, words from row 4 on: lower, its
-  inner line runs through them.
+  The SE's tip is as high as its cell, 18, words drawn at row 1: lower, its
+  inner line runs through their tails.
   Its SE PICT is 440, the number a mask of the first sheet would have, which has none.
 - `ui-cross`: over the portrait of one who is out. `ui-gift`: the six pick-ups in
   the order of `ART_POWER_*`, for the help page.

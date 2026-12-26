@@ -7,7 +7,8 @@ reduce.py -- turn the supersampled renders into the three tiers.
 
 reduce.py makes them all, and a palette for the colour ones; reduce.py NAME...
 only these sheets ("title" is one), in the palette there is, and --again all
-of them so; reduce.py --se the Mac SE's.
+of them so; reduce.py --se the Mac SE's; reduce.py --128 [MAP...] the players
+and these maps at 128 px.
 """
 import math
 import os
@@ -23,7 +24,7 @@ import flame
 import se_art
 import se_pics
 import sparks
-from common import (A, GFX, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
+from common import (A, GFX, RENDERS, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
                     resize)
 
 MAGENTA = (255, 0, 255)
@@ -42,8 +43,9 @@ def outline(img, width, colour=INK, strength=1.0):
     """A soft dark rim around the silhouette (the tier with real alpha)."""
     a = img.getchannel("A")
     grown = a.filter(ImageFilter.MaxFilter(3))
-    if width > 1:
+    while width > 1:
         grown = Image.blend(grown, grown.filter(ImageFilter.MaxFilter(3)), min(1.0, width - 1))
+        width -= 1
     grown = grown.filter(ImageFilter.GaussianBlur(0.5))
     base = Image.new("RGBA", img.size, colour + (0,))
     base.putalpha(grown.point(lambda v: int(min(255, v * 1.15) * strength)))
@@ -159,7 +161,7 @@ def rendered_tiles(t):
             put(s, "tiles", t, col, th, im)
         for f in range(A["ART_CRUMBLE_FRAMES"]):
             im = resize(load_render("crumble_%d_%d" % (th, f)), (t, t))
-            im = outline(punch(im), 1.0, strength=0.7) if soft else hard_outline(punch(im))
+            im = outline(punch(im), t / 64, strength=0.7) if soft else hard_outline(punch(im))
             put(s, "tiles", t, A["ART_TILE_CRUMBLE"] + f, th, im)
     return s
 
@@ -268,7 +270,7 @@ def rendered_players(t):
             fitted, flames = fitted_actor(c, p)
             im = resize(fitted, size)
             if t >= 64:
-                im = outline(punch(im, 1.08, 1.08, 50), 1.4)
+                im = outline(punch(im, 1.08, 1.08, 50), 1.4 * t / 64)
                 # the contact shadow shrinks while a dancer is off the floor
                 box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
                 lift = 1.0
@@ -293,7 +295,7 @@ def rendered_moods(t):
             fitted, flames = fitted_mood(c, col)
             im = resize(fitted, size)
             if t >= 64:
-                im = outline(punch(im, 1.08, 1.08, 50), 1.4)
+                im = outline(punch(im, 1.08, 1.08, 50), 1.4 * t / 64)
                 shadow = contact_shadow(size, t * 0.5, size[1] - t * 0.14, t * 0.33, t * 0.12, 120)
                 shadow.alpha_composite(im)
                 im = shadow
@@ -789,6 +791,45 @@ def some(names):
         col.save(hard)
 
 
+def fewer(img, bits=6):
+    """The same picture packed smaller: this many bits a colour and for the
+    alpha (with 4 a soft shadow shows rings), nothing where nothing is seen."""
+    a = np.asarray(img.convert("RGBA")).astype(int)
+    top = (1 << bits) - 1
+    a = (a * top + 127) // 255 * 255 // top
+    a[a[..., 3] == 0] = 0
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def folded(sheet, cell, across):
+    """A sheet's cells one after the other in rows of `across`."""
+    (w, h), cols = cell, sheet.width // cell[0]
+    n = cols * (sheet.height // h)
+    out = Image.new("RGBA", (across * w, -(-n // across) * h))
+    for k in range(n):
+        x, y = k % cols * w, k // cols * h
+        out.paste(sheet.crop((x, y, x + w, y + h)), (k % across * w, k // across * h))
+    return out
+
+
+def big_set(maps):
+    """128 pixels a cell for large screens, from the same renders. No sheet is
+    wider or higher than 2048: one a map, one a robot (artdefs.h, ART_128_*)."""
+    t = 128
+    where = os.path.join(os.path.dirname(RENDERS), "sdl128")     # not in the game yet
+    os.makedirs(where, exist_ok=True)
+
+    def save(name, img, cell, across):
+        write_bmp(os.path.join(where, name + ".bmp"), fewer(folded(img, cell, across)))
+
+    tiles, bots = rendered_tiles(t), rendered_players(t)
+    for m in maps:
+        save("tiles%d" % m, tiles.crop((0, m * t, tiles.width, m * t + t)), (t, t), A["ART_128_TILES_ACROSS"])
+    high = A["ART_POSE_ROWS"] * t * 3 // 2
+    for c in range(A["ART_COLOURS"]):
+        save("players%d" % c, bots.crop((0, c * high, bots.width, c * high + high)), (t, t * 3 // 2), A["ART_128_POSES_ACROSS"])
+
+
 def se_sheets():
     for name, img in se_art.sheets().items():
         img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
@@ -823,6 +864,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--se"]:
         se_sheets()
+    elif sys.argv[1:2] == ["--128"]:
+        big_set([int(m) for m in sys.argv[2:]] or range(THEMES))
     elif sys.argv[1:] == ["--again"]:
         some(list(MAKE) + ["title"])
     elif sys.argv[1:]:
