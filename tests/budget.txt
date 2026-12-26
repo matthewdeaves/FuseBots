@@ -24,6 +24,14 @@ traffic: datagrams a second, into the referee | 10
 traffic: bytes a second, into the referee | 83
 traffic: datagrams a second, out of the referee | 13
 traffic: bytes a second, out of the referee | 325
+# From a key to its bomb on another machine: a fast Mac at 60 pictures a second,
+# an SE at 12, and at 6.7 in the busiest scene (tests/lag.c)
+lag: ticks from a key on a fast Mac to its bomb elsewhere, mean | 3
+lag: ticks from a key on a fast Mac to its bomb elsewhere, most | 3
+lag: ticks from a key on an SE to its bomb elsewhere, mean | 5
+lag: ticks from a key on an SE to its bomb elsewhere, most | 7
+lag: ticks from a key on a busy SE to its bomb elsewhere, mean | 6
+lag: ticks from a key on a busy SE to its bomb elsewhere, most | 11
 # Bytes, the 68k build as it is by default
 bytes: the program file | 1850000
 bytes: code | 320000

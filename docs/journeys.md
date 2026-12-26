@@ -108,7 +108,8 @@ Never: an award nobody earned; a tally lost by quitting from the menu; a card th
 ## J10 "The same game for the old Mac"
 Wants: to lose because he was beaten, not because his Mac is slow. A key pressed on an SE takes effect as soon for the others as one pressed on a fast machine, within what a player can notice.
 Never: a bomb that had already burst elsewhere.
-Open: not measured: from key to effect and from blast to picture, SE against PC.
+Measured on the simulated network (tests/lag.c, held by tests/budget.txt): from a key to its bomb on another machine 3 ticks from a fast Mac, 5 on average from an SE at 12 pictures a second, 6 at its busiest; at worst 3, 7 and 11. A blast is on the SE's next picture.
+Open: the same with a stopwatch on two real machines.
 
 ## J11 "A Mac program like the others"
 Wants: it to behave. About FuseBots in the Apple menu, its own icon, switching away and back with nothing left behind, Quit in the File menu and Command-Q, a Read Me beside it; on a Mac with less than 2 MB of memory it says so at once.

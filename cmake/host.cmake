@@ -254,14 +254,17 @@ add_test(NAME layers_no_platform
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Run by hand (tests/Makefile): how rounds between bots go, between alike and
-# unlike, and how late each machine shows the others' players.
+# unlike. lag: how late each machine shows the others' players, and by ctest how
+# long a key takes to its bomb.
 bt_program(balance RULES)
 bt_program(lag RULES)
 # skill.c includes bot.c itself, to give each robot a level of its own
 set(others ${RULES})
 list(REMOVE_ITEM others bot.c)
 bt_program(skill ${others})
-set_target_properties(balance lag skill PROPERTIES EXCLUDE_FROM_ALL ON)
+set_target_properties(balance skill PROPERTIES EXCLUDE_FROM_ALL ON)
+add_test(NAME budget_lag COMMAND sh -c
+    "$<TARGET_FILE:lag> > lag.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh lag lag.txt")
 
 # The Mac file formats our packages need, and a test of it
 add_executable(macfile tools/macfile.c)

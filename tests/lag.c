@@ -1,6 +1,7 @@
 /*
  * lag.c -- How late each machine shows the players of the others, in rounds
- * between robots on the simulator's network (not part of check).
+ * between robots on the simulator's network, and how long a key takes to its
+ * bomb. ctest holds the lines that begin "lag:" against tests/budget.txt.
  *
  *   make lag && ./lag
  *
@@ -167,6 +168,50 @@ static void Run(const char *what, const int *frame, int machines, int trip)
     }
 }
 
+static int Laid(int m)
+{
+    int i, n = 0;
+
+    for (i = 0; i < MAX_BOMBS; i++) n += cores[m].bombs[i].on;
+    return n;
+}
+
+#define KEYS 60
+
+/* From the key on machine `at`, pressed at any moment of its frame, to the
+ * picture with the bomb on `seen`: the mean and the longest, in ticks. */
+static void Key(const char *who, const int *frame, int at, int seen)
+{
+    long press, all = 0, worst = 0;
+    int i, n;
+
+    StartRound(3, 0);
+    latency = 1;
+    jitter = 1;
+    lossPct = 0;
+    for (i = 0; i < nm; i++) period[i] = frame[nm - 1 - i];
+    for (n = 0; n < KEYS; n++) {
+        for (press = t_now + n; t_now < press;) {
+            Shield();
+            Frames(t_now + 1, 0);
+        }
+        cores[at].inBomb[0] = 1;
+        while (!Laid(seen) && t_now < press + 300) Frames(t_now + 1, 0);
+        cores[at].inBomb[0] = 0;
+        all += t_now - press;
+        if (t_now - press > worst) worst = t_now - press;
+        while (Laid(at) || Laid(seen)) {
+            Shield();
+            Frames(t_now + 1, 0);
+        }
+        for (i = 0; i < nm; i++) cores[i].playStart = t_now;    /* no walls */
+    }
+    nq = 0;
+    printf("lag: ticks from a key on %s to its bomb elsewhere, mean: %ld\n"
+           "lag: ticks from a key on %s to its bomb elsewhere, most: %ld\n",
+           who, (all + KEYS - 1) / KEYS, who, worst);
+}
+
 int main(void)
 {
     static const int kQuiet[4] = { 5, 1, 1, 2 };
@@ -175,5 +220,8 @@ int main(void)
     Run("SE and one fast Mac", kQuiet, 2, 1);
     Run("SE and three others", kQuiet, 4, 1);
     Run("SE and three others, busy", kBusy, 4, 2);
+    Key("a fast Mac", kQuiet, 0, 1);
+    Key("an SE", kQuiet, 2, 1);
+    Key("a busy SE", kBusy, 2, 1);
     return 0;
 }
