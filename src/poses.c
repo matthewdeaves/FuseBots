@@ -35,6 +35,21 @@ static short Floor(const TileMap *map, short c, short r, int plain)
     return (short)(((r + c) & 1) ? ART_TILE_FLOOR_B : ART_TILE_FLOOR_A);
 }
 
+/* The ring round the field, a picture for each side and corner; more: another
+ * of the same kind. */
+static short Border(short c, short r, short cols, short rows, int more)
+{
+    int right = c == cols - 1, end = right || c == 0;
+
+    if (r == 0 && !end)
+        return (short)(more ? ART_TILE_BORDER_B : ART_TILE_BORDER);
+    if (r == 0) return (short)(ART_TILE_CORNER_TL + right);
+    if (r == rows - 1)
+        return (short)(end ? ART_TILE_CORNER_BL + right
+                           : ART_TILE_BOTTOM + more);
+    return (short)(ART_TILE_SIDE_L + right + 2 * more);
+}
+
 /* Walls by where they stand, and more than one of a kind by the place alone.
  * The outer ring is wall, so floor always has a neighbour each side. */
 short Renderer_TileColumn(const TileMap *map, short c, short r,
@@ -51,7 +66,7 @@ short Renderer_TileColumn(const TileMap *map, short c, short r,
     pick = (short)MOD16(r * (c + 2), 5);
     if (tile == TILE_WALL) {
         if (r == 0 || c == 0 || r == rows - 1 || c == cols - 1)
-            return (short)(pick == 2 ? ART_TILE_BORDER_B : ART_TILE_BORDER);
+            return Border(c, r, cols, rows, r ? pick == 2 : c & 1);
         return (short)(pick == 1 || pick == 3 ? ART_TILE_PILLAR_B
                                               : ART_TILE_PILLAR);
     }

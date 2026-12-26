@@ -31,7 +31,8 @@ Every beat in `animation.md`, plus things one bit does very well:
 - A bomb inverts for its last flashes. A broken block bursts into solid chips.
 - Death: a short invert, then the character falls apart in 8 frames.
 - No iris. Screens change, and the field gives way to the score card, with a box wipe in four steps of plain black; a round starts with no transition.
-- Title: eyes blink; only those small areas are redrawn (sheet titlelife).
+- Title: the colour title by night: the same garden, stones and crates, Pip cheering, Zig in the air, Rusty and Bolt calm. Eyes blink; only those
+  small areas are redrawn (sheet titlelife), each beginning at a multiple of 16 dots.
 - No flicker: everything is composed off screen, and only changed areas are copied.
 - No full-screen or rapid large-area flashing: at most three flashes a second.
 

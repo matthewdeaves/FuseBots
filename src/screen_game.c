@@ -33,6 +33,7 @@ typedef struct {
 typedef struct {
     short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short watching, seatFree, asked;
+    short beat, hang;           /* the spark's picture, the bunting in the wind */
     const char *said[MAX_PLAYERS];      /* a word of whoever plays it */
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
     short pose[MAX_PLAYERS], left[MAX_PLAYERS];
@@ -768,10 +769,9 @@ static void DrawTip(void)
 
     if (gTipNow == NULL || gTipFlat) return;
     /* on a box of its own: words alone are lost on the ice */
-    w = (short)(Renderer_TextWidth(gTipNow, UI_NORMAL) + 12);
-    Renderer_DrawBox(UI_BOX_FRAME, (short)(mid - w / 2), 0, w,
-                     (short)(Renderer_LineHeight(UI_NORMAL) + 2),
-                     UI_BTN_REST);
+    w = (short)(Renderer_TextWidth(gTipNow, UI_NORMAL) + 24);
+    Ui_Frame(UIS_TAG, 0, (short)(mid - w / 2), 0, w,
+             (short)(Renderer_LineHeight(UI_NORMAL) + 2));
     Renderer_DrawText(mid, 1, gTipNow, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
@@ -782,7 +782,7 @@ static void DrawLife(void)
     LifeCell cell[LIFE_PLACES];
     int n;
 
-    if (gGame.isMacSE && gC->lit) return;
+    if (gTipNow != NULL || (gGame.isMacSE && gC->lit)) return;
     for (n = Anim_Life(gTheme, cell) - 1; n >= 0; n--)
         Renderer_DrawLife(cell[n].c, cell[n].r, cell[n].frame);
 }
@@ -916,10 +916,9 @@ static void DrawTags(void)
         if (y < 0) y = (short)(Pixels(a->y) + ts + 1);
         tag = !here ? "ALLY" : gC->nlocal < 2 ? "YOU" : here == 2 ? "2" : "1";
         x = (short)(Pixels(a->x) + ts / 2);
-        w = (short)(Renderer_TextWidth(tag, UI_NORMAL) + 10);
-        Renderer_DrawBox(UI_BOX_FRAME, (short)(x - w / 2), (short)(y - 1), w,
-                              (short)(line + 2),
-                     UI_BTN_REST);
+        w = (short)(Renderer_TextWidth(tag, UI_NORMAL) + 14);
+        Ui_Frame(UIS_TAG, 1, (short)(x - w / 2), (short)(y - 1), w,
+                 (short)(line + 2));
         Renderer_DrawText(x, y, tag, UI_NORMAL, UI_CENTRE, UI_WHITE);
     }
 }
@@ -1022,6 +1021,15 @@ static short CardWinner(int over, short *players)
     return (short)(over && (leaders != 1 || !best) ? WINNER_DRAW : winner);
 }
 
+/* What keeps this computer from going on, or NULL. */
+static const char *Waiting(void)
+{
+    if (gC->phase == PHASE_MATCH || gC->matchOver) return NULL;
+    if (gC->watching)
+        return Session_SeatFree() ? "You play next round" : "No free seat yet";
+    return Session_IsReferee() ? NULL : "Next round in a moment";
+}
+
 static void CardNow(Card *now)
 {
     int over = gC->phase == PHASE_MATCH;
@@ -1049,6 +1057,8 @@ static void CardNow(Card *now)
     now->iris = Screens_Iris();
     now->asked = (short)Asked();
     now->confetti = (short)Anim_ConfettiStep();
+    if (now->asked || !Waiting()) now->beat = Ui_SparkBeat();
+    if (over && Anim_Full()) now->hang = (short)(gC->now / 6 & 15);
     for (i = 0; i < MAX_PLAYERS; i++)
         now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
 }
@@ -1382,7 +1392,10 @@ static void CardTable(short winner, const Card *now)
     short n = CardOrder(winner, now->over, slot), k;
 
     if (now->over)
-        Ui_Piece(UI_MATCH_BUNTING, 0, 0, UIS_BUNTING, 0, 0, UI_INK_BLACK);
+    {
+        if (Anim_Full()) Ui_Hang(UI_MATCH_BUNTING, UIS_BUNTING);
+        else Ui_Piece(UI_MATCH_BUNTING, 0, 0, UIS_BUNTING, 0, 0, UI_INK_BLACK);
+    }
     for (k = 0; k < n; k++)
         if (slot[k] == winner) {
             CardLight(CardMiddle(k, n));
@@ -1391,15 +1404,6 @@ static void CardTable(short winner, const Card *now)
     CardTitle(now->over, winner);
     for (k = 0; k < n; k++)
         CardPlayer(slot[k], CardMiddle(k, n), Won(slot[k], winner), now);
-}
-
-/* What keeps this computer from going on, or NULL. */
-static const char *Waiting(void)
-{
-    if (gC->phase == PHASE_MATCH || gC->matchOver) return NULL;
-    if (gC->watching)
-        return Session_SeatFree() ? "You play next round" : "No free seat yet";
-    return Session_IsReferee() ? NULL : "Next round in a moment";
 }
 
 static void Chosen(short id)
@@ -1573,6 +1577,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
     memcpy(same.said, gCard.said, sizeof(same.said));
     memcpy(same.pose, gCard.pose, sizeof(same.pose));
     same.trophy = gCard.trophy;
+    same.beat = gCard.beat;
     same.confetti = gCard.confetti;
     memcpy(same.score, gCard.score, sizeof(same.score));
     memcpy(same.lift, gCard.lift, sizeof(same.lift));
@@ -1584,12 +1589,19 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
     }
     if (!gCardShown || pieces < 0 || wasCount < 0 ||
         memcmp(&same, &gCard, sizeof(same)) != 0) return 0;
-    return (short)(n + ColumnChanges(now, winner, &out[n]));
+    n = (short)(n + ColumnChanges(now, winner, &out[n]));
+    if (now->beat != gCard.beat) {
+        LayPlace p;
+
+        Ui_Place(now->asked ? UI_ASK_STAY : UI_CARD_GO, 0, 0, &p);
+        Ui_SparkRect(&p, &out[n++]);
+    }
+    return n;
 }
 
 static void DrawCard(void)
 {
-    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3];
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3 + 1];
     short count;
     short players, winner;
     Card now;

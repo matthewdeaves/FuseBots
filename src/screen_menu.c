@@ -31,7 +31,7 @@ static short gIrisShown;
 #define SPARK_TICKS_SE 16           /* some 57 ms of work each there */
 #define SPARK_CYCLE 10              /* the frames, then a rest */
 static const short kFuseSE[FUSES][2] = {
-    {40, 237}, {135, 225}, {410, 219}, {492, 213}, {484, 50}
+    {42, 181}, {135, 204}, {407, 196}, {491, 145}, {484, 50}
 };
 static const short kFuseColour[FUSES][2] = {
     {51, 189}, {161, 226}, {517, 225}, {616, 177}, {598, 67}
@@ -127,9 +127,15 @@ static void Robots(int shut)
     }
 }
 
+static const short kBox[MENU_ROWS] = {
+    UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_MARKS, UI_TITLE_QUIT
+};
+static short gBeatShown;        /* of the spark at the button */
+
 /* The small pieces that this beat changes; returns how many. */
 static short Pieces(UiRect *out, int lids)
 {
+    LayPlace at;
     short i, n;
 
     for (n = 0; n < FUSES; n++) {
@@ -139,6 +145,10 @@ static short Pieces(UiRect *out, int lids)
     }
     for (i = 0; i < ART_COLOURS; i++)
         if (lids & (1 << i)) Renderer_TitleLids(i, &out[n++]);
+    if (Ui_SparkBeat() != gBeatShown) {
+        Ui_Place(kBox[gSelection], 0, 0, &at);
+        Ui_SparkRect(&at, &out[n++]);
+    }
     return n;
 }
 
@@ -224,9 +234,6 @@ void Menu_Update(void)
  * it. */
 static void Button(short row, const char *words)
 {
-    static const short kBox[MENU_ROWS] = {
-        UI_TITLE_PLAY, UI_TITLE_VOLUME, UI_TITLE_MARKS, UI_TITLE_QUIT
-    };
     static const short kWords[MENU_ROWS] = {
         UI_TITLE_PLAY_T, UI_TITLE_VOLUME_T, UI_TITLE_MARKS_T, UI_TITLE_QUIT_T
     };
@@ -241,6 +248,7 @@ static void Button(short row, const char *words)
         Ui_Place(kBox[row], 0, 0, &at);
         Ui_Spark(&at);
     }
+    if (!words) return;         /* the spark's other picture only */
     /* the doubled window's lettering hangs lower than the Mac's */
     Ui_Words(kWords[row], 0,
              (short)(row == MENU_PLAY && gGame.winWidth >= 1280 ? -5 : 0),
@@ -319,10 +327,13 @@ void Menu_Draw(void)
     } else {
         Robots(shut);
         DrawSparks();
-        if (!patch) {           /* no piece reaches the buttons */
+        if (patch) {
+            Button(gSelection, NULL);
+        } else {
             Screens_ClearHits();
             Buttons();
         }
+        gBeatShown = Ui_SparkBeat();
     }
     Screens_DrawIris();
     Renderer_EndScreenDraw();

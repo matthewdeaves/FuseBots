@@ -1102,12 +1102,20 @@ static long ClockCap(void)
     return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
 }
 
-/* From the last wall to the next: the middle field is left standing for a
- * while, for those in it to settle the round. */
+/* The middle field is left standing for a while, for those in it to settle the
+ * round; so long on each map that the walls end less than a third of them. */
+static int Rest(void)
+{
+    static const short kRest[MAP_COUNT] = CLOSE_RESTS;
+
+    return kRest[gC->mMap % MAP_COUNT];
+}
+
+/* From the last wall to the next. */
 static int ClosePause(void)
 {
     if (!gC->closed) return CLOSE_WARN;
-    return gC->closed == Map_CloseField() ? CLOSE_REST : CLOSE_TICKS;
+    return gC->closed == Map_CloseField() ? Rest() : CLOSE_TICKS;
 }
 
 /* With only bots in it the rest is cut to what marks the next wall. */
@@ -1116,7 +1124,7 @@ static void CutRest(void)
     long cut;
 
     if (gC->closed != Map_CloseField() || !NobodyPlaying()) return;
-    cut = gC->now - (CLOSE_REST - CLOSE_WARN);
+    cut = gC->now - (Rest() - CLOSE_WARN);
     if (gC->closeAt - cut > 0) gC->closeAt = cut;
 }
 

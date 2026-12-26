@@ -814,6 +814,7 @@ static void ShapeTile(int tile, int col, int row)
                                     gTheme : 0];
     int edge = SDL_max(1, gBgCell / 12);
 
+    if (tile >= ART_TILE_SIDE_L) tile = ART_TILE_BORDER;
     switch (tile) {
     case ART_TILE_FLOOR_A:
         BgFill(col, row, f[0], f[1], f[2], 0);

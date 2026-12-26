@@ -784,41 +784,203 @@ BACK_Y = 0.25
 MID_Y = (FRONT_Y + BACK_Y) / 2
 
 
-def border(theme):
-    rnd = random.Random(100 + theme)
-    if theme == 0:       # clipped hedge
-        box((1.02, 0.75, 0.36), (0, MID_Y, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
-        greens = ["2f6b31", "3a7d36", "48903c", "2b6030"]
-        for i in range(110):
-            x = rnd.uniform(-0.5, 0.5)
-            if i % 3:
-                p = (x, rnd.uniform(FRONT_Y + 0.05, BACK_Y - 0.02), rnd.uniform(0.33, 0.39))
-            else:
-                p = (x, FRONT_Y + 0.04, rnd.uniform(0.05, 0.36))
-            rock(rnd.uniform(0.045, 0.085), p, mat(rnd.choice(greens), 0.85), 0.25, i, (1, 1, 0.75))
-        for x, y in ((-0.22, -0.05), (0.27, 0.12)):
-            sphere(0.035, (x, y, 0.44), mat("f4e9ff", 0.6), seg=10)
-    elif theme == 1:     # brick wall with a steel cap
-        box((1.04, 0.70, 0.40), (0, MID_Y + 0.025, 0.20), mat("3a2b2a", 0.9))
+GREENS = ["2f6b31", "3a7d36", "48903c", "2b6030"]
+
+
+def hedge(seed):
+    """A clipped hedge from left to right."""
+    rnd = random.Random(seed)
+    box((1.02, 0.75, 0.36), (0, MID_Y, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
+    for i in range(110):
+        x = rnd.uniform(-0.5, 0.5)
+        if i % 3:
+            p = (x, rnd.uniform(FRONT_Y + 0.05, BACK_Y - 0.02), rnd.uniform(0.33, 0.39))
+        else:
+            p = (x, FRONT_Y + 0.04, rnd.uniform(0.05, 0.36))
+        rock(rnd.uniform(0.045, 0.085), p, mat(rnd.choice(GREENS), 0.85), 0.25, i, (1, 1, 0.75))
+
+
+BRICKS = ["9c4a34", "8a3f2e", "a8563a"]
+ICE_BRICKS = ["6fa6d2", "7db4da"]
+PIPE_Y, PIPE_Z = MID_Y - 0.02, 0.50
+
+
+def front(theme):
+    """Body and front of the wall, without what lies on it."""
+    box((1.04, 0.70, 0.40), (0, MID_Y + 0.025, 0.20), mat(*(("3a2b2a", 0.9) if theme == 1 else ("3c6c9c", 0.4))))
+    if theme == 1:       # bricks
         for row in range(3):
             off = 0.25 if row % 2 else 0.0
             for i in range(-2, 3):
                 box((0.47, 0.06, 0.112), (i * 0.5 + off, FRONT_Y + 0.02, 0.07 + row * 0.13),
-                    mat(["9c4a34", "8a3f2e", "a8563a"][(i + row) % 3], 0.85, noise=0.12, noise_scale=12), 0.012)
-        for i in range(-2, 3):
-            box((0.485, 0.73, 0.07), (i * 0.5 + 0.25, MID_Y + 0.005, 0.425), mat("525a6c", 0.45, 0.5), 0.022)
-        cyl(0.085, 1.1, (0, MID_Y - 0.02, 0.50), mat("2f9a8c", 0.3, 0.6), rot=(0, math.pi / 2, 0))
-        for x in (-0.25, 0.25):
-            cyl(0.115, 0.09, (x, MID_Y - 0.02, 0.50), mat("c9a04a", 0.3, 0.8), rot=(0, math.pi / 2, 0))
-    else:                # packed ice bricks
-        box((1.04, 0.70, 0.40), (0, MID_Y + 0.025, 0.20), mat("3c6c9c", 0.4))
+                    mat(BRICKS[(i + row) % 3], 0.85, noise=0.12, noise_scale=12), 0.012)
+    else:                # packed ice
         for row in range(2):
             off = 0.25 if row else 0.0
             for i in range(-2, 3):
                 box((0.475, 0.09, 0.19), (i * 0.5 + off, FRONT_Y + 0.035, 0.10 + row * 0.205),
-                    mat(["6fa6d2", "7db4da"][(i + row) % 2], 0.25, noise=0.1, noise_scale=5), 0.035)
-        for i in range(-2, 3):
-            box((0.48, 0.73, 0.09), (i * 0.5 + 0.25, MID_Y + 0.005, 0.43), mat("d4ecfb", 0.55, noise=0.06), 0.04)
+                    mat(ICE_BRICKS[(i + row) % 2], 0.25, noise=0.1, noise_scale=5), 0.035)
+
+
+def cap(theme, x0, x1, y0, y1):
+    """A steel plate, or a slab of snow, on top of the wall."""
+    size, at = (x1 - x0, y1 - y0), ((x0 + x1) / 2, (y0 + y1) / 2)
+    if theme == 1:
+        box((*size, 0.07), (*at, 0.425), mat("525a6c", 0.45, 0.5), 0.022)
+    else:
+        box((*size, 0.09), (*at, 0.43), mat("d4ecfb", 0.55, noise=0.06), 0.04)
+
+
+def pipe():
+    return mat("2f9a8c", 0.3, 0.6)
+
+
+def clamp():
+    return mat("c9a04a", 0.3, 0.8)
+
+
+def border(theme):
+    if theme == 0:
+        hedge(100)
+        for x, y in ((-0.22, -0.05), (0.27, 0.12)):
+            sphere(0.035, (x, y, 0.44), mat("f4e9ff", 0.6), seg=10)
+        return
+    front(theme)
+    for i in range(-2, 3):
+        cap(theme, i * 0.5 + (0.0075 if theme == 1 else 0.01), i * 0.5 + (0.4925 if theme == 1 else 0.49), -0.485, 0.245)
+    if theme == 1:       # a pipe on the brick wall
+        cyl(0.085, 1.1, (0, PIPE_Y, PIPE_Z), pipe(), rot=(0, math.pi / 2, 0))
+        for x in (-0.25, 0.25):
+            cyl(0.115, 0.09, (x, PIPE_Y, PIPE_Z), clamp(), rot=(0, math.pi / 2, 0))
+
+
+# The same walls running down the sides (artdefs.h, ART_TILE_SIDE_L and on).
+# Straight from the front one never sees the inner face of such a wall, only
+# its top: so its foot stands out towards the field, course by course, and a
+# strip of floor is left beside it. u is measured from the middle of the cell
+# out to the window's edge, s is -1 for the wall on the left and 1 on the right.
+INNER = -0.22           # where the top ends
+PIPE_U = 0.13
+
+
+def side_half(theme, s, y, seed, foot=False):
+    """Half a cell of it, from y - 0.25 to y + 0.25; or only the bricks of its
+    foot, of which every other course reaches half a brick further."""
+    rnd = random.Random(seed)
+
+    def at(u, v, z):
+        return (s * u, y + v, z)
+
+    if theme == 0:
+        box((0.80, 0.52, 0.36), at(0.18, 0, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
+        box((0.20, 0.52, 0.20), at(-0.26, 0, 0.10), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.06)
+        for i in range(62):
+            v = rnd.uniform(-0.25, 0.25)
+            if i % 3:
+                p = at(rnd.uniform(INNER + 0.02, 0.5), v, rnd.uniform(0.33, 0.39))
+            else:        # down the inner side
+                k = rnd.uniform(0, 1)
+                p = at(INNER - 0.14 * k, v, 0.33 - 0.27 * k)
+            rock(rnd.uniform(0.045, 0.085), p, mat(rnd.choice(GREENS), 0.85), 0.25, i, (1, 1, 0.75))
+        return
+    if not foot:
+        body = mat("3a2b2a", 0.9) if theme == 1 else mat("3c6c9c", 0.4)
+        box((0.80, 0.50, 0.40), at(0.20, 0, 0.20), body)
+        x = sorted((s * INNER, s * 0.60))
+        gap = 0.0075 if theme == 1 else 0.01
+        cap(theme, x[0], x[1], y - 0.25 + gap, y + 0.25 - gap)
+        if theme == 1:
+            cyl(0.085, 0.50, at(PIPE_U, 0, PIPE_Z), pipe(), rot=(math.pi / 2, 0, 0), bevel=0.0)
+    k = int(round(y * 2))
+    if theme == 1:
+        for row in range(3):                 # the lowest stands out farthest
+            u = INNER + 0.05 - 0.07 * (3 - row)
+            box((0.20, 0.47, 0.112), at(u + 0.10, 0 if row % 2 else 0.25, 0.07 + row * 0.12),
+                mat(BRICKS[(k + row) % 2 + (row == 1)], 0.85, noise=0.12, noise_scale=12), 0.012)
+    else:
+        for row in range(2):
+            u = INNER - 0.09 * (2 - row)
+            box((0.24, 0.475, 0.19), at(u + 0.12, 0 if row else 0.25, 0.10 + row * 0.19),
+                mat(ICE_BRICKS[(k + row) % 2], 0.25, noise=0.1, noise_scale=5), 0.035)
+
+
+def side_clamp(s, y):
+    cyl(0.115, 0.09, (s * PIPE_U, y, PIPE_Z), clamp(), rot=(math.pi / 2, 0, 0))
+
+
+def side(theme, s, second=False):
+    """One cell of the wall down a side; the cells above and below are there
+    too, so that light and leaves go on over the edge."""
+    for k in range(-3, 4):
+        side_half(theme, s, k * 0.5, 300 + theme * 10 + k % 2)
+        if theme == 1:
+            side_clamp(s, k * 0.5 + 0.25)
+    if second:
+        extra(theme, s * PIPE_U, -0.15)
+
+
+def extra(theme, x, y):
+    """What the second of a kind has: nothing that stirs, and no flower."""
+    if theme == 0:       # young shoots
+        for i in range(11):
+            a = i * 2.4
+            rock(0.055, (x + 0.021 * i ** 0.9 * math.cos(a), y + 0.021 * i ** 0.9 * math.sin(a), 0.44), mat("5aa648" if i % 3 else "79bd58", 0.85),
+                 0.25, i, (1, 1, 0.8))
+    elif theme == 1:     # a gauge
+        cyl(0.15, 0.10, (x, y, 0.57), mat("8992a6", 0.3, 0.8))
+        cyl(0.115, 0.02, (x, y, 0.625), mat("f4f6fa", 0.6))
+        rod((x, y, 0.645), (x + 0.055, y + 0.065, 0.645), 0.016, mat("c8301c", 0.5))
+        sphere(0.024, (x, y, 0.645), mat("22252e", 0.5), seg=10)
+    else:                # two splinters of ice, smaller than those at the top
+        for dx, dy, size, h, tilt in ((-0.07, 0.0, 0.085, 0.27, -0.3), (0.06, 0.03, 0.10, 0.36, 0.1), (0.06, -0.09, 0.06, 0.16, 0.3)):
+            lathe([(size, 0), (size * 0.9, h * 0.6), (0.001, h)], (x + dx, y + dy, 0.42), mat("58c4e8", 0.12), 6,
+                  rot=(0.25, tilt, 0), smooth=False)
+
+
+def bottom(theme, second=False):
+    """The wall along the bottom, as at the top but without flowers."""
+    if theme == 0:
+        hedge(140)
+    else:
+        border(theme)
+    if second:
+        extra(theme, 0.0, PIPE_Y)
+
+
+def corner(theme, s, top):
+    """Where a side (s) meets the wall at the top or at the bottom."""
+    halves = (-2.0, -1.5, -1.0) if top else (0.5, 1.0, 1.5)
+    if theme == 0:
+        hedge(150 + 2 * top + (s > 0))
+        halves = (-1.5, -1.0, -0.75) if top else halves
+    for y in halves:
+        side_half(theme, s, y, 300 + theme * 10 + int(y * 2) % 2)
+    if theme == 0:
+        return
+    front(theme)
+    long = sorted((s * INNER, s * 0.60))
+    y0 = -0.745 if top else -0.485
+    if not top:
+        side_half(theme, s, 0.0, 0, foot=True)
+    else:                                # the side's foot, up to the front wall
+        side_half(theme, s, -0.5, 0, foot=True)
+    cap(theme, long[0], long[1], y0, 0.245)
+    rest = sorted((s * (INNER - 0.01), -s * 0.60))
+    cap(theme, rest[0], rest[1], -0.485, 0.245)
+    if theme != 1:
+        return
+    # the pipe goes round the corner
+    r, turn = 0.14, 1 if top else -1
+    x, y = s * (PIPE_U - r), PIPE_Y - turn * r
+    ring = [(x + s * r * math.sin(a), y + turn * r * math.cos(a), PIPE_Z) for a in (i * math.pi / 16 for i in range(9))]
+    for a, b in zip(ring, ring[1:]):
+        rod(a, b, 0.085, pipe())
+    for p in ring[1:-1]:
+        sphere(0.085, p, pipe(), seg=16)
+    rod((x, PIPE_Y, PIPE_Z), (-s * 0.6, PIPE_Y, PIPE_Z), 0.085, pipe())
+    rod((s * PIPE_U, y, PIPE_Z), (s * PIPE_U, -1.3 if top else 1.3, PIPE_Z), 0.085, pipe())
+    cyl(0.115, 0.09, (-s * 0.25, PIPE_Y, PIPE_Z), clamp(), rot=(0, math.pi / 2, 0))
+    side_clamp(s, -0.75 if top else 0.25)
 
 
 def pillar(theme):
@@ -1063,10 +1225,15 @@ def tile_job(theme, col):
         if col < 2:
             floor(theme, col)
             return
-        if col in (3, 16):
+        if col in (3, 16) or col >= 20:
             floor(theme, 0)
         {3: border, 4: pillar, 5: block_parts,
-         16: border_b, 17: pillar_b, 18: block_b, 19: block_c}[col](theme)
+         16: border_b, 17: pillar_b, 18: block_b, 19: block_c,
+         20: lambda t: side(t, -1), 21: lambda t: side(t, 1),
+         22: lambda t: side(t, -1, True), 23: lambda t: side(t, 1, True),
+         24: lambda t: corner(t, -1, True), 25: lambda t: corner(t, 1, True),
+         26: lambda t: corner(t, -1, False), 27: lambda t: corner(t, 1, False),
+         28: bottom, 29: lambda t: bottom(t, True)}[col](theme)
     return build
 
 
@@ -1327,8 +1494,15 @@ def shield_job(frame):
 
         white = mat("ffffff", 0.4, emit=2.0)
         cyan = mat("a8f4ff", 0.4, emit=1.3)
+
+        def rim(k):
+            """A solid edge: glass alone was lost on the ice."""
+            for i in range(72):
+                rod(on(i * math.tau / 72, k), on((i + 1.2) * math.tau / 72, k), 0.021, mat("48c4f6", 0.4, emit=1.0))
+
         if frame < 6:
             breathe = 1.0 + 0.015 * math.sin(2 * math.pi * frame / 6.0)
+            rim(0.95 * breathe)
             sphere(1.0, (0, 0, cz), bubble_mat(1.0), (rx * breathe, 0.3, rz * breathe), seg=64)
             a = math.radians(135) - frame * 2 * math.pi / 6
             arc(a - 0.45, a + 0.45, 0.91 * breathe, 0.024, white)
@@ -1342,6 +1516,7 @@ def shield_job(frame):
         rnd = random.Random(91)
         if k == 0:
             sphere(1.0, (0, 0, cz), bubble_mat(1.3), (rx * 0.99, 0.3, rz * 1.02), seg=64)
+            rim(0.95)
             hit = Vector((-0.17, -0.34, cz + 0.23))
             for a in (0.3, 1.5, 2.6, 3.7, 4.6, 5.5):
                 p = hit
@@ -1613,7 +1788,7 @@ def logo():
 def main():
     os.makedirs(OUT, exist_ok=True)
     for t in range(3):
-        for col in (0, 1, 3, 4, 5, 16, 17, 18, 19):
+        for col in (0, 1, 3, 4, 5, *range(16, 30)):
             job("tile_%d_%d" % (t, col), tile_job(t, col))
         for f in range(6):
             job("crumble_%d_%d" % (t, f), crumble_job(t, f))

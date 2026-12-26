@@ -12,7 +12,8 @@ unsigned char gKeys[KEYS_LEN] = { KEYS_USUAL };
 int gKeysOwn;
 
 /* By key code, each name ended by a zero: a US keyboard's letters, for one
- * that does not say what it has there (App_KeyLetter), the number pad with "Pad", nothing for a key there is no name for. */
+ * that does not say what it has there (App_KeyLetter), the number pad with
+ * "Pad", nothing for a key there is no name for. */
 static const char kNames[] =
     "A\000S\000D\000F\000H\000G\000Z\000X\000C\000V\000\000B\000Q\000W\000"
     "E\000R\000Y\000T\0001\0002\0003\0004\0006\0005\000=\0009\0007\000-\000"

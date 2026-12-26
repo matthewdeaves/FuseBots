@@ -174,6 +174,142 @@ def life():
     return s
 
 
+# The walls down the sides and round the corners (artdefs.h, ART_TILE_SIDE_L
+# and on), drawn for the left; the right is their mirror. What is the wall's
+# front at the top lies here along the inner edge, right of x = 15, and in a
+# corner the two meet in a mitre.
+
+def leaf(img, x, y):
+    dots(img, [(x, y), (x + 1, y - 1), (x + 2, y - 1), (x + 3, y)], W)
+
+
+def side(theme):
+    img, d = new(K)
+    if theme == GARDEN:
+        for n, y in enumerate((2, 8, 14, 20)):
+            for x in (-3, 3, 9) if n % 2 else (0, 6):
+                leaf(img, x, y)
+        d.line([15, 0, 15, T - 1], fill=W)
+        for y in range(0, T, 6):              # leaves over the edge, and the foot in and out
+            d.polygon([(14, y + 1), (17, y + 3), (14, y + 4)], fill=K)
+            d.line([22, y + 4, 22, y + 5], fill=W)
+        d.line([23, 0, 23, T - 1], fill=W)
+        dots(img, [(19, 2), (18, 9), (20, 13), (18, 19), (20, 21)], W)
+    elif theme == FACTORY:                    # the top's picture, turned
+        return border(FACTORY).transpose(Image.ROTATE_90)
+    else:
+        for x in (0, 8):
+            d.line([x, 0, x, T - 1], fill=W)
+        d.line([1, 12, 7, 12], fill=W)
+        for y in (4, 20):
+            d.line([9, y, 15, y], fill=W)
+        d.line([3, 17, 6, 20], fill=W)
+        d.line([11, 9, 13, 11, 12, 14], fill=W)
+        d.rectangle([16, 0, 17, T - 1], fill=W)
+        for y, r in ((3, 3), (10, 2), (15, 2), (20, 3)):      # snow against the foot
+            d.ellipse([23 - r, y - r, 23 + r, y + r], fill=W)
+        d.line([23, 0, 23, T - 1], fill=W)
+    return img
+
+
+def corner(theme, top):
+    """The corner at the left, at the top or at the bottom."""
+    img = border(theme)
+    d = ImageDraw.Draw(img)
+    if theme == GARDEN:
+        if top:
+            beside = side(theme)
+            img.paste(beside.crop((0, 15, 16, T)), (0, 15))
+            img.paste(beside.crop((16, 21, T, T)), (16, 21))
+            d.line([15, 16, T - 1, 16], fill=W)
+            d.line([15, 16, 15, T - 1], fill=W)
+        return img
+    if theme == FACTORY:
+        d.rectangle([0, 0, T - 1, 14], fill=K)
+        if top:                               # the bricks go round, in a mitre
+            d.rectangle([0, 15, T - 1, T - 1], fill=K)
+            for n in (15, 19, 23):
+                d.line([n, n, T - 1, n], fill=W)
+                d.line([n, n, n, T - 1], fill=W)
+            dots(img, [(20, 16), (20, 17), (20, 18), (16, 21), (17, 21), (18, 21)], W)
+        # the pipe's bend, and a clamp on each side of it
+        q = (5, 5, 27, 27) if top else (5, -12, 27, 10)
+        turn = (180, 270) if top else (90, 180)
+        for grow, colour in ((0, W), (3, K), (4, W)):
+            box = [q[0] + grow, q[1] + grow, q[2] - grow, q[3] - grow]
+            d.pieslice(box, *turn, fill=colour)
+        d.pieslice([q[0] + 6, q[1] + 6, q[2] - 6, q[3] - 6], *turn, fill=K)
+        d.rectangle([16, 5, T - 1, 10], fill=W)
+        d.line([16, 8, T - 1, 8], fill=K)
+        d.rectangle([19, 3, 23, 12], fill=K)
+        d.rectangle([20, 4, 22, 11], fill=W)
+        if not top:
+            d.rectangle([5, 0, 10, 2], fill=W)
+            d.line([8, 0, 8, 2], fill=K)
+        else:
+            d.rectangle([5, 16, 10, T - 1], fill=W)
+            d.line([8, 16, 8, T - 1], fill=K)
+            d.rectangle([3, 19, 12, 23], fill=K)
+            d.rectangle([4, 20, 11, 22], fill=W)
+        return img
+    d.line([0, 0, 0, T - 1 if top else 15], fill=W)
+    if not top:
+        d.rectangle([1, 1, 15, 7], fill=K)
+        d.line([8, 0, 8, 8], fill=W)
+        d.line([1, 0, 7, 0], fill=K)
+        d.line([9, 0, 15, 0], fill=K)
+        return img
+    d.rectangle([1, 1, 15, T - 1], fill=K)
+    d.rectangle([0, 9, 7, 9], fill=K)
+    d.line([8, 8, T - 1, 8], fill=W)
+    d.line([8, 8, 8, T - 1], fill=W)
+    d.line([0, 0, 0, T - 1], fill=W)
+    d.line([3, 3, 7, 7], fill=W)
+    d.line([9, 19, 15, 19], fill=W)
+    d.line([1, 14, 7, 14], fill=W)
+    d.rectangle([16, 9, 18, 15], fill=K)      # what the crack there leaves
+    d.rectangle([16, 16, T - 1, T - 1], fill=K)
+    d.rectangle([16, 16, T - 1, 17], fill=W)
+    d.rectangle([16, 16, 17, T - 1], fill=W)
+    d.polygon([(19, 18), (21, 18), (20, 21)], fill=W)
+    d.ellipse([21, 21, 26, 26], fill=W)
+    return img
+
+
+def second(img, theme, x, y):
+    """What the second of a kind has at x, y: nothing that stirs."""
+    img = img.copy()
+    d = ImageDraw.Draw(img)
+    if theme == GARDEN:                       # young shoots
+        d.rectangle([x - 5, y - 5, x + 5, y + 5], fill=K)
+        for dx, dy in ((0, -4), (0, 2), (-4, -1), (4, -1)):
+            d.line([x + dx, y + dy, x + dx, y + dy + 2], fill=W)
+            d.line([x + dx - 1, y + dy + 1, x + dx + 1, y + dy + 1], fill=W)
+    elif theme == FACTORY:                    # a gauge
+        d.ellipse([x - 7, y - 7, x + 7, y + 7], fill=K)
+        d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=W)
+        d.line([x, y, x + 2, y - 3], fill=K)
+        dots(img, [(x - 3, y), (x - 2, y - 3), (x + 3, y)])
+    else:                                     # two splinters of ice
+        d.rectangle([x - 6, y - 6, x + 6, y + 5], fill=K)
+        for dx, dy, h in ((-2, -5, 9), (3, -2, 6)):
+            d.polygon([(x + dx - 2, y + dy + 3), (x + dx, y + dy), (x + dx + 2, y + dy + 3),
+                       (x + dx + 1, y + dy + h), (x + dx - 1, y + dy + h)], fill=W)
+            d.line([x + dx, y + dy + 3, x + dx, y + dy + h - 1], fill=K)
+    return img
+
+
+def ring(theme):
+    """The cells of the outer wall but for the top's: {column: picture}."""
+    a, b = side(theme), second(side(theme), theme, 7, 11)
+    cells = {"SIDE_L": a, "SIDE_L_B": b, "CORNER_TL": corner(theme, True), "CORNER_BL": corner(theme, False)}
+    for name in list(cells):
+        cells[name.replace("_L", "_R") if name.startswith("SIDE") else name[:-1] + "R"] = cells[name].transpose(Image.FLIP_LEFT_RIGHT)
+    cells["BOTTOM"] = border(theme)
+    cells["BOTTOM_B"] = second(border(theme), theme, 11, 8)
+    return {A["ART_TILE_" + name]: img for name, img in cells.items()}
+
+
 # What stands and what breaks must be told apart at a glance, on every map:
 # what stands is a dark square, what breaks is light all over, slatted or
 # round, in thin lines. Solid black round white is for the robots alone. So
@@ -380,6 +516,7 @@ def tiles():
                  A["ART_TILE_SHADE_LR"]: solid(shade(a, True, True)), A["ART_TILE_BORDER_B"]: solid(border_b(th)),
                  A["ART_TILE_PILLAR_B"]: solid(pillar(th)), A["ART_TILE_BLOCK_B"]: solid(block(th, block_b)),
                  A["ART_TILE_BLOCK_C"]: solid(block(th))}
+        cells.update((col, solid(img)) for col, img in ring(th).items())
         for f in range(A["ART_CRUMBLE_FRAMES"]):
             cells[A["ART_TILE_CRUMBLE"] + f] = crumble(th, f)
         for col, im in cells.items():
@@ -601,6 +738,22 @@ def gifts():
     for k in range(A["ART_POWER_TYPES"]):
         s.paste(power(k, 2), (k * T, 0))
     s.save(os.path.join(GFX, "se", "ui-gift.png"), optimize=True)
+
+
+def tags():
+    """The plates that lie over the field, black for white words, with a white
+    edge towards what is dark: for a tip with a line inside and its corners
+    bolted, for the name over a robot's head round and plain."""
+    s = Image.new("RGBA", (24, 36), WH)
+    d = ImageDraw.Draw(s)
+    d.rectangle([1, 1, 22, 16], fill=BK)
+    d.rectangle([2, 2, 21, 15], outline=WH)
+    for x in (2, 19):
+        for y in (2, 13):
+            d.rectangle([x, y, x + 2, y + 2], fill=BK)
+            d.point((x + 1, y + 1), fill=WH)
+    d.rounded_rectangle([1, 19, 22, 34], 4, fill=BK)
+    s.save(os.path.join(GFX, "se", "ui-tag.png"), optimize=True)
 
 
 def bombs():

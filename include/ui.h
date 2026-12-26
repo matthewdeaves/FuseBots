@@ -36,7 +36,11 @@ void Ui_Button(short hit, short id, short dx, short dy, short state);
 short Ui_Ink(short state);
 /* The mark that stands at the left end of what is chosen, at its place in
  * window pixels. */
+/* The spark at the left of what is chosen, one of two pictures; where it is. */
+short Ui_SparkBeat(void);
+void Ui_SparkRect(const LayPlace *chosen, UiRect *out);
 void Ui_Spark(const LayPlace *chosen);
+void Ui_Hang(short id, short sheet);
 /* A triangle of n columns, its left end at x and its middle line at y, in
  * window pixels, pointing left or right. */
 void Ui_Arrow(short x, short y, short n, int left, short ink);

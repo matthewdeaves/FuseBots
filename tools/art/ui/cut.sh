@@ -3,6 +3,7 @@
 #   cut.sh RENDERS OUT     the renders of ui.py, which have an SDL window's size,
 #                          to resources/gfx/sdl/ui-*.bmp, and halved, with hard
 #                          edges, to OUT/*.pam, which uipal gives the palette
+#   cut.sh RENDERS OUT SHEET PART...   that sheet alone, from these renders
 set -eu
 in=$1
 out=$2
@@ -52,10 +53,19 @@ sheet() {
     finish "$name"
 }
 
+# only one sheet: NAME PART...
+if [ $# -gt 2 ]; then
+    shift 2
+    sheet "$@"
+    rm -rf "$tmp"
+    exit
+fi
+
 for n in board plate steel hazard key crate rays bunting letters cross; do sheet "ui-$n" "$n"; done
 sheet ui-button button-rest button-chosen button-pressed button-off
 sheet ui-drawer drawer-rest drawer-chosen drawer-pressed drawer-off
 sheet ui-value value-rest value-off
+sheet ui-tag tag-tip tag-name
 sheet ui-spark spark-0 spark-1
 sheet ui-sign sign-robot sign-players sign-volume sign-bots sign-skill sign-wins sign-chart sign-start
 sheet ui-mark mark-shield mark-arrow mark-boot mark-bang mark-crate mark-clock mark-lot mark-tick mark-wait mark-mute

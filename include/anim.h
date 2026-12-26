@@ -25,6 +25,7 @@ enum { ANIM_TIER_SE = 0, ANIM_TIER_COLOUR, ANIM_TIER_FULL };
 #define ANIM_SEATS      MAX_PLAYERS
 
 void Anim_Init(int tier);
+int  Anim_Full(void);    /* a fast machine: everything moves */
 
 /* Once a frame, in every screen. c may be NULL outside the game. */
 void Anim_Tick(const Core *c, short dt);
@@ -49,7 +50,7 @@ int Anim_PowerFrame(int col, int row);
 /* What stirs on the field's border now: flowers, valves, crystals, on the
  * tiles that are ART_TILE_BORDER_B. frame: 0 .. ART_LIFE_FRAMES - 1. Never
  * two at a time on the Mac SE. Returns how many. */
-#define LIFE_PLACES 8
+#define LIFE_PLACES 6
 typedef struct { unsigned char c, r, frame; } LifeCell;
 int Anim_Life(short theme, LifeCell *out);
 

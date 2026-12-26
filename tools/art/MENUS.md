@@ -30,6 +30,12 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
 - `ui-sign`: robot, players, volume, bots, skill, wins, map, head start.
 - `ui-mark`: shield, arrow (pierce), boot (kick), burst (knocked out), crate,
   clock, dice (by lot), tick, dots (not yet), mute.
+- `ui-tag`: a frame that lies over the field in play: first a tip's, then the one
+  for a name over a robot's head (YOU, ALLY, 1, 2). Words white, one line of
+  `UI_NORMAL` and 2 rows more; the words' width and 24 for a tip, 14 for a name.
+  The SE's tip is as high as its cell, 18, words from row 4 on: lower, its
+  inner line runs through them.
+  Its SE PICT is 440, the number a mask of the first sheet would have, which has none.
 - `ui-cross`: over the portrait of one who is out. `ui-gift`: the six pick-ups in
   the order of `ART_POWER_*`, for the help page.
 - `ui-cup`: a trophy still to be won, on the SE a dotted outline; the won one is
@@ -183,6 +189,7 @@ The backdrop is dithered from the whole palette.
 `tools/art/ui/ui.sh` (its head says how): `render` runs the Blender models
 (`ui.py`), `pieces` cuts them (`cut.sh`, `maps.sh`) and finds the colours,
 `mock` puts every screen together and says which calm area is not flat, `words`
-measures the words. Then `build.sh --resources`. The SE's pieces, its backdrop
+measures the words. Then `build.sh --resources`. One sheet alone, in the palette there is:
+`ui.sh render TMP tag-`, `ui.sh piece TMP ui-tag tag-tip tag-name`. The SE's pieces, its backdrop
 and the last column of its tiles are drawings: edit `resources/gfx/se/*.png`,
 black and white only, and run `build.sh --resources`.

@@ -176,41 +176,117 @@ def logo(img):
     return img
 
 
-def floor(img):
-    """A pool of light under each pair, with the arena's tile seams in it; the
-    middle, where the menu is, stays black."""
+HORIZON = 76
+
+
+def ground(img):
+    """The garden by night: the arena's squares run back to a hedge on the
+    horizon, lit under each pair and black in the middle, where the menu is."""
     w, h = img.size
     yy, xx = np.mgrid[0:h, 0:w].astype(float)
-    light = np.zeros((h, w))
-    for cx in (68, 444):
-        r = np.hypot((xx - cx) / 104.0, (yy - 284) / 50.0)
-        light = np.maximum(light, np.clip(1.25 * (1.0 - r * r), 0, 0.8))
-    depth = 3200.0 / (yy - 150.0).clip(20, None)          # floor distance
+    depth = 3200.0 / (yy - HORIZON + 26.0).clip(20, None)          # how far off
     across = (xx - 256.0) * depth / 620.0
     check = (np.floor(depth / 3.4) + np.floor(across / 1.45)).astype(int) % 2
-    light *= np.where(check == 0, 1.0, 0.45)
-    # fading out well before the menu, so the pools have no straight edges
-    near = np.clip(np.maximum(150.0 - xx, xx - 362.0) / 72.0, 0, 1)
-    light *= np.where(yy >= 124, near * near * (3 - 2 * near), 1.0)
-    light[132:, 152:360] = 0
-    return dither(img, light)
+    light = np.where(check == 0, 0.075, 0.0)
+    for cx, cy in ((76, 268), (436, 264)):
+        r = np.hypot((xx - cx) / 100.0, (yy - cy) / 44.0)
+        light = np.maximum(light, np.where(check == 0, 1.0, 0.66) * np.clip(1.1 * (1.0 - r * r), 0, 0.6))
+    # fading out well before the menu, so that nothing has a straight edge
+    near = np.clip(np.maximum(150.0 - xx, xx - 362.0) / 60.0, 0, 1)
+    above = np.clip((124.0 - yy) / 24.0, 0, 1)
+    light *= np.maximum(near * near * (3 - 2 * near), above)
+    light[yy < HORIZON + 4] = 0
+    img = dither(img, light)
+    d = ImageDraw.Draw(img)
+    rnd = np.random.RandomState(5)
+    crest = [(0, HORIZON)] + [(x, HORIZON - 7 - 3 * (x // 8 % 2) - int(rnd.randint(0, 3))) for x in range(0, w + 8, 8)]
+    d.polygon(crest + [(w, HORIZON)], fill=BK)
+    d.line(crest[1:], fill=WH)
+    for x in range(3, w, 6):                            # leaves
+        d.line([x, HORIZON - 4 + x // 6 % 2 * 3, x + 2, HORIZON - 4 + x // 6 % 2 * 3], fill=WH)
+    d.line([0, HORIZON + 2, w, HORIZON + 2], fill=WH)
+    for _ in range(70):                                 # tufts of grass
+        x, y = int(rnd.randint(4, w - 4)), int(rnd.randint(HORIZON + 14, h - 4))
+        if 132 < x < 380 and y > 114:
+            continue
+        for dx in (-2, 0, 2):
+            d.line([x, y, x + dx, y - (4 if dx == 0 else 3)], fill=WH)
+    return img
+
+
+def stone(img, x, y, s):
+    """One of the arena's stones, its foot at y, s wide: the top white, the
+    front in half light, moss at the edge."""
+    d = ImageDraw.Draw(img)
+    top, high = int(s * 0.34), int(s * 0.40)
+    y0 = y - top - high
+    d.rounded_rectangle([x - 2, y0 - 2, x + s + 2, y + 2], 5, fill=BK)
+    d.rounded_rectangle([x, y0, x + s, y], 4, fill=WH)
+    d.rounded_rectangle([x + 5, y0 + 3, x + s - 5, y0 + top - 3], 2, outline=BK)
+    a = np.asarray(img).copy()
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    front = (xx > x) & (xx < x + s) & (yy > y0 + top) & (yy < y - 1)
+    a[front & ((xx + yy) % 2 == 0)] = BK
+    img = Image.fromarray(a, "RGBA")
+    d = ImageDraw.Draw(img)
+    d.line([x + 1, y0 + top, x + s - 1, y0 + top], fill=BK)
+    for u, v, r in ((3, 1, 3), (8, 3, 3), (4, 6, 2), (s - 4, 0, 3), (s - 9, 2, 2)):          # moss
+        u, v = x + u, y0 + top + v
+        d.ellipse([u - r, v - r, u + r, v + r], fill=BK)
+        d.line([u - 1, v - 1, u, v - 1], fill=WH)
+    return img
+
+
+def crate(img, x, y, s):
+    """One of its crates: light boards, a frame and a brace."""
+    d = ImageDraw.Draw(img)
+    top, high = int(s * 0.30), int(s * 0.46)
+    y0 = y - top - high
+    d.rectangle([x - 2, y0 - 2, x + s + 2, y + 2], fill=BK)
+    d.rectangle([x, y0, x + s, y], fill=WH)
+    d.rectangle([x + 4, y0 + 3, x + s - 4, y0 + top - 3], outline=BK)
+    d.line([x + 5, y0 + top - 4, x + s - 5, y0 + 4], fill=BK, width=2)
+    m = y0 + top
+    d.rectangle([x, m, x + s, m + 1], fill=BK)
+    for k in (1, 2):                                    # boards
+        v = m + 2 + k * (y - m - 2) // 3
+        d.line([x, v, x + s, v], fill=BK)
+    for u in (x + 5, x + s - 5):
+        d.line([u, m, u, y], fill=BK)
+    for u in (x + 2, x + s - 2):
+        for v in (m + 5, y - 4):
+            d.point((u, v), fill=BK)
+    return img
+
+
+# Who stands where and does what, as on the colour title (scene.py, CAST):
+# robot, left, the feet, how far off the ground, pose.
+CAST = ((1, 2, 262, 0, se_actors.Pose(feet=((-1, 0), (1, 2)), swing=1, hx=1)),
+        (0, 76, 286, 0, se_actors.Pose(mood="happy", hands="up", lag=(1, 0))),
+        (2, 364, 282, 0, se_actors.Pose(feet=((0, 3), (0, 0)), swing=-2, hx=-1)),
+        (3, 437, 250, 12, se_actors.Pose(mood="happy", hands="out", dy=-2, feet=((-2, 2), (2, 4)), lag=(-1, 1))))
+# stones and crates, the farthest first: what, left, foot, width
+THINGS = ((crate, -14, 106, 40), (stone, 30, 106, 42), (crate, 384, 114, 42), (stone, 24, 140, 46),
+          (stone, 128, 130, 44), (stone, 234, 130, 44), (stone, 334, 130, 44), (crate, 486, 150, 46),
+          (stone, 28, 188, 50), (crate, 62, 216, 50), (stone, 432, 188, 50))
 
 
 def title(size, **change):
     """The picture; or with a change to all four robots."""
     w, h = size
     img = Image.new("RGBA", size, BK)
-    stars(ImageDraw.Draw(img), w, h, 12, 150)
-    img = floor(logo(img))
+    stars(ImageDraw.Draw(img), w, HORIZON - 6, 12, 60)
+    img = ground(img)
+    for what, x, y, s in THINGS:
+        img = what(img, x, y, s)
+    img = logo(img)
     d = ImageDraw.Draw(img)
-    ground = 305                                  # one ground line for all four
-    cast = ((1, 3, 3), (0, 76, 0), (2, 364, 0), (3, 437, 3))       # colour, x, podium column
-    for _, x, _ in cast:
-        d.ellipse([x + 6, ground - 8, x + 66, ground + 4], fill=BK)     # their shadows
-    for colour, x, col in cast:
-        bot = se_actors.podium_image(colour, col, 3, **change)
-        top = ground - bot.getbbox()[3] + 1
-        rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))      # a black gap to the floor
+    for _, x, feet, high, _ in CAST:                    # their shadows
+        d.ellipse([x + 8 + high // 2, feet - 7, x + 64 - high // 2, feet + 5], fill=BK)
+    for colour, x, feet, high, pose in CAST:
+        bot = se_actors.fine_image(colour, pose, 3, **change)
+        top = feet - high - bot.getbbox()[3] + 1
+        rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))      # a black gap to the ground
         img.paste(Image.new("RGBA", bot.size, BK), (x, top), rim)
         img.alpha_composite(bot, (x, top))
     return img

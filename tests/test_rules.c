@@ -764,11 +764,14 @@ static void TestWalls(void)
 /* The middle field stands a while; with bots alone in it, it does not. */
 static void TestMiddle(void)
 {
+    static const short kRest[] = CLOSE_RESTS;
     short c, r;
-    int bots;
+    int turn, bots;
 
-    for (bots = 0; bots <= 1; bots++) {
+    for (turn = 0; turn < 2 * MAP_COUNT; turn++) {
+        bots = turn & 1;
         Open(1);
+        gC->mMap = (unsigned char)(turn / 2);
         Put(SLOT_ME, 7 * UNIT, 5 * UNIT);
         Put(SLOT_HER, 7 * UNIT, 5 * UNIT);
         gC->playStart = now - SUDDEN_DEATH_TICKS;
@@ -785,7 +788,7 @@ static void TestMiddle(void)
             CHECK_EQ(NextWall(100), CLOSE_WARN, "a second later");
             continue;
         }
-        CHECK_EQ(NextWall(CLOSE_REST - CLOSE_WARN - 2), -1, "a rest");
+        CHECK_EQ(NextWall(kRest[gC->mMap] - CLOSE_WARN - 2), -1, "a rest");
         CHECK_EQ(Round_ClosingAt(1, &c, &r), 0, "not marked yet");
         Tick(1);
         CHECK(Round_ClosingAt(1, &c, &r) && c == 5 && r == 4, "marked");

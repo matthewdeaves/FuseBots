@@ -47,7 +47,7 @@ typedef struct {
 static Fate fate[KINDS];
 static int who[MAX_PLAYERS], players, shift;
 static long secs[100000], waits[400000], nWaits, rounds, draws, walls, closed;
-static long seat[MAX_PLAYERS], began, outAt[MAX_PLAYERS];
+static long seat[MAX_PLAYERS], began, outAt[MAX_PLAYERS], landed;
 
 static int Of(int slot)
 {
@@ -209,7 +209,8 @@ static void Sparks(int how)
     const Actor *t = &gC->a[0];
     int i;
 
-    gC->inBomb[0] = (unsigned char)(how != 0);
+    /* whichever of the two here is out */
+    gC->inBomb[0] = gC->inBomb[1] = (unsigned char)(how != 0);
     gC->inDx[0] = (signed char)(Rand(3) - 1);
     gC->inDy[0] = (signed char)(Rand(3) - 1);
     for (i = 0; how == 2 && i < players; i++) {
@@ -239,6 +240,7 @@ static void Play(long most, int map)
             memset(outAt, 0, sizeof(outAt));
         }
         if (gC->phase == PHASE_PLAY) NoteDeaths();
+        landed += gC->events >> EV_LAND & 1;
         if (gC->phase == PHASE_SCORE && phase == PHASE_PLAY) EndOfRound();
         if (gC->phase >= PHASE_SCORE) Session_Continue();
         phase = gC->phase;
@@ -253,12 +255,13 @@ static double Share(long n, long of)
 
 static void Print(void)
 {
+    long over = 0, k;
     int i;
 
     qsort(secs, (size_t)rounds, sizeof(secs[0]), ByValue);
     qsort(waits, (size_t)nWaits, sizeof(waits[0]), ByValue);
     printf("%ld rounds of %d: half under %ld s, nine tenths under %ld s, longest "
-           "%ld s; draws %.0f%%, walls came in %.0f%%, ended %.0f%%\n",
+           "%ld s; draws %.0f%%, walls came in %.0f%%, ended %.1f%%\n",
            rounds, players, secs[rounds / 2], secs[rounds * 9 / 10],
            secs[rounds - 1], Share(draws, rounds), Share(closed, rounds),
            Share(walls, rounds));
@@ -278,6 +281,9 @@ static void Print(void)
     for (i = 0; i < players; i++) printf(" %.1f%%", Share(seat[i], rounds));
     printf("; who is out waits: half under %ld s, nine tenths under %ld s\n",
            nWaits ? waits[nWaits / 2] : 0, nWaits ? waits[nWaits * 9 / 10] : 0);
+    for (k = 0; k < nWaits; k++) over += waits[k] >= 45;
+    printf("%.1f%% of them wait 45 s and more; %.1f crates land in a round\n",
+           Share(over, nWaits), rounds ? (double)landed / (double)rounds : 0);
 }
 
 /* A run of its own: figures and the company are counted from nothing. */
@@ -285,6 +291,7 @@ static void Run(long most, int map, int n, const int *company)
 {
     memset(fate, 0, sizeof(fate));
     memset(seat, 0, sizeof(seat));
+    landed = 0;
     rounds = nWaits = draws = walls = closed = 0;
     shift = 0;
     players = n;

@@ -261,6 +261,35 @@ def check_se_pom():
     assert not bad, 'no pom in poses %s' % bad
 
 
+def check_se_feet():
+    """On the Mac SE nobody is cut at the cell's foot (its last row stays free
+    of ink), and nobody who is whole has a foot apart from his body: the ink of
+    the lowest row leads up to the head. Zig, tall in his hat, lost his twice a
+    step. In the heap after a death and in the puff of an arrival parts lie
+    about on purpose."""
+    a = artdefs()
+    pieces = [*range(a['ART_POSE_DEATH'] + 3, a['ART_POSE_WIN']), a['ART_POSE_SPAWN']]
+    solid = solid_pixels('se', 'players', 'png', 128)
+    bad = []
+    for colour in range(a['ART_COLOURS']):
+        for pose in range(a['ART_POSES']):
+            x = pose % a['ART_POSE_COLS'] * 24
+            y = (colour * a['ART_POSE_ROWS'] + pose // a['ART_POSE_COLS']) * 36
+            ink = solid.crop((x, y, x + 24, y + 36)).load()
+            dots = {(i, j) for j in range(36) for i in range(24) if ink[i, j]}
+            low = max(j for _, j in dots)
+            todo = [d for d in dots if d[1] == low]
+            seen = set(todo)
+            while todo:
+                i, j = todo.pop()
+                near = {(i + u, j + v) for u in (-1, 0, 1) for v in (-1, 0, 1)} & dots - seen
+                seen |= near
+                todo += near
+            if low > 34 or (pose not in pieces and min(j for _, j in seen) > 20):
+                bad.append((colour, pose, low))
+    assert not bad, 'cut or loose feet (robot, pose, last row): %s' % bad[:12]
+
+
 def solid_pixels(sub, name, ext, alpha):
     """Where a sheet draws: black ink for the SE (its white halo may be cut),
     every index but the transparent one for colour."""
@@ -430,6 +459,93 @@ def check_life():
                 before = now
 
 
+def apart(im, one, two):
+    """How far two strips of a picture are apart, a dot on average."""
+    dots = ImageChops.difference(im.crop(one), im.crop(two)).convert('L').histogram()
+    return sum(v * n for v, n in enumerate(dots)) / float(sum(dots))
+
+
+def check_ring():
+    """The outer wall goes on from cell to cell, down the sides and round the
+    corners: across a seam the picture changes hardly more than it does somewhere
+    inside the two cells (a hedge's leaves lie as they fall). And a side is not
+    the picture from the top."""
+    a = artdefs()
+    col = {k[9:]: v for k, v in a.items() if k.startswith('ART_TILE_')}
+    down = [(p + s, q + s) for s in 'LR' for p, q in (
+        ('SIDE_', 'SIDE_'), ('CORNER_T', 'SIDE_'), ('SIDE_', 'CORNER_B'))]
+    down += [('SIDE_' + s, 'SIDE_%s_B' % s) for s in 'LR'] + [('SIDE_%s_B' % s, 'SIDE_' + s) for s in 'LR']
+    along = [('CORNER_TL', 'BORDER'), ('BORDER', 'CORNER_TR'), ('CORNER_BL', 'BOTTOM'),
+             ('BOTTOM', 'CORNER_BR'), ('BOTTOM', 'BOTTOM'), ('BOTTOM', 'BOTTOM_B'), ('BOTTOM_B', 'BOTTOM')]
+    bad = []
+    for sub, t, ext in (('sdl', 64, 'bmp'), ('colour', 32, 'png'), ('se', 24, 'png')):
+        with Image.open(os.path.join(RES, 'gfx', sub, 'tiles.' + ext)) as im:
+            sheet = im.convert('RGB')
+        for theme in range(a['ART_THEMES']):
+            def tile(name, theme=theme, t=t, sheet=sheet):
+                x = col[name] * t
+                return sheet.crop((x, theme * t, x + t, theme * t + t))
+            if not ImageChops.difference(tile('SIDE_L'), tile('BORDER')).getbbox():
+                bad.append((sub, theme, 'a side like the top'))
+            for pairs, turn in ((down, 0), (along, 1)):
+                for one, two in pairs:
+                    both = Image.new('RGB', (t, 2 * t))
+                    for k, name in enumerate((one, two)):
+                        cell = tile(name)
+                        both.paste(cell.transpose(Image.TRANSPOSE) if turn else cell, (0, k * t))
+                    # a side ends at the wall along the bottom, but for its top
+                    x0, x1 = {'SIDE_LCORNER_BL': (0, t * 5 // 8), 'SIDE_RCORNER_BR': (t * 3 // 8, t)}.get(one + two, (0, t))
+                    steps = [apart(both, (x0, y, x1, y + 1), (x0, y + 1, x1, y + 2)) for y in range(2 * t - 1)]
+                    seam = steps.pop(t - 1)
+                    if seam > max(steps) * 1.5:
+                        bad.append((sub, theme, one, two, round(seam), round(max(steps))))
+    assert not bad, bad
+
+
+def check_lids():
+    """The Mac SE copies whole words: the shut eyes begin at a multiple of 16
+    dots in their sheet and in the title, and change it."""
+    a = artdefs()
+    w, h = a['ART_TITLE_LIFE_SE_W'], a['ART_TITLE_LIFE_SE_H']
+    assert w % 16 == 0, w
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'title.png')) as im:
+        title = im.convert('L')
+    with Image.open(os.path.join(RES, 'gfx', 'se', 'titlelife.png')) as im:
+        lids = im.convert('L')
+    assert lids.size == (4 * w, h)
+    for k in range(4):
+        x, y = a['ART_TITLE_LIFE_SE_X%d' % k], a['ART_TITLE_LIFE_SE_Y%d' % k]
+        assert x % 16 == 0 and x + w <= title.width, (k, x)
+        box = ImageChops.difference(title.crop((x, y, x + w, y + h)), lids.crop((k * w, 0, k * w + w, h))).getbbox()
+        # eyes, whole: the change ends inside the cell
+        assert box and box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, (k, box)
+
+
+def check_shield_seen():
+    """Who has a shield is seen on every map, on SDL too: along its rim the
+    bubble is at least 25 of 255 lighter or darker than the floor."""
+    a = artdefs()
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'tiles.bmp')) as im:
+        tiles = im.convert('RGBA')
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'shield.bmp')) as im:
+        sheet = im.convert('RGBA')
+    for theme in range(a['ART_THEMES']):
+        for kind in ('A', 'B'):
+            x = a['ART_TILE_FLOOR_' + kind] * 64
+            floor = Image.new('RGBA', (64, 96))
+            for y in (0, 64):
+                floor.paste(tiles.crop((x, theme * 64, x + 64, theme * 64 + 64)), (0, y))
+            for f in range(a['ART_SHIELD_BREAK'] + 1):
+                cell = sheet.crop((f * 64, 0, f * 64 + 64, 96))
+                rim = cell.getchannel('A').point(lambda v: 255 if v >= 128 else 0)
+                on = Image.alpha_composite(floor, cell).convert('L')
+                off = ImageChops.difference(on, floor.convert('L')).histogram(rim)
+                n = sum(off)
+                assert n > 300, 'frame %d has no rim: %d dots' % (f, n)
+                mean = sum(v * k for v, k in enumerate(off)) / float(n)
+                assert mean >= 25, (theme, kind, f, round(mean))
+
+
 def main():
     import tempfile
     failed = 0
@@ -443,9 +559,13 @@ def main():
                          ('no bomber is cut off by its cell', check_fit),
                          ('the SE shield leaves the bomber clear', check_se_shield),
                          ('the SE Zig wears its pom', check_se_pom),
+                         ('the SE robots have their feet', check_se_feet),
                          ('no bomb, shield or debris is cut by its cell', check_edges),
                          ('Bolt and Zig are apart by outline', check_outlines),
                          ('the life of the border is seen', check_life),
+                         ('the outer wall goes on from cell to cell', check_ring),
+                         ('the shut eyes of the SE title fall on whole words', check_lids),
+                         ('the shield is seen on every map', check_shield_seen),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

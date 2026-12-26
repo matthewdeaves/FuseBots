@@ -56,14 +56,14 @@
 #define SUDDEN_DEATH_TICKS  4800
 #define CLOSE_TICKS         15
 #define CLOSE_WARN          60   /* the first walls are marked, then fall */
-#define CLOSE_REST          600  /* the middle field stands this long */
+#define CLOSE_RESTS         { 600, 1500, 1200 }  /* the middle field: Garden, Factory, Ice */
 #define CLOSE_AHEAD         4    /* walls to mark: half a second and more
                                   * whatever the time between them */
 #define CLOSE_UNSET         0xFF
 /* with a person out: the most left before sudden death, the same with two
  * out.  The walls themselves keep their pace: at ten ticks they, not the
  * players, ended more than a third of the rounds */
-#define OUT_FIRST_TICKS     900
+#define OUT_FIRST_TICKS     600
 #define OUT_MORE_TICKS      600
 /* Positions, and which way a player walks: news of a turn, a start or a stop
  * goes soon, of a straight walk less often (Round: WalkOn). */

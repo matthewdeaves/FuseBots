@@ -305,6 +305,8 @@ static void About(void)
 
     NoteAlert(rAlertAbout, filter);
     DisposeModalFilterUPP(filter);
+    Input_Poll();               /* the Return that closed it was for the box */
+    Input_ConsumeFrame();
 }
 
 /*

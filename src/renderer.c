@@ -361,6 +361,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         return;
     }
 
+    if (col >= ART_TILE_SIDE_L) col = ART_TILE_BORDER;
     switch (col) {
     case ART_TILE_BORDER:
     case ART_TILE_BORDER_B:
@@ -2966,26 +2967,47 @@ static void TopTiles(int draw)
     }
 }
 
+/* The plate of a tip on the SE, as the first of ui-tag: black, and a white line
+ * within with a dot for each corner. */
+#define PLATE_H 18
+static void Plate(short l, short r)
+{
+    static const signed char kLine[8][4] = {    /* below 0: from the far edge */
+        { 4, 1, -4, 2 }, { 4, -2, -4, -1 }, { 1, 4, 2, -4 }, { -2, 4, -1, -4 },
+        { 2, 2, 3, 3 }, { -3, 2, -2, 3 }, { 2, -3, 3, -2 }, { -3, -3, -2, -2 }
+    };
+    short i, k, at[4];
+
+    ForeColor(blackColor);
+    FillBox(l, 0, r, PLATE_H);
+    ForeColor(whiteColor);
+    for (i = 0; i < 8; i++) {
+        for (k = 0; k < 4; k++) {
+            at[k] = kLine[i][k];
+            if (k & 1) at[k] = (short)(at[k] + (at[k] < 0 ? PLATE_H : 0));
+            else at[k] = (short)(at[k] + (at[k] < 0 ? r : l));
+        }
+        FillBox(at[0], at[1], at[2], at[3]);
+    }
+    ForeColor(blackColor);
+}
+
 int Renderer_StampTop(const char *text)
 {
     PortSave save;
     short w, ts = gGame.tileSize, mid = (short)(gGame.playWidth / 2);
-    Rect box;
 
     if (!gGame.isMacSE || !gReady || !gBgValid) return 0;
     if (text == gTopWords.text) return 1;
     if (gTopWords.text != NULL) TopTiles(TRUE);
     gTopWords.text = text;
     if (text == NULL) return 1;
-    w = (short)(Renderer_TextWidth(text, UI_NORMAL) / 2 + 6);
+    w = (short)(Renderer_TextWidth(text, UI_NORMAL) / 2 + 12);
     gTopWords.from = (short)(w < mid ? (mid - w) / ts : 0);
     gTopWords.to = (short)(w < mid ? (mid + w) / ts : gCols - 1);
     EnterBuffer(&save, TRUE);
-    /* on a black box: words alone are lost on the ice */
-    SetRect(&box, (short)(mid - w), 0, (short)(mid + w),
-            (short)(ts / 12 + Renderer_LineHeight(UI_NORMAL)));
-    PaintRect(&box);
-    TextInPort(mid, (short)(ts / 12), text, UI_NORMAL, UI_CENTRE,
+    Plate((short)(mid - w), (short)(mid + w)); /* words alone are lost on the ice */
+    TextInPort(mid, 4, text, UI_NORMAL, UI_CENTRE,
                UI_WHITE | UI_PLAIN);
     RestorePort(&save);
     TopTiles(FALSE);

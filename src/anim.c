@@ -215,6 +215,11 @@ int Anim_EffectSlots(void)
 
 /* ---- Following the state ---- */
 
+int Anim_Full(void)
+{
+    return g.tier == ANIM_TIER_FULL;
+}
+
 void Anim_Init(int tier)
 {
     int left;
@@ -765,21 +770,19 @@ int Anim_Life(short theme, LifeCell *out)
      * turns four times, a light runs over the crystals */
     static const unsigned char kStep[ART_THEMES] = { 24, 9, 7 };
     static const unsigned char kFor[ART_THEMES] = { 96, 144, 28 };
-    /* The places have their turns an eighth of a round apart, each three on
-     * from the last, so not one beside the other. */
+    /* The places along the top have their turns so far apart, and none after
+     * one beside it. */
     static const short kEighth[] = { 192, 64, 32 };
-    short eighth = kEighth[g.tier], turn = (short)DIV16(g.loop, eighth), k;
+    static const unsigned char kColumn[LIFE_PLACES] = { 1, 7, 3, 9, 5, 11 };
+    short eighth = kEighth[g.tier], turn = (short)DIV16(g.loop, eighth);
     short t = (short)(g.loop - turn * eighth), frame;
     int n = 0;
 
     for (; t < kFor[theme]; t = (short)(t + eighth), turn--) {
         frame = (short)(DIV16(t, kStep[theme]) & 3);
         if (frame >= ART_LIFE_FRAMES) continue;
-        k = (short)(-3 * turn & (LIFE_PLACES - 1));
-        out[n].c = (unsigned char)(k < 3 ? 0 : k < 5 ? MAP_COLS - 1
-                                                     : k * 5 - 21);
-        out[n].r = (unsigned char)(k < 3 ? 1 + k * 5
-                                   : k < 5 ? k * 5 - 13 : MAP_ROWS - 1);
+        out[n].c = kColumn[MOD16(turn + LIFE_PLACES, LIFE_PLACES)];
+        out[n].r = 0;
         out[n++].frame = (unsigned char)frame;
     }
     return n;

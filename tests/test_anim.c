@@ -616,16 +616,19 @@ static void TilesByPlace(void)
         "#..*..#",
         "#######"
     };
-    static const unsigned char kWant[3][7] = {
-        { ART_TILE_BORDER, ART_TILE_BORDER, ART_TILE_BORDER,
-          ART_TILE_BORDER, ART_TILE_BORDER, ART_TILE_BORDER,
-          ART_TILE_BORDER },
-        { ART_TILE_BORDER_B, ART_TILE_FLOOR_SHADE, ART_TILE_PILLAR,
+    static const unsigned char kWant[4][7] = {
+        { ART_TILE_CORNER_TL, ART_TILE_BORDER_B, ART_TILE_BORDER,
+          ART_TILE_BORDER_B, ART_TILE_BORDER, ART_TILE_BORDER_B,
+          ART_TILE_CORNER_TR },
+        { ART_TILE_SIDE_L_B, ART_TILE_FLOOR_SHADE, ART_TILE_PILLAR,
           ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE,
-          ART_TILE_BORDER },
-        { ART_TILE_BORDER, ART_TILE_FLOOR_B, ART_TILE_SHADE_L,
+          ART_TILE_SIDE_R },
+        { ART_TILE_SIDE_L, ART_TILE_FLOOR_B, ART_TILE_SHADE_L,
           ART_TILE_BLOCK, ART_TILE_FLOOR_A, ART_TILE_FLOOR_B,
-          ART_TILE_BORDER }
+          ART_TILE_SIDE_R },
+        { ART_TILE_CORNER_BL, ART_TILE_BOTTOM, ART_TILE_BOTTOM_B,
+          ART_TILE_BOTTOM, ART_TILE_BOTTOM, ART_TILE_BOTTOM,
+          ART_TILE_CORNER_BR }
     };
     static TileMap map;
     short c, r;
@@ -636,7 +639,7 @@ static void TilesByPlace(void)
                 : kMap[r][c] == '*' ? TILE_BLOCK : TILE_FLOOR);
         }
     }
-    for (r = 0; r < 3; r++) {
+    for (r = 0; r < 4; r++) {
         for (c = 0; c < 7; c++) {
             CHECK(Renderer_TileColumn(&map, c, r, 7, 4, 0) == kWant[r][c],
                   "a place shows its picture");

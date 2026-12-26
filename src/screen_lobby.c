@@ -45,6 +45,7 @@ typedef struct {
     char seatWho[SEATS][NAME_ROOM];
     short seatPose[SEATS], seatLift[SEATS];
     short iris;
+    short beat;                         /* the spark's picture */
 } View;
 
 static short gRow = ROW_READY;
@@ -507,6 +508,7 @@ static void Gather(View *v)
     v->say = (unsigned char)(Session_Alone() ? 0 : 1 + Screens_WordsShown());
     Keyboard(v);
     v->iris = Screens_Iris();
+    v->beat = Ui_SparkBeat();
     status = Status(others, left);
     if (status) Text_Put(ROOM(v->status), status);
     else Leaving(ROOM(v->status), left);
@@ -806,7 +808,7 @@ typedef struct {
     unsigned short rows, seats, figures;    /* a bit for each */
     int footer;
     short count;                            /* of the rects */
-    UiRect rects[ROWS + SEATS + 1];
+    UiRect rects[ROWS + SEATS + 2];
 } Changes;
 
 static void AddRect(Changes *c, short left, short top, short right,
@@ -834,6 +836,24 @@ static void SeatRect(Changes *c, int i, int whole)
     x = (short)(foot.x + step.x * i);
     AddRect(c, (short)(x - half), 0, (short)(x + half),
             whole ? (short)(plate.y + plate.h) : foot.y);
+}
+
+/* The spark's other picture: its row is drawn again, but only that shows. */
+static void SparkRect(Changes *c, const View *v)
+{
+    LayPlace d;
+
+    if (v->beat == gShown.beat || (c->rows & (1 << v->row))) return;
+    if (v->row == ROW_READY) {
+        Ui_Place(UI_LOBBY_READY, 0, 0, &d);
+    } else {
+        Layout_Row(Ui_Size(), v->row, &d);
+        d.x = Ui_Scaled(d.x);
+        d.y = Ui_Scaled(d.y);
+        d.h = Ui_Scaled(d.h);
+    }
+    c->rows |= (unsigned short)(1 << v->row);
+    Ui_SparkRect(&d, &c->rects[c->count++]);
 }
 
 /* A drawer and the spark at its left. */
@@ -865,6 +885,7 @@ static void Compare(const View *v, Changes *c)
         c->rows |= (unsigned short)(1 << i);
         RowRect(c, i);
     }
+    SparkRect(c, v);
     c->footer = !SameFooter(v, &gShown);
     if (c->footer) {
         Ui_Place(UI_LOBBY_NOTE, 0, 0, &note);

@@ -74,46 +74,6 @@ static int Way(int place, int dx, int dy)
     return 0;
 }
 
-/* The tile a crate from this place comes to rest on: the first, going in,
- * that is no wall.  At first that is on the lane beside the rim; as the walls
- * come in it is ever further, so that a spark has something to do till the
- * end.  -1 from a corner, or if all are walls. */
-static int Beside(int place)
-{
-    short c, r, dc, dr, in;
-
-    Spark_RimCell(place, &c, &r);
-    dc = (short)((c == 0) - (c == MAP_COLS - 1));
-    dr = (short)((r == 0) - (r == MAP_ROWS - 1));
-    if (dc && dr) return -1;
-    for (in = 0; in < SPARK_RINGS; in++) {
-        c = (short)(c + dc);
-        r = (short)(r + dr);
-        if (gC->map.tiles[r][c] != TILE_WALL) return r * MAP_COLS + c;
-    }
-    return -1;
-}
-
-int Spark_Lands(int c, int r)
-{
-    int in = SPARK_RINGS;
-
-    return c >= 1 && r >= 1 && c <= MAP_COLS - 2 && r <= MAP_ROWS - 2 &&
-           (c <= in || r <= in || c >= MAP_COLS - 1 - in ||
-            r >= MAP_ROWS - 1 - in);
-}
-
-int Spark_Reaches(int cell)
-{
-    int c = cell % MAP_COLS, r = cell / MAP_COLS;
-
-    /* from above, the right, below, the left */
-    return cell >= 0 && cell < MAP_COLS * MAP_ROWS &&
-           (Beside(c) == cell || Beside(RIM_RIGHT + r) == cell ||
-            Beside(RIM_LEFT - c) == cell ||
-            Beside((RIM_CELLS - r) % RIM_CELLS) == cell);
-}
-
 /* Is there room on this tile for a crate, and none on its way there? */
 static int Free(int cell)
 {
@@ -128,12 +88,50 @@ static int Free(int cell)
     return 1;
 }
 
+/* The tile a crate from this place comes to rest on: it slides in over the
+ * walls and then as far as there is room, or only to `stop` if it gets there.
+ * -1 from a corner, or if there is no room at all. */
+static int Slides(int place, int stop)
+{
+    short c, r, dc, dr;
+    int cell, got = -1;
+
+    Spark_RimCell(place, &c, &r);
+    dc = (short)((c == 0) - (c == MAP_COLS - 1));
+    dr = (short)((r == 0) - (r == MAP_ROWS - 1));
+    if (dc && dr) return -1;
+    for (c += dc, r += dr; Spark_Lands(c, r); c += dc, r += dr) {
+        if (got < 0 && gC->map.tiles[r][c] == TILE_WALL) continue;
+        cell = r * MAP_COLS + c;
+        if (!Free(cell) || Round_Occupied(c, r, -1)) break;
+        got = cell;
+        if (got == stop) break;
+    }
+    return got;
+}
+
+int Spark_Lands(int c, int r)
+{
+    return c > 0 && r > 0 && c < MAP_COLS - 1 && r < MAP_ROWS - 1;
+}
+
+int Spark_Reaches(int cell)
+{
+    int c = cell % MAP_COLS, r = cell / MAP_COLS;
+
+    /* from above, the right, below, the left */
+    return cell >= 0 && cell < MAP_COLS * MAP_ROWS &&
+           (Slides(c, cell) == cell || Slides(RIM_RIGHT + r, cell) == cell ||
+            Slides(RIM_LEFT - c, cell) == cell ||
+            Slides((RIM_CELLS - r) % RIM_CELLS, cell) == cell);
+}
+
 static void Push(int slot)
 {
     Spark *s = &gC->spark[slot];
-    int cell = Beside(Place(s));
+    int cell = Slides(Place(s), -1);
 
-    if (s->cool > 0 || cell < 0 || !Free(cell)) return;
+    if (s->cool > 0 || cell < 0) return;
     if (Session_IsReferee()) {
         Spark_RefShove(slot, cell);
         return;
@@ -201,7 +199,7 @@ static void Tell(int slot, int cell, int what)
 void Spark_RefShove(int slot, int cell)
 {
     if (!Spark_On(slot) || gC->spark[slot].cool > 0 || gC->settleAt ||
-        !Spark_Reaches(cell) || !Free(cell))
+        !Spark_Reaches(cell))
         return;
     Tell(slot, cell, SHOVE_COMES);
 }
@@ -233,7 +231,8 @@ void Spark_Shove(int slot, int cell, int what)
     v->cell = (short)cell;
     v->mark = (short)(what == SHOVE_COMES ? SHOVE_MARK : 0);
     if (what == SHOVE_COMES) {
-        gC->spark[slot].cool = SHOVE_WAIT;
+        gC->spark[slot].cool = (short)(gC->closed ? SHOVE_WAIT / 2
+                                                  : SHOVE_WAIT);
         EVENT(EV_SHOVE);
     } else if (what == SHOVE_LANDS) {
         Round_Lay(cell % MAP_COLS, cell / MAP_COLS);

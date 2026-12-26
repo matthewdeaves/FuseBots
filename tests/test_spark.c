@@ -173,30 +173,41 @@ static void TestGivesWay(void)
     }
 }
 
-/* From every place on the rim it comes to rest on the tile beside it, and from
- * a corner not at all. */
+/* From every place on the rim it slides in up to what stands in its way, and
+ * from a corner not at all. */
 static void TestSides(void)
 {
     int i;
 
     Out(1);
+    for (i = 0; i < MAX_PLAYERS; i++) {         /* in nobody's way */
+        gC->a[i].x = gC->a[i].tx = MAP_COLS / 2 * UNIT;
+        gC->a[i].y = gC->a[i].ty = MAP_ROWS / 2 * UNIT;
+    }
     for (i = 0; i < RIM_CELLS; i++) {
         short c, r;
-        int tc, tr, corner;
+        int tc, tr, corner, far;
 
         Spark_RimCell(i, &c, &r);
         tc = c < 1 ? 1 : c > MAP_COLS - 2 ? MAP_COLS - 2 : c;
         tr = r < 1 ? 1 : r > MAP_ROWS - 2 ? MAP_ROWS - 2 : r;
         corner = tc != c && tr != r;
-        Bare(tc, tr);
-        gC->shove[SLOT_ME].mark = 0;
-        gC->spark[SLOT_ME].at = (short)(i * UNIT);
-        COOL_OVER(SLOT_ME);
-        Keys(0, 0, 1);
-        Tick(1);
-        CHECK_EQ(gC->shove[SLOT_ME].mark > 0, !corner, "none from a corner");
-        if (!corner)
-            CHECK_EQ(gC->shove[SLOT_ME].cell, tr * MAP_COLS + tc, "beside");
+        for (far = 1; far < 4; far++) {
+            int dc = tc - c, dr = tr - r;
+
+            Bare(tc + (far - 1) * dc * !corner, tr + (far - 1) * dr * !corner);
+            if (!corner)
+                gC->map.tiles[tr + far * dr][tc + far * dc] = TILE_BLOCK;
+            gC->shove[SLOT_ME].mark = 0;
+            gC->spark[SLOT_ME].at = (short)(i * UNIT);
+            COOL_OVER(SLOT_ME);
+            Keys(0, 0, 1);
+            Tick(1);
+            CHECK_EQ(gC->shove[SLOT_ME].mark > 0, !corner, "none from a corner");
+            if (!corner)
+                CHECK_EQ(gC->shove[SLOT_ME].cell, (tr + (far - 1) * dr) *
+                         MAP_COLS + tc + (far - 1) * dc, "as far as it goes");
+        }
     }
     Keys(0, 0, 0);
 }
@@ -230,8 +241,8 @@ static void TestTileTaken(void)
 /* Where none may come, and who may not send one. */
 static void TestRefused(void)
 {
-    static const int kCell[] = { 0, 5, MAP_COLS * 2 + 2, MAP_COLS * 6 + 6,
-                                 MAP_COLS * (MAP_ROWS - 1) + 4, MAP_CELLS - 1 };
+    static const int kCell[] = { 0, 5, MAP_COLS * (MAP_ROWS - 1) + 4,
+                                 MAP_CELLS - 1 };
     int i;
 
     Out(1);
@@ -239,17 +250,20 @@ static void TestRefused(void)
     for (i = 0; i < (int)(sizeof(kCell) / sizeof(kCell[0])); i++) {
         Bare(kCell[i] % MAP_COLS, kCell[i] / MAP_COLS);
         Spark_RefShove(SLOT_ME, kCell[i]);
-        CHECK(!gC->shove[SLOT_ME].mark && !nSent, "not beside the rim");
+        CHECK(!gC->shove[SLOT_ME].mark && !nSent, "not on the rim");
     }
-    /* the walls come in: the next tile inwards is within reach, and only it */
-    Bare(6, 1);
-    Bare(6, 2);
+    /* the walls come in: it slides over them and on, but past no crate */
+    gC->map.tiles[2][6] = TILE_BLOCK;
     Bare(6, 3);
+    gC->map.tiles[3][5] = gC->map.tiles[3][7] = gC->map.tiles[4][6] =
+        TILE_BLOCK;
     gC->map.tiles[1][6] = TILE_WALL;
     Spark_RefShove(SLOT_ME, MAP_COLS * 3 + 6);
-    CHECK(!gC->shove[SLOT_ME].mark, "not past an open tile");
+    CHECK(!gC->shove[SLOT_ME].mark, "not past a crate");
+    Bare(6, 2);
     Spark_RefShove(SLOT_ME, MAP_COLS * 2 + 6);
-    CHECK_EQ(gC->shove[SLOT_ME].cell, MAP_COLS * 2 + 6, "beside the wall");
+    CHECK_EQ(gC->shove[SLOT_ME].cell, MAP_COLS * 2 + 6,
+             "less far than it could: somebody stood there on her machine");
     gC->shove[SLOT_ME].mark = 0;
     COOL_OVER(SLOT_ME);
     nSent = 0;
@@ -257,7 +271,9 @@ static void TestRefused(void)
         gC->map.tiles[4][6] = TILE_WALL;
     Bare(6, 5);
     Spark_RefShove(SLOT_ME, MAP_COLS * 5 + 6);
-    CHECK(!gC->shove[SLOT_ME].mark, "nor into the middle of the field");
+    CHECK_EQ(gC->shove[SLOT_ME].cell, MAP_COLS * 5 + 6, "over all the walls");
+    gC->shove[SLOT_ME].mark = 0;
+    COOL_OVER(SLOT_ME);
     gC->map.tiles[1][6] = TILE_BLOCK;
     Spark_RefShove(SLOT_ME, MAP_COLS + 6);
     CHECK(!gC->shove[SLOT_ME].mark, "a crate is there");
@@ -327,7 +343,7 @@ static void TestAsks(void)
     m[3] = MAP_COLS * 6 + 7;
     Bare(7, 6);
     Hear(HER, MSG_SHOVE, m, 5);
-    CHECK_EQ(gC->map.tiles[6][7], TILE_FLOOR, "never in the very middle");
+    CHECK_EQ(gC->map.tiles[6][7], TILE_BLOCK, "where she says");
     m[3] = MAP_COLS * 4 + 7;
     Bare(7, 4);
     Hear(HER, MSG_SHOVE, m, 5);
@@ -363,6 +379,11 @@ static void TestAsked(void)
     Hear(HER, MSG_SHOVE, m, 5);
     CHECK(!gC->shove[SLOT_HER].mark, "the next is too soon");
     CHECK_EQ(gC->spark[SLOT_HER].cool, SHOVE_WAIT - SHOVE_MARK, "by the clock");
+    gC->closed = 1;
+    gC->settleAt = 0;           /* nobody is in any more */
+    COOL_OVER(SLOT_HER);
+    Hear(HER, MSG_SHOVE, m, 5);
+    CHECK_EQ(gC->spark[SLOT_HER].cool, SHOVE_WAIT / 2, "sooner once walls fall");
 }
 
 /* Her spark comes to where she says it is, the shorter way. */

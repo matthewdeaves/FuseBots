@@ -59,7 +59,12 @@ def tile_for(d, g, r, c):
     shadow that ends where the next one has none."""
     pick = (r * 7 + c * 5 + r * c) % 5
     if g[r, c] == "B":
-        return d["ART_TILE_BORDER_B"] if pick == 2 else d["ART_TILE_BORDER"]
+        right, end = c == 14, c in (0, 14)
+        if r in (0, 12) and end:
+            return d["ART_TILE_CORNER_TL" if r == 0 else "ART_TILE_CORNER_BL"] + right
+        if r == 0:
+            return d["ART_TILE_BORDER_B" if c % 2 else "ART_TILE_BORDER"]
+        return d["ART_TILE_BOTTOM"] + (pick == 2) if r == 12 else d["ART_TILE_SIDE_L"] + right + 2 * (pick == 2)
     if g[r, c] == "P":
         return d["ART_TILE_PILLAR_B"] if pick in (1, 3) else d["ART_TILE_PILLAR"]
     if g[r, c] == "X":

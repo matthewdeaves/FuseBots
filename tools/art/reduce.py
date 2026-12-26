@@ -384,8 +384,18 @@ def rendered_powerups(t):
     return s
 
 
+def inked(im):
+    """A thin dark line outside what is solid in the glass, as everything else
+    has that stands on the field: blue alone is pale on ice, dark on stone."""
+    solid = im.getchannel("A").point(lambda v: 255 if v > 150 else 0)
+    line = Image.new("RGBA", im.size, INK + (0,))
+    line.putalpha(solid.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(0.4)).point(lambda v: int(v * 0.85)))
+    line.alpha_composite(im)
+    return line
+
+
 def rendered_shield(t):
-    """SDL keeps the soft glass. Colour classic has no translucency: only what
+    """SDL keeps the soft glass within a solid rim. Colour classic has no translucency: only what
     is bright or dense in the render stays, as a thin solid rim and glint."""
     s = blank_sheet("shield", t)
     size = (t, t * 3 // 2)
@@ -404,6 +414,8 @@ def rendered_shield(t):
             out[solid] = (64, 190, 240, 255)
             out[solid & bright] = (236, 252, 255, 255)
             im = Image.fromarray(out, "RGBA")
+        else:
+            im = inked(im)
         put(s, "shield", t, f, 0, im)
     return s
 
@@ -732,6 +744,7 @@ def se_sheets():
     se_art.off_maps()
     se_art.empty_cup()
     se_art.gifts()
+    se_art.tags()
     window = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
     se_pics.title(window).save(os.path.join(GFX, "se", "title.png"), optimize=True)
     se_pics.title_life(window).save(os.path.join(GFX, "se", "titlelife.png"), optimize=True)

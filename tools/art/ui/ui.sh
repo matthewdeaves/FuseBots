@@ -5,6 +5,8 @@
 #   ui.sh pieces TMP              cuts the renders for SDL and colour into
 #                                 resources/gfx, finds the menus room in the
 #                                 palette, sets the falling mark into the tiles
+#   ui.sh piece TMP SHEET PART...   one sheet alone, in the palette there is:
+#                                 piece TMP ui-tag tag-tip tag-name
 #   ui.sh mock TMP FONTS          every screen to TMP/mock/*.png, NAME-se for
 #                                 the SE, NAME-2x for SDL
 #   ui.sh letters TMP FONTS       the letters' widths, for tests/letters.h
@@ -52,6 +54,12 @@ pieces)
     compile uipal
     magick tools/art/ui/cut.sh /t/render /t/cut
     cc -c "/t/uipal resources/gfx/colour $places /t/cut/*.pam"
+    ;;
+piece)
+    shift 2
+    compile uipal
+    magick tools/art/ui/cut.sh /t/render /t/cut "$@"
+    cc -c "/t/uipal resources/gfx/colour 0 /t/cut/$1.pam"
     ;;
 mock | letters)
     rm -rf "$tmp/fonts"

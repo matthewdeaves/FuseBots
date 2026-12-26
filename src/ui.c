@@ -4,6 +4,7 @@
 #include "ui.h"
 #include "screens.h"
 #include "text.h"
+#include "core.h"
 #include <string.h>
 
 short Ui_Size(void)
@@ -177,15 +178,47 @@ void Ui_Button(short hit, short id, short dx, short dy, short state)
     Ui_Frame(UIS_BUTTON, state, p.x, p.y, p.w, p.h);
 }
 
-void Ui_Spark(const LayPlace *chosen)
+short Ui_SparkBeat(void)
+{
+    return (short)(gC->now >> 4 & 1);
+}
+
+void Ui_SparkRect(const LayPlace *chosen, UiRect *out)
 {
     int se = Ui_Size() == LAY_SE;
 
-    Ui_Cell(UIS_SPARK, 0, 0,
-            (short)(chosen->x - Ui_Scaled((short)(se ? 9 : 10))),
-            (short)(chosen->y + chosen->h / 2 -
-                    Ui_Scaled((short)(se ? 9 : 12))),
-            UI_INK_BLACK);
+    out->left = (short)(chosen->x - Ui_Scaled((short)(se ? 9 : 10)));
+    out->top = (short)(chosen->y + chosen->h / 2 -
+                       Ui_Scaled((short)(se ? 9 : 12)));
+    out->right = (short)(out->left + Ui_Scaled((short)(se ? 19 : 24)));
+    out->bottom = (short)(out->top + Ui_Scaled((short)(se ? 18 : 24)));
+}
+
+void Ui_Spark(const LayPlace *chosen)
+{
+    UiRect at;
+
+    Ui_SparkRect(chosen, &at);
+    Ui_Cell(UIS_SPARK, 0, Ui_SparkBeat(), at.left, at.top, UI_INK_BLACK);
+}
+
+/* It hangs in the wind: slices of it a little up and down, one after the
+ * other. */
+void Ui_Hang(short id, short sheet)
+{
+    static const signed char kLift[8] = { 0, 1, 2, 2, 1, 0, -1, -1 };
+    LaySheet s;
+    LayPlace p;
+    short x, n;
+
+    Ui_Place(id, 0, 0, &p);
+    Sheet(sheet, &s);
+    for (x = 0; x < s.cw; x = (short)(x + n)) {
+        n = (short)(s.cw / 64);
+        Renderer_UiPart(sheet, Cut(x, 0, n, s.ch), (short)(p.x + x),
+                        (short)(p.y + kLift[(gC->now / 6 + x / n / 2) & 7]),
+                        UI_INK_BLACK);
+    }
 }
 
 void Ui_Arrow(short x, short y, short n, int left, short ink)
