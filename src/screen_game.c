@@ -661,6 +661,21 @@ static DangerKey DangerNow(void)
 static TileBits gEnds[MAP_ROWS];     /* where the fire to come will end */
 static TileBits gFire[MAP_ROWS];     /* and all it will burn */
 
+/* Finds them; is there one? */
+static int FindEnds(const DangerKey *key, short marks)
+{
+    int any = 0;
+    short r;
+
+    memset(gEnds, 0, sizeof(gEnds));
+    memset(gFire, 0, sizeof(gFire));
+    /* a bomb set off by another flashes with it, marks or none */
+    if (key->lit) Round_Danger(gEnds, gFire);
+    if (!marks) memset(gEnds, 0, sizeof(gEnds));
+    for (r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
+    return any;
+}
+
 static void DrawScorches(void)
 {
     static DangerKey was;
@@ -674,12 +689,7 @@ static void DrawScorches(void)
     if (shown != n || (gSpread < 3 && memcmp(&key, &was, sizeof(key)) != 0)) {
         was = key;
         shown = n;
-        memset(gEnds, 0, sizeof(gEnds));
-        memset(gFire, 0, sizeof(gFire));
-        /* a bomb set off by another flashes with it, marks or none */
-        if (key.lit) Round_Danger(gEnds, gFire);
-        if (!n) memset(gEnds, 0, sizeof(gEnds));
-        for (any = 0, r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
+        any = FindEnds(&key, n);
     }
     if (!any && !had) return;   /* most frames */
     if (Renderer_StampScorches(gEnds)) {

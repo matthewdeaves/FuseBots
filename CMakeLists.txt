@@ -257,7 +257,7 @@ target_link_libraries(FuseBots gk_core gk_platform peertalk clog)
 
 # sprintf brings 20 K of code and tables for numbers with a fraction, which
 # nothing here prints (the test no_fractions looks): newlib's own version for
-# whole numbers takes its place.  And what nothing calls stays out: 48 K of the
+# whole numbers takes its place.  And what nothing calls stays out: 41 K of the
 # C library and the libraries here.
 if(BT_PLATFORM STREQUAL "68K")
     target_link_options(FuseBots PRIVATE
