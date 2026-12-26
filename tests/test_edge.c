@@ -751,6 +751,29 @@ static void TestSync(void)
     for (i = 0; i < MAP_COLS; i++) CHECK(Round_Solid(i, 6), "all closed");
 }
 
+/* I decided the round, but he still held to another referee and refused it. With
+ * his SYNC he shows that he plays on; he gets the result again, and he alone. */
+static void TestResultAgain(void)
+{
+    unsigned char m[MSG_MAXLEN];
+
+    Begin(1);
+    PutSync(m);
+    nSent = 0;
+    HearHim(MSG_SYNC, m, BOMBS_AT);
+    CHECK_EQ(Count(MSG_END, HIM), 0, "there is no result yet");
+    Session_EndRound(SLOT_HIM);
+    nSent = 0;
+    HearHim(MSG_SYNC, m, BOMBS_AT);
+    CHECK_EQ(Count(MSG_END, HIM), 1, "the result again");
+    CHECK_EQ(Count(MSG_END, HER) + Count(MSG_END, 0), 0, "to nobody else");
+    Begin(0);
+    gC->haveResult = 1;
+    nSent = 0;
+    HearHim(MSG_SYNC, m, BOMBS_AT);
+    CHECK_EQ(Count(MSG_END, HIM), 0, "from the referee only");
+}
+
 /* A clock half a second out is put right, less is left alone. */
 static void TestClock(void)
 {
@@ -793,6 +816,7 @@ int main(void)
     TestWords();
     TestHeadStart();
     TestSync();
+    TestResultAgain();
     TestClock();
     return TEST_RESULT();
 }
