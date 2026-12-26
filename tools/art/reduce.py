@@ -744,6 +744,7 @@ def se_sheets():
     se_art.off_maps()
     se_art.empty_cup()
     se_art.gifts()
+    se_art.tags()
     window = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
     se_pics.title(window).save(os.path.join(GFX, "se", "title.png"), optimize=True)
     se_pics.title_life(window).save(os.path.join(GFX, "se", "titlelife.png"), optimize=True)

@@ -179,6 +179,24 @@ def plate(w, h):
     round_box(2.6, 2.6, w - 2.6, h - 2.6, 2, -3, 1, mat(CREAM, "flat"))
 
 
+def tag(kind):
+    """What lies over the field in play. For a tip, a night blue plate in a steel
+    frame, a bolt in each corner; for the name over a robot's head, smaller and
+    round, the same in brass."""
+    def build(w, h):
+        tip = kind == "tip"
+        r = 3 if tip else 6
+        round_box(0, 0, w, h, r, -6, -1, mat(INK), 0)
+        round_box(.8, .8, w - .8, h - .8, r - .6, -4, .5, mat(STEEL if tip else BRASS, "metal"), .9)
+        round_box(2.4, 2.4, w - 2.4, h - 2.4, r - 1.8, -3, .8, mat(INK))
+        round_box(2.9, 2.9, w - 2.9, h - 2.9, r - 2, -3, 1, mat(NIGHT, "flat"))
+        if tip:
+            for x in (4.2, w - 4.2):
+                for y in (4.2, h - 4.2):
+                    ball(x, y, 1, 1.5, mat(STEEL_LIGHT, "metal"), .7)
+    return build
+
+
 def steel(w, h):
     """A steel plate with a dark window for lines of words."""
     round_box(0, 0, w, h, 5, -8, 0, mat("66718f", "metal"), 1.8)
@@ -539,6 +557,7 @@ def main():
             ("cross", 32, 32, cross, {}), ("hazard-head", 158, 86, hazard, {})]
     jobs += [("button-" + s, 72, 36, button(s), {}) for s in STATES]
     jobs += [("drawer-" + s, 72, 38, drawer(s), {}) for s in STATES]
+    jobs += [("tag-" + s, 32, 20, tag(s), {}) for s in ("tip", "name")]
     jobs += [("value-" + s, 24, 24, value(s), {}) for s in ("rest", "off")]
     jobs += [("sign-" + s, 24, 24, sign(s), {}) for s in SIGNS]
     jobs += [("mark-" + s, 16, 16, mark(s), {}) for s in MARKS]

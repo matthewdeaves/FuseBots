@@ -3,6 +3,8 @@
  *
  *     uipal [-n] GFX PLACES PAM...     PAM: the pieces, TrueColorAlpha
  *
+ * With 0 places only the pieces are written, in the palette there is.
+ *
  * The PNGs in GFX are the game's sheets, all with the same 256 colours, all in use.
  * The PLACES colours that are missed least are given up: each of their dots
  * takes the nearest colour that stays. The free places go to what the menus
@@ -481,10 +483,12 @@ int main(int argc, char **argv)
     dot = Wanted(argv + 3, argc - 3, &n);
     Settle(dot, n, gone);
     for (i = 3; i < argc; i++) Piece(gfx, argv[i]);
-    Falling(Find("/tiles.png"), Find("/falling.png"));
-    Find("/falling.png")->path[0] = 0;          /* no sheet of its own */
-    if (!dry)
+    if (places) {
+        Falling(Find("/tiles.png"), Find("/falling.png"));
+        Find("/falling.png")->path[0] = 0;      /* no sheet of its own */
+    }
+    if (!dry)       /* no places given up: the older sheets are as they were */
         for (k = 0; k < sSheets; k++)
-            if (sSheet[k].path[0]) WriteSheet(&sSheet[k]);
+            if (sSheet[k].path[0] && (places || sSheet[k].piece)) WriteSheet(&sSheet[k]);
     return 0;
 }

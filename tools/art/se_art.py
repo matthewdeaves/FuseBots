@@ -740,6 +740,22 @@ def gifts():
     s.save(os.path.join(GFX, "se", "ui-gift.png"), optimize=True)
 
 
+def tags():
+    """The plates that lie over the field, black for white words, with a white
+    edge towards what is dark: for a tip with a line inside and its corners
+    bolted, for the name over a robot's head round and plain."""
+    s = Image.new("RGBA", (24, 36), WH)
+    d = ImageDraw.Draw(s)
+    d.rectangle([1, 1, 22, 16], fill=BK)
+    d.rectangle([2, 2, 21, 15], outline=WH)
+    for x in (2, 19):
+        for y in (2, 13):
+            d.rectangle([x, y, x + 2, y + 2], fill=BK)
+            d.point((x + 1, y + 1), fill=WH)
+    d.rounded_rectangle([1, 19, 22, 34], 4, fill=BK)
+    s.save(os.path.join(GFX, "se", "ui-tag.png"), optimize=True)
+
+
 def bombs():
     s = blank_sheet("bombs", T)
     for f in range(A["ART_BOMB_FRAMES"]):
