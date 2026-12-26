@@ -18,7 +18,7 @@
 #include "panel.h"
 #include "sdl_backend.h"
 #include "sdl_font.h"
-#include "text.h"
+#include <gk_text.h>
 #include <gk_font.h>
 #include "bt_profile.h"
 #include <clog.h>
@@ -716,7 +716,7 @@ static void NoWindow(void)
 {
     char why[200];
 
-    Text_Form(ROOM(why), "FuseBots cannot open its window (%s).", SDL_GetError());
+    GkText_Form(GK_FIELD(why), "FuseBots cannot open its window (%s).", SDL_GetError());
     CLOG_ERR("%s", why);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FuseBots", why, NULL);
     SDL_Log("%s", why);

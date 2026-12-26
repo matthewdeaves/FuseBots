@@ -34,19 +34,22 @@ set(BT_TOOLBOX Quickdraw.h QDOffscreen.h Windows.h Events.h Fonts.h Menus.h
 set(BT_SDL SDL2/SDL.h SDL.h sdl_backend.h)
 set(BT_NOT_FOR_rules ${BT_TOOLBOX} ${BT_SDL} peertalk.h clog.h net.h app.h
     renderer.h input.h sound.h screens.h artdefs.h anim.h
-    text.h stdio.h stdlib.h time.h)
+    stdio.h stdlib.h time.h)
 set(BT_NOT_FOR_network ${BT_SDL} renderer.h input.h sound.h screens.h)
 set(BT_NOT_FOR_screens ${BT_TOOLBOX} ${BT_SDL} peertalk.h)
 set(BT_NOT_FOR_backends peertalk.h net.h)
 set(BT_NOT_FOR_main peertalk.h)
 
-# GameKit: the backends and main may use all of it, the others none.
+# GameKit: the backends and main may use all of it, the others only its
+# text, the rules not even that.
 file(GLOB BT_GAMEKIT RELATIVE ${gamekit_SOURCE_DIR}/src
      ${gamekit_SOURCE_DIR}/src/*/*.h ${gamekit_SOURCE_DIR}/src/*/*/*.h)
 list(TRANSFORM BT_GAMEKIT REPLACE ".*/" "")
 foreach(layer rules network screens)
     list(APPEND BT_NOT_FOR_${layer} ${BT_GAMEKIT})
 endforeach()
+list(REMOVE_ITEM BT_NOT_FOR_network gk_text.h)
+list(REMOVE_ITEM BT_NOT_FOR_screens gk_text.h)
 
 # One folder of headers a layer, first in its include path, in place of
 # include/: links to what it may use, and an #error for each of the rest, so

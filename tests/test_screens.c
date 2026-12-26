@@ -15,7 +15,7 @@
 #include "screens.h"
 #include "sound.h"
 #include "keys.h"
-#include "text.h"
+#include <gk_text.h>
 #include "../src/sdl_font.h"
 #include "test_util.h"
 #include "tilemap.h"
@@ -69,7 +69,7 @@ static void Remember(const char *text)
     for (i = 0; i < evers && strcmp(ever[i], text) != 0; i++) { }
     if (i < evers) return;
     CHECK(evers < 400 && strlen(text) < UI_WORDS_MAX, "room for it");
-    if (evers < 400) Text_Put(ROOM(ever[evers++]), text);
+    if (evers < 400) GkText_Copy(GK_FIELD(ever[evers++]), text);
 }
 
 static int InPatch(short x, short y)
@@ -102,7 +102,7 @@ void Renderer_DrawText(short x, short y, const char *text, short size,
     (void)size; (void)align; (void)colour;
     Remember(text);
     if (words == 200 || !InPatch(x, y)) return;
-    Text_Put(ROOM(word[words].text), text);
+    GkText_Copy(GK_FIELD(word[words].text), text);
     word[words].x = x;
     word[words++].y = y;
 }
@@ -878,7 +878,8 @@ static void TestLongest(int se)
     }
     for (i = 0; i < (int)(sizeof(kAll) / sizeof(kAll[0])); i++)
         CHECK(Seen(kAll[i]), "among them");
-    CHECK_EQ(gTextCut, 0, "every sentence whole");
+    CHECK_EQ(GkText_Cut(), 0, "every sentence whole");
+    CHECK_EQ(gUiTooWide, 0, "and no wider than its place");
     Keys_Usual();
 }
 

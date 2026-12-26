@@ -4,7 +4,7 @@
 #include <string.h>
 #include "app.h"
 #include "keys.h"
-#include "text.h"
+#include <gk_text.h>
 
 static const unsigned char kUsual[KEYS_LEN] = { KEYS_USUAL };
 
@@ -73,18 +73,18 @@ void Keys_Usual(void)
     (void)Keys_Take(kUsual);
 }
 
-void Keys_Walk(int player, char *out, size_t size)
+void Keys_Walk(int player, char *out, long size)
 {
     const unsigned char *k = gKeys + player * ACTS;
     int i;
 
     out[0] = '\0';
     if (memcmp(k, kUsual, ACT_BOMB) == 0) {
-        Text_Put(out, size, "Arrows");
+        GkText_Copy(out, size, "Arrows");
         return;
     }
     for (i = 0; i < ACT_BOMB; i++) {
-        if (i) Text_Add(out, size, " ");
-        Text_Add(out, size, Keys_Name(k[i]));
+        if (i) GkText_Add(out, size, " ");
+        GkText_Add(out, size, Keys_Name(k[i]));
     }
 }

@@ -9,7 +9,6 @@
 #include "bt_profile.h"
 #include "app.h"
 #include "core.h"
-#include "text.h"
 #include <peertalk.h>
 #include <clog.h>
 #include <stdio.h>
@@ -81,6 +80,8 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 #endif
 
 #ifdef NETLOG
+#include <gk_text.h>
+
 /* Bridge clog output into PeerTalk's debug broadcast channel. */
 static void log_to_debug(const char *msg, int len, void *user_data)
 {
@@ -88,7 +89,7 @@ static void log_to_debug(const char *msg, int len, void *user_data)
 }
 
 /* Before every line, to sort the machines' logs into one: the round, the
- * referee's ticks into it (99999 between rounds) and this machine's name. */
+ * referee's ticks into it (199999 between rounds) and this machine's name. */
 static char gStamp[32], gStampName[16];
 
 static void Stamp(void)
@@ -96,8 +97,9 @@ static void Stamp(void)
     long t = gC->phase == PHASE_PLAY ? gC->now - gC->playStart
            : gC->phase == PHASE_WAIT ? 0 : 99999L;
 
-    Text_Form(ROOM(gStamp), "%05u.%05ld %-8.8s ", (unsigned)gC->round, t,
-              gStampName);
+    /* digits in front, so that all are as long and sort as text */
+    GkText_Form(GK_FIELD(gStamp), "%ld.%ld %s ", 10000L + gC->round,
+                100000L + t, gStampName);
 }
 #endif
 
@@ -133,7 +135,7 @@ void Net_Init(const char *playerName)
 
 #ifdef NETLOG
     PT_StartDebugBroadcast(gPTCtx, 0);
-    Text_Put(ROOM(gStampName), playerName);
+    GkText_Copy(GK_FIELD(gStampName), playerName);
     clog_set_stamp(gStamp);
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif

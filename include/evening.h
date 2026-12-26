@@ -16,7 +16,7 @@ void Evening_Get(unsigned char *won, unsigned long *hour);
 void Evening_Won(int colours, unsigned long now);
 /* "Tonight: Pip 3, Rusty 1", or empty while there is one match to tell of. */
 #define EVENING_MAX 64
-void Evening_Say(char *out, size_t size);
+void Evening_Say(char *out, long size);
 
 /* The match's winners: a bit for each slot, 0 if it is drawn. */
 int  Match_Winners(void);

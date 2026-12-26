@@ -3,7 +3,7 @@
  */
 #include "ui.h"
 #include "screens.h"
-#include "text.h"
+#include <gk_text.h>
 #include "core.h"
 #include <string.h>
 
@@ -297,6 +297,8 @@ void Ui_Head(short x, short y, const char *text)
         Renderer_DrawText(x, y, text, UI_NORMAL, UI_CENTRE, UI_WHITE);
 }
 
+short gUiTooWide;
+
 static void Words(short id, short dx, short dy, const char *text, short colour,
                   int whole)
 {
@@ -305,13 +307,13 @@ static void Words(short id, short dx, short dy, const char *text, short colour,
     size_t n;
 
     Ui_Place(id, dx, dy, &p);
-    Text_Put(ROOM(cut), text);
+    GkText_Copy(GK_FIELD(cut), text);
     n = strlen(cut);
     if (p.size == LAY_HEAD) {   /* all centred, on signs that fit them */
         Ui_Head(p.x, p.y, cut);
         return;
     }
-    if (Renderer_TextWidth(cut, p.size) > p.w && whole) gTextCut++;
+    if (Renderer_TextWidth(cut, p.size) > p.w && whole) gUiTooWide++;
     while (n > 3 && Renderer_TextWidth(cut, p.size) > p.w) cut[--n] = '\0';
     Renderer_DrawText(p.x, p.y, cut, p.size, p.align, colour);
 }

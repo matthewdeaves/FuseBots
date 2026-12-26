@@ -31,6 +31,6 @@ int  Keys_Free(int code);
 const char *Keys_Name(int code);        /* "?" for one we have no name for */
 /* "Arrows", or the four walking keys of player 0 or 1. */
 #define KEYS_WALK_MAX 40
-void Keys_Walk(int player, char *out, size_t size);
+void Keys_Walk(int player, char *out, long size);
 
 #endif /* KEYS_H */

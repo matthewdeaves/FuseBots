@@ -10,7 +10,7 @@
 #include "evening.h"
 #include "input.h"
 #include "sound.h"
-#include "text.h"
+#include <gk_text.h>
 #include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
@@ -333,19 +333,19 @@ const char *Screens_Word(unsigned long ip)
     return word && (gWords || ip == gC->myIp) ? kWord[word - 1] : NULL;
 }
 
-void Screens_SayWords(char *out, size_t size)
+void Screens_SayWords(char *out, long size)
 {
     int i;
 
-    Text_Put(out, size, "");
+    GkText_Copy(out, size, "");
     for (i = 0; i < SAY_WORDS; i++) {
         const char number[3] = { (char)('1' + i), ' ', '\0' };
 
-        Text_Add(out, size, number);
-        Text_Add(out, size, kWord[i]);
-        Text_Add(out, size, "   ");
+        GkText_Add(out, size, number);
+        GkText_Add(out, size, kWord[i]);
+        GkText_Add(out, size, "   ");
     }
-    Text_Add(out, size, gWords ? "0: hide words" : "0: show words");
+    GkText_Add(out, size, gWords ? "0: hide words" : "0: show words");
 }
 
 void Screens_WordKeys(void)

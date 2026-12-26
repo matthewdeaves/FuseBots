@@ -11,7 +11,7 @@
 #include "tally.h"
 #include "renderer.h"
 #include "artdefs.h"
-#include "text.h"
+#include <gk_text.h>
 #include <string.h>
 
 /* Any of the keys that act leaves it, and a click. */

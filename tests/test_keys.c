@@ -4,7 +4,7 @@
  */
 #include "app.h"
 #include "keys.h"
-#include "text.h"
+#include <gk_text.h>
 #include "test_util.h"
 #include <string.h>
 
@@ -36,12 +36,12 @@ int main(void)
     Keys_Usual();
     memcpy(was, gKeys, KEYS_LEN);
     CHECK(!gKeysOwn && gKeys[ACT_BOMB] == KEY_SPACE, "the usual ones");
-    Keys_Walk(0, ROOM(walk));
+    Keys_Walk(0, GK_FIELD(walk));
     CHECK(strcmp(walk, "Arrows") == 0, "by one name");
-    Keys_Walk(1, ROOM(walk));
+    Keys_Walk(1, GK_FIELD(walk));
     CHECK(strcmp(walk, "W S A D") == 0, "by their letters");
     french = 1;
-    Keys_Walk(1, ROOM(walk));
+    Keys_Walk(1, GK_FIELD(walk));
     CHECK(strcmp(walk, "Z S Q D") == 0, "as they are on this keyboard");
     CHECK(strcmp(Keys_Name(KEY_1), "1") == 0, "a figure stays one");
     CHECK(strcmp(Keys_Name(KEY_SPACE), "Space") == 0, "and what has a name");

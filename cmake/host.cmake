@@ -30,7 +30,8 @@ if(SDL2_FOUND)
     foreach(layer screens backends network main)
         target_link_libraries(${layer} PRIVATE clog)
     endforeach()
-    target_link_libraries(network PRIVATE peertalk)
+    target_link_libraries(network PRIVATE gk_core peertalk)
+    target_link_libraries(screens PRIVATE gk_core)
     target_link_libraries(backends PRIVATE gk_core PkgConfig::SDL2)
     target_link_libraries(main PRIVATE gk_platform PkgConfig::SDL2)
 
@@ -133,6 +134,7 @@ function(bt_program NAME)
         endif()
     endforeach()
     add_executable(${NAME} tests/${NAME}.c ${sources})
+    target_link_libraries(${NAME} PRIVATE gk_core)
     bt_test_options(${NAME})
 endfunction()
 function(bt_test NAME)
@@ -142,7 +144,7 @@ endfunction()
 
 bt_test(test_movement movement.c)
 bt_test(test_layout layout.c)
-bt_test(test_panel panel.c layout.c text.c)
+bt_test(test_panel panel.c layout.c)
 bt_test(test_sounds sounds.c)
 bt_test(test_raycast raycast.c)
 bt_test(test_net_wire net_wire.c)
@@ -170,12 +172,11 @@ if(BT_ASAN AND NOT CMAKE_TEST_LAUNCHER)
 endif()
 bt_test(test_powerups RULES)
 bt_test(test_tips tips.c RULES)
-bt_test(test_keys keys.c text.c)
-bt_test(test_text text.c)
-bt_test(test_evening evening.c text.c RULES)
+bt_test(test_keys keys.c)
+bt_test(test_evening evening.c RULES)
 bt_test(test_screens screens.c screen_loading.c screen_menu.c screen_lobby.c
     screen_game.c page_help.c page_keys.c ui.c layout.c tips.c keys.c evening.c
-    panel.c sounds.c anim.c nearmiss.c poses.c text.c RULES)
+    panel.c sounds.c anim.c nearmiss.c poses.c RULES)
 target_include_directories(test_screens BEFORE PRIVATE tests/toolbox)
 target_compile_options(test_screens PRIVATE -Wno-unused-parameter)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
@@ -216,10 +217,10 @@ endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
 bt_test(test_ticks platform_posix.c)
 target_include_directories(test_ticks BEFORE PRIVATE tests/sdl)
-bt_test(test_choices choices.c keys.c text.c)
+bt_test(test_choices choices.c keys.c)
 target_include_directories(test_choices PRIVATE
                            ${gamekit_SOURCE_DIR}/src/platform)
-bt_test(test_input input.c keys.c text.c)
+bt_test(test_input input.c keys.c)
 target_include_directories(test_input BEFORE PRIVATE tests/toolbox)
 bt_test(test_sound_mac sound_mac.c sounds.c sndres.c)
 target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox
@@ -239,7 +240,7 @@ add_test(NAME unused_macros COMMAND sh ${PROJECT_SOURCE_DIR}/tests/unused-macros
 add_test(NAME no_fractions
     COMMAND sh -c "! grep -nE '\"[^\"]*%[-+ #0-9.*]*[lL]*[efgEFG][^\"]*\"' src/*.c include/*.h | grep -v '_sdl\\.c\\|posix'"
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-# Strings go through text.c, which knows how long they may be.
+# Strings go through GameKit's gk_text.h, which knows how long they may be.
 add_test(NAME no_bare_copies
     COMMAND sh -c "! grep -nE '(^|[^A-Za-z_])v?(strcpy|strcat|strncpy|strncat|sprintf)[(]' src/*.c include/*.h server/*.c"
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

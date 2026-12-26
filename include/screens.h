@@ -73,7 +73,7 @@ void Screens_ToggleBlastMarks(void);
  * and 0 stops showing what others say (lobby and cards ask for the keys). */
 const char *Screens_Word(unsigned long ip);
 /* The words there are, each with its key, and what key 0 does. */
-void Screens_SayWords(char *out, size_t size);
+void Screens_SayWords(char *out, long size);
 void Screens_WordKeys(void);
 int  Screens_WordsShown(void);
 

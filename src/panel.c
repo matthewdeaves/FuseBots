@@ -3,7 +3,7 @@
  */
 #include "panel.h"
 #include "artdefs.h"
-#include "text.h"
+#include <gk_text.h>
 #include <string.h>
 
 #define MARK_MUTE 9             /* rows of the sheet of marks */
@@ -77,9 +77,9 @@ static void SuddenDeath(short secondsLeft)
 {
     char line[20];
 
-    Text_Put(ROOM(line), "SUDDEN DEATH");
+    GkText_Copy(GK_FIELD(line), "SUDDEN DEATH");
     if (secondsLeft < -1) {
-        Text_Put(ROOM(line), "WALLS IN ");
+        GkText_Copy(GK_FIELD(line), "WALLS IN ");
         Number((short)(-1 - secondsLeft), line + 9);
     }
     Words(UI_HUD_SUDDEN, 0, 0, line,

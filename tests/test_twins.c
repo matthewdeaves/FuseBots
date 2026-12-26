@@ -6,7 +6,6 @@
  * has host tests of its own.
  */
 #include "check.h"
-#include "text.h"
 #include "twins.h"
 #include <string.h>
 
@@ -257,24 +256,8 @@ static void Test_Sound(void)
     }
 }
 
-/* ---- Strings: the field behind stays as it was, on this compiler too ---- */
-
-static void Test_Strings(void)
-{
-    struct { char to[9]; char behind[3]; } two;
-
-    memset(&two, 'x', sizeof(two));
-    Text_Put(ROOM(two.to), "Rusty");
-    Text_Add(ROOM(two.to), " and more");
-    CHECK(strcmp(two.to, "Rusty an") == 0 && two.behind[0] == 'x');
-    Text_Put(ROOM(two.to), "Zig and Pip");
-    CHECK(strcmp(two.to, "Zig and ") == 0 && two.behind[0] == 'x');
-    CHECK(gTextCut == 2);
-}
-
 TESTS(Twins)
 {
-    Test_Strings();
     Test_Cells();
     Test_Tiles();
     Test_Plan();

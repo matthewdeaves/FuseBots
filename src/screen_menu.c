@@ -12,7 +12,7 @@
 #include "sound.h"
 #include "renderer.h"
 #include "artdefs.h"
-#include "text.h"
+#include <gk_text.h>
 
 enum { MENU_PLAY, MENU_VOLUME, MENU_MARKS, MENU_QUIT, MENU_ROWS };
 
@@ -265,10 +265,10 @@ static void Buttons(void)
     char volume[32];
 
     if (Sound_IsEnabled())
-        Text_Form(ROOM(volume), "Volume %d%%",
+        GkText_Form(GK_FIELD(volume), "Volume %d%%",
                   (int)Sound_Volume() * 100 / SND_VOLUME_MAX);
     else
-        Text_Form(ROOM(volume), "Sound off (%s)", Keys_Name(KEY_M));
+        GkText_Form(GK_FIELD(volume), "Sound off (%s)", Keys_Name(KEY_M));
     Button(MENU_PLAY, "Play");
     Button(MENU_VOLUME, volume);
     if (Sound_IsEnabled())

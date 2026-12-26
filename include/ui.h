@@ -52,12 +52,15 @@ void Ui_Arrows(short id, short dx, short dy, short ink);
 short Ui_HeadWidth(const char *text);
 void Ui_Head(short x, short y, const char *text);
 /* Words at a place of the table.  They must fit: what does not is cut, and
- * the tests count it (gTextCut).  Somebody's name may be cut. */
+ * the tests count it (GkText_Cut()).  Somebody's name may be cut. */
 void Ui_Words(short id, short dx, short dy, const char *text, short colour);
 void Ui_Name(short id, short dx, short dy, const char *name, short colour);
 /* A key cap with its word, at a place of the table. */
 void Ui_Cap(short id, const char *word);
 /* A row of keys with what they do, centred at the place. */
 void Ui_Keys(short id, const UiKey *keys, short n);
+
+/* Sentences so far that were wider than their place: the tests ask for 0. */
+extern short gUiTooWide;
 
 #endif /* UI_H */
