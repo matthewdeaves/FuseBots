@@ -53,10 +53,40 @@ sheet() {
     finish "$name"
 }
 
-# only one sheet: NAME PART...
+# cup: a trophy still to be won, its shape alone, and the won one
+cup() {
+    magick "$sdl/icons.bmp" -crop 64x64+256+0 +repage \
+        \( +clone -channel RGB -fill '#d8bc84' -colorize 100 +channel \) +swap -append +repage "PNG32:$tmp/2/ui-cup.png"
+    half ui-cup && finish ui-cup
+}
+
+# wall: behind lobby and cards
+wall() {
+    cp "$in/shop.png" "$tmp/2/backdrop.png"
+    half backdrop
+    magick "$tmp/1/backdrop.png" -type TrueColorAlpha -depth 8 "$out/backdrop.pam"
+    magick "$tmp/2/backdrop.png" -alpha off -strip -define bmp:format=bmp3 -type TrueColor "$sdl/backdrop.bmp"
+}
+
+# mark: on the next wall to fall
+mark() {
+    cp "$in/falling.png" "$tmp/2/falling.png"
+    half falling
+    magick "$tmp/1/falling.png" -type TrueColorAlpha -depth 8 "$out/falling.pam"
+    magick "$sdl/tiles.bmp" \( "$tmp/2/falling.png" "$tmp/2/falling.png" "$tmp/2/falling.png" -append \) \
+        -geometry +768+0 -compose copy -composite +repage -strip -define bmp:format=bmp4 "$tmp/tiles.bmp"
+    cp "$tmp/tiles.bmp" "$sdl/tiles.bmp"
+}
+
+# only one: ui-cup, backdrop, falling, or a sheet: NAME PART...
 if [ $# -gt 2 ]; then
     shift 2
-    sheet "$@"
+    case $1 in
+    ui-cup) cup ;;
+    backdrop) wall ;;
+    falling) mark ;;
+    *) sheet "$@" ;;
+    esac
     rm -rf "$tmp"
     exit
 fi
@@ -73,9 +103,7 @@ sheet ui-mark mark-shield mark-arrow mark-boot mark-bang mark-crate mark-clock m
 # the three maps, small, from the game's own tiles
 sh tools/art/ui/maps.sh "$tmp/2" && half ui-map && off ui-map && finish ui-map
 
-# a trophy still to be won: its shape alone
-magick "$sdl/icons.bmp" -crop 64x64+256+0 +repage -channel RGB -fill '#d8bc84' -colorize 100 +channel "PNG32:$tmp/2/ui-cup.png"
-half ui-cup && finish ui-cup
+cup
 
 # the six pick-ups, large, for the help page: the game's own badges
 for k in 0 1 2 3 4 5; do
@@ -107,15 +135,6 @@ for d in 1 2; do
 done
 finish ui-panel
 
-# the wall behind lobby and cards, and the mark on the next wall to fall
-cp "$in/shop.png" "$tmp/2/backdrop.png"
-half backdrop
-magick "$tmp/1/backdrop.png" -type TrueColorAlpha -depth 8 "$out/backdrop.pam"
-magick "$tmp/2/backdrop.png" -alpha off -strip -define bmp:format=bmp3 -type TrueColor "$sdl/backdrop.bmp"
-cp "$in/falling.png" "$tmp/2/falling.png"
-half falling
-magick "$tmp/1/falling.png" -type TrueColorAlpha -depth 8 "$out/falling.pam"
-magick "$sdl/tiles.bmp" \( "$tmp/2/falling.png" "$tmp/2/falling.png" "$tmp/2/falling.png" -append \) \
-    -geometry +768+0 -compose copy -composite +repage -strip -define bmp:format=bmp4 "$tmp/tiles.bmp"
-cp "$tmp/tiles.bmp" "$sdl/tiles.bmp"
+wall
+mark
 rm -rf "$tmp"

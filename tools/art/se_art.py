@@ -722,13 +722,17 @@ def off_maps():
 
 
 def empty_cup():
-    """A trophy still to be won: every other dot of its outline, where the won
-    one is solid white in a black line."""
+    """The cards' trophies: one still to be won, every other dot of its outline,
+    and below it the won one, black with a shine. (The game's icon, white in a
+    black line, is for the panel, which is black.)"""
     ink = np.array([list(q + q[::-1]) for q in TROPHY]) != "."
     yy, xx = np.mgrid[0:T, 0:T]
     line = edge_of(ink) & ((xx + yy) % 2 == 0) & (xx < T // 2)
     line |= line[:, ::-1]                   # the same on both sides
-    a = np.where(line[..., None], BK, (0, 0, 0, 0)).astype(np.uint8)
+    won = ink.copy()
+    for y, x0, x1 in ((4, 6, 7), (5, 6, 7), (6, 6, 7), (7, 6, 7), (8, 6, 7), (9, 6, 7), (10, 7, 8), (11, 8, 8), (12, 9, 9), (18, 7, 9)):
+        won[y, x0:x1 + 1] = False               # the light on it
+    a = np.where(np.vstack([line, won])[..., None], BK, (0, 0, 0, 0)).astype(np.uint8)
     Image.fromarray(a, "RGBA").save(os.path.join(GFX, "se", "ui-cup.png"), optimize=True)
 
 
