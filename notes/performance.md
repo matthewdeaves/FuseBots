@@ -464,3 +464,32 @@ the SE has 2,641 K free where it had 2,608.
 
 The figures up to council-r9 were made with clog 1.5.1 and a PeerTalk near the
 pinned one. `tools/build-classic.sh` now says when a library is not at its pin.
+
+## Eleventh round, 26 December 2026 (emulated)
+
+What nothing calls no longer goes into the 68k program (`--gc-sections`): 41 K less
+code, 64 K more memory free on the SE.
+
+**The longest picture**, a chain that breaks crates, is no longer one. The SE shows
+the fire, then the ends of its arms, then what it broke, then the panel, each a
+whole picture (`NewTiles` in screen_game.c); a mark on the floor stays until the
+arm's end burns there. A slow Mac's robots think in the tick after a blast, which
+changes the matches played, so the last four rows are of another match than the first
+two. Each step alone, ticks for 200 pictures quiet / busy, and the longest busy one:
+
+| Step | Ticks | Longest |
+|---|---|---|
+| Before | 412 / 745 | 150 ms |
+| `--gc-sections` | 413 / 745 | 150 ms |
+| Arms' ends one picture later, known by a list of what burnt before | 414 / 755 | 150 ms |
+| The same, known by the time the flame has left | 413 / 748 | 150 ms |
+| And the broken crates one later | 413 / 750 | 133 ms |
+| Robots think in the next tick | 408 / 710 | 133 ms |
+| Of these the arms' ends taken out again | 407 / 709 | 150 ms |
+| The ends back; marks and panel later as well | 406 / 705 | 133 ms |
+| A background tile copied straight (`Copy_Tile`) | 405 / 702 | 133 ms |
+| The crates two pictures later, the panel three | 405 / 696 | 116 ms |
+
+116 ms here would be about 170 ms on a real SE, which is 1.45 times slower: over the
+goal of 150 still. What is left in such a picture is spread wide: the sprites' rows
+some 20 ms, the plan 16, tiles restored and shown 12, the rules 10 to 15.

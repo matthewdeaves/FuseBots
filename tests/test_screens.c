@@ -397,14 +397,14 @@ static void TestOldPlace(int se)
     Together(se);
     Press(KEY_0);
     Picture(2);
-    w = Said("Title");
+    w = Said("title");
     CHECK(w != 0, "a cap to leave, and its word");
     if (!w) return;
     x = (short)(w->x + Renderer_TextWidth(w->text, 0) - 2); /* its last */
     y = w->y;
     Press(KEY_0);
     Picture(2);
-    w = Said("Title");
+    w = Said("title");
     CHECK(w && w->x + Renderer_TextWidth(w->text, 0) <= x, "it has moved");
     Screens_Click(x, (short)(y + 2));
     Picture(2);
@@ -770,6 +770,7 @@ static void LobbyStates(Peer *peer)
     memset(gC->peers, 0, sizeof(gC->peers));
     for (row = 0; row < ROWS * 2; row++) {      /* each choice has its own note */
         gC->head = (unsigned char)(row < ROWS ? 0 : HEAD_MOST);
+        gC->noNet = (unsigned char)(row >= ROWS);
         LobbyNow();
         for (how = 0; how < row % ROWS; how++) {
             key = KEY_DOWN_ARROW;
