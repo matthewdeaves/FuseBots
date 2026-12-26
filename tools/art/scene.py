@@ -1161,21 +1161,15 @@ def block_b(theme):
 
 
 def block_c(theme):
-    if theme == 0:       # the crate with a cross of iron
-        wood = mat("c28a45", 0.7, noise=0.18, noise_scale=10)
-        frame, iron = mat("8a5626", 0.65, noise=0.15, noise_scale=12), mat("6c7486", 0.4, 0.6)
-        box((0.84, 0.64, 0.36), (0, MID_Y, 0.18), wood, 0.02)
-        for y in (MID_Y - 0.28, MID_Y + 0.28):
-            box((0.86, 0.10, 0.07), (0, y, 0.38), frame, 0.015)
-        for x in (-0.37, 0.37):
-            box((0.12, 0.66, 0.07), (x, MID_Y, 0.386), frame, 0.015)
-        box((0.12, 0.66, 0.05), (0, MID_Y, 0.395), iron, 0.012)
-        box((0.64, 0.11, 0.05), (0, MID_Y, 0.39), iron, 0.012)
-        for x, y in ((0, 0), (0.24, 0), (-0.24, 0), (0, 0.2), (0, -0.2)):
-            sphere(0.026, (x, MID_Y + y, 0.42), mat("c3cad8", 0.3, 0.8), seg=10)
-        for z in (0.05, 0.34):
-            box((0.86, 0.04, 0.08), (0, MID_Y - 0.33, z), frame, 0.01)
-        box((0.12, 0.05, 0.36), (0, MID_Y - 0.33, 0.18), iron, 0.01)
+    if theme == 0:       # boards that lie, under two upright battens; no iron: it is no stronger
+        wood, frame = mat("c28a45", 0.7, noise=0.18, noise_scale=10), mat("8a5626", 0.65, noise=0.15, noise_scale=12)
+        for i in range(4):
+            box((0.84, 0.155, 0.38), (0, MID_Y - 0.255 + i * 0.17, 0.19), wood, 0.014)
+        for x in (-0.25, 0.25):
+            box((0.13, 0.68, 0.06), (x, MID_Y, 0.40), frame, 0.015)
+            box((0.13, 0.04, 0.37), (x, MID_Y - 0.335, 0.19), frame, 0.01)
+            for y in (-0.25, 0.0, 0.25):
+                sphere(0.024, (x, MID_Y + y, 0.43), mat("e8d0a0", 0.4, 0.5), seg=10)
     elif theme == 1:     # two small drums and a can, strapped
         paint, rim = mat("2f9d78", 0.42, 0.2), mat("17604a", 0.4, 0.4)
         for x, y, r, h in ((-0.20, MID_Y + 0.05, 0.215, 0.42), (0.21, MID_Y + 0.07, 0.205, 0.36), (0.05, MID_Y - 0.20, 0.17, 0.26)):
