@@ -38,8 +38,9 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
   Its SE PICT is 440, the number a mask of the first sheet would have, which has none.
 - `ui-cross`: over the portrait of one who is out. `ui-gift`: the six pick-ups in
   the order of `ART_POWER_*`, for the help page.
-- `ui-cup`: a trophy still to be won, on the SE a dotted outline; the won one is
-  the trophy among the game's icons.
+- `ui-cup`: the cards' trophies: first one still to be won, on the SE a dotted
+  outline, below it the won one, on the SE black with a shine. (The trophy among
+  the game's icons is white there, for the black panel.)
 - `ui-panel`: header, header with the hazard frame, one player. The third cell
   uses only the slot's height; the rest of it is empty.
 - `ui-letters`: 11 x 4: A to Z, 0 to 9, `!():'-.,`. The ink says how wide a

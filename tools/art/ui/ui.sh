@@ -6,7 +6,8 @@
 #                                 resources/gfx, finds the menus room in the
 #                                 palette, sets the falling mark into the tiles
 #   ui.sh piece TMP SHEET PART...   one sheet alone, in the palette there is:
-#                                 piece TMP ui-tag tag-tip tag-name
+#                                 piece TMP ui-tag tag-tip tag-name; or
+#                                 ui-cup, backdrop (render shop), falling
 #   ui.sh mock TMP FONTS          every screen to TMP/mock/*.png, NAME-se for
 #                                 the SE, NAME-2x for SDL
 #   ui.sh letters TMP FONTS       the letters' widths, for tests/letters.h
