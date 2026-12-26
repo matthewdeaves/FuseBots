@@ -59,6 +59,9 @@ and quits.
 | **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
 | **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
 
+For colour, a 68k Mac needs 32-Bit QuickDraw: part of System 7, and a file of
+Apple's to add to System 6. Without it the game is black and white, and says so.
+
 On a Mac SE take the SE file, not the 68K one: it leaves out the colour pictures
 and sounds, which an SE cannot use, and so fits on a floppy.
 
@@ -149,7 +152,7 @@ program in `bin/` and the unit in `systemd/`. The unit expects the program in
 |---|---|---|
 | Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
-| Taunt | T or . | Player 1: . (full stop). Player 2: E |
+| Dance | T or . | Player 1: . (full stop). Player 2: E |
 
 Return is ready, Esc leaves (alone, it pauses first), M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.

@@ -24,7 +24,7 @@
 #define LINE_LEN  UI_WORDS_MAX
 
 static const char *const kLevel[3] = { "Easy", "Normal", "Hard" };
-static const char *const kLabel[ROWS] = { "Robot", "Players here",
+static const char *const kLabel[ROWS] = { "Robot", "Players",
     "Head start", "Map", "", "Bots", "Bot skill", "First to" };
 
 #define STATUS_LEN 48
@@ -323,16 +323,29 @@ static int Aside(View *v, const Peer *p)
 /* What a drawer's choice means, where its label does not say. */
 static void About(View *v)
 {
-    static const char *const kHead[3] = {
-        "A head start helps the weaker player.",
-        "That player's blasts reach one tile farther.",
-        "That player gets longer blasts and one more bomb."
+    static const char *const kHead[2][3] = {
+        { "A head start helps the weaker player.",
+          "Your blasts reach one tile farther.",
+          "You get longer blasts and one more bomb." },
+        { "A head start helps the weaker player.",
+          "Player 2's blasts reach one tile farther.",
+          "Player 2 gets longer blasts and one more bomb." }
     };
-
+    static const char *const kFirst[2] = {
+        "Player 1's blasts reach one tile farther.",
+        "Player 1 gets longer blasts and one more bomb."
+    };
     short first = (short)(v->head & HEAD_MASK), second = (short)(v->head >> 2);
 
     if (v->row == ROW_HEAD)
-        GkText_Copy(GK_FIELD(v->note), kHead[first > second ? first : second]);
+        GkText_Copy(GK_FIELD(v->note), first && v->nlocal > 1
+                    ? kFirst[first - 1] : kHead[second > 0][first + second]);
+    else if (v->row == ROW_PLAYERS && v->nlocal < 2)
+        GkText_Copy(GK_FIELD(v->note), "Two can play at this computer.");
+    else if (v->row == ROW_BESTOF && Match_WinsNeeded(v->bestOf) > 1)
+        GkText_Form(GK_FIELD(v->note),
+                    "The first to win %d rounds wins the match.",
+                    Match_WinsNeeded(v->bestOf));
     else if (v->row == ROW_BOTS && v->leader && !v->teams)
         GkText_Copy(GK_FIELD(v->note),
                  "Choose up to three bots, or play two against two.");
@@ -466,9 +479,14 @@ static void Keyboard(View *v)
     char walk[KEYS_WALK_MAX];
 
     if (v->nlocal == 2 && (!v->note[0] || v->row == ROW_PLAYERS)) {
+        Keys_Walk(0, GK_FIELD(walk));
+        GkText_Form(GK_FIELD(v->note), "1: %s, %s.  2: ", walk,
+                    Keys_Name(gKeys[ACT_BOMB]));
         Keys_Walk(1, GK_FIELD(walk));
-        GkText_Form(GK_FIELD(v->note), "Player 2: %s to walk, %s for a bomb.", walk,
-                  Keys_Name(gKeys[ACTS + ACT_BOMB]));
+        GkText_Add(GK_FIELD(v->note), walk);
+        GkText_Add(GK_FIELD(v->note), ", ");
+        GkText_Add(GK_FIELD(v->note), Keys_Name(gKeys[ACTS + ACT_BOMB]));
+        GkText_Add(GK_FIELD(v->note), ".");
     } else if (!v->note[0] && v->say > 1) {
         Screens_SayWords(GK_FIELD(v->note));
     } else if (!v->note[0]) {

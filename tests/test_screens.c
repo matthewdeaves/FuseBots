@@ -529,7 +529,7 @@ static void TestNotes(int se)
     AloneInPlay(se, 1);
     for (i = 0, k = Mine(0); i < MAX_PLAYERS; i++)      /* one bot is left */
         gC->a[i].alive = i == (k + 1) % MAX_PLAYERS;
-    CHECK(strcmp(Note(), "Esc: leave") == 0 && gC->phase == PHASE_PLAY,
+    CHECK(strcmp(Note(), "Esc: pause") == 0 && gC->phase == PHASE_PLAY,
           "decided: no key that does nothing");
 }
 
@@ -867,13 +867,13 @@ static void TestLongest(int se)
         "One other waits before you", "2 others wait before you",
         "You lost contact", "There is no network", "Start FuseBots on",
         "The left pair", "Choose up to three", "A head start",
-        "The walls closed in. Rusty beat Rusty on knockouts, 3 to 3.",
-        "The walls closed in. Rusty beat Rusty on crates",
-        "The walls closed in, all", "Round 10, first to 3",
+        "The stones fell. Rusty beat Rusty on knockouts, 3 to 3.",
+        "The stones fell. Rusty beat Rusty on crates",
+        "The stones fell, all", "Round 10, first to 3",
         "Play again", "Rusty (you 2)", "Normal", "2: +",
-        "Caught by Rusty", "Rusty's chain", "Caught by a wall",
-        "Caught by own bomb", "No free seat yet",
-        "Left the match", "Player 2: Control Delete Option", "WWWWWWWWWWW sets the",
+        "Caught by Rusty", "Rusty set it off", "Caught by a stone",
+        "By your own bomb", "No free seat yet",
+        "Left the match", "1: ", "WWWWWWWWWWW sets the",
         "Another computer sets the", "1 Ready!   2 Again!   3 Well played!"
     };
     int i;

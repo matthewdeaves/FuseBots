@@ -327,7 +327,8 @@ static void PanelName(int i, char *out, long size)
     else if (bot) GkText_Add(out, size, " (bot)");
 }
 
-enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY };
+enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY,
+       NOTE_ALONE };
 
 /* Those at this computer who are out and can push crates: 1 for the first
  * player, 2 for the second. */
@@ -351,7 +352,7 @@ static void NoteText(HudState *h, int state, int who)
     const char *key = BombKey(who);
 
     GkText_Copy(GK_FIELD(h->note), state == NOTE_ASK ? "Esc again: leave"
-             : "Esc: leave");
+             : state == NOTE_ALONE ? "Esc: pause" : "Esc: leave");
     if (state == NOTE_OUT && who == 3) {
         LayPlace room;
 
@@ -384,7 +385,8 @@ static int NoteState(int asked, int *who)
     *who = SparksHere();
     if (*who) return NOTE_OUT;
     *who = Tips_Key();
-    return *who ? NOTE_KEY : NOTE_PLAY;
+    if (*who) return NOTE_KEY;
+    return gC->phase == PHASE_PLAY && Session_Alone() ? NOTE_ALONE : NOTE_PLAY;
 }
 
 /* The header's lines, written again only when they would differ. */
@@ -1144,18 +1146,18 @@ static short Reason(short winner, char *out, long size)
     rival = Screens_RobotName(gC->a[t->rival].colour);
     if (t->why == WHY_KNOCKS) {
         GkText_Form(out, size,
-                  "The walls closed in. %s beat %s on knockouts, %d to %d.",
+                  "The stones fell. %s beat %s on knockouts, %d to %d.",
                   name, rival, t->knocks[winner], t->than);
         return 3;
     }
     if (t->why == WHY_CRATES) {
         GkText_Form(out, size,
-                  "The walls closed in. %s beat %s on crates, %d to %d.",
+                  "The stones fell. %s beat %s on crates, %d to %d.",
                   name, rival, t->crates[winner], t->than);
         return 4;
     }
     if (t->why == WHY_LOT) {
-        GkText_Form(out, size, "The walls closed in, all even. %s won by luck.",
+        GkText_Form(out, size, "The stones fell, all even. %s won by luck.",
                   name);
         return 6;
     }
@@ -1334,13 +1336,14 @@ static const char *CaughtBy(int i)
     static char text[UI_WORDS_MAX];
     int by = gC->tally.by[i], chain = gC->tally.chain[i];
 
-    if (by == CAUGHT_WALL) return "Caught by a wall";
+    if (by == CAUGHT_WALL) return "Caught by a stone";
     if (by >= MAX_PLAYERS) return NULL;
     if (chain < MAX_PLAYERS && chain != by) {
-        GkText_Form(GK_FIELD(text), "%s's chain",
+        GkText_Form(GK_FIELD(text), "%s set it off",
                   Screens_RobotName(gC->a[chain].colour));
     } else if (by == i) {
-        return "Caught by own bomb";
+        return gC->a[i].ip == gC->myIp && gC->a[i].kind == KIND_HUMAN
+               ? "By your own bomb" : "By its own bomb";
     } else {
         GkText_Form(GK_FIELD(text), "Caught by %s",
                   Screens_RobotName(gC->a[by].colour));
