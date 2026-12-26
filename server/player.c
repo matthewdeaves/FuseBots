@@ -25,6 +25,11 @@ long App_Ticks(void)
     return (long)t.tv_sec * 60 + t.tv_nsec / (1000000000L / 60);
 }
 
+long Game_Clock(void)
+{
+    return App_Ticks();     /* it never stands still here */
+}
+
 const char *App_Autoplay(void)
 {
     return NULL;
