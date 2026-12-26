@@ -37,6 +37,7 @@ typedef struct {
     short level;                /* 8.8, 15 << 8 is full */
     short soft;                 /* what is taken off, in whole levels */
     short age;
+    short gate;                 /* ticks before its end when it is let go */
     unsigned char on, held, drums, odd;
     unsigned char layer;        /* its bit */
 } TuneVoice;
@@ -71,19 +72,20 @@ void Tune_Take(Tune *t, short take);
 /* A piece can have layers: 0 is always heard, 1 to 4 when their bit is set here.
  * They come and go where a bar ends; straight after the start, at once. */
 void Tune_Layers(Tune *t, unsigned char bits);
+/* Straight after the start or later: only the first so many voices of the piece
+ * from now on, until it is started again. What sounds of the others ends as a note
+ * does. The composer puts the voices in this order: what must be heard first. */
+void Tune_Voices(Tune *t, short most);
 /* Silence for so many ticks; the tune goes on underneath. */
 void Tune_Break(Tune *t, short ticks);
 /* A few quick notes for an event, in the harmony that sounds now. They take the
  * place of one voice. 0: this tune or bank has none; use a sample. */
 int Tune_Figure(Tune *t, short figure);
+int Tune_Has(const Tune *t, short figure);      /* only the question */
 void Tune_Fade(Tune *t, short ticks);   /* silent after so many, then over */
 /* The next tick: bank->samples bytes, 128 is silence. 0 when it is over; the
  * bytes are silence then. A tune that loops is never over by itself. With out
  * 0 its time goes on unheard, for a tenth of the work. */
 int Tune_Tick(Tune *t, unsigned char *out);
-
-/* The 185 samples of a slow tick into the 370 words a Mac SE's hardware plays,
- * high bytes only: the low ones are the disk drive's. */
-void Tune_Words(unsigned char *words, const unsigned char *in);
 
 #endif

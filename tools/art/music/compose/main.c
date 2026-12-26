@@ -161,7 +161,7 @@ static void Check_Part(Tuning *t, const Score *s, int part, const float *x, int 
 
             step = to;
             if (q->pitch < 0) continue;
-            end -= sBand.instrument[in].gate;
+            end -= q->touch & TOUCH_BRIEF ? (end - from) / 2 : sBand.instrument[in].gate;
             /* a slow one, once it is there and the one before is gone */
             if (sBand.instrument[in].attack < 1) from += (int)(18 / sBand.instrument[in].attack);
             if (end - from > 24) end = from + 24;
@@ -753,6 +753,19 @@ static void Seams(void)
 /* ---- the plan ---- */
 
 /* Notes that begin or sound on the first and the third beat must belong. */
+static int sLeans;
+
+/* A note that leans on the beat: the next one follows at once, a half or a whole tone away, and is at home. */
+static int Resolves(const Section *sec, int p, int i, int at)
+{
+    const Note *q = &sec->note[p][i], *next = q + 1;
+    const Triad *t;
+
+    if (i + 1 >= sec->notes[p] || next->pitch < 0 || abs(next->pitch - q->pitch) > 2 || next->pitch == q->pitch) return 0;
+    t = Section_Triad(sec, at + q->steps);
+    return t && (Triad_Notes(t) | t->more) >> next->pitch % 12 & 1;
+}
+
 static void Check_Belong(const Score *s, const Section *sec, int *strong, int *weak, int *free_)
 {
     static const char *const kName[12] = { "c", "c#", "d", "eb", "e", "f", "f#", "g", "ab", "a", "bb", "b" };
@@ -776,7 +789,8 @@ static void Check_Belong(const Score *s, const Section *sec, int *strong, int *w
                 belongs = (Triad_Notes(t) | t->more) >> q->pitch % 12 & 1;
                 if (step % (waltz ? s->bar : s->bar / 2)) { *weak += 1; *free_ += !belongs; continue; }
                 *strong += 1;
-                if (belongs || q->passing) continue;
+                if (belongs || q->free == FREE_PASSING) continue;
+                if (q->free == FREE_LEANING && Resolves(sec, p, i, at)) { sLeans++; continue; }
                 {
                     char name[8];
 
@@ -818,6 +832,7 @@ static void Walk(const Score *s)
     int i, j, strong = 0, weak = 0, away = 0, moved = 0, steps = 0, changes = 0, kept = 0;
 
     for (i = 0; i < s->sections; i++) if (!s->section[i].triads) return;
+    sLeans = 0;
     printf("  walk %s%s\n", s->file, s->se ? " (macse)" : "");
     for (i = 0; i < s->sections; i++) {
         const Section *sec = &s->section[i];
@@ -846,22 +861,25 @@ static void Walk(const Score *s)
     for (i = 0; i < s->orders; i++)
         if (i + 1 < s->orders || s->loops) Check_Join(s, s->order[i], s->order[(i + 1) % s->orders]);
     printf("    %d changes, %.1f of 3 tones kept, %.1f semitones a change over three voices, one every %.1f beats; "
-           "%d notes on strong beats belong, on weak ones %d of %d are free\n", changes,
+           "%d notes on strong beats belong, %d lean and resolve, on weak ones %d of %d are free\n", changes,
            changes ? (double)kept / changes : 3, changes ? (double)moved / changes : 0,
-           steps / (s->bar == 12 ? 4.0 : s->bar / 4.0) / (changes + s->sections), strong, away, weak);
+           steps / (s->bar == 12 ? 4.0 : s->bar / 4.0) / (changes + s->sections), strong, sLeans, away, weak);
 }
 
 /* ---- does it tire? ---- */
 
 /* The bars of the order one after the other, as numbers: the same number, the
- * same notes in every part an old Mac plays (or only in the first, the tune). */
-static int Bars(const Score *s, int *bar, int only_tune)
+ * same notes in every part an old Mac plays, or only in the tune, the part `lead` or the first; or
+ * the same lengths in the tune, whatever its notes. */
+enum { ALL_PARTS, THE_TUNE, RHYTHM, LOOKS };
+static int Bars(const Score *s, int *bar, int what)
 {
     static char text[1024][1400];
     static int known;
-    int o, b, p, i, n = 0;
+    int o, b, p, i, n = 0, tune = 0;
 
     known = 0;
+    for (p = 0; p < s->parts; p++) if (!strcmp(s->part[p].name, "lead")) tune = p;
     for (o = 0; o < s->orders; o++) {
         const Section *sec = &s->section[s->order[o]];
 
@@ -871,16 +889,16 @@ static int Bars(const Score *s, int *bar, int only_tune)
             int notes = 0;
 
             t[0] = 0;
-            for (p = 0; p < (only_tune ? 1 : s->parts); p++) {
+            for (p = 0; p < s->parts; p++) {
                 int at = 0;
 
-                if (s->part[p].modern_only) continue;
+                if (s->part[p].modern_only || (what != ALL_PARTS && p != tune)) continue;
                 for (i = 0; i < sec->notes[p]; at += sec->note[p][i++].steps) {
                     if (at / s->bar != b || sec->note[p][i].pitch < 0) continue;
                     notes++;
                     if (len < sizeof(text[0]) - 24)
                         len += (size_t)snprintf(t + len, 24, "%d,%d,%d,%d ", p, at % s->bar,
-                                                sec->note[p][i].pitch, sec->note[p][i].steps);
+                                                what == RHYTHM ? 0 : sec->note[p][i].pitch, sec->note[p][i].steps);
                 }
             }
             for (i = 0; i < known; i++) if (!strcmp(text[i], t)) break;
@@ -897,11 +915,11 @@ static void Tired(const Score *s)
     int bar[1024], count[1024], what, i;
     const double bar_s = s->bar * (s->even + s->odd) / 2.0 / TICKS_A_SEC;
 
-    for (what = 0; what < 2; what++) {
+    for (what = 0; what < LOOKS; what++) {
         const int n = Bars(s, bar, what), a_take = n / s->takes;
         const int at_once = s->heard > 0 ? (int)(s->heard / bar_s) : n;
         const int all = (int)(600 / bar_s);
-        int most = 0, different = 0, sounding = 0, first = 0;
+        int most = 0, different = 0, sounding = 0, first = 0, run = 0, longest = 0;
 
         memset(count, 0, sizeof(count));
         for (i = 0; i < a_take; i++) if (bar[i] >= 0 && !count[bar[i]]++) first++;
@@ -914,10 +932,14 @@ static void Tired(const Score *s)
             if (!count[b]++) different++;
             if (count[b] > most) most = count[b];
         }
+        for (i = 0; i < n; i++) {
+            run = i && bar[i] >= 0 && bar[i] == bar[i - 1] ? run + 1 : bar[i] >= 0;
+            if (run > longest) longest = run;
+        }
         printf("  tired? %-8s %-9s %d of %d bars differ in the first take; ten minutes: %d bars sound, "
-               "%d different, the commonest %d times, each %.1f times\n", s->file,
-               what ? "the tune" : "all parts", first, a_take, sounding, different, most,
-               different ? (double)sounding / different : 0);
+               "%d different, the commonest %d times, each %.1f times; at most %d running\n", s->file,
+               what == ALL_PARTS ? "all parts" : what == THE_TUNE ? "the tune" : "its rhythm", first, a_take, sounding, different, most,
+               different ? (double)sounding / different : 0, longest);
     }
 }
 

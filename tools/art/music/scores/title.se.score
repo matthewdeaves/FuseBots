@@ -2,51 +2,50 @@ piece Short Fuse, for one small speaker
 ; Never more than three voices: the tune an octave higher than elsewhere, the
 ; plucked voice answers in its rests or breaks the triad, two notes held in the
 ; ear and one that moves; the bass is a string of overtones.
-ticks 7 7
+ticks 8 6
 loops
 part lead wire
 part sec  pluck
 part bass string
 part drum drums
 
-let fuse  R5.4 T5.3 V5.2~ Q5.1 r.2 B5.4!
-let fuse4 R4.4 T4.3 V4.2~ Q4.1 r.2 B4.4!
-let bd    R3.3 r.1 R4.2 S3.2 r.2 Q3.2 R3.2 Q3.2
-let beat  thud.2 tick.2 snap.2 tick.2 tick.1 thud.1 thud.2 snap.2 tick.2
-let burst (x1.1 x2.1 x3.1 x2.1)x4
+let fuse  Q4.4p T5.3 V5.2~ Q5.1 r.2 B5.4!
+let bd    R3.3 r.1 R4.2' S3.2 r.2 Q3.2 R3.2 Q3.2
+let beat  thud.2 tick.2p snap.2 tick.2p tick.1p thud.1 thud.2 snap.2 tick.2p
+let peck  r.2 x1.1 x3.1p r.2 x2.1 r.3 x1.1 x3.1p r.2 x2.1p r.1
 
 section a 8
 walk D.12 R=Bm.12 R=D.20 R=Bm.12 R=D.20 R=Bm.12 R=D.20 H=Bbm.12 H=D.8
 voices d4 f#4 a4
-lead $fuse | r.16 | $fuse | r.16 | $fuse | r.16 | $fuse | f5.2 r.2 db5.2 r.2 d5.4! r.4
-sec  r.16 | d5.2 c#5.2 b4.2 f#4.2 a4.4 d5.2 a5.2 | r.16 | d5.2 c#5.2 b4.2 f#4.2 d5.4 f#5.2 a5.2
-sec  r.16 | f#5.2 e5.2 d5.2 b4.2 a4.4 d5.2 a5.2 | r.16 | r.12 d6.1 a5.1 f#5.1 d5.1
+lead $fuse | r.16 | $fuse | r.16 | $fuse | r.16 | $fuse | f5.2' r.2 db5.2' r.2 d5.4! r.4
+sec  r.16 | e5.2> d5.2 b4.2 f#4.2 a4.4 d5.2p a5.2p | r.16 | d5.2 e5.2 f#5.2 e5.2 d5.4 f#5.2p a5.2p
+sec  r.16 | f#5.2 e5.2 d5.2 b4.4> a4.2 d5.2p a5.2p | r.16 | r.12 d6.1 a5.1 f#5.1 d5.1
 bass ($bd)x8
-drum ($beat)x7 thud.2 tick.2 snap.2 tick.2 (tick.1)x4 snap.2 snap.2
+drum ($beat)x7 thud.2 tick.2 snap.2 tick.2 (tick.1p)x4 snap.2 snap.2
 
 section a2 8
 walk D.12 L=F#m.32 R=A.32 P=Am.32 L=F.12 R=Dm.8
 voices d4 f#4 a4
-lead $fuse | c#6.2 b5.2 a5.2 f#5.4 r.6 | $fuse | e6.2 d6.2 c#6.2 a5.4 r.6
-lead $fuse4 | c6.2 b5.2 a5.2 e5.4 r.6 | $fuse4 | f5.2 e5.2 c5.2 a4.2 d5.4 r.4
-sec  ($burst)x7 (x1.1 x2.1 x3.1 x2.1)x2 d5.1 f5.1 a5.1 d6.1 r.4
-bass (R3.8 Q3.8)x7 R3.8 R3.4 r.4
+lead $fuse | c#6.2 b5.2 a5.2 f#5.4 r.6 | $fuse | e6.3 c#6.1 b5.4 a5.4 r.4
+lead $fuse | c6.2 a5.2 r.2 g5.2 e5.4 r.4 | $fuse | f5.2 d5.2 c5.2 a4.2 d5.4 r.4
+sec  ($peck)x7 r.2 x1.1 x3.1p r.2 x2.1 r.1 d5.1 f5.1 a5.1 d6.1 r.4
+bass (R3.8 Q3.8)x6 R3.4 Q3.4 R3.4 R3.4 | R3.8 R3.4 r.4
 drum ($beat)x8
 
 section b 8
 walk Bm.32 L=G.32 P=Gm.32 N=D.16 LR=A.16
 voices d4 f#4 b4
-lead b4.1 c#5.2 d5.3 f#5.10 | d5.6 c#5.2 b4.4 f#4.4 | g4.1 a4.2 b4.3 d5.10 | b4.6 a4.2 g4.4 d5.4
-lead g4.1 a4.2 bb4.3 d5.10 | bb4.6 a4.2 g4.4 bb4.4 | a4.6 b4.2 a4.4 f#4.4 | e5.6 d5.2 c#5.4 r.4
+lead b4.1 c#5.2 d5.3 f#5.10 | e5.2> d5.4 c#5.2 b4.4 f#4.4 | g4.1 a4.2 b4.3 d5.10 | b4.6 a4.2 g4.4 d5.4
+lead g4.1 a4.2 bb4.3 d5.10 | c5.2> bb4.4 a4.2 g4.4 bb4.4 | a4.6 b4.2 a4.4 f#4.4 | f#5.2> e5.4 d5.2 c#5.4 r.4
 sec  (r.8 x1.2 x2.2 x3.2 x2.2 | r.16)x3 r.8 x1.2 x2.2 x3.2 x2.2 | r.16
 bass (R3.8 Q3.8)x7 R3.8 Q3.4 r.4
-drum (thud.4 tick.4 snap.4 tick.4)x8
+drum (thud.4 tick.4p snap.4 tick.4p)x8
 
 section c 4
 walk A.32 S=Bbm.32
 voices c#4 e4 a4
-sec  c#5.8 c#5.8 | (c#5.4)x4 | (c#5.2)x8 | (c#5.1)x12 r.4
-bass R3.16 | R3.16 | R3.16 | R3.12 r.4
-drum tick.8 tick.8 | (tick.4)x4 | (tick.2)x8 | (tick.1)x12 r.4
+sec  c#5.8pp c#5.8pp | (c#5.4p)x4 | (c#5.2)x8 | (c#5.1!)x12 r.4
+bass R3.16p | R3.16p | R3.16 | R3.12! r.4
+drum tick.8p tick.8p | (tick.4p)x4 | (tick.2)x8 | (tick.1)x12 r.4
 
 order a a2 b c a

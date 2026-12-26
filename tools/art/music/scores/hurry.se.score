@@ -5,6 +5,6 @@ sample
 part lead wire
 part drum drums
 section a 1
-lead d5.2 f5.2 g#5.1 a5.1 r.1 c#6.4! r.2
-drum tick.2 tick.2 tick.1 tick.1 r.1 snap.6
+lead f5.2! e5.2 f5.2! e5.2 r.1 c#5.3! r.1
+drum snap.2 thud.2 snap.2 thud.2 r.1 snap.4
 order a

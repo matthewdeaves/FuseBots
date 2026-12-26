@@ -8,8 +8,8 @@ part alto tin
 part bass bass
 part drum drums
 section a 1
-lead d5.2 f#5.1 g#5.1 a5.1 r.1 b5.4! r.2
-alto d4.2 f#4.1 g#4.1 a4.1 r.1 e5.4! r.2
+lead a4.2 f#5.1 g#5.1 a5.1 r.1 b5.4! r.2
+alto a3.2 f#4.1 g#4.1 a4.1 r.1 e5.4! r.2
 bass r.6 e3.4 r.2
 drum tick.2 tick.1 tick.1 tick.1 r.1 snare.4 r.2
 order a

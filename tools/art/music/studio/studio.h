@@ -44,9 +44,13 @@ typedef struct {
     double ring, damp;                      /* the room: how long, how dull */
 } StudioBand;
 
+/* How a note is touched: neither FULL nor SOFT is 2 dB under full, SOFT 6, both 10.
+ * BRIEF: let go at half its length. */
+enum { STUDIO_FULL = 1, STUDIO_SOFT = 2, STUDIO_BRIEF = 4 };
+
 typedef struct {
     signed char pitch;                      /* MIDI; -1 a rest; or the drum */
-    unsigned char accent;
+    unsigned char touch;
     short steps;
 } StudioNote;
 

@@ -6,7 +6,7 @@ part drum drums
 section a 2
 walk Bbm.6 P=Bb.10 L=Dm.16
 voices f4 bb4 db5
-lead f5.1 e5.2 db5.3 bb4.4 r.6 | f5.4 e5.2 d5.4 r.6
-bass bb3.6 bb3.4 r.6 | d3.10 r.6
-drum tick.1 tick.2 tick.3 tick.4 tick.6 | thud.16
+lead f5.1 e5.2 db5.3 bb4.8 r.2 | bb4.2> a4.3 r.1 f5.3 e5.1p d5.4p r.2
+bass bb3.6 bb3.8 r.2 | d3.10 r.6
+drum tick.1 tick.2 tick.3 tick.4p tick.6p | thud.16
 order a

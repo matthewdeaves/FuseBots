@@ -12,7 +12,7 @@ typedef struct {
 typedef struct {
     Bytes bytes;
     int slot[MOST_INSTRUMENTS];             /* where the bank has it; -1: not */
-    int drum[MOST_DRUMS];
+    int drum[MOST_DRUMS][3];                /* as loud as it is, soft, a ghost */
     int wide;                               /* samples a tick / 185 */
     int waves;
 } Bank;

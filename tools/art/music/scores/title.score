@@ -1,10 +1,10 @@
 piece Short Fuse
-; The fuse: four notes, each shorter than the one before (4 3 2 1), a held
-; breath (2), and the bang (4): the one tone that the next triangle of the net
-; brings. Three times the same small step aside and back, R, until everybody
+; The fuse: from the fifth below up to the third, and creeping on: four notes,
+; each shorter and nearer than the one before (4 3 2 1), a held breath (2), and
+; the bang (4): the one tone that the next triangle of the net brings. Three times the same small step aside and back, R, until everybody
 ; knows where the bang goes. The fourth goes to the far side of the net. Then a2
 ; travels.
-ticks 7 7
+ticks 8 6
 loops
 part lead reed
 part bass bass
@@ -15,77 +15,79 @@ part dn   box
 part pad  pad modern
 part glit tin modern
 
-let fuse  R4.4 T4.3 V4.2~ Q4.1 r.2 B4.4!
-let fuse8 R5.4 T5.3 V5.2~ Q5.1 r.2 B5.4!
-let bd    R2.3 r.1 R3.2 S2.2 r.2 Q2.2 R2.2 Q2.2
+let fuse  Q3.4p T4.3 V4.2~ Q4.1 r.2 B4.4!
+let fuse8 Q4.4p T5.3 V5.2~ Q5.1 r.2 B5.4!
+let bd    R2.3 r.1 R3.2' S2.2 r.2 Q2.2 R2.2' Q2.2
 let low   R2.6 R2.2 Q2.4 R2.4
 let chop  r.2 x3.1 r.3 x3.1 r.3 x3.1 r.2 x3.1 r.2
 let chop2 r.2 x2.1 r.3 x2.1 r.3 x2.1 r.2 x2.1 r.2
-let beat  kick.2 hat.2 snare.2 hat.2 hat.1 kick.1 kick.2 snare.2 hat.2
-let half  kick.4 hat.4 snare.4 hat.2 kick.2
-let fill  kick.2 hat.2 snare.2 hat.1 snare.1 tick.1 tick.1 tick.1 tick.1 snare.2 snare.1 snare.1
+let beat  kick.2! hat.2p snare.2! hat.2p hat.1pp kick.1p kick.2 snare.2! hat.2p
+let half  kick.4! hat.4p snare.4 hat.2p kick.2p
+let fill  kick.2! hat.2p snare.2 hat.1p snare.1p tick.1p tick.1p tick.1 tick.1 snare.2 snare.1 snare.1!
 
 section a 8
 walk D.12 R=Bm.12 R=D.20 R=Bm.12 R=D.20 R=Bm.12 R=D.20 H=Bbm.12 H=D.8
 voices a3 d4 f#4
-lead $fuse | d5.2 c#5.2 b4.2 f#4.2 a4.4 r.4 | $fuse | d5.2 c#5.2 b4.2 f#4.2 d5.4 r.4
-lead $fuse | f#5.2 e5.2 d5.2 b4.2 a4.4 r.4 | $fuse | f5.2 r.2 db5.2 r.2 d5.4! r.4
-alto r.16 | r.10 d5.2 f#5.2 a5.2 | r.16 | r.10 d5.2 f#5.2 a5.2 | r.16 | r.10 d5.2 f#5.2 a5.2 | r.16 | r.12 d6.1 a5.1 f#5.1 d5.1
+lead $fuse | e5.2> d5.2 b4.2 f#4.2 a4.4 r.4 | $fuse | d5.2 e5.2 f#5.2 e5.2 d5.4 r.4
+lead $fuse | f#5.2 e5.2 d5.2 b4.4> a4.2 r.4 | $fuse | f5.2' r.2 db5.2' r.2 d5.4! r.4
+alto r.16 | r.10 d5.2p f#5.2p a5.2 | r.16 | r.12 d6.2p a5.2p | r.16 | r.10 d5.2p f#5.2p a5.2 | r.16 | r.12 d6.1 a5.1 f#5.1p d5.1p
 up   ($chop)x8
 dn   ($chop2)x8
 bass ($bd)x8
 drum ($beat)x7 $fill
-pad  hold1
+pad  hold2
 
 ; the same rule, other edges
 section a2 8
 walk D.12 L=F#m.32 R=A.32 P=Am.32 L=F.12 R=Dm.8
 voices a3 d4 f#4
-lead $fuse | c#5.2 b4.2 a4.2 f#4.4 r.6 | $fuse | e5.2 d5.2 c#5.2 a4.4 r.6
-lead $fuse | c6.2 b5.2 a5.2 e5.4 r.6 | $fuse | f5.2 e5.2 c5.2 a4.2 d5.4 r.4
-alto (r.2 x2^.2 x3^.2 r.2)x15 d5.1 f5.1 a5.1 d6.1 r.4
+lead $fuse | c#5.2 b4.2 a4.2 f#4.4 r.6 | $fuse | e5.3 c#5.1 b4.4 a4.4 r.4
+lead $fuse | c6.2 a5.2 r.2 g5.2 e5.4 r.4 | $fuse | f5.2 d5.2 c5.2 a4.2 d5.4 r.4
+alto (r.2 x2^.2p x3^.2p r.2)x15 d5.1 f5.1 a5.1 d6.1 r.4
 up   ($chop)x8
 dn   ($chop2)x8
 bass ($bd)x8
 drum ($beat)x7 $fill
-pad  hold1
+pad  x2.12 x3.32 x1.32 x1.32 x3.12 x1.8
 
 ; the fuse backwards: every note longer than the one before
 section b 8
 walk Bm.32 L=G.32 P=Gm.32 N=D.16 LR=A.16
 voices b3 d4 f#4
-lead b4.1 c#5.2 d5.3 f#5.10 | d5.6 c#5.2 b4.4 f#4.4 | g4.1 a4.2 b4.3 d5.10 | b4.6 a4.2 g4.4 d5.4
-lead g4.1 a4.2 bb4.3 d5.10 | bb4.6 a4.2 g4.4 bb4.4 | a4.6 b4.2 a4.4 f#4.4 | e5.6 d5.2 c#5.4 r.4
-alto ((x1.2 x3.2 x2^.2 x3.2)x2)x7 x1.2 x3.2 x2^.2 x3.2 r.8
+lead b4.1 c#5.2 d5.3 f#5.10 | e5.2> d5.4 c#5.2 b4.4 f#4.4 | g4.1 a4.2 b4.3 d5.10 | b4.6 a4.2 g4.4 d5.4
+lead g4.1 a4.2 bb4.3 d5.10 | c5.2> bb4.4 a4.2 g4.4 bb4.4 | a4.6 b4.2 a4.4 f#4.4 | f#5.2> e5.4 d5.2 c#5.4 r.4
+alto ((x1.2 x3.2p x2^.2p x3.2p)x2)x7 x1.2 x3.2p x2^.2p x3.2p r.8
 up   (r.4 x3.2 r.6 x3.2 r.2)x8
 dn   (r.4 x2.2 r.6 x2.2 r.2)x8
 bass ($low)x7 R2.6 R2.2 Q2.4 r.4
 drum ($half)x7 kick.4 hat.4 snare.4 r.4
-pad  hold2
+pad  hold3
 
 ; it burns: every bar twice as fast; one note insists while the ground slides
 ; half a tone, and from there home is one leap to the far side of the net
 section c 4
 walk A.32 S=Bbm.32
 voices a3 c#4 e4
-alto c#5.8 c#5.8 | (c#5.4)x4 | (c#5.2)x8 | (c#5.1)x12 r.4
-bass R2.16 | R2.16 | R2.16 | R2.12 r.4
-drum tick.8 tick.8 | (tick.4)x4 | (tick.2)x8 | (tick.1)x12 r.4
+alto c#5.8pp c#5.8pp | (c#5.4p)x4 | (c#5.2)x8 | (c#5.1!)x12 r.4
+up   r.16 | r.16 | (x3.4p)x4 | (x3.2)x6 r.4
+dn   r.16 | r.16 | (x1.4p)x4 | (x1.2)x6 r.4
+bass R2.16p | R2.16p | R2.16 | R2.12! r.4
+drum tick.8pp tick.8pp | (tick.4p)x4 | (tick.2)x8 | (tick.1!)x12 r.4
 pad  x1.16 x1.16 x1.16 x1.12 r.4
 glit r.16 | r.16 | x3^.8 x3^.8 | x3^.12 r.4
 
 section a3 8
 walk D.12 R=Bm.12 R=D.20 R=Bm.12 R=D.20 R=Bm.12 R=D.20 H=Bbm.12 H=D.8
 voices a3 d4 f#4
-lead $fuse | d5.2 c#5.2 b4.2 f#4.2 a4.4 d5.1 f#5.1 a5.2 | $fuse | d5.2 c#5.2 b4.2 f#4.2 d5.4 d5.1 f#5.1 a5.2
-lead $fuse | f#5.2 e5.2 d5.2 b4.2 a4.4 r.4 | $fuse | f5.2 r.2 db5.2 r.2 d5.4! r.4
-alto $fuse8 | r.8 d6.2 a5.2 f#5.2 d5.2 | $fuse8 | r.8 d6.2 a5.2 f#5.2 d5.2
-alto r.12 b5.4! | r.8 d6.2 a5.2 f#5.2 d5.2 | r.12 bb5.4! | r.12 d6.1 a5.1 f#5.1 d5.1
+lead $fuse | e5.2> d5.2 b4.2 f#4.2 a4.4 d5.1p f#5.1p a5.2 | $fuse | d5.2 e5.2 f#5.2 a5.2 d5.4 d5.1p f#5.1p a5.2
+lead $fuse | f#5.2 e5.2 d5.2 b4.4> a4.2 r.4 | $fuse8 | f5.2' r.2 db5.2' r.2 d5.4! r.4
+alto $fuse8 | r.8 d6.2p a5.2p f#5.2p d5.2p | $fuse8 | r.8 d6.2p a5.2p f#5.2p d5.2p
+alto r.12 b5.4! | r.8 d6.2p a5.2p f#5.2p d5.2p | r.12 bb4.4! | r.12 d6.1 a5.1 f#5.1 d5.1
 up   ($chop)x8
 dn   ($chop2)x8
 bass ($bd)x8
-drum boom.4 hat.2 hat.2 hat.1 kick.1 kick.2 snare.2 hat.2 | ($beat)x6 $fill
-pad  hold1
+drum boom.4! hat.2p hat.2p hat.1pp kick.1p kick.2 snare.2! hat.2p | ($beat)x6 $fill
+pad  hold2
 glit (r.2 x3^.2 x2^^.2 x3^.2)x16
 
 order a a2 b c a3

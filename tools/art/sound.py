@@ -34,10 +34,11 @@ TUNES = {
     "draw": ("fusebots-draw-modern", "mac11/drawcard", "macse/stumble"),
 }
 # The loops: folder, file, tune, recording, ticks a step, bars. mus_title and
-# mus_game begin at the beginning; 36 bars are all of the title.
+# mus_game begin at the beginning; 36 bars are all of the title, 40 the first of three
+# takes of play.
 LOOPS = [
     ("sdl", "mus_title", "title", "modern", 7, 36),
-    ("sdl", "mus_game", "play", "modern", 6, 24),
+    ("sdl", "mus_game", "play", "modern", 6, 40),
     ("sdl", "mus_sudden", "sudden", "modern", 5, 32),
     ("classic/11k", "mus_title", "title", "mac11", 7, 4),
 ]

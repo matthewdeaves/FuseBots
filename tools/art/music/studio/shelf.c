@@ -1,5 +1,6 @@
-/* shelf.c -- see shelf.h. Only the worker writes samples or frees them; it does so
- * while `state` keeps everybody else away. */
+/* shelf.c -- see shelf.h. From the composer's repo, studio/ at 5fccf93. Only the
+ * worker writes samples or frees them; it does so while `state` keeps everybody
+ * else away. */
 #include <stdlib.h>
 #include <string.h>
 #include "shelf.h"
