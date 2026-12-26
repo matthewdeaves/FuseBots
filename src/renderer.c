@@ -345,6 +345,13 @@ static void ShapeFloor(short col, short theme, short x, short y, short u)
     }
 }
 
+/* The tile whose shape stands for all others of its kind. */
+static short PlainTile(short col)
+{
+    if (col >= ART_TILE_FLOOR_C) return ART_TILE_FLOOR_A;
+    return col >= ART_TILE_SIDE_L ? ART_TILE_BORDER : col;
+}
+
 static void ShapeTile(short col, short theme, short x, short y, short u,
                       int maskPass)
 {
@@ -361,8 +368,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         return;
     }
 
-    if (col >= ART_TILE_FLOOR_C) col = ART_TILE_FLOOR_A;
-    if (col >= ART_TILE_SIDE_L) col = ART_TILE_BORDER;
+    col = PlainTile(col);
     switch (col) {
     case ART_TILE_BORDER:
     case ART_TILE_BORDER_B:
