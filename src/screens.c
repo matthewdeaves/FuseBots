@@ -339,7 +339,7 @@ void Screens_SayWords(char *out, size_t size)
 
     Text_Put(out, size, "");
     for (i = 0; i < SAY_WORDS; i++) {
-        char number[3] = { (char)('1' + i), ' ', '\0' };
+        const char number[3] = { (char)('1' + i), ' ', '\0' };
 
         Text_Add(out, size, number);
         Text_Add(out, size, kWord[i]);

@@ -3,6 +3,7 @@
 #undef __mc68000__
 #define Blit1_Pack      C_Blit1_Pack
 #define Blit1_DrawList  C_Blit1_DrawList
+#define Copy_Tile       C_Copy_Tile
 #define Copy_Tiles      C_Copy_Tiles
 #define Show_Tiles      C_Show_Tiles
 #define Iris_Half       C_Iris_Half
