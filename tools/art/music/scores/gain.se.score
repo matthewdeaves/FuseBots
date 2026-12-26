@@ -1,0 +1,9 @@
+piece Something Good, for one small speaker
+; The motif, a wink of it, upwards. For machines where no tune plays under it.
+ticks 2 2
+bar 8
+sample
+part lead pluck
+section a 1
+lead f#5.2 a5.4 r.2
+order a

@@ -1,0 +1,13 @@
+wait for 40s
+click 471 105 hold 80ms
+wait for 100ms
+click 471 105 hold 80ms
+wait for 6s
+click 109 108 hold 80ms
+wait for 100ms
+click 109 108 hold 80ms
+wait for 25s
+samples
+wait for 75s
+screenshot "/out/report.png"
+exit 0

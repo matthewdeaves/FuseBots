@@ -3,7 +3,7 @@
  * as drawing everything, and a covered window must repaint the side panel.
  */
 #include "frameplan.h"
-#include <stdio.h>
+#include "test_util.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,9 +13,7 @@
 #define W (COLS * TILE)
 #define H (ROWS * TILE)
 
-static long checks, failed;
-#define CHECK(x) do { checks++; if (!(x)) { failed++; \
-    printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+#define MUST(x) CHECK(x, #x)
 
 static FramePlan plan;
 static unsigned short work[H][W], want[H][W];
@@ -63,31 +61,41 @@ static void RefMark(TileBits d[MAX_GRID_ROWS],
         for (c = s.c0; c <= s.c1; c++) d[r] |= (TileBits)(1 << c);
 }
 
+static int RefSame(const PlanSprite *a, const PlanSprite *b)
+{
+    return a->x == b->x && a->y == b->y && a->col == b->col
+        && a->row == b->row && a->which == b->which && a->w == b->w
+        && a->h == b->h;
+}
+
+/* The next picture of what was there, or the same thing less than a tile
+ * away. */
+static int RefFollows(const PlanSprite *a, const PlanSprite *b)
+{
+    if (RefSame(a, b)) return 0;
+    if (a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h) return 1;
+    return a->which == b->which && abs(a->x - b->x) < plan.tile
+        && abs(a->y - b->y) < plan.tile;
+}
+
 static void RefResolve(TileBits d[MAX_GRID_ROWS],
                        unsigned char *draw)
 {
     const PlanSprite *cur = plan.list[plan.now];
     const PlanSprite *prev = plan.list[plan.now ^ 1];
-    int i, j, c, r, again, dirty, next = 0;
+    TileBits look[MAX_GRID_ROWS];
+    int i, j, c, r, again, next = 0;
     RefSpan s;
 
     for (i = 0; i < plan.count; i++) {
         j = next;
-        if (j < plan.prevCount && cur[i].x == prev[j].x
-            && cur[i].y == prev[j].y && cur[i].w == prev[j].w
-            && cur[i].h == prev[j].h
-            && (cur[i].col != prev[j].col || cur[i].row != prev[j].row
-                || cur[i].which != prev[j].which)) {
-            RefMark(d, &cur[i]);    /* the next picture of what was there */
+        if (j < plan.prevCount && RefFollows(&cur[i], &prev[j])) {
+            RefMark(d, &prev[next++]);
+            RefMark(d, &cur[i]);
             draw[i] = 1;
-            next++;
             continue;
         }
-        while (j < plan.prevCount
-               && !(cur[i].x == prev[j].x && cur[i].y == prev[j].y
-                    && cur[i].col == prev[j].col && cur[i].row == prev[j].row
-                    && cur[i].which == prev[j].which
-                    && cur[i].w == prev[j].w && cur[i].h == prev[j].h)) j++;
+        while (j < plan.prevCount && !RefSame(&cur[i], &prev[j])) j++;
         if (j < plan.prevCount) {
             while (next < j) RefMark(d, &prev[next++]);
             next++;
@@ -98,19 +106,16 @@ static void RefResolve(TileBits d[MAX_GRID_ROWS],
         }
     }
     while (next < plan.prevCount) RefMark(d, &prev[next++]);
-    do {
+    memcpy(look, d, sizeof(look));
+    for (i = 0; i < plan.count; i++) {
+        if (draw[i] || !RefTiles(&cur[i], &s)) continue;
         again = 0;
-        for (i = 0; i < plan.count; i++) {
-            if (draw[i] || !RefTiles(&cur[i], &s)) continue;
-            dirty = 0;
-            for (r = s.r0; r <= s.r1; r++)
-                for (c = s.c0; c <= s.c1; c++) dirty |= d[r] >> c & 1;
-            if (!dirty) continue;
-            draw[i] = 1;
-            RefMark(d, &cur[i]);
-            again = 1;
-        }
-    } while (again);
+        for (r = s.r0; r <= s.r1; r++)
+            for (c = s.c0; c <= s.c1; c++) again |= look[r] >> c & 1;
+        if (!again) continue;
+        draw[i] = 1;
+        RefMark(look, &cur[i]);
+    }
 }
 
 static void Resolve(void)
@@ -121,8 +126,8 @@ static void Resolve(void)
     memcpy(d, plan.dirty, sizeof(d));
     RefResolve(d, draw);
     Plan_Resolve(&plan);
-    CHECK(memcmp(d, plan.dirty, sizeof(d)) == 0);
-    CHECK(memcmp(draw, plan.draw, (size_t)plan.count) == 0);
+    MUST(memcmp(d, plan.dirty, sizeof(d)) == 0);
+    MUST(memcmp(draw, plan.draw, (size_t)plan.count) == 0);
 }
 
 /* A frame up to the moment it is shown. */
@@ -155,7 +160,7 @@ static void Draw(PlanSprite *s, int n, int *drawn)
         }
     memset(want, 0, sizeof(want));
     for (i = 0; i < n; i++) Paint(want, &s[i]);
-    CHECK(memcmp(work, want, sizeof(work)) == 0);
+    MUST(memcmp(work, want, sizeof(work)) == 0);
 }
 
 static void Frame(PlanSprite *s, int n, int *drawn)
@@ -181,7 +186,7 @@ static void TestSame(void)
     int n = 0, f, k, i, drawn;
 
     Plan_Reset(&plan);
-    for (f = 0; f < 4000; f++) {
+    for (f = 0; f < TIMES(4000); f++) {
         for (k = rand() % 4; k > 0; k--) {
             switch (rand() % 6) {
             case 0:                                     /* appear */
@@ -244,7 +249,7 @@ static void TestBanner(void)
     }
     Plan_Reset(&plan);
     memset(window, 0, sizeof(window));
-    for (f = 0; f < 300; f++) {
+    for (f = 0; f < TIMES(300); f++) {
         int word = f / 60, on = word < 4;           /* the last: banner gone */
         short bw = (short)(TILE * (1 + word % 3)), bh = TILE;
         short bx = (short)((W - bw) / 2);
@@ -271,12 +276,12 @@ static void TestBanner(void)
         for (y = 0; y < ROWS; y++)
             for (x = 0; x < COLS; x++) shown += plan.dirty[y] >> x & 1;
         tiles += ROWS * COLS;
-        CHECK(memcmp(window, want, sizeof(window)) == 0);
+        MUST(memcmp(window, want, sizeof(window)) == 0);
         Plan_End(&plan);
     }
     printf("banner: %d%% of the tiles shown (all of them before)\n",
            shown * 100 / tiles);
-    CHECK(shown < tiles / 2);
+    MUST(shown < tiles / 2);
 }
 
 static void TestStill(void)
@@ -292,12 +297,12 @@ static void TestStill(void)
         s[i].w = s[i].h = TILE;
     }
     Frame(s, 20, &drawn);
-    CHECK(drawn == 20);
+    MUST(drawn == 20);
     Frame(s, 20, &drawn);
-    CHECK(drawn == 0);                  /* nothing changed */
+    MUST(drawn == 0);                  /* nothing changed */
     s[3].col = 1;
     Frame(s, 20, &drawn);
-    CHECK(drawn == 1);
+    MUST(drawn == 1);
 }
 
 /* A bubble over a standing actor: each new frame redraws both, and the
@@ -318,12 +323,12 @@ static void TestBubble(void)
     for (f = 0; f < 11; f++) {
         s[1].col = (unsigned char)f;
         Frame(s, 2, &drawn);
-        CHECK(drawn == 2);
+        MUST(drawn == 2);
     }
     Frame(s, 1, &drawn);        /* the bubble is gone */
-    CHECK(drawn == 1);
+    MUST(drawn == 1);
     Frame(s, 1, &drawn);
-    CHECK(drawn == 0);
+    MUST(drawn == 0);
 }
 
 /* Long lists, many alike, some off the field or empty, at each tile size. */
@@ -338,7 +343,7 @@ static void TestCrowd(int tile)
     plan.rows = ROWS;
     plan.tile = (short)tile;
     Plan_Reset(&plan);
-    for (f = 0; f < 3000; f++) {
+    for (f = 0; f < TIMES(3000); f++) {
         int most = f % 500 < 50 ? PLAN_SPRITES : 60;
         for (k = rand() % 8; k >= 0; k--) {
             i = n ? rand() % n : 0;
@@ -350,7 +355,7 @@ static void TestCrowd(int tile)
             p.col = (unsigned char)(rand() % 3);
             switch (rand() % 5) {
             case 0: if (n < most) s[n++] = p; break;
-            case 1: if (n) s[n] = s[i], n += n < most - 1; break;
+            case 1: if (n && n < most) s[n++] = s[i]; break;
             case 2: if (n) s[i] = s[--n]; break;
             case 3: if (n) s[i] = p; break;
             default: if (n) s[i].col = p.col; break;
@@ -367,27 +372,64 @@ static void TestCrowd(int tile)
     }
 }
 
+/* A sprite that only touches the field from outside, or has no size, is on
+ * none of its tiles; one a pixel further in is. */
+static void TestEdges(void)
+{
+    static const struct { short x, y, w, h, tiles; } kAt[] = {
+        { -TILE, 24, TILE, TILE, 0 }, { 24, -TILE, TILE, TILE, 0 },
+        { W, 24, TILE, TILE, 0 }, { 24, H, TILE, TILE, 0 },
+        { 24, 24, 0, TILE, 0 }, { 24, 24, TILE, 0, 0 },
+        { 1 - TILE, 24, TILE, TILE, 1 }, { 24, 1 - TILE, TILE, TILE, 1 },
+        { W - 1, 24, TILE, TILE, 1 }, { 24, H - 1, TILE, TILE, 1 },
+        { 24, 24, TILE, TILE, 1 }, { 25, 25, TILE, TILE, 4 }
+    };
+    int i, r, c, tiles;
+
+    for (i = 0; i < (int)(sizeof(kAt) / sizeof(kAt[0])); i++) {
+        Plan_Reset(&plan);
+        Plan_Begin(&plan);
+        Plan_Resolve(&plan);
+        Plan_End(&plan);
+        Plan_Begin(&plan);
+        memset(plan.next, 0, sizeof(*plan.next));
+        plan.next->x = kAt[i].x;
+        plan.next->y = kAt[i].y;
+        plan.next->w = (unsigned char)kAt[i].w;
+        plan.next->h = (unsigned char)kAt[i].h;
+        Plan_Added(&plan);
+        Plan_Resolve(&plan);
+        for (r = tiles = 0; r < ROWS; r++)
+            for (c = 0; c < COLS; c++) tiles += plan.dirty[r] >> c & 1;
+        CHECK_EQ(tiles, kAt[i].tiles, "tiles under it");
+        Plan_End(&plan);
+    }
+}
+
 static void TestCover(void)
 {
     int r, c;
 
+    plan.hudValid = 1;
+    plan.fullPresent = 0;
     Plan_Reset(&plan);
+    MUST(!plan.hudValid && plan.fullPresent);
     plan.hudValid = 1;                  /* the panel was drawn and shown */
     plan.fullPresent = 0;
     Plan_Begin(&plan);
     Plan_Resolve(&plan);
     Plan_Cover(&plan);                  /* an iris step */
-    CHECK(!plan.hudValid);              /* so the panel is drawn again */
-    CHECK(plan.fullPresent);
+    MUST(!plan.hudValid);              /* so the panel is drawn again */
+    MUST(plan.fullPresent);
     Plan_End(&plan);
     Plan_Begin(&plan);                  /* and the whole field with it */
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(plan.dirty[r] >> c & 1);
+        for (c = 0; c < COLS; c++) MUST(plan.dirty[r] >> c & 1);
     Plan_Resolve(&plan);
     Plan_End(&plan);
     Plan_Begin(&plan);
     for (r = 0; r < ROWS; r++)
-        for (c = 0; c < COLS; c++) CHECK(!(plan.dirty[r] >> c & 1));
+        for (c = 0; c < COLS; c++) MUST(!(plan.dirty[r] >> c & 1));
 }
 
 int main(void)
@@ -401,9 +443,10 @@ int main(void)
     TestBanner();
     TestBubble();
     TestCover();
+    TestEdges();
     TestCrowd(16);
     TestCrowd(TILE);
     TestCrowd(32);
-    printf("test_frameplan: %ld checks, %ld failures\n", checks, failed);
-    return failed != 0;
+    TestCrowd(80);                      /* a field wider than the table */
+    return TEST_RESULT();
 }

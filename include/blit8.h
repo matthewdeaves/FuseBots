@@ -22,4 +22,10 @@ typedef struct {
 void Blit8_Masked(unsigned char *dst, long dstRowBytes, const Blit8Src *src,
                   short w, short h);
 
+/* Copy w x h pixels, rows srcRowBytes apart, all but those of the value clear.
+ * For pieces of a menu, which have no mask. The caller clips. */
+void Blit8_Keyed(unsigned char *dst, long dstRowBytes,
+                 const unsigned char *src, long srcRowBytes,
+                 short w, short h, unsigned char clear);
+
 #endif /* BLIT8_H */

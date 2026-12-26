@@ -1,7 +1,7 @@
 /*
  * main_posix.c -- FuseBots entry point for the SDL2 / POSIX build.
  *
- * The classic/Carbon entry point (main.c) drives a WaitNextEvent loop over the
+ * The classic entry point (main.c) drives a WaitNextEvent loop over the
  * Mac Toolbox. This is its SDL2 counterpart (011-macosx-sdl2): SDL owns the
  * window and event queue, the renderer/input/time backends are the SDL ones,
  * and networking is PeerTalk's POSIX/BSD backend (net.c unchanged). The loop
@@ -12,22 +12,26 @@
 #ifdef __APPLE__
 #include <sys/stat.h>
 #endif
-#include "game.h"
+#include "app.h"
+#include "core.h"
 #include "screens.h"
 #include "renderer.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
 #include "sound.h"
-#include "artdefs.h"
 #include "sdl_backend.h"
 #include "bt_profile.h"
+#include <gk_time.h>
 #include <clog.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include <SDL2/SDL.h>
 
 /* The single global game state (defined here for the SDL build; main.c defines
- * it for the classic/Carbon builds). */
+ * it for the classic builds). */
 GameState gGame;
 
 static int   gQuitting = FALSE;
@@ -53,6 +57,27 @@ static void InitGameState(void)
     gGame.window = NULL; /* SDL renderer owns the real window */
 }
 
+static void Click(const SDL_MouseButtonEvent *b)
+{
+    int x = b->x, y = b->y;
+
+    if (b->button != SDL_BUTTON_LEFT) return;
+    Renderer_ToGame(&x, &y);
+    Screens_Click((short)x, (short)y);
+}
+
+static void Key(const SDL_Keysym *k)
+{
+    if (k->sym == SDLK_q && (k->mod & (KMOD_GUI | KMOD_CTRL))) {
+        gQuitting = TRUE;
+    } else if (k->sym == SDLK_f ||          /* KEY_F, ownkeys.def */
+               (k->sym == SDLK_RETURN && (k->mod & (KMOD_GUI | KMOD_ALT)))) {
+        Renderer_ToggleFullscreen();
+    } else if (k->sym == SDLK_F3) {
+        gGame.showFPS = !gGame.showFPS;
+    }
+}
+
 /*
  * PumpEvents -- Drain the SDL event queue: quit, the window shortcuts
  * (F or Alt/Cmd-Return fullscreen, F3 frame counter), focus and controllers.
@@ -68,29 +93,39 @@ static void PumpEvents(void)
             gQuitting = TRUE;
             break;
         case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) Game_Away();
             /* most screens draw only on change */
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                 e.window.event == SDL_WINDOWEVENT_EXPOSED ||
                 e.window.event == SDL_WINDOWEVENT_RESTORED)
                 Screens_Redraw();
             break;
+        case SDL_MOUSEBUTTONDOWN:
+            Click(&e.button);
+            break;
         case SDL_KEYDOWN:
-            if (e.key.repeat) break;
-            if (e.key.keysym.sym == SDLK_q &&
-                (e.key.keysym.mod & (KMOD_GUI | KMOD_CTRL))) {
-                gQuitting = TRUE;
-            } else if (e.key.keysym.sym == SDLK_f ||
-                       (e.key.keysym.sym == SDLK_RETURN &&
-                        (e.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))) {
-                Renderer_ToggleFullscreen();
-            } else if (e.key.keysym.sym == SDLK_F3) {
-                gGame.showFPS = !gGame.showFPS;
-            }
+            if (!e.key.repeat) Key(&e.key.keysym);
             break;
         default:
             break;
         }
     }
+}
+
+/* The arrow goes where it can click something, full screen too. */
+static void UpdatePointer(void)
+{
+    static int shown = -1;
+    static ScreenState where;
+    int want = Screens_WantsPointer();
+
+    /* the renderer hides it when it goes full screen: say again then */
+    if (want == shown && gGame.currentScreen == where &&
+        SDL_ShowCursor(SDL_QUERY) == want)
+        return;
+    shown = want;
+    where = gGame.currentScreen;
+    SDL_ShowCursor(want ? SDL_ENABLE : SDL_DISABLE);
 }
 
 static void MainLoop(void)
@@ -128,6 +163,7 @@ static void MainLoop(void)
                 PROF_FRAME();
             }
             if (shotDone) gQuitting = TRUE;
+            UpdatePointer();
 
             gFPSFrameCount++;
             if (currentTick - gFPSLastTick >= 60) {
@@ -155,6 +191,8 @@ static void MainLoop(void)
 static void OpenLog(void)
 {
     const char *file = "FuseBots Log";
+    /* BT_LOG=debug for everything (docs/building.md) */
+    const char *level = getenv("BT_LOG");
 #ifdef __APPLE__
     /* Started from the Finder the working directory is "/". */
     static char path[1024];
@@ -169,28 +207,58 @@ static void OpenLog(void)
 #endif
     clog_set_file(file);
     clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("FuseBots", CLOG_LVL_DBG);
+    clog_init("FuseBots", level != NULL && strcmp(level, "debug") == 0
+                              ? CLOG_LVL_DBG : CLOG_LVL_INFO);
 }
 #endif
 
 #ifdef BT_PROFILE
-unsigned long Prof_Clock(void)
-{
-    static Uint64 rate = 0;
-
-    if (rate == 0) rate = SDL_GetPerformanceFrequency();
-    return (unsigned long)(SDL_GetPerformanceCounter() * 1000000 / rate);
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif
+
+unsigned long App_Hour(void)
+{
+    return (unsigned long)time(NULL) / 3600;
+}
 
 long App_Ticks(void)
 {
-    return (long)TickCount();
+    return TickCount();
 }
 
 const char *App_Autoplay(void)
 {
     return getenv("BT_AUTOPLAY");
+}
+
+static int OldChoicesPath(char *path, size_t room)
+{
+    char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");
+
+    if (dir == NULL) return 0;
+    SDL_snprintf(path, room, "%schoices", dir);
+    SDL_free(dir);
+    return 1;
+}
+
+int App_ReadOldChoices(unsigned char *bytes, int len)
+{
+    char path[1024];
+    SDL_RWops *f = NULL;
+    int got;
+
+    if (OldChoicesPath(path, sizeof(path))) f = SDL_RWFromFile(path, "rb");
+    if (f == NULL) return 0;
+    got = (int)SDL_RWread(f, bytes, 1, (size_t)len);
+    SDL_RWclose(f);
+    return got;
+}
+
+void App_DropOldChoices(void)
+{
+    char path[1024];
+
+    if (OldChoicesPath(path, sizeof(path))) (void)remove(path);
 }
 
 int main(int argc, char *argv[])
@@ -217,13 +285,18 @@ int main(int argc, char *argv[])
 
     Input_Init();
     Renderer_Init(gGame.window);
+    if (gQuitting) {            /* no window: it has said so */
+        SDL_Quit();
+        return 1;
+    }
     Sound_Init();
-    Net_Init("FuseBots");
+    Net_Init(GAME_NAME);
     Screens_Init();
 
     CLOG_INFO("Entering main loop");
     MainLoop();
 
+    Screens_KeepChoices();
     CLOG_INFO("Shutting down");
     Net_Shutdown();
     Sound_Shutdown();

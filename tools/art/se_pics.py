@@ -1,16 +1,19 @@
 """
-se_pics.py -- the Mac SE's title and backdrop, 512 x 312, built for one bit:
+se_pics.py -- the Mac SE's title, 512 x 312, built for one bit:
 a black stage (the game draws white text with a black edge on it), pixel art
 cast from the game's own sprites, and hard edges everywhere. The rectangle
 ART_TITLE_FREE_* of artdefs.h is left black for the menu.
 """
+import os
+
 import numpy as np
 from PIL import ImageFilter, Image, ImageDraw, ImageFont
 
+import se_actors
 import se_art
 from common import A
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "lato", "Lato-Black.ttf")
 WH, BK = (255, 255, 255, 255), (0, 0, 0, 255)
 
 
@@ -133,14 +136,17 @@ def sparkle(d, x, y, r, rays=8):
 
 def logo(img):
     """FUSEBOTS, with a lit fuse from the last letter to a bomb."""
-    word, font = "FUSEBOTS", ImageFont.truetype(FONT, 60)
+    word, font, gap = "FUSEBOTS", ImageFont.truetype(FONT, 64), 4
+    ends = np.cumsum([0] + [font.getlength(ch) + gap for ch in word])
     yy, xx = np.mgrid[0:img.size[1], 0:img.size[0]]
 
     def mask(at, grow=0):
         m = Image.new("L", img.size, 0)
         md = ImageDraw.Draw(m)
         md.fontmode = "1"
-        md.text(at, word, font=font, fill=255, anchor="mm", stroke_width=grow, stroke_fill=255)
+        for ch, x in zip(word, ends):        # apart, so that no rim runs into the next letter
+            md.text((at[0] - (ends[-1] - gap) / 2 + x, at[1]), ch, font=font, fill=255, anchor="lm", stroke_width=grow,
+                    stroke_fill=255)
         return np.asarray(m) > 127
 
     img = glow(img, 466, 78, 62, 62, 0.75)
@@ -170,151 +176,128 @@ def logo(img):
     return img
 
 
-def floor(img):
-    """A pool of light under each pair, with the arena's tile seams in it; the
-    middle, where the menu is, stays black."""
+HORIZON = 76
+
+
+def ground(img):
+    """The garden by night: the arena's squares run back to a hedge on the
+    horizon, lit under each pair and black in the middle, where the menu is."""
     w, h = img.size
     yy, xx = np.mgrid[0:h, 0:w].astype(float)
-    light = np.zeros((h, w))
-    for cx in (68, 444):
-        r = np.hypot((xx - cx) / 104.0, (yy - 284) / 50.0)
-        light = np.maximum(light, np.clip(1.25 * (1.0 - r * r), 0, 0.8))
-    depth = 3200.0 / (yy - 150.0).clip(20, None)          # floor distance
+    depth = 3200.0 / (yy - HORIZON + 26.0).clip(20, None)          # how far off
     across = (xx - 256.0) * depth / 620.0
     check = (np.floor(depth / 3.4) + np.floor(across / 1.45)).astype(int) % 2
-    light *= np.where(check == 0, 1.0, 0.45)
-    # fading out well before the menu, so the pools have no straight edges
-    near = np.clip(np.maximum(150.0 - xx, xx - 362.0) / 72.0, 0, 1)
-    light *= np.where(yy >= 124, near * near * (3 - 2 * near), 1.0)
-    light[132:, 152:360] = 0
-    return dither(img, light)
+    light = np.where(check == 0, 0.075, 0.0)
+    for cx, cy in ((76, 268), (436, 264)):
+        r = np.hypot((xx - cx) / 100.0, (yy - cy) / 44.0)
+        light = np.maximum(light, np.where(check == 0, 1.0, 0.66) * np.clip(1.1 * (1.0 - r * r), 0, 0.6))
+    # fading out well before the menu, so that nothing has a straight edge
+    near = np.clip(np.maximum(150.0 - xx, xx - 362.0) / 60.0, 0, 1)
+    above = np.clip((124.0 - yy) / 24.0, 0, 1)
+    light *= np.maximum(near * near * (3 - 2 * near), above)
+    light[yy < HORIZON + 4] = 0
+    img = dither(img, light)
+    d = ImageDraw.Draw(img)
+    rnd = np.random.RandomState(5)
+    crest = [(0, HORIZON)] + [(x, HORIZON - 7 - 3 * (x // 8 % 2) - int(rnd.randint(0, 3))) for x in range(0, w + 8, 8)]
+    d.polygon(crest + [(w, HORIZON)], fill=BK)
+    d.line(crest[1:], fill=WH)
+    for x in range(3, w, 6):                            # leaves
+        d.line([x, HORIZON - 4 + x // 6 % 2 * 3, x + 2, HORIZON - 4 + x // 6 % 2 * 3], fill=WH)
+    d.line([0, HORIZON + 2, w, HORIZON + 2], fill=WH)
+    for _ in range(70):                                 # tufts of grass
+        x, y = int(rnd.randint(4, w - 4)), int(rnd.randint(HORIZON + 14, h - 4))
+        if 132 < x < 380 and y > 114:
+            continue
+        for dx in (-2, 0, 2):
+            d.line([x, y, x + dx, y - (4 if dx == 0 else 3)], fill=WH)
+    return img
 
 
-BOT_W, BOT_H = 72, 120                 # the title's own robots, larger than any sprite
+def stone(img, x, y, s):
+    """One of the arena's stones, its foot at y, s wide: the top white, the
+    front in half light, moss at the edge."""
+    d = ImageDraw.Draw(img)
+    top, high = int(s * 0.34), int(s * 0.40)
+    y0 = y - top - high
+    d.rounded_rectangle([x - 2, y0 - 2, x + s + 2, y + 2], 5, fill=BK)
+    d.rounded_rectangle([x, y0, x + s, y], 4, fill=WH)
+    d.rounded_rectangle([x + 5, y0 + 3, x + s - 5, y0 + top - 3], 2, outline=BK)
+    a = np.asarray(img).copy()
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    front = (xx > x) & (xx < x + s) & (yy > y0 + top) & (yy < y - 1)
+    a[front & ((xx + yy) % 2 == 0)] = BK
+    img = Image.fromarray(a, "RGBA")
+    d = ImageDraw.Draw(img)
+    d.line([x + 1, y0 + top, x + s - 1, y0 + top], fill=BK)
+    for u, v, r in ((3, 1, 3), (8, 3, 3), (4, 6, 2), (s - 4, 0, 3), (s - 9, 2, 2)):          # moss
+        u, v = x + u, y0 + top + v
+        d.ellipse([u - r, v - r, u + r, v + r], fill=BK)
+        d.line([u - 1, v - 1, u, v - 1], fill=WH)
+    return img
 
 
-def big_bot(c):
-    """One bomber for the title: white, with a few bold black shapes, so that it
-    reads at a glance on the black screen. (image, spark position)."""
-    k = 4
-    im = Image.new("L", (BOT_W * k, BOT_H * k), 0)
-    mask = Image.new("L", im.size, 0)
-    d, m = ImageDraw.Draw(im), ImageDraw.Draw(mask)
-
-    def q(v):
-        return [n * k for n in v]
-
-    def shape(kind, box, fill=255, line=3, r=0):
-        for draw, colour, edge in ((d, fill, 0), (m, 255, 255)):
-            if kind == "oval":
-                draw.ellipse(q(box), fill=colour, outline=edge, width=line * k)
-            elif kind == "box":
-                draw.rounded_rectangle(q(box), radius=r * k, fill=colour, outline=edge, width=line * k)
-            else:
-                pts = [(x * k, y * k) for x, y in box]
-                draw.polygon(pts, fill=colour)
-                if line:
-                    draw.line(pts + pts[:2], fill=edge, width=line * k, joint="curve")
-
-    def cord_(pts):
-        for width, colour in ((7, 255), (3, 0)):
-            d.line([(x * k, y * k) for x, y in pts], fill=colour, width=width * k, joint="curve")
-        m.line([(x * k, y * k) for x, y in pts], fill=255, width=7 * k, joint="curve")
-
-    # fuse first: the head stands in front of its foot
-    fuse = (((45, 44), (50, 28), (59, 19)), ((36, 46), (33, 30), (40, 19)),
-            ((40, 42), (44, 24), (55, 18)), ((38, 14), (48, 8), (57, 16)))[c]
-    if c != 3:
-        cord_(fuse)
-    for x in (14, 39):                          # feet
-        shape("box", (x, 106, x + 19, 119), r=6)
-    shape("box", (19, 82, 53, 111), r=9)        # body
-    shape("oval", (32, 92, 40, 100), 0)
-    for x in (7, 52):                           # hands
-        shape("oval", (x, 87, x + 13, 101))
-    if c == 0:                                  # Pip: egg head, antenna and ball
-        d.line(q((36, 42, 36, 18)), fill=255, width=5 * k)
-        m.line(q((36, 42, 36, 18)), fill=255, width=5 * k)
-        shape("oval", (28, 6, 44, 22))
-        shape("oval", (33, 11, 39, 17), 0)
-        shape("oval", (8, 36, 64, 88))
-    elif c == 1:                                # Rusty: square head, black-hearted ears
-        for flip in (False, True):
-            def ear(pts, flip=flip):
-                return [(72 - x, y) if flip else (x, y) for x, y in pts]
-            shape("poly", ear(((9, 54), (11, 16), (33, 44))))
-            shape("poly", ear(((14, 44), (15, 27), (25, 42))), 0, 0)
-        shape("box", (9, 40, 63, 87), r=7)
-    elif c == 2:                                # Bolt: drum head, black cap and cups
-        shape("box", (11, 42, 61, 87), r=17)
-        shape("box", (20, 34, 52, 47), 0, 3, r=4)
-        d.rounded_rectangle(q((20, 34, 52, 47)), radius=4 * k, outline=255, width=2 * k)
-        for x in (1, 57):
-            shape("box", (x, 53, x + 14, 77), r=6)
-            shape("box", (x + 4, 58, x + 10, 72), 0, 0, r=3)
-    else:                                       # Zig: cone hat with two broad bands
-        shape("oval", (11, 46, 61, 88))
-        cone = ((12, 57), (36, 8), (60, 57))
-        shape("poly", cone)
-        for y0, y1 in ((24, 33), (43, 52)):
-            a, b = (y0 - 8) * 24 / 49.0, (y1 - 8) * 24 / 49.0
-            shape("poly", ((36 - a, y0), (36 + a, y0), (36 + b, y1), (36 - b, y1)), 0, 0)
-        shape("oval", (29, 2, 43, 16))
-        cord_(((52, 45), (62, 34), (60, 22)))
-        fuse = ((60, 22), (60, 22))
-
-    shape("box", (16, 56, 56, 80), 0, 0, r=10)  # visor
-    for x in (24, 40):
-        if c in (0, 2):                         # open eyes, with a glint
-            d.ellipse(q((x, 61, x + 8, 74)), fill=255)
-            d.ellipse(q((x + 4, 63, x + 7, 67)), fill=0)
-        else:                                   # happy ones
-            d.line(q((x - 1, 71, x + 4, 63, x + 9, 71)), fill=255, width=4 * k, joint="curve")
-
-    def down(v):
-        return v.resize((BOT_W, BOT_H), Image.BOX).point(lambda p: 255 if p >= 128 else 0)
-
-    ink, solid = down(im), down(mask)
-    out = Image.merge("RGBA", (ink, ink, ink, solid))
-    return out, fuse[-1]
+def crate(img, x, y, s):
+    """One of its crates: light boards, a frame and a brace."""
+    d = ImageDraw.Draw(img)
+    top, high = int(s * 0.30), int(s * 0.46)
+    y0 = y - top - high
+    d.rectangle([x - 2, y0 - 2, x + s + 2, y + 2], fill=BK)
+    d.rectangle([x, y0, x + s, y], fill=WH)
+    d.rectangle([x + 4, y0 + 3, x + s - 4, y0 + top - 3], outline=BK)
+    d.line([x + 5, y0 + top - 4, x + s - 5, y0 + 4], fill=BK, width=2)
+    m = y0 + top
+    d.rectangle([x, m, x + s, m + 1], fill=BK)
+    for k in (1, 2):                                    # boards
+        v = m + 2 + k * (y - m - 2) // 3
+        d.line([x, v, x + s, v], fill=BK)
+    for u in (x + 5, x + s - 5):
+        d.line([u, m, u, y], fill=BK)
+    for u in (x + 2, x + s - 2):
+        for v in (m + 5, y - 4):
+            d.point((u, v), fill=BK)
+    return img
 
 
-def title(size):
+# Who stands where and does what, as on the colour title (scene.py, CAST):
+# robot, left, the feet, how far off the ground, pose.
+CAST = ((1, 2, 262, 0, se_actors.Pose(feet=((-1, 0), (1, 2)), swing=1, hx=1)),
+        (0, 76, 286, 0, se_actors.Pose(mood="happy", hands="up", lag=(1, 0))),
+        (2, 364, 282, 0, se_actors.Pose(feet=((0, 3), (0, 0)), swing=-2, hx=-1)),
+        (3, 437, 250, 12, se_actors.Pose(mood="happy", hands="out", dy=-2, feet=((-2, 2), (2, 4)), lag=(-1, 1))))
+# stones and crates, the farthest first: what, left, foot, width
+THINGS = ((crate, -14, 106, 40), (stone, 30, 106, 42), (crate, 384, 114, 42), (stone, 24, 140, 46),
+          (stone, 128, 130, 44), (stone, 234, 130, 44), (stone, 334, 130, 44), (crate, 486, 150, 46),
+          (stone, 28, 188, 50), (crate, 62, 216, 50), (stone, 432, 188, 50))
+
+
+def title(size, **change):
+    """The picture; or with a change to all four robots."""
     w, h = size
     img = Image.new("RGBA", size, BK)
-    stars(ImageDraw.Draw(img), w, h, 12, 150)
-    img = floor(logo(img))
+    stars(ImageDraw.Draw(img), w, HORIZON - 6, 12, 60)
+    img = ground(img)
+    for what, x, y, s in THINGS:
+        img = what(img, x, y, s)
+    img = logo(img)
     d = ImageDraw.Draw(img)
-    ground = 305                                  # one ground line for all four
-    cast = ((1, 3), (0, 76), (2, 364), (3, 437))
-    for colour, x in cast:
-        d.ellipse([x + 6, ground - 8, x + 66, ground + 4], fill=BK)     # their shadows
-    for colour, x in cast:
-        bot, (sx, sy) = big_bot(colour)
-        top = ground - BOT_H
-        rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))     # a black gap to the floor
+    for _, x, feet, high, _ in CAST:                    # their shadows
+        d.ellipse([x + 8 + high // 2, feet - 7, x + 64 - high // 2, feet + 5], fill=BK)
+    for colour, x, feet, high, pose in CAST:
+        bot = se_actors.fine_image(colour, pose, 3, **change)
+        top = feet - high - bot.getbbox()[3] + 1
+        rim = bot.getchannel("A").filter(ImageFilter.MaxFilter(5))      # a black gap to the ground
         img.paste(Image.new("RGBA", bot.size, BK), (x, top), rim)
         img.alpha_composite(bot, (x, top))
-        sparkle(ImageDraw.Draw(img), x + int(sx), top + int(sy), 13)
     return img
 
 
-def backdrop(size):
-    """For the lobby and the scores: nearly black, decoration at the corners."""
-    w, h = size
-    img = Image.new("RGBA", size, BK)
-    d = ImageDraw.Draw(img)
-    d.fontmode = "1"
-    for y in range(12, h, 24):
-        for x in range(12, w, 24):
-            d.point((x, y), fill=WH)
-    bomb = se_art.bombs().crop((0, 0, 24, 24))
-    for pts in (((0, 58), (22, 46), (16, 20), (44, 24), (56, 8)),
-                ((511, 66), (482, 56), (492, 30), (462, 18), (444, 26)),
-                ((0, 250), (30, 262), (20, 290), (52, 282), (70, 296)),
-                ((511, 244), (490, 270), (466, 258), (458, 292), (436, 284))):
-        cord(d, pts, 3)
-        sparkle(d, pts[2][0], pts[2][1], 8)
-        x, y = pts[-1]
-        paste(img, bomb, int(x) - 12, int(y) - 8)
-    return img
+def title_life(size):
+    """Their eyes shut: a cell a robot, left to right, to copy over the title."""
+    shut = title(size, mood="blink")
+    w, h = A["ART_TITLE_LIFE_SE_W"], A["ART_TITLE_LIFE_SE_H"]
+    out = Image.new("RGBA", (4 * w, h))
+    for k in range(4):
+        x, y = A["ART_TITLE_LIFE_SE_X%d" % k], A["ART_TITLE_LIFE_SE_Y%d" % k]
+        out.paste(shut.crop((x, y, x + w, y + h)), (k * w, 0))
+    return out

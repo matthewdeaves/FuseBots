@@ -14,7 +14,7 @@ SFX = os.path.join(ROOT, "resources", "sfx")
 def artdefs():
     text = open(os.path.join(ROOT, "include", "artdefs.h")).read()
     return {m.group(1): int(m.group(2))
-            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+(\d+)\b", text)}
+            for m in re.finditer(r"#define[ \t]+(ART_\w+)[ \t]+\(?(-?\d+)\b", text)}
 
 
 A = artdefs()
@@ -31,13 +31,16 @@ SHEETS = {
     "flame": (1, 1.0, A["ART_FLAME_PIECES"], A["ART_FLAME_FRAMES"]),
     "powerups": (1, 1.0, A["ART_POWER_TYPES"], A["ART_POWER_FRAMES"]),
     "icons": (1, 1.0, A["ART_ICONS"], 1),
-    "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_KINDS"]),
+    "fx": (1, 1.0, A["ART_FX_FRAMES"], A["ART_FX_ROWS"]),
     "shield": (1, 1.5, A["ART_SHIELD_FRAMES"], 1),
     "bigbots": (1, 1.5, A["ART_BIG_COLS"], COLOURS),       # times big_scale()
+    "life": (1, 1.0, A["ART_LIFE_FRAMES"], THEMES),
+    "moods": (1, 1.5, A["ART_MOOD_COLS"], COLOURS),
+    "marks": (1, 1.0, 2 * A["ART_MARK_SIZES"] + 4, COLOURS),
 }
 # the order is the game's sheet number; fx and shield came later and take the
 # next free resource ids (resources.py)
-SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"]
+SHEET_ORDER = ["tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield", "marks"]
 
 
 def player_put(sheet, t, colour, pose, cell):
@@ -61,9 +64,18 @@ def cell_size(name, t):
     return w * t, int(h * t)
 
 
+def sheet_rows(name, t):
+    """The Mac SE (24 px tiles) holds only the rows it draws."""
+    if t == 24 and name == "flame":
+        return A["ART_SE_FLAME_ROWS"]
+    if t == 24 and name == "fx":
+        return A["ART_SE_FX_ROWS"]
+    return SHEETS[name][3]
+
+
 def blank_sheet(name, t):
     cw, ch = cell_size(name, t)
-    _, _, cols, rows = SHEETS[name]
+    cols, rows = SHEETS[name][2], sheet_rows(name, t)
     return Image.new("RGBA", (cw * cols, ch * rows), (0, 0, 0, 0))
 
 

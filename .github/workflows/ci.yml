@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-68k:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -20,12 +20,34 @@ jobs:
 
       - name: Build for 68k (MacTCP)
         run: |
-          cmake -B build-68k \
+          cmake -B build-68k -DFUSEBOTS_TESTS=ON \
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
           cmake --build build-68k
 
+      # on a simulated 68000: the assembler against its C, cycles and size
+      # against tests/budget.txt
+      - name: Test the 68k code
+        run: ctest --test-dir build-68k --output-on-failure
+
+      - name: Build for the Mac SE (without the colour resources)
+        run: |
+          cmake -B build-68k-se \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
+            -DFUSEBOTS_SE_ONLY=ON
+          cmake --build build-68k-se
+          tools/budget.sh floppy build-68k-se/FuseBots.bin
+
+      # The Mac SE build stands in for the two PowerPC ones: this tries the
+      # packing, not the programs.
+      - name: Pack the classic downloads as a release does
+        run: |
+          mkdir -p dist/68k dist/68k-se dist/ppc-mactcp dist/ppc-ot
+          cp build-68k/FuseBots.bin dist/68k/
+          for d in 68k-se ppc-mactcp ppc-ot; do cp build-68k-se/FuseBots.bin dist/$d/; done
+          bash tools/make-classic-disks.sh dist out
+
   build-ppc-ot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -39,7 +61,7 @@ jobs:
           cmake --build build-ppc-ot
 
   build-ppc-mactcp:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -53,69 +75,139 @@ jobs:
           cmake --build build-ppc-mactcp
 
   static-analysis:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - name: Install cppcheck
-        run: sudo apt-get update && sudo apt-get install -y cppcheck
-
-      - name: Run cppcheck
+      - name: Install the analysers
         run: |
-          cppcheck --error-exitcode=1 \
-            --enable=warning,performance \
-            --suppress=missingIncludeSystem \
-            --inline-suppr \
-            -I include \
-            src/
+          sudo apt-get update
+          sudo apt-get install -y cppcheck clang clang-tidy clang-tools libsdl2-dev pkg-config
+
+      - name: Checkout peertalk, clog and gamekit
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
+
+      - name: Run cppcheck, clang-tidy and scan-build
+        env:
+          PEERTALK_DIR: ${{ runner.temp }}/peertalk
+          CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
+        run: bash tools/static-analysis.sh cppcheck tidy scan
 
   host-tests:
     # Unit tests for the portable core, built with native gcc (no Retro68).
     # The build jobs above prove it still cross-compiles for the Classic Macs.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - name: Run host unit tests
+      # CI is set here, so a health check that cannot run fails the job.
+      - name: Install the health checkers, and Pillow for the art tests
+        run: |
+          sudo apt-get update && sudo apt-get install -y cppcheck shellcheck clang-tidy
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install lizard==1.24.3 Pillow==11.1.0 ruff==0.17.6
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          curl -sSfLo /tmp/jscpd.tgz https://registry.npmjs.org/jscpd-linux-x64-musl/-/jscpd-linux-x64-musl-5.4.4.tgz
+          echo "ef07b354791ca5c47ec466c46a30d83a8ae0e78ea39d53e4db561bc1c987b07a  /tmp/jscpd.tgz" | sha256sum -c
+          tar xzf /tmp/jscpd.tgz -C /tmp && echo /tmp/package/bin >> "$GITHUB_PATH"
+
+      - name: Host tests, layers, function sizes, dead code, clones, shell scripts
         run: make -C tests check
 
   build-sdl:
     # SDL2 / POSIX build (modern desktop + Apple Silicon track, 011-macosx-sdl2).
     # Proves the portable core + SDL backends (renderer_sdl/input_sdl/main_posix/
-    # mac_shim/platform_posix) compile and link on a little-endian host against
-    # PeerTalk's POSIX backend. Runtime play is validated on hardware; this job
-    # guards the build.
-    runs-on: ubuntu-latest
+    # platform_posix) compile and link on a little-endian host against
+    # PeerTalk's POSIX backend, draws its window and starts the Linux package.
+    # docs/building.md says what is proven where.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install SDL2
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libx11-dev pkg-config xvfb
 
-      - name: Checkout peertalk + clog
-        run: |
-          git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
-          git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
+      - name: Checkout peertalk, clog and gamekit
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
-      - name: Build SDL2 target
+      - name: Build the SDL2 target and drive its window, pads and keyboard
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
-        run: bash tools/build-sdl.sh
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
+        run: bash tools/test-sdl.sh
 
-  build-macos:
-    # The Apple Silicon part of the Mac app, with its own SDL built in.
-    runs-on: macos-latest
+      - name: Package it for Linux and start the packaged game
+        env:
+          PEERTALK_DIR: ${{ runner.temp }}/peertalk
+          CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
+        run: |
+          bash tools/package-linux.sh
+          bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
+
+  server:
+    # The Linux server with PeerTalk's hub, in containers: players come, are
+    # idle, lose their line and go, and the referee's result is looked at.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - name: Checkout peertalk + clog
+      - name: Checkout peertalk, clog, gamekit and the hub
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP" hub
+
+      - name: Build the server and play on it
+        run: >
+          sh server/test.sh "$RUNNER_TEMP/peertalk-hub" "$RUNNER_TEMP/peertalk"
+          "$RUNNER_TEMP/clog"
+
+  tests-powerpc:
+    # The rules and the wire format as PowerPC code, big-endian as every
+    # PowerPC and 68k Mac is. Not the PowerPC app: its compiler needs Apple's
+    # SDK, which CI may not have.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Install a PowerPC compiler and emulator
+        run: sudo apt-get update && sudo apt-get install -y gcc-powerpc-linux-gnu qemu-user
+
+      - name: Build the tests and run them
         run: |
-          git clone --depth 1 https://github.com/matthewdeaves/peertalk.git "$RUNNER_TEMP/peertalk"
-          git clone --depth 1 https://github.com/matthewdeaves/clog.git "$RUNNER_TEMP/clog"
+          cmake -B build -DCMAKE_SYSTEM_NAME=Linux \
+            -DBT_SIM_SEEDS=48 -DBT_SIM_FUZZ=20000 \
+            -DCMAKE_C_COMPILER=powerpc-linux-gnu-gcc \
+            -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
+            "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-ppc;-L;/usr/powerpc-linux-gnu"
+          cmake --build build -j4
+          ctest --test-dir build --output-on-failure -j4
+
+  build-macos:
+    # The Mac app with its own SDL built in, on both kinds of Mac GitHub has.
+    # The Intel part we ship is made for 10.6 with an old Xcode and has an
+    # i386 part, neither of which today's Xcode can make: this is the same code
+    # for the oldest system it can.
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64, min: '11.0' }
+          - { os: macos-15-intel, arch: x86_64, min: '10.13' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Checkout peertalk, clog and gamekit
+        run: sh tools/fetch-deps.sh "$RUNNER_TEMP"
 
       - name: Build the app
         env:
           PEERTALK_DIR: ${{ runner.temp }}/peertalk
           CLOG_DIR: ${{ runner.temp }}/clog
+          GAMEKIT_DIR: ${{ runner.temp }}/gamekit
+          ARCHS: ${{ matrix.arch }}
+          MIN: ${{ matrix.min }}
         run: bash tools/build-macos.sh
+
+      - name: Start the app
+        run: bash tools/smoke-sdl.sh build-macos/FuseBots.app/Contents/MacOS/FuseBots

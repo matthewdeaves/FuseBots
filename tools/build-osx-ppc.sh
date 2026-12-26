@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # build-osx-ppc.sh -- FuseBots.app and its disk image for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
-# cross-built on Linux with the home-server powerpc-apple-darwin container
-# (it holds Apple's SDK: keep that image local).
+# cross-built on Linux in a container with a powerpc-apple-darwin toolchain
+# (it holds Apple's SDK, so no such image is public: PPC_DARWIN_IMG names yours).
 #
 # env:
 #   SDL_SRC       your own copy of the SDL source (read only, never built in).
@@ -10,6 +10,7 @@
 #                 which needs git and, the first time, the network.
 #   PROFILE=1     timing build (notes/performance.md)
 #   PEERTALK_DIR  default ../peertalk        CLOG_DIR  default ../clog
+#   GAMEKIT_DIR   default ../gamekit
 #   OUT           default build-osx-ppc      (SDL is built once into OUT/sdl2)
 #   PPC_DARWIN_IMG  default home-server/ppc-darwin-cross:1
 #   JOBS / CPUS   default 2
@@ -38,17 +39,20 @@ fetch_sdl() {
 # Refuse a tree that would fail halfway through a long build.
 check_sdl() {
   local version
-  [ -f "$1/configure" ] && [ -f "$1/include/SDL_version.h" ] ||
+  if ! [ -f "$1/configure" ] || ! [ -f "$1/include/SDL_version.h" ]; then
     die "SDL_SRC=$1 is not an SDL source tree"
+  fi
   version="$(awk '/#define SDL_(MAJOR_VERSION|MINOR_VERSION|PATCHLEVEL)[ \t]/ {printf "%s.", $3}' "$1/include/SDL_version.h")"
-  [ "$version" = 2.0.3. ] && [ -f "$1/src/joystick/darwin/SDL_sysjoystick_legacy.c" ] ||
+  if [ "$version" != 2.0.3. ] || ! [ -f "$1/src/joystick/darwin/SDL_sysjoystick_legacy.c" ]; then
     die "SDL_SRC=$1 is the wrong tree. Needed: tag $SDL_TAG ($SDL_COMMIT) of $SDL_REPO; unset SDL_SRC to fetch it"
+  fi
 }
 
 if [ "${1:-}" != --inside ]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   PEERTALK_DIR="$(cd "${PEERTALK_DIR:-$ROOT/../peertalk}" && pwd)"
   CLOG_DIR="$(cd "${CLOG_DIR:-$ROOT/../clog}" && pwd)"
+  GAMEKIT_DIR="$(cd "${GAMEKIT_DIR:-$ROOT/../gamekit}" && pwd)"
   OUT="${OUT:-$ROOT/build-osx-ppc}"
   mkdir -p "$OUT"
   OUT="$(cd "$OUT" && pwd)"
@@ -65,10 +69,10 @@ if [ "${1:-}" != --inside ]; then
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e PROFILE="${PROFILE:-0}" -e SDL_ID="$SDL_ID" \
     -v "$ROOT:/bt:ro" -v "$SDL_SRC:/sdlsrc:ro" -v "$PEERTALK_DIR:/peertalk:ro" \
-    -v "$CLOG_DIR:/clog:ro" -v "$OUT:/out" \
+    -v "$CLOG_DIR:/clog:ro" -v "$GAMEKIT_DIR:/gamekit:ro" -v "$OUT:/out" \
     "${PPC_DARWIN_IMG:-home-server/ppc-darwin-cross:1}" \
     bash /bt/tools/build-osx-ppc.sh --inside
-  bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-2.0-osx-ppc.dmg"
+  bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-$(cat "$ROOT/VERSION")-osx-ppc.dmg"
   exit 0
 fi
 
@@ -84,23 +88,20 @@ if [ ! -f /out/sdl2/lib/libSDL2.a ] ||
   echo "$SDL_ID" > /out/sdl2/source-commit
 fi
 
-FLAGS="-mmacosx-version-min=10.3 -mcpu=750 -isysroot $PPC_SDK_103 -O2 -std=gnu89"
-INCS="-I/bt/include -I/peertalk/include -I/peertalk/src/core -isystem /clog/include -isystem /out/sdl2/include -D_THREAD_SAFE"
+FLAGS="-mmacosx-version-min=10.3 -mcpu=750 -isysroot $PPC_SDK_103 -O2 -fwrapv -std=gnu89"
+INCS="-I/bt/include -I/peertalk/include -I/peertalk/src/core -isystem /clog/include -I/gamekit/src/core -I/gamekit/src/platform -isystem /out/sdl2/include -isystem /out/sdl2/include/SDL2 -D_THREAD_SAFE"
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
 rm -rf /out/obj
 mkdir -p /out/obj
 
-# The game sources are the list in build-sdl.sh.
-SOURCES="$(sed -n '/^GAME_SOURCES="/,/^"/p' /bt/tools/build-sdl.sh | grep -o 'src/[a-z0-9_]*\.c')"
+SOURCES="$(/bt/tools/sources.sh sdl) $(PEERTALK_DIR=/peertalk CLOG_DIR=/clog GAMEKIT_DIR=/gamekit /bt/tools/sources.sh libs)"
 OBJS=""
-for src in $SOURCES /peertalk/src/core/pt_core.c /peertalk/src/core/pt_memory.c \
-           /peertalk/src/core/pt_discovery.c /peertalk/src/core/pt_messaging.c \
-           /peertalk/src/platform/posix/pt_posix.c /clog/src/clog_posix.c; do
+for src in $SOURCES; do
   case "$src" in /*) path="$src" ;; *) path="/bt/$src" ;; esac
   obj="/out/obj/$(basename "${src%.c}").o"
   # shellcheck disable=SC2086
-  $CC $FLAGS -Wall -Wextra -Wno-unused-parameter $INCS $DEFS -c "$path" -o "$obj"
+  $CC $FLAGS -Wall -Wextra $INCS $DEFS -c "$path" -o "$obj"
   OBJS="$OBJS $obj"
 done
 

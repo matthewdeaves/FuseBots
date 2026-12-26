@@ -7,6 +7,11 @@
  *   BALANCE_DT=n      ticks per frame (default 2, the SDL client; 5 is about
  *                     what an SE manages)
  *   BALANCE_IDLE=1    one player is a human who never touches a key
+ *   BALANCE_PEOPLE=1  every player counts as a person (the bot brain still
+ *                     plays them), so nothing hurries a round along
+ *
+ * The second table is about the first one out: how long it then sits until
+ * the round is over, and which seat wins.
  */
 #include "core.h"
 #include "tilemap.h"
@@ -16,22 +21,33 @@
 
 #define LENGTHS 16384
 
+/* Why nobody won.  The last two go in one tick, or the one left over follows
+ * before the round has settled.  No clock ends a round in a draw. */
+enum { DRAW_BLAST, DRAW_WALLS, DRAW_MIXED, DRAW_AFTER_BOMB, DRAW_AFTER_WALL,
+       DRAW_KINDS };
+
 typedef struct {
     long rounds, draws, walls;      /* walls: ended by the closing spiral */
     long kills, selfKills, crushed; /* how each death happened */
     long reached;                   /* rounds that got to sudden death */
+    long why[WHY_LOT + 1];          /* what decided a round walls tied */
+    long drawn[DRAW_KINDS];         /* what the last death of a draw was */
     long band;                      /* decided by bombs in 45 to 100 s */
     long crates;                    /* left standing at the end */
     long shields;                   /* shields spent saving a life */
     long n;
     short secs[LENGTHS];
+    short waits[LENGTHS];           /* seconds the first one out sat */
+    long wn, seat[MAX_PLAYERS];     /* rounds with one out; wins by seat */
 } Stats;
 
 static Stats *st;
-static int idle;
+static int idle, people;
+static long firstDeath;             /* 0 while everybody is in */
+static long started;                /* the clock may be moved: not this */
 static unsigned char owners[MAP_ROWS][MAP_COLS];  /* whose flame: bit a slot */
-static long lastDeath;
-static int lastByWall;
+static long lastDeath, prevDeath;
+static int lastByWall, prevByWall;
 
 /* A death report: who did it? */
 static void Death(int slot)
@@ -49,7 +65,10 @@ static void Death(int slot)
             if (owners[r][c] & ~(1 << slot)) others = 1;
         }
     }
+    prevDeath = lastDeath;
+    prevByWall = lastByWall;
     lastDeath = gC->now;
+    if (firstDeath == 0) firstDeath = gC->now;
     lastByWall = !own && !others;
     if (others) st->kills++;
     else if (own) st->selfKills++;
@@ -89,13 +108,25 @@ static void ForgetFlames(void)
     }
 }
 
-static void EndOfRound(long playStart)
+static int DrawKind(void)
+{
+    if (lastDeath != prevDeath)
+        return lastByWall ? DRAW_AFTER_WALL : DRAW_AFTER_BOMB;
+    if (lastByWall != prevByWall) return DRAW_MIXED;
+    return lastByWall ? DRAW_WALLS : DRAW_BLAST;
+}
+
+static void EndOfRound(void)
 {
     int c, r;
-    long secs = (lastDeath - playStart) / 60;
+    long secs = (lastDeath - started) / 60;
 
     st->rounds++;
-    if (gC->winner == WINNER_DRAW) st->draws++;
+    st->why[Round_Why(gC->winner)]++;
+    if (gC->winner == WINNER_DRAW) {
+        st->draws++;
+        st->drawn[DrawKind()]++;
+    }
     if (lastByWall) st->walls++;
     else if (secs >= 45 && secs <= 100) st->band++;
     if (gC->closed) st->reached++;
@@ -106,6 +137,22 @@ static void EndOfRound(long playStart)
         }
     }
     if (st->n < LENGTHS) st->secs[st->n++] = (short)secs;
+    if (firstDeath != 0 && st->wn < LENGTHS)
+        st->waits[st->wn++] = (short)((gC->now - firstDeath) / 60);
+    if (gC->winner != WINNER_DRAW) st->seat[gC->winner]++;
+    firstDeath = 0;
+}
+
+/* Every seat taken by a person at this machine. */
+static void AllPeople(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind != KIND_BOT) continue;
+        gC->a[i].kind = KIND_HUMAN;
+        gC->a[i].ip = gC->myIp;
+    }
 }
 
 static void Play(int level, int map, int players, long rounds, short dt)
@@ -130,9 +177,11 @@ static void Play(int level, int map, int players, long rounds, short dt)
         }
         now += dt;
         Session_Tick(now, dt);
+        if (people && gC->phase == PHASE_WAIT) AllPeople();
         ForgetFlames();
         if (gC->phase == PHASE_SCORE && phase == PHASE_PLAY)
-            EndOfRound(gC->playStart);
+            EndOfRound();
+        if (gC->phase == PHASE_PLAY && phase != PHASE_PLAY) started = gC->now;
         if (gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH)
             Session_Continue();
         phase = gC->phase;
@@ -179,6 +228,44 @@ static void Add(Stats *sum, const Stats *s)
     sum->shields += s->shields;
     for (i = 0; i < s->n && sum->n < LENGTHS; i++)
         sum->secs[sum->n++] = s->secs[i];
+    for (i = 0; i < s->wn && sum->wn < LENGTHS; i++)
+        sum->waits[sum->wn++] = s->waits[i];
+    for (i = 0; i < MAX_PLAYERS; i++) sum->seat[i] += s->seat[i];
+    for (i = 0; i < DRAW_KINDS; i++) sum->drawn[i] += s->drawn[i];
+    for (i = 0; i <= WHY_LOT; i++) sum->why[i] += s->why[i];
+}
+
+static void Whys(const char *label, const Stats *s)
+{
+    printf("%-16s %5.1f%% %5.1f%% %5.1f%%\n", label,
+           100.0 * s->why[WHY_KNOCKS] / s->rounds,
+           100.0 * s->why[WHY_CRATES] / s->rounds,
+           100.0 * s->why[WHY_LOT] / s->rounds);
+}
+
+/* Shares of all rounds, not of the draws. */
+static void Draws(const char *label, const Stats *s)
+{
+    int i;
+
+    printf("%-16s %5.1f%% ", label, 100.0 * s->draws / s->rounds);
+    for (i = 0; i < DRAW_KINDS; i++)
+        printf(" %5.1f%%", 100.0 * s->drawn[i] / s->rounds);
+    printf("\n");
+}
+
+static void Waits(const char *label, Stats *s)
+{
+    long i, over = 0;
+
+    if (s->wn == 0) return;
+    qsort(s->waits, (size_t)s->wn, sizeof(s->waits[0]), ByValue);
+    for (i = 0; i < s->wn; i++) over += s->waits[i] > 60;
+    printf("%-16s %4d %4d %4d  %4ld%%   %4ld%% %4ld%% %4ld%% %4ld%%\n", label,
+           s->waits[s->wn / 2], s->waits[s->wn * 9 / 10],
+           s->waits[s->wn - 1], 100 * over / s->wn,
+           100 * s->seat[0] / s->rounds, 100 * s->seat[1] / s->rounds,
+           100 * s->seat[2] / s->rounds, 100 * s->seat[3] / s->rounds);
 }
 
 int main(void)
@@ -188,14 +275,18 @@ int main(void)
     const char *e;
     long rounds = 200;
     short dt = 2;
-    int level, map, players;
-    char label[32];
+    int level, map, players, i;
+    static Stats kept[12];
+    char label[32], names[12][32];
+    int nkept = 0;
 
     if ((e = getenv("BALANCE_ROUNDS")) != 0) rounds = atol(e);
     if ((e = getenv("BALANCE_DT")) != 0) dt = (short)atoi(e);
     idle = (e = getenv("BALANCE_IDLE")) != 0 && atoi(e);
+    people = (e = getenv("BALANCE_PEOPLE")) != 0 && atoi(e);
     printf("%ld rounds a row, %d ticks a frame, %s\n", rounds, dt,
-           idle ? "one idle human" : "bots only");
+           idle ? "one idle human" : people ? "all count as people"
+                                            : "bots only");
     printf("                 seconds (p10/50/90/max)  bombs  wall  s.d. draw   "
            "deaths by            crates shields\n");
     printf("level map players                    45-100  ends  seen        "
@@ -216,9 +307,20 @@ int main(void)
             }
             sprintf(label, "%-6s all %d", kLevel[level], players);
             Row(label, &sum);
+            strcpy(names[nkept], label);
+            kept[nkept++] = sum;
         }
         sprintf(label, "%-6s total", kLevel[level]);
         Row(label, &whole);
     }
+    printf("\n                 first out waits (s)        wins by seat\n"
+           "level     players   50   90  max  >60s      1    2    3    4\n");
+    for (i = 0; i < nkept; i++) Waits(names[i], &kept[i]);
+    printf("\n                  draws   same tick            one left, then\n"
+           "level     players        blast walls  both   bomb  wall\n");
+    for (i = 0; i < nkept; i++) Draws(names[i], &kept[i]);
+    printf("\n                 tied by walls, decided by\n"
+           "level     players knocks crates   lot\n");
+    for (i = 0; i < nkept; i++) Whys(names[i], &kept[i]);
     return 0;
 }

@@ -46,6 +46,9 @@ Mac OS 9 ones are from emulators.
 
 ## Which download?
 
+A classic Mac needs **2 MB of memory** or more. With less, FuseBots says so
+and quits.
+
 | Your Mac | Download |
 |---|---|
 | **Apple Silicon**, any macOS | [FuseBots-Mac-OS-X.dmg](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-Mac-OS-X.dmg) |
@@ -56,9 +59,48 @@ Mac OS 9 ones are from emulators.
 | **Power Mac** with MacTCP | [FuseBots-PPC-MacTCP.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-MacTCP.bin) |
 | **Power Mac** with Open Transport | [FuseBots-PPC-OT.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-PPC-OT.bin) |
 
+On a Mac SE take the SE file, not the 68K one: it leaves out the colour pictures
+and sounds, which an SE cannot use, and so fits on a floppy.
+
 The Mac OS X app is one download for all three kinds of Mac, and Apple has
 notarised it. The `.bin` files are the programs in MacBinary form. The floppy
-holds just the game, so start the Mac from its own disk.
+holds the game, a Read Me and the licence, so start the Mac from its own disk.
+
+## Setting up a classic Mac
+
+The release script checks that each file is whole. The steps below have not
+all been tried on real Macs, and they depend on what yours can read.
+
+**Get the file across.** Use whatever your Mac already shares with a newer
+computer: a memory card or drive it can read, a file server, a serial cable.
+
+- A `.bin` file is one program packed in MacBinary. Copy it over as it is, then
+  decode it on the Mac with a MacBinary tool such as StuffIt Expander. Or, on
+  Linux, [hfsutils](https://www.mars.org/home/rob/proj/hfs/) unpacks it while
+  copying it to a Mac-format (HFS) disk or image:
+  `hmount disk.img && hcopy -m FuseBots-68K.bin :FuseBots && humount`.
+  The Mac SE program is also there as
+  [FuseBots-SE.bin](https://github.com/matthewdeaves/FuseBots/releases/latest/download/FuseBots-SE.bin).
+- `FuseBots-SE-800K.dsk` is a floppy image for emulators and floppy drive
+  emulators. A PC or USB floppy drive **cannot** write an 800K Mac disk. To make
+  a real one, copy `FuseBots-SE-800K.image` to a Mac with a floppy drive and
+  write it with Disk Copy 4.2. (If Disk Copy does not list the file, its type
+  needs to be `dImg` and its creator `dCpy`.) Then drag FuseBots to your hard
+  disk.
+
+**Set up the network** (only to play with other computers). The Mac needs
+TCP/IP, usually over Ethernet, with an address on the same network as the
+others.
+
+- **MacTCP** (System 6 and 7): open the MacTCP control panel, pick Ethernet and
+  give the Mac a free address by hand, with the same subnet mask as your other
+  computers. Restart.
+- **Open Transport** (System 7.6.1 to Mac OS 9): open the TCP/IP control panel,
+  connect via Ethernet, and use DHCP or type the address in.
+
+If the machines do not find each other, check that they are on the same network
+(not a guest Wi-Fi) and that firewalls allow UDP ports 7353 and 7355 and TCP
+port 7354.
 
 ## Play together
 
@@ -66,8 +108,40 @@ holds just the game, so start the Mac from its own disk.
 2. Start FuseBots on each one and choose **Play**. They find each other.
 3. Everyone picks a robot and presses **Return** when ready.
 
-Someone missing? Bots fill the empty places. Classic Macs need MacTCP or Open
-Transport set up to play over the network.
+The **Bots** row also has 2 v 2: the two on the left against the two on the
+right. If you are knocked out, you become a spark at the edge of the map. Your
+bomb key then pushes crates at the others. A dance teases the others; it is
+only for fun.
+
+On your own? You get a bot to play against, and the **Bots** row adds more.
+Classic Macs need MacTCP or Open Transport set up to play over the network.
+
+## Running the server
+
+A server is not needed: the Macs play by themselves. When one is there it runs the match, takes no
+seat of its own, fills the empty seats with robots and lets one player start with others joining
+for the next round. When it stops, a Mac takes over. It needs
+[peertalk-hub](https://github.com/matthewdeaves/peertalk-hub) running on the same Linux computer,
+as the same user or group. Build it with `cmake -S server -B out/server -DHUB_DIR=DIR` and
+`cmake --build out/server`; without `HUB_DIR` the hub's sources are fetched.
+
+    fusebots-server [-s SOCKET] [-f FILE] [-n NAME] [-v] [-V] [-b ROBOTS] [-m MACS]
+
+    -s  where the hub is (default /run/peertalk-hub/hub.sock)
+    -f  write the status for a games page there
+    -n  the server's name on the network (default Server)
+    -v  say more in the log
+    -V  print the version
+    -b  robots fill the seats up to this many, 0 to 4 (default 4)
+    -m  Macs it takes at most, 1 to 8 (default 8)
+
+Players open the game on a Mac on the same network; the lobby says that a server runs the match.
+It starts when everybody is ready, or 20 seconds after somebody is.
+Four play at a time; the others watch, and who has waited longest sits down first.
+
+To run it as a service, `server/fusebots-server.service` is its unit file; `cmake --install` puts the
+program in `bin/` and the unit in `systemd/`. The unit expects the program in
+`/opt/fusebots-server/bin` and the hub's user, `peertalk`.
 
 ## Controls
 
@@ -75,8 +149,9 @@ Transport set up to play over the network.
 |---|---|---|
 | Move | Arrow keys or WASD | Player 1: arrow keys. Player 2: WASD |
 | Drop a bomb | Space | Player 1: Space. Player 2: Tab |
+| Taunt | T or . | Player 1: . (full stop). Player 2: E |
 
-Return is ready, Esc goes back, M mutes and - / + change the volume. On Mac OS X
+Return is ready, Esc leaves (alone, it pauses first), M mutes and - / + change the volume. On Mac OS X
 and macOS, F switches full screen and game controllers work too.
 
 ## Power-ups
@@ -105,6 +180,6 @@ and share what happened, with no server. FuseBots was made to put it to the test
 Want to build it or look inside? Start with
 [docs/building.md](docs/building.md).
 
-The game is [0BSD](LICENSE): use it for anything, no credit needed. Sounds are
-[CC0](resources/sfx/CREDITS.md), and the lettering is
+The game is [0BSD](LICENSE): use it for anything, no credit needed. The
+pictures, sounds and music are our own and come with it. The lettering is
 [Lato](resources/font/LICENSE.txt) under its own open licence.

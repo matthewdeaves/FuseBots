@@ -10,6 +10,14 @@
  *
  * The second part feeds random and damaged messages to every handler.
  *
+ *   test_sim                    all of it
+ *   test_cases                  small situations only (tests/test_cases.c)
+ *   test_digest                 five matches go as they always went
+ *   test_sim known              seeds that failed once
+ *   test_sim matches FIRST N    N matches from that seed on
+ *   test_sim served FIRST N     the same with a server as the referee
+ *   test_sim wrapped FIRST N    the same, clocks and round numbers running over
+ *   test_sim fuzz SEED N        N messages
  *   SIM_SEEDS=n   matches to play     SIM_FUZZ=n   fuzzed messages
  *   SIM_SEED=n    first seed          SIM_TRACE=1  print every round
  */
@@ -17,10 +25,12 @@
 #include "net_wire.h"
 #include "tilemap.h"
 #include "test_util.h"
+#include "input_order.h"
+#include "spark.h"
 #include <stdlib.h>
 #include <string.h>
 
-#define MAXM        4
+#define MAXM        5       /* four that play, and a server */
 #define QUEUE_MAX   4096
 #define MATCH_LIMIT 200000L
 #define ROUNDS_MAX  64
@@ -48,14 +58,29 @@ typedef struct {
 static int slowOnly;  /* SIM_SLOW: every machine an SE, referees too */
 static int longFrames; /* SIM_LONG: one machine at 2 to 3 frames a second */
 
-/* The speed class a simulated machine joins with. */
-static int Class(int drawn)
+static Core cores[MAXM];
+static int nm, cur;
+/* Clocks and round numbers run over early in the match; the clocks only where
+ * a long has 32 bits (tests/long32.h). */
+static int wrapped;
+static long tStill;                 /* matches without one, by early crashes */
+static long posSent;                /* POS messages in this match */
+static long tOver;
+static long tServed; /* ... and its rounds */
+static int served;   /* the last machine is a server, which has no seat */
+
+static int IsServer(int i)
 {
+    return served && i == nm - 1;
+}
+
+/* The speed class a simulated machine joins with. */
+static int Class(int i, int drawn)
+{
+    if (IsServer(i)) return CLASS_SERVER;
     return slowOnly ? 0 : drawn;
 }
 
-static Core cores[MAXM];
-static int nm, cur;
 static int alive[MAXM], linked[MAXM][MAXM];
 static int period[MAXM];
 static long offset[MAXM], joinAt[MAXM], failAt[MAXM], readyAt[MAXM], leaveAt;
@@ -82,7 +107,8 @@ static int partA, partB, partSilent, back, partitioned;
 
 /* totals, to show the scenarios really happen */
 static long tMatches, tRounds, tCompared, tCrash, tSilent, tLate, tLatePlayed,
-            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, worstSkew;
+            tLeave, tSudden, tDraw, tTakeover, tPickups, tPart, tHeal, tBack, tRegroup, tWatched, tStarts, tCounted, tShield, tPierce, tWarned, tSkipped,
+            worstSkew;
 
 static int Rnd(int n)
 {
@@ -115,6 +141,17 @@ static Packet *Push(void)
 static int counting;
 static long nMsg[MAXM][MAXM][MSG_LAST + 1], nByte[MAXM][MAXM];
 
+/* A machine of another protocol version, or -1. It and the others see each
+ * other's version one lower, in the two messages that carry it. */
+static int otherVersion = -1;
+
+static void Version(Packet *p)
+{
+    if ((p->src == otherVersion) != (p->dst == otherVersion) &&
+        (p->type == MSG_LOBBY || p->type == MSG_START))
+        p->data[0] = (unsigned char)(p->data[0] - 1);
+}
+
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 {
     int d, fast = type == MSG_LOBBY || type == MSG_POS;
@@ -126,6 +163,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (d = 0; d < nm; d++) {
         if (d == cur || !alive[d] || !linked[cur][d]) continue;
         if (ip && ip != Ip(d)) continue;
+        posSent += type == MSG_POS;
         if (counting) {
             nMsg[cur][d][type]++;
             nByte[cur][d] += len;
@@ -144,6 +182,7 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
         p->type = type;
         p->len = len;
         memcpy(p->data, data, (size_t)len);
+        Version(p);
     }
 }
 
@@ -178,7 +217,7 @@ static void Deliver(void)
 
 static void Connect(int i, int j)
 {
-    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+    static const char *const names[MAXM] = { "A", "B", "C", "D", "E" };
 
     linked[i][j] = linked[j][i] = 1;
     Use(i);
@@ -228,6 +267,15 @@ static void Join(int i)
     readyAt[i] = t_now + 150 + Rnd(100);
 }
 
+/* Do I play this slot? */
+static int Mine(int slot)
+{
+    unsigned char mine[MAX_PLAYERS];
+
+    Session_Mine(mine);
+    return mine[slot];
+}
+
 /* While the count runs nobody of mine moves or drops a bomb, the numbers go
  * 3, 2, 1, and play starts after exactly the time they take. */
 static void Counting(int i)
@@ -247,9 +295,11 @@ static void Counting(int i)
             countFrom[i] = t_now;
         }
         for (k = 0; k < MAX_PLAYERS; k++) {
-            if (gC->a[k].kind == KIND_NONE || !Session_SlotIsMine(k)) continue;
-            CHECK(gC->a[k].x == TileMap_GetSpawnCol((short)k) * UNIT &&
-                  gC->a[k].y == TileMap_GetSpawnRow((short)k) * UNIT,
+            if (gC->a[k].kind == KIND_NONE || !Mine(k)) continue;
+            short at = (short)Round_Place(k);
+
+            CHECK(gC->a[k].x == TileMap_GetSpawnCol(at) * UNIT &&
+                  gC->a[k].y == TileMap_GetSpawnRow(at) * UNIT,
                   "nobody moves during the count");
             for (n = 0; n < MAX_BOMBS; n++)
                 CHECK(!gC->bombs[n].on || n / 8 != k,
@@ -329,7 +379,7 @@ static void Record(int i)
     memset(s->destroyed, 0, MASK_BYTES);
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            if (Map_HasBlock(gC->mMap, c, r) &&
+            if (Map_HasBlock(c, r) &&
                 gC->map.tiles[r][c] != TILE_BLOCK)
                 MASK_SET(s->destroyed, r * MAP_COLS + c);
         }
@@ -367,7 +417,7 @@ static void Invariants(void);
 #define CONVERGE_TICKS  600
 
 typedef struct {
-    unsigned char closed, alive[MAX_PLAYERS], held[MAX_PLAYERS][7];
+    unsigned char closed, from, alive[MAX_PLAYERS], left[MAX_PLAYERS], held[MAX_PLAYERS][7];
     unsigned char tiles[MAP_ROWS][MAP_COLS], taken[MASK_BYTES];
     unsigned char bombs[MAX_BOMBS][5];
 } View;
@@ -381,12 +431,14 @@ static void Look(const Core *c, View *v)
 
     memset(v, 0, sizeof(*v));
     v->closed = (unsigned char)c->closed;
+    v->from = c->closeFrom;
     for (k = 0; k < MAP_ROWS; k++)
         memcpy(v->tiles[k], c->map.tiles[k], MAP_COLS);
     memcpy(v->taken, c->taken, MASK_BYTES);
     for (k = 0; k < MAX_PLAYERS; k++) {
         const Actor *a = &c->a[k];
         v->alive[k] = a->alive;
+        v->left[k] = a->left;
         v->held[k][0] = a->range;
         v->held[k][1] = a->bombsMax;
         v->held[k][2] = a->speed;
@@ -414,7 +466,7 @@ static void CatchUp(View *behind, const View *ahead)
 
     if (ahead->closed - behind->closed > 2) return;
     while (behind->closed < ahead->closed) {
-        Map_CloseCell(behind->closed++, &col, &row);
+        Map_CloseCell(ahead->from, behind->closed++, &col, &row);
         behind->tiles[row][col] = TILE_WALL;
         for (k = 0; k < MAX_BOMBS; k++) {
             if (behind->bombs[k][1] == col && behind->bombs[k][2] == row)
@@ -515,7 +567,7 @@ static void Heal(void)
 
 static void Restart(int i)
 {
-    static const char *const names[MAXM] = { "A", "B", "C", "D" };
+    static const char *const names[MAXM] = { "A", "B", "C", "D", "E" };
     int d, k;
 
     tBack++;
@@ -537,7 +589,7 @@ static void Restart(int i)
     for (k = 0; k < ROUNDS_MAX; k++) snap[k][i].seen = 0;
     Use(i);
     memset(gC, 0, sizeof(*gC));
-    Session_Init(Ip(i), names[i], Class(Rnd(4)), seedNow ^ 0x77UL);
+    Session_Init(Ip(i), names[i], Class(i, Rnd(4)), seedNow ^ 0x77UL);
     gC->now = t_now + offset[i];
     gC->autopilot = 1;
     failAt[i] = NEVER;
@@ -560,6 +612,7 @@ static void Compare(void)
                 a = &snap[r][i];
                 first = i;
                 tRounds++;
+                tServed += snap[r][nm - 1].seen && IsServer(nm - 1);
                 if (a->winner == WINNER_DRAW) tDraw++;
                 if (a->closed) tSudden++;
                 for (k = 0; k < MAP_CELLS; k++)
@@ -582,6 +635,8 @@ static void Compare(void)
                 Differs("roster", r, first, j);
             if (memcmp(a->destroyed, snap[r][j].destroyed, MASK_BYTES))
                 Differs("blocks", r, first, j);
+            if (memcmp(a->left, snap[r][j].left, sizeof(a->left)))
+                Differs("who left", r, first, j);
             if (!SamePowers(a, &snap[r][j])) Differs("powers", r, first, j);
         }
     }
@@ -639,7 +694,7 @@ static void CheckSeats(void)
         if (!alive[i]) continue;
         for (j = 0; j < nm; j++) {
             int has = 0;
-            if (!alive[j]) continue;
+            if (!alive[j] || IsServer(j)) continue;
             for (k = 0; k < MAX_PLAYERS; k++) {
                 if (cores[i].a[k].kind != KIND_NONE &&
                     cores[i].a[k].ip == Ip(j)) has = 1;
@@ -664,6 +719,104 @@ static void CheckSeats(void)
     }
 }
 
+/* Every wall of sudden death lands on the tile this machine had marked: the
+ * next in the spiral after the walls it knew of.  Only a pillar, already a
+ * wall, goes unmarked; and the first where a machine that was the referee for a
+ * moment had drawn a corner of its own. */
+static void Warned(int i)
+{
+    static int closed[MAXM], mark[MAXM], from[MAXM];
+    static unsigned short round[MAXM];
+    short col, row;
+    int c, r;
+
+    if (gC->phase == PHASE_PLAY && !gC->watching && round[i] == gC->round &&
+        gC->closed == closed[i] + 1 &&
+        (closed[i] || gC->closeFrom == from[i])) {
+        Map_CloseCell(gC->closeFrom, closed[i], &c, &r);
+        if (mark[i] >= 0) {
+            CHECK_EQ(mark[i], r * MAP_COLS + c, "the marked tile closed");
+            tWarned++;
+        } else if (closed[i]) {
+            CHECK(Map_Row(gC->mMap, r)[c] == '#', "a wall unmarked");
+        } else {
+            CHECK(!Session_IsReferee(), "the first wall unmarked");
+        }
+    }
+    round[i] = gC->phase == PHASE_PLAY ? gC->round : 0;
+    closed[i] = gC->closed;
+    from[i] = gC->closeFrom;
+    mark[i] = Round_Closing(&col, &row) ? row * MAP_COLS + col : -1;
+}
+
+/* ---- The digest of a match ---- */
+
+/* All that the rules decide, boiled down to a number: that of a few matches
+ * is written down in TestDigest. */
+static unsigned long digest;
+static int digesting;
+
+static void Add(long v)
+{
+    digest = ((digest ^ ((unsigned long)v & 0xFFFFUL)) * 16777619UL) &
+             0xFFFFFFFFUL;
+}
+
+static void AddBytes(const unsigned char *b, int n)
+{
+    while (n-- > 0) Add(*b++);
+}
+
+static void AddActor(const Actor *a)
+{
+    Add(a->x);
+    Add(a->y);
+    Add(a->tx);
+    Add(a->ty);
+    Add(a->alive | a->left << 1 | a->moving << 2 | a->walks << 3 |
+        a->facing << 4);
+    Add(a->range | a->bombsMax << 4 | a->speed << 8);
+    Add(a->pierce | a->kick << 1 | a->shields << 2 | a->broken << 8);
+    Add(a->safeT);
+    Add(a->deathT);
+    Add(a->animT);
+}
+
+static void AddMachine(void)
+{
+    int i;
+
+    Add(gC->phase | gC->watching << 4 | gC->refIdx << 5);
+    Add(gC->round);
+    Add(gC->events);
+    Add(gC->winner);
+    Add(gC->closed | gC->closeFrom << 8);
+    AddBytes(gC->by, MAX_PLAYERS);
+    AddBytes(gC->chain, MAX_PLAYERS);
+    AddBytes(gC->scores, MAX_PLAYERS);
+    AddBytes(gC->knocks, MAX_PLAYERS);
+    AddBytes(gC->crates, MAX_PLAYERS);
+    AddBytes(gC->taken, MASK_BYTES);
+    for (i = 0; i < MAX_PLAYERS; i++) AddActor(&gC->a[i]);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Add(gC->spark[i].at);
+        Add(gC->shove[i].cell | gC->shove[i].mark << 8);
+    }
+    for (i = 0; i < MAX_BOMBS; i++) {
+        const CBomb *b = &gC->bombs[i];
+        if (!b->on) continue;
+        Add(i | b->col << 5 | b->row << 9);
+        Add(b->range | b->pierce << 4);
+        Add(b->fuse);
+        Add(b->slideT);
+    }
+    for (i = 0; i < MAP_ROWS; i++) {
+        AddBytes(gC->map.tiles[i], MAP_COLS);
+        AddBytes(gC->flameT[i], MAP_COLS);
+        AddBytes(gC->crumbleT[i], MAP_COLS);
+    }
+}
+
 static void RunMatch(unsigned long seed)
 {
     int i, j, started = 0, late = -1, latePlayed = 0, lateWatched = 0;
@@ -673,7 +826,7 @@ static void RunMatch(unsigned long seed)
 
     seedNow = seed;
     simRng = seed * 2654435761UL + 1;
-    nm = 2 + Rnd(3);
+    nm = 2 + Rnd(3) + served;
     memset(cores, 0, sizeof(cores));
     memset(snap, 0, sizeof(snap));
     memset(linked, 0, sizeof(linked));
@@ -686,7 +839,7 @@ static void RunMatch(unsigned long seed)
     slow = Rnd(3) == 0;
     bots = Rnd(4);
     bestOf = Rnd(4) == 0 ? 5 : Rnd(3) == 0 ? 1 : 3;
-    map = Rnd(MAP_COUNT);
+    map = Rnd(MAP_ALL + 1);
     level = Rnd(3);
     leaveAt = NEVER;
     leaver = -1;
@@ -704,15 +857,19 @@ static void RunMatch(unsigned long seed)
     for (i = 0; i < nm; i++) {
         /* one in three is an SE (24 px tiles): slow frames, last to referee.
          * The rules have no tile size in them; positions are in units. */
-        period[i] = Rnd(3) == 0 ? 6 + Rnd(5) : 1 + (slow ? Rnd(8) : Rnd(3));
+        period[i] = IsServer(i) ? 1 : Rnd(3) == 0 ? 6 + Rnd(5)
+                                : 1 + (slow ? Rnd(8) : Rnd(3));
         offset[i] = Rnd(30000);
+        /* the clocks run over in the match, or have before it */
+        if (wrapped) offset[i] = (long)((seed & 1 ? 0x7FFFFFFFUL
+                                                  : 0x80010000UL) - Rnd(4000));
         if (longFrames && i == 0) period[i] = 18 + Rnd(13);
         joinAt[i] = failAt[i] = readyAt[i] = NEVER;
         failSilent[i] = 0;
         alive[i] = 1;
     }
-    if (nm > 2 && Rnd(3) == 0) {
-        late = nm - 1;
+    if (nm - served > 2 && Rnd(3) == 0) {
+        late = nm - 1 - served;
         alive[late] = 0;
         joinAt[late] = t_now + 200 + Rnd(1500);
         tLate++;
@@ -728,8 +885,9 @@ static void RunMatch(unsigned long seed)
         leaveAt = t_now + 100 + Rnd(2000);
     }
 
-    if (failAt[0] != NEVER || failAt[1] != NEVER || failAt[2] != NEVER ||
-        failAt[3] != NEVER) {
+    for (i = 0; i < nm && failAt[i] == NEVER; i++) {
+    }
+    if (i < nm) {
         for (i = 0; i < nm; i++) {
             if (failAt[i] != NEVER && Rnd(2)) {
                 back = i;
@@ -746,14 +904,15 @@ static void RunMatch(unsigned long seed)
 
     for (i = 0; i < nm; i++) {
         Use(i);
-        Session_Init(Ip(i), "m", Class(period[i] >= 6 ? 0 : 1 + Rnd(3)),
+        Session_Init(Ip(i), "m", Class(i, period[i] >= 6 ? 0 : 1 + Rnd(3)),
                      seed + (unsigned long)i);
         gC->now = t_now + offset[i];
+        if (wrapped) gC->round = (unsigned short)(0xFFFF - Rnd(3));
         /* now and then a player who only mashes keys */
         gC->autopilot = (unsigned char)(Rnd(6) != 0);
-        gC->nlocal = (unsigned char)(Rnd(5) == 0 ? 2 : 1);
+        gC->nlocal = (unsigned char)(IsServer(i) ? 0 : Rnd(5) == 0 ? 2 : 1);
         gC->bestOf = (unsigned char)bestOf;
-        gC->bots = (unsigned char)bots;
+        gC->bots = (unsigned char)(bots + IsServer(i));
         gC->mapId = (unsigned char)map;
         gC->botLevel = (unsigned char)level;
     }
@@ -768,7 +927,8 @@ static void RunMatch(unsigned long seed)
         Session_EnterLobby();
         readyAt[i] = t_now + 150 + Rnd(100);
     }
-    firstRound = 1;
+    firstRound = (unsigned short)!wrapped;
+    posSent = 0;
 
     limit = 1000 + MATCH_LIMIT;
     memset(startedAt, 0, sizeof(startedAt));
@@ -805,7 +965,7 @@ static void RunMatch(unsigned long seed)
             Use(leaver);
             if (gC->phase >= PHASE_WAIT) {
                 /* Esc to the lobby, or out to the menu */
-                if (Rnd(3)) Session_LeaveMatch();
+                if (Rnd(3) && !IsServer(leaver)) Session_LeaveMatch();
                 else Session_Quit();
                 tLeave++;
                 leaver = -1;
@@ -813,7 +973,7 @@ static void RunMatch(unsigned long seed)
             }
         }
         for (i = 0; i < nm; i++) {
-            if (!alive[i] || readyAt[i] != t_now) continue;
+            if (!alive[i] || readyAt[i] != t_now || IsServer(i)) continue;
             Use(i);
             gC->ready = 1;
             Session_Changed();
@@ -845,15 +1005,22 @@ static void RunMatch(unsigned long seed)
             }
             /* press Enter now and then on the score screens */
             if ((gC->phase == PHASE_SCORE || gC->phase == PHASE_MATCH) &&
-                Rnd(200) == 0)
+                Rnd(200) == 0 && !IsServer(i)) {
+                int last = gC->phase == PHASE_SCORE && gC->matchOver;
+
                 Session_Continue();
+                if (last && gC->phase == PHASE_MATCH) tSkipped++;
+            }
+            if (digesting) AddMachine();
             gC->events = 0;
             if (gC->phase >= PHASE_WAIT) {
+                tOver += wrapped && gC->now < 0 && gC->round < 100;
                 started = 1;
                 if (!firstRound) firstRound = gC->round;
             }
             Counting(i);
             Record(i);
+            Warned(i);
             if (partitioned || back >= 0) Invariants();
             if (i == late && gC->watching && !lateWatched) {
                 lateWatched = 1;
@@ -887,6 +1054,7 @@ static void RunMatch(unsigned long seed)
     tMatches++;
     tLatePlayed += latePlayed;
     CHECK(started, "match started");
+    tStill += !posSent;
     if (regroup && !seated && t_now < limit) {
         g_fails++;
         printf("  FAIL: seed %lu regroup:", seed);
@@ -917,8 +1085,13 @@ static void Invariants(void)
 
     CHECK(gC->phase <= PHASE_MATCH, "phase");
     CHECK(Session_Countdown() >= 0 && Session_Countdown() <= 3, "countdown");
-    CHECK(gC->mMap < MAP_COUNT, "map id");
-    CHECK(gC->nOrder <= MAX_PLAYERS && gC->refIdx < MAX_PLAYERS, "referee");
+    CHECK(gC->mMap < MAP_COUNT && gC->mMapSet <= MAP_ALL, "map id");
+    CHECK(gC->matchRound == 0 ||
+          gC->mMap == (gC->mMapSet == MAP_ALL
+                           ? (gC->matchRound - 1) % MAP_COUNT
+                           : gC->mMapSet), "the maps' turn");
+    CHECK(gC->nOrder <= MAX_PLAYERS + gC->noSeatRef &&
+          gC->refIdx <= gC->nOrder, "referee");
     CHECK(gC->closed >= 0 && gC->closed <= Map_CloseCount(), "closed");
     CHECK(gC->winner < MAX_PLAYERS || gC->winner == WINNER_DRAW, "winner");
     for (i = 0; i < MAX_PLAYERS; i++) {
@@ -943,13 +1116,13 @@ static void Invariants(void)
     CHECK_EQ(grid, live, "bomb grid matches bombs");
 }
 
-static void Fuzz(long count)
+static void Fuzz(long count, unsigned long seed)
 {
     static Packet seen[64];
     int nseen = 0, i, k;
     long n;
 
-    simRng = 99;
+    simRng = seed;
     nm = 3;
     for (n = 0; n < count; n++) {
         unsigned char *buf;
@@ -965,7 +1138,7 @@ static void Fuzz(long count)
             nq = 0;
             t_now = 1000;
             latency = 1;
-    jitter = lossPct = 0;
+            jitter = lossPct = 0;
             for (i = 0; i < nm; i++) {
                 alive[i] = 1;
                 offset[i] = 0;
@@ -1033,6 +1206,7 @@ static void Fuzz(long count)
         if (n % 16 == 0 || Rnd(8) == 0) Invariants();
         if (g_fails > 20) return;
     }
+    printf("  %ld fuzzed messages\n", count);
 }
 
 /* The retry rule net.c follows. */
@@ -1063,7 +1237,7 @@ static void TestDiscoveryRetry(void)
 
 static void Lobby(unsigned long from, unsigned long you)
 {
-    unsigned char m[16];
+    unsigned char m[LOBBY_LEN];
 
     memset(m, 0, sizeof(m));
     m[0] = BT_PROTOCOL_VERSION;
@@ -1149,6 +1323,7 @@ static void TestQuietAtStart(void)
 static void TestIdenticalSync(void)
 {
     static Core once;
+    unsigned long referee;
     int k;
 
     while (cores[1].phase != PHASE_PLAY && t_now < 3000) {
@@ -1161,13 +1336,16 @@ static void TestIdenticalSync(void)
     }
     CHECK_EQ(cores[1].phase, PHASE_PLAY, "in play");
     nq = 0;
-    Use(0);
+    referee = cores[1].order[cores[1].refIdx];
+    CHECK(referee == Ip(2), "the fastest");
+    Use(2);
+    CHECK(Session_IsReferee(), "it knows");
     Session_SendSync(Ip(1));
     CHECK(nq == 1 && queue[0].type == MSG_SYNC, "a SYNC");
     Use(1);
     for (k = 0; k < 2; k++) {
         memcpy(&once, gC, sizeof(once));
-        Session_Message(Ip(0), MSG_SYNC, queue[0].data, queue[0].len, t_now);
+        Session_Message(referee, MSG_SYNC, queue[0].data, queue[0].len, t_now);
     }
     CHECK(!memcmp(&once, gC, sizeof(once)), "the second SYNC changes nothing");
     nq = 0;
@@ -1240,7 +1418,7 @@ static void TestLobbySeats(void)
 {
     unsigned long seed;
 
-    for (seed = 1; seed <= 200; seed++) LobbySeats(seed);
+    for (seed = 1; seed <= TIMES(200); seed++) LobbySeats(seed);
 }
 
 static int BotSeats(void)
@@ -1276,6 +1454,109 @@ static void TestNoBotsWhileWaiting(void)
     nq = 0;
 }
 
+static int Seated_(void)
+{
+    int k, n = 0;
+
+    for (k = 0; k < MAX_PLAYERS; k++) n += gC->a[k].kind == KIND_HUMAN;
+    return n;
+}
+
+static void Frames(long until, const int *dir);
+
+static int AllIn(int phase)
+{
+    int i;
+
+    for (i = 0; i < nm; i++) {
+        if (cores[i].phase != phase) return 0;
+    }
+    return 1;
+}
+
+static void ReadyUp(int i)
+{
+    Use(i);
+    gC->ready = 1;
+    Session_Changed();
+}
+
+/* A rematch asked for while one machine is still on the winner's card waits
+ * for it; the card times out, so the wait ends. */
+static void TestRematchWaits(void)
+{
+    int i;
+    long end;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    simRng = 77;
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "n", 2, 5);
+        gC->bots = 0;
+        gC->bestOf = 1;
+        gC->autopilot = 1;
+    }
+    Connect(0, 1);
+    Connect(0, 2);
+    Connect(1, 2);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+    }
+    Frames(t_now + 100, 0);
+    for (i = 0; i < nm; i++) ReadyUp(i);
+    for (end = t_now + MATCH_LIMIT; !AllIn(PHASE_MATCH) && t_now < end; )
+        Frames(t_now + 2, 0);
+    CHECK(AllIn(PHASE_MATCH), "all on the winner's card");
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_Continue();
+    }
+    Frames(t_now + 20, 0);
+    ReadyUp(0);
+    ReadyUp(1);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_MATCH, "the third is still on the card");
+    CHECK(cores[0].phase == PHASE_LOBBY && cores[1].phase == PHASE_LOBBY,
+          "no rematch without it");
+    Use(0);
+    CHECK(Session_AtCard(), "and they are told why");
+    Frames(t_now + MATCH_TICKS, 0);
+    CHECK(cores[2].phase == PHASE_LOBBY, "the card times out");
+    Use(0);
+    CHECK(!Session_AtCard(), "nobody on a card now");
+    ReadyUp(2);
+    Frames(t_now + 4 * START_SETTLE_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK(gC->phase >= PHASE_WAIT && Seated_() == 3,
+              "the rematch has everyone");
+    }
+    /* one walks out: the others are told it left, not that it died */
+    Use(2);
+    Session_LeaveMatch();
+    Frames(t_now + 40, 0);
+    Use(0);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        CHECK(Session_SlotLeft(i) ==
+              (gC->a[i].kind == KIND_HUMAN && gC->a[i].ip == Ip(2)),
+              "its robot is marked as gone");
+    }
+    CHECK(Session_SeatFree(), "and its seat is free");
+    nq = 0;
+}
+
 /* One machine at 3 frames a second (a Mac SE, busy) and two at 30, each
  * player holding a direction on a board without crates: all go as far, and
  * all agree where everyone is. */
@@ -1287,7 +1568,7 @@ static void Frames(long until, const int *dir)
         t_now++;
         Deliver();
         for (i = 0; i < nm; i++) {
-            if (t_now % period[i]) continue;
+            if (!alive[i] || t_now % period[i]) continue;
             Use(i);
             gC->inDx[0] = 0;
             for (s = 0; dir && s < MAX_PLAYERS; s++) {
@@ -1366,6 +1647,50 @@ static void TestSlowMachine(void)
     nq = 0;
 }
 
+/* A member that stops hearing the referee ends up in the lobby and knows
+ * why. */
+static void TestCutOff(void)
+{
+    int i, j;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    memset(alive, 0, sizeof(alive));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 2;
+    jitter = lossPct = 0;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "c", 2 - i, 99UL);
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) Connect(i, j);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->ready = 1;
+        Session_Changed();
+    }
+    while (cores[2].phase != PHASE_PLAY && t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[2].phase, PHASE_PLAY, "in play before the cut");
+    /* nothing from the referee for as long as a match waits for it */
+    Use(2);
+    gC->refHeard = gC->now - STALL_TICKS;
+    Session_Tick(gC->now, 1);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "the cut-off machine gave up");
+    CHECK_EQ(gC->dropped, 1, "and knows why it is in the lobby");
+    CHECK(!cores[0].dropped && !cores[1].dropped, "nobody else says so");
+    nq = 0;
+}
+
 /* Messages and bytes to and from a slow Mac in a round. */
 static double Traffic(int from, int to, const char *what, long ticks)
 {
@@ -1382,6 +1707,37 @@ static double Traffic(int from, int to, const char *what, long ticks)
 }
 
 /* `n` machines into a round: the first is the referee, the last a slow Mac. */
+static void StartRound(int n, int bots);
+
+/* A member's clock comes to the referee's, and every machine sounds the
+ * alarm, once. */
+static void TestSuddenDeath(void)
+{
+    int i;
+
+    StartRound(3, 0);
+    period[2] = 2;
+    cores[1].playStart += 300;
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    for (i = 1; i < nm; i++)
+        CHECK(labs((t_now - cores[i].playStart) -
+                   (t_now - cores[0].playStart)) <= 30,
+              "one clock for the round");
+    for (i = 0; i < nm; i++) {
+        cores[i].playStart = t_now - SUDDEN_DEATH_TICKS + 60;
+        cores[i].events = 0;
+    }
+    Frames(t_now + SYNC_TICKS, 0);
+    for (i = 0; i < nm; i++) {
+        CHECK(cores[i].events & (1 << EV_HURRY), "the alarm here too");
+        cores[i].events = 0;
+    }
+    Frames(t_now + CLOSE_TICKS * 3, 0);
+    for (i = 0; i < nm; i++)
+        CHECK(!(cores[i].events & (1 << EV_HURRY)), "once");
+    nq = 0;
+}
+
 static void StartRound(int n, int bots)
 {
     int i, s, playing;
@@ -1463,6 +1819,40 @@ static void TestTraffic(void)
     nq = 0;
 }
 
+/* All of a machine's traffic, from the others or to them (tests/budget.txt). */
+static void Whole(int m, int out, const char *what, long ticks)
+{
+    long msgs = 0, bytes = 0;
+    int i, t;
+
+    for (i = 0; i < nm; i++) {
+        int from = out ? m : i, to = out ? i : m;
+
+        if (i == m) continue;
+        for (t = 0; t <= MSG_LAST; t++) msgs += nMsg[from][to][t];
+        bytes += nByte[from][to];
+    }
+    printf("traffic: datagrams a second, %s: %ld\n", what,
+           (msgs * 60 + ticks - 1) / ticks);
+    printf("traffic: bytes a second, %s: %ld\n", what,
+           (bytes * 60 + ticks - 1) / ticks);
+}
+
+/* Four people, each at his own computer, one of them a Mac SE. */
+static void TestTrafficFour(void)
+{
+    StartRound(4, 0);
+    counting = 1;
+    Stroll(3600);
+    counting = 0;
+    CHECK_EQ(cores[3].phase, PHASE_PLAY, "still in play");
+    Whole(3, 0, "into an SE", 3600);
+    Whole(3, 1, "out of an SE", 3600);
+    Whole(0, 0, "into the referee", 3600);
+    Whole(0, 1, "out of the referee", 3600);
+    nq = 0;
+}
+
 /* A slow Mac that turns up during a round and only watches it. */
 static void TestTrafficWatching(void)
 {
@@ -1535,7 +1925,7 @@ static void SlowVictim(int ownCol, int seenCol, int dies)
     for (i = 0; i < nm; i++) Place(i, s, i == 2 ? ownCol : seenCol, 1);
     for (i = 0; i < nm; i++) {
         Use(i);
-        Round_Blast(0, 1, 1, 1, kNone);
+        Round_Blast(0, 1, 1, 0, kNone);
     }
     Frames(t_now + 60, 0);
     for (i = 0; i < nm; i++)
@@ -1576,6 +1966,152 @@ static void TestRelayFailover(void)
     nq = 0;
 }
 
+/* Three machines in the lobby, all ready, the last of another version. */
+static void MixedLobby(void)
+{
+    int i, j;
+
+    memset(cores, 0, sizeof(cores));
+    memset(linked, 0, sizeof(linked));
+    memset(lastTcp, 0, sizeof(lastTcp));
+    nm = 3;
+    nq = 0;
+    t_now = 1000;
+    latency = 1;
+    jitter = lossPct = 0;
+    otherVersion = 2;
+    for (i = 0; i < nm; i++) {
+        alive[i] = 1;
+        offset[i] = 0;
+        period[i] = 2;
+        Use(i);
+        Session_Init(Ip(i), "v", i, 99UL);  /* the odd one is the fastest */
+    }
+    for (i = 0; i < nm; i++) {
+        for (j = i + 1; j < nm; j++) Connect(i, j);
+    }
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        Session_EnterLobby();
+        gC->bots = 0;
+        gC->ready = 1;
+        Session_Changed();
+    }
+}
+
+/* It is kept out of the match, which starts without it, and plays a bot. Every
+ * lobby says why. */
+static void TestOtherVersion(void)
+{
+    int i, s;
+
+    MixedLobby();
+    Frames(t_now + 100, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK(Session_OtherVersion(), "the lobby knows of the other version");
+    }
+    while ((cores[0].phase != PHASE_PLAY || cores[1].phase != PHASE_PLAY) &&
+           t_now < 3000)
+        Frames(t_now + 20, 0);
+    CHECK_EQ(cores[0].phase, PHASE_PLAY, "the match starts without it");
+    CHECK_EQ(cores[1].phase, PHASE_PLAY, "for both of the same version");
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        CHECK(cores[0].a[s].kind == KIND_NONE || cores[0].a[s].ip != Ip(2),
+              "it has no seat");
+        CHECK_EQ(cores[0].a[s].kind, cores[1].a[s].kind, "seats agree");
+        CHECK(cores[2].a[s].kind != KIND_HUMAN || cores[2].a[s].ip == Ip(2),
+              "nor have they one in its own match");
+    }
+    CHECK_EQ(SlotOf(0) >= 0 && SlotOf(1) >= 0, 1, "both have a seat");
+    Crash(2);
+    Frames(t_now + 200, 0);
+    Use(0);
+    CHECK(!Session_OtherVersion(), "and is forgotten once it has gone");
+    CHECK_EQ(gC->phase, PHASE_PLAY, "which disturbs nobody");
+    otherVersion = -1;
+    nq = 0;
+}
+
+/* A machine walks out, comes back for the next match, and only then the word
+ * that it left arrives: that was about the round before. */
+static void TestLateLeave(void)
+{
+    static Packet held[MAXM];
+    int i, k, n = 0;
+    unsigned short before;
+
+    StartRound(3, 0);
+    before = cores[0].round;
+    nq = 0;
+    Use(2);
+    Session_LeaveMatch();
+    for (k = 0; k < nq; k++) {
+        if (queue[k].type != MSG_LEAVE) continue;
+        CHECK_EQ(NetWire_GetU16(queue[k].data), before, "LEAVE says which");
+        held[n++] = queue[k];
+        queue[k--] = queue[--nq];
+    }
+    CHECK_EQ(n, 2, "the others are told");
+    for (i = 0; i < 2; i++) {
+        Use(i);
+        Session_LeaveMatch();
+    }
+    Frames(t_now + 60, 0);
+    for (i = 0; i < nm; i++) {
+        Use(i);
+        CHECK_EQ(gC->phase, PHASE_LOBBY, "all in the lobby");
+        gC->ready = 1;
+        Session_Changed();
+    }
+    do Frames(t_now + 1, 0);
+    while (cores[0].phase != PHASE_PLAY && t_now < 6000);
+    CHECK(cores[0].round != before && SlotOf(2) >= 0, "back in a new match");
+    for (k = 0; k < n; k++) {
+        held[k].at = t_now;
+        *Push() = held[k];
+    }
+    Frames(t_now + 20, 0);
+    for (i = 0; i < 2; i++)
+        CHECK(cores[i].a[SlotOf(2)].alive && !cores[i].a[SlotOf(2)].left,
+              "a late LEAVE takes nobody out of a later round");
+    /* the word about this round still counts */
+    Use(2);
+    Session_LeaveMatch();
+    Frames(t_now + 20, 0);
+    for (i = 0; i < 2; i++)
+        CHECK(cores[i].a[SlotOf(2)].left, "a LEAVE of this round does");
+    nq = 0;
+}
+
+/* One of four machines stops: the other three say that its player left, in
+ * the round and on the card, not that it is out and a spark now. */
+static void TestCrashSeen(void)
+{
+    int who, silent, i, s;
+
+    for (who = 0; who < 4; who++) {
+        for (silent = 0; silent < 2; silent++) {
+            StartRound(4, 0);
+            s = SlotOf(who);
+            failSilent[who] = silent;
+            Crash(who);
+            Frames(t_now + LIVENESS_TICKS + CONVERGE_TICKS / 2, 0);
+            for (i = 0; i < nm; i++) {
+                if (i == who) continue;
+                Use(i);
+                CHECK(gC->phase == PHASE_PLAY || gC->phase == PHASE_SCORE,
+                      "the others play on");
+                CHECK(gC->a[s].left && !gC->a[s].alive, "everybody sees it gone");
+                CHECK(!Spark_On(s), "and no spark of it");
+            }
+            failSilent[who] = 0;
+            alive[who] = 1;
+        }
+    }
+    nq = 0;
+}
+
 /* Seeds that once ended with machines apart or a live machine dropped. */
 static void Regressions(void)
 {
@@ -1595,40 +2131,316 @@ static void Regressions(void)
     slowOnly = i;
 }
 
-int main(void)
+/* With the people all out, the robots' round ends soon, the same for all. */
+static void TestNoHumanLeft(void)
 {
-    const char *e;
-    long seeds = 800, fuzz = 200000, first = 1, i;
+    long end;
+    int i, s;
 
-    if ((e = getenv("SIM_SEEDS")) != 0) seeds = atol(e);
-    if ((e = getenv("SIM_SEED")) != 0) first = atol(e);
-    if ((e = getenv("SIM_FUZZ")) != 0) fuzz = atol(e);
-    tracing = (e = getenv("SIM_TRACE")) != 0 && atoi(e) > 1;
-    slowOnly = (e = getenv("SIM_SLOW")) != 0 && atoi(e);
-    longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+    StartRound(2, 2);
+    period[1] = 2;
+    for (i = 0; i < nm; i++) {
+        for (s = 0; s < MAX_PLAYERS; s++) {
+            if (cores[i].a[s].kind == KIND_HUMAN) cores[i].a[s].alive = 0;
+        }
+    }
+    end = t_now + 2000;
+    while (cores[0].phase == PHASE_PLAY && t_now < end) Frames(t_now + 10, 0);
+    CHECK(cores[0].phase != PHASE_PLAY, "over in half a minute");
+    Frames(t_now + 20, 0);
+    CHECK_EQ(cores[1].winner, cores[0].winner, "one result");
+    nq = 0;
+}
+
+/* The clock as every machine has it, the furthest behind and ahead. */
+static void Elapsed(long *low, long *high)
+{
+    int i;
+
+    *low = *high = t_now - cores[0].playStart;
+    for (i = 1; i < nm; i++) {
+        long e = t_now - cores[i].playStart;
+
+        if (e < *low) *low = e;
+        if (e > *high) *high = e;
+    }
+}
+
+/* The next player of a kind goes out, on every machine. */
+static void PutOut(int kind)
+{
+    int i, s;
+
+    for (s = 0; s < MAX_PLAYERS; s++) {
+        if (cores[0].a[s].kind == kind && cores[0].a[s].alive) break;
+    }
+    CHECK(s < MAX_PLAYERS, "one to put out");
+    for (i = 0; i < nm && s < MAX_PLAYERS; i++) cores[i].a[s].alive = 0;
+}
+
+/* A person out brings sudden death near for those still sitting; a bot out
+ * changes nothing. */
+static void TestOutBringsDeath(void)
+{
+    long low, high;
+    int closed, i;
+
+    StartRound(2, 2);
+    period[1] = 2;
+    PutOut(KIND_BOT);
+    Frames(t_now + 2 * SYNC_TICKS, 0);
+    Elapsed(&low, &high);
+    CHECK(high < 4 * SYNC_TICKS + 600, "a bot is not waiting");
+    nq = 0;
+
+    StartRound(3, 1);             /* three people and a bot */
+    period[2] = 2;
+    PutOut(KIND_HUMAN);
+    Frames(t_now + 100, 0);
+    Elapsed(&low, &high);
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS - OUT_TICKS / 2,
+          "one out: sudden death is near, on every machine");
+    PutOut(KIND_HUMAN);
+    for (i = 0; i < nm * MAX_PLAYERS; i++) {    /* where nothing comes yet */
+        Actor *a = &cores[i / MAX_PLAYERS].a[i % MAX_PLAYERS];
+
+        a->x = a->tx = a->y = a->ty = 7 * UNIT;
+        a->safeT = 30000;
+    }
+    Frames(t_now + OUT_TICKS, 0);
+    closed = cores[0].closed;
+    CHECK(closed > 0, "and then the walls close");
+    Frames(t_now + 4 * CLOSE_TICKS, 0);
+    CHECK(cores[0].closed - closed >= 3, "one after the other");
+    nq = 0;
+}
+
+/* Two at the first corner as sudden death begins, with these counts.  The
+ * winner, the same on both machines and said the same way. */
+static int WallBoth(unsigned long seed, int knocks1, int crates0, int *why)
+{
+    int i, winner;
+
+    StartRound(2, 0);
+    period[1] = 2;
+    for (i = 0; i < nm; i++) {
+        Actor *a = &cores[i].a[i];    /* both to the first corner */
+        a->x = a->tx = UNIT;
+        a->y = a->ty = UNIT;
+        cores[i].seed = seed;
+        cores[i].knocks[1] = (unsigned char)knocks1;
+        cores[i].crates[0] = (unsigned char)crates0;
+    }
+    Frames(t_now + 30, 0);
+    for (i = 0; i < nm; i++)
+        cores[i].playStart = t_now - SUDDEN_DEATH_TICKS;
+    for (i = 0; i < nm; i++) cores[i].closeFrom = 0;
+    Frames(t_now + ROUND_SETTLE_TICKS + 60, 0);
+    CHECK(!cores[0].a[0].alive && !cores[0].a[1].alive, "both walled in");
+    winner = cores[0].winner;
+    CHECK_EQ(cores[1].winner, winner, "the same on both");
+    Use(0);
+    *why = Round_Why(winner);
+    Use(1);
+    CHECK_EQ(Round_Why(winner), *why, "and for the same reason");
+    CHECK(memcmp(&cores[0].tally, &cores[1].tally, sizeof(Tally)) == 0,
+          "both show the same tally");
+    CHECK_EQ(cores[0].tally.why, *why, "the card says it");
+    CHECK_EQ(cores[0].tally.matchCrates[0], crates0, "and counts the match");
+    nq = 0;
+    return winner;
+}
+
+/* A wall that takes the last two together: more knocked out wins, then more
+ * crates, then lots. */
+static void TestWalledTogether(void)
+{
+    int round, why, winner, won[2] = { 0, 0 };
+
+    CHECK_EQ(WallBoth(1UL << 16, 1, 5, &why), 1, "more knocked out wins");
+    CHECK_EQ(why, WHY_KNOCKS, "and says so");
+    CHECK_EQ(WallBoth(1UL << 16, 0, 5, &why), 0, "then more crates");
+    CHECK_EQ(why, WHY_CRATES, "and says so");
+    for (round = 0; round < 16; round++) {
+        winner = WallBoth((unsigned long)(round + 1) << 16, 0, 0, &why);
+        CHECK(winner < 2, "else one of them wins");
+        CHECK_EQ(why, WHY_LOT, "by lot");
+        if (winner < 2) won[winner]++;
+    }
+    CHECK(won[0] && won[1], "by lot, not by seat");
+}
+
+/* A knockout is credited to whose flame it was, on every machine. */
+static void TestKnockCredit(void)
+{
+    int i, col, row;
+
+    StartRound(3, 0);
+    period[2] = 2;
+    col = cores[1].a[1].x / UNIT;
+    row = cores[1].a[1].y / UNIT;
+    cores[1].flameT[row][col] = FLAME_TICKS;
+    cores[1].flameBy[row][col] = 0;
+    cores[1].lit |= (unsigned short)(1 << row);
+    Frames(t_now + 30, 0);
+    for (i = 0; i < nm; i++) {
+        CHECK(!cores[i].a[1].alive, "burnt");
+        CHECK_EQ(cores[i].knocks[0], 1, "one to the one who lit it");
+        CHECK_EQ(cores[i].knocks[1], 0, "none to the burnt");
+    }
+    nq = 0;
+}
+
+/* Three draw their places each round; two and four keep theirs. */
+static void TestPlaces(void)
+{
+    int round, people, seen[2] = { 0, 0 };
+
+    for (people = 3; people <= 4; people++) {
+        StartRound(people, 0);
+        Use(0);
+        for (round = 1; round <= 64; round++) {
+            const Actor *a = &gC->a[0], *b = &gC->a[1];
+
+            gC->round = (unsigned short)round;
+            Round_Setup();
+            seen[people - 3] |= 1 << ((a->x > MAP_COLS * UNIT / 2) +
+                                      2 * (a->y > MAP_ROWS * UNIT / 2));
+            CHECK(a->x != b->x || a->y != b->y, "each a corner of their own");
+        }
+        nq = 0;
+    }
+    CHECK_EQ(seen[0], 15, "three: every corner in turn");
+    CHECK_EQ(seen[1], 1, "four: as ever");
+}
+
+static void TestNewestKey(void)
+{
+    KeyOrder o = { 0, 0 };
+
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "one key");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "the newer");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_RIGHT), HELD_RIGHT, "still");
+    CHECK_EQ(NewestDir(&o, HELD_UP), HELD_UP, "back to the one held");
+    CHECK_EQ(NewestDir(&o, HELD_UP | HELD_DOWN), HELD_DOWN, "newer again");
+    CHECK_EQ(NewestDir(&o, HELD_LEFT | HELD_DOWN), HELD_LEFT, "rolled over");
+    CHECK_EQ(NewestDir(&o, 0), 0, "none");
+}
+
+/* ---- The parts, which ctest runs side by side ---- */
+
+static void Cases(void)
+{
     TestDiscoveryRetry();
     TestOwnAddress();
     TestQuietAtStart();
     TestIdenticalSync();
     TestLobbySeats();
     TestNoBotsWhileWaiting();
+    TestRematchWaits();
     TestSlowMachine();
-    printf("test_sim\n");
+    TestCutOff();
+    TestOtherVersion();
+    TestLateLeave();
+    TestCrashSeen();
+    TestSuddenDeath();
+    TestNewestKey();
+    TestNoHumanLeft();
+    TestOutBringsDeath();
+    TestWalledTogether();
+    TestKnockCredit();
+    TestPlaces();
     TestTraffic();
+    TestTrafficFour();
     TestTrafficWatching();
     SlowVictim(3, 1, 0);    /* seen in the flame, really out of it */
     SlowVictim(1, 3, 1);    /* seen safe, really in it */
     TestRelayFailover();
-    if (!getenv("SIM_SEED")) {
-        Regressions();
-        /* and a share of matches with a very slow machine in them */
-        longFrames = 1;
-        for (i = 0; i < 100 && g_fails < 20; i++)
-            RunMatch((unsigned long)(5000 + i));
-        longFrames = (e = getenv("SIM_LONG")) != 0 && atoi(e);
+}
+
+/* Four robots of a level by themselves on one machine, for a round: how
+ * they decide, with the time an SE has for it and a faster Mac. */
+static void Robots(int level, int speedClass, int dt)
+{
+    memset(cores, 0, sizeof(cores));
+    nm = 1;
+    nq = 0;
+    Use(0);
+    Session_Init(Ip(0), "n", speedClass, 42UL + (unsigned long)level);
+    Session_EnterLobby();
+    gC->bots = 3;
+    gC->botLevel = (unsigned char)level;
+    gC->mapId = (unsigned char)level;
+    gC->autopilot = gC->ready = 1;
+    for (t_now = 1000; t_now < 30000 && gC->matchRound < 2; t_now += dt) {
+        Session_Tick(t_now, (short)dt);
+        AddMachine();
+        gC->events = 0;
     }
-    for (i = 0; i < seeds && g_fails < 20; i++)
+    CHECK_EQ(gC->matchRound, 2, "a round is played");
+}
+
+/* Whole matches as they went when these numbers were written down. Another
+ * number is a changed rule, robot or message: if it was meant, write down the
+ * new one; if not, something has broken that no other test looks at. It is the
+ * same on every processor, or two kinds of Mac would not agree. */
+static void TestDigest(void)
+{
+    static const struct { unsigned long seed, digest; } kKnown[] = {
+        { 24, 0x5C6C435FUL },       /* nobody leaves */
+        { 12, 0x95D1DADEUL },       /* the referee crashes */
+        { 33, 0xFCF16865UL },       /* one joins late; sudden death */
+        { 46, 0x57E632EFUL },       /* one walks out, a link is cut */
+        { 3, 0x9CBB3FFCUL }         /* one crashes and comes back */
+    };
+    static const unsigned long kRobots[6] = {
+        0x9FADB6F0UL, 0x24469EFDUL, 0xAD5402E2UL,       /* easy to hard */
+        0x13B5D68DUL, 0xDD4DFCB2UL, 0xB986AC6CUL        /* on an SE */
+    };
+    int i;
+
+    digesting = 1;
+    for (i = 0; i < (int)(sizeof(kKnown) / sizeof(kKnown[0])); i++) {
+        digest = 2166136261UL;
+        RunMatch(kKnown[i].seed);
+        if (digest != kKnown[i].digest)
+            printf("  seed %lu: 0x%08lX\n", kKnown[i].seed, digest);
+        CHECK(digest == kKnown[i].digest, "the match goes as it always went");
+    }
+    for (i = 0; i < 6; i++) {
+        digest = 2166136261UL;
+        Robots(i % 3, i < 3 ? 2 : 0, i < 3 ? 2 : 5 * i - 8);
+        if (digest != kRobots[i])
+            printf("  robots %d: 0x%08lX\n", i, digest);
+        CHECK(digest == kRobots[i], "robots decide as they always did");
+    }
+    digesting = 0;
+}
+
+static void Matches(long first, long count)
+{
+    long i;
+
+    for (i = 0; i < count && g_fails < 20; i++)
         RunMatch((unsigned long)(first + i));
+}
+
+/* The seeds that went wrong once, and a share of matches with a machine at
+ * 2 to 3 frames a second in them. */
+static void Known(void)
+{
+    int was = longFrames;
+
+    Regressions();
+    longFrames = 1;
+    Matches(5000, 100);
+    longFrames = was;
+}
+
+/* What the matches held: a scenario that never happens tests nothing. */
+static void Totals(void)
+{
     printf("  %ld matches, %ld rounds (%ld draws, %ld reached sudden death), "
            "%ld machine comparisons, %ld power-ups\n",
            tMatches, tRounds, tDraw, tSudden, tCompared, tPickups);
@@ -1640,12 +2452,70 @@ int main(void)
     printf("  %ld links cut (%ld healed), %ld machines came back\n",
            tPart, tHeal, tBack);
     printf("  %ld late joiners watched a round first\n", tWatched);
+    printf("  %ld walls of sudden death marked before they landed\n", tWarned);
+    printf("  %ld final score cards skipped\n", tSkipped);
     printf("  %ld counts run in full; %ld round starts compared, "
            "worst skew %ld ticks\n", tCounted, tStarts, worstSkew);
     printf("  %ld second matches with everyone left after trouble\n", tRegroup);
     printf("  agreed at %ld moments of play, longest apart %ld ticks\n",
            tAgreed, worstApart);
-    Fuzz(fuzz);
-    printf("  %ld fuzzed messages\n", fuzz);
+    if (tMatches < 100) return;
+    CHECK(tStill * 10 <= tMatches, "who walks is seen to walk");
+    if (wrapped && sizeof(long) == 4) CHECK(tOver > 0, "they did run over");
+    if (served) CHECK(tServed > tRounds / 2, "the server refereed");
+    CHECK(tWarned > 0, "sudden death was marked");
+    CHECK(tSkipped > 0, "the last card can be skipped");
+    CHECK(tCompared > 0 && tTakeover > 0 && tLeave > 0 && tLatePlayed > 0,
+          "machines came, went and were compared");
+}
+
+static long Setting(const char *name, long usual)
+{
+    const char *e = getenv(name);
+
+    return e != 0 ? atol(e) : usual;
+}
+
+#if defined(CASES_ONLY)
+int main(void)
+{
+    Cases();
     return TEST_RESULT();
 }
+#elif defined(DIGEST_ONLY)
+int main(void)
+{
+    TestDigest();
+    return TEST_RESULT();
+}
+#else
+int main(int argc, char **argv)
+{
+    const char *part = argc > 1 ? argv[1] : "";
+    int all = !*part;
+
+    tracing = Setting("SIM_TRACE", 0) > 1;
+    slowOnly = Setting("SIM_SLOW", 0) != 0;
+    longFrames = Setting("SIM_LONG", 0) != 0;
+    printf("test_sim %s\n", part);
+    if (all) Cases();
+    if ((all && !getenv("SIM_SEED")) || !strcmp(part, "known")) Known();
+    if (!strcmp(part, "matches") && argc == 4)
+        Matches(atol(argv[2]), atol(argv[3]));
+    served = !strcmp(part, "served") && argc == 4;
+    wrapped = !strcmp(part, "wrapped") && argc == 4;
+    if (served || wrapped) Matches(atol(argv[2]), atol(argv[3]));
+    if (all)
+        Matches(Setting("SIM_SEED", 1), Setting("SIM_SEEDS", 800));
+    if (all || tMatches) Totals();
+    if (!strcmp(part, "fuzz") && argc == 4)
+        Fuzz(atol(argv[3]), (unsigned long)atol(argv[2]));
+    if (all)
+        Fuzz(Setting("SIM_FUZZ", 200000), 99);
+    if (g_checks == 0) {
+        printf("no part of that name\n");
+        return 2;
+    }
+    return TEST_RESULT();
+}
+#endif

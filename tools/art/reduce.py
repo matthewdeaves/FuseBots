@@ -4,7 +4,13 @@ reduce.py -- turn the supersampled renders into the three tiers.
   resources/gfx/sdl/*.bmp      64 px, 32-bit with alpha
   resources/gfx/colour/*.png   32 px, the shared 8-bit palette, magenta = clear
   resources/gfx/se/*.png       24 px, one bit (drawn by script: se_art.py, se_actors.py)
+
+reduce.py makes them all, and a palette for the colour ones; reduce.py NAME...
+only these sheets ("title" is one), in the palette there is, and --again all
+of them so; reduce.py --se the Mac SE's; reduce.py --128 [MAP...] the players
+and these maps at 128 px.
 """
+import math
 import os
 import struct
 import sys
@@ -18,7 +24,7 @@ import flame
 import se_art
 import se_pics
 import sparks
-from common import (A, GFX, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
+from common import (A, GFX, RENDERS, SHEET_ORDER, big_scale, blank_sheet, dilate, load_render, player_put, put,
                     resize)
 
 MAGENTA = (255, 0, 255)
@@ -37,8 +43,9 @@ def outline(img, width, colour=INK, strength=1.0):
     """A soft dark rim around the silhouette (the tier with real alpha)."""
     a = img.getchannel("A")
     grown = a.filter(ImageFilter.MaxFilter(3))
-    if width > 1:
+    while width > 1:
         grown = Image.blend(grown, grown.filter(ImageFilter.MaxFilter(3)), min(1.0, width - 1))
+        width -= 1
     grown = grown.filter(ImageFilter.GaussianBlur(0.5))
     base = Image.new("RGBA", img.size, colour + (0,))
     base.putalpha(grown.point(lambda v: int(min(255, v * 1.15) * strength)))
@@ -67,14 +74,22 @@ def punch(img, contrast=1.12, colour=1.12, sharp=80):
     return out
 
 
-def shade_tile(floor):
-    """Floor lying below something solid: darker towards the top and left."""
-    a = np.asarray(floor).astype(np.float32)
-    t = a.shape[0]
-    y, x = np.mgrid[0:t, 0:t] / float(t)
-    k = 1.0 - 0.38 * np.clip((0.46 - y) / 0.46, 0, 1) ** 0.8 - 0.10 * np.clip((0.2 - x) / 0.2, 0, 1)
-    a[..., :3] *= k[..., None]
-    return Image.fromarray((a + 0.5).astype(np.uint8), "RGBA")
+def shade_tile(floor, left=False, right=False):
+    """The floor below a wall: its shadow lies along the top, and ends softly
+    at a side where the next tile has none."""
+    n = floor.width
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n
+    edge = np.ones((n, n))
+    if left:
+        edge = np.minimum(edge, x / 0.4)
+    if right:
+        edge = np.minimum(edge, (1 - x) / 0.4)
+    edge = np.clip(edge, 0, 1)
+    edge = edge * edge * (3 - 2 * edge)
+    dark = np.interp(y, (0, 0.30, 0.55), (0.40, 0.30, 0)) * edge
+    a = np.asarray(floor.convert("RGBA")).astype(np.float32)
+    a[..., :3] = a[..., :3] * (1 - dark)[..., None] + np.array((14, 18, 44)) * (dark * 0.5)[..., None]
+    return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
 def contact_shadow(size, cx, cy, rx, ry, alpha):
@@ -86,22 +101,67 @@ def contact_shadow(size, cx, cy, rx, ry, alpha):
     return out
 
 
+CLEAR = (4, 5, 17, 18, 19)      # rendered without a floor (scene.py, tile_job)
+
+
+def stand_on(floor, thing):
+    """A pillar or crate on the floor of its map, with a soft shadow to the
+    right that is gone before the cell ends: the next tile knows nothing of it."""
+    n = floor.width
+    a = np.asarray(thing.getchannel("A")).astype(np.float32) / 255.0
+    cast = np.zeros((n, n), np.float32)
+    for k in range(1, 5):
+        d = max(1, int(round(n * 0.03 * k)))
+        cast[d // 2:, d:] = np.maximum(cast[d // 2:, d:], a[:n - d // 2, :n - d] * (1.0 - 0.17 * k))
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n
+    edge = np.clip(np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y)) / 0.09, 0, 1)
+    dark = (cast * edge * edge * (3 - 2 * edge) * 0.42)[..., None]
+    f = np.asarray(floor.convert("RGBA")).astype(np.float32).copy()
+    f[..., :3] = f[..., :3] * (1 - dark) + np.array((14, 18, 44)) * dark * 0.5
+    out = Image.fromarray(np.clip(f + 0.5, 0, 255).astype(np.uint8), "RGBA")
+    out.alpha_composite(thing)
+    return out
+
+
+def wall(name, t):
+    im = punch(resize(load_render(name), (t, t)), 1.1, 1.05, 60 if t >= 64 else 110)
+    im.putalpha(255)
+    return im
+
+
+def rendered_life(t):
+    """The second wall as it stirs, less what is the same as in the tile."""
+    s = blank_sheet("life", t)
+    for th in range(THEMES):
+        still = np.asarray(wall("tile_%d_%d" % (th, A["ART_TILE_BORDER_B"]), t)).astype(int)
+        for f in range(A["ART_LIFE_FRAMES"]):
+            a = np.asarray(wall("stir_%d_%d" % (th, f + 1), t)).copy()
+            other = np.abs(a.astype(int) - still)[..., :3].max(axis=2) > (12 if t >= 64 else 24)
+            a[..., 3] = np.where(other, 255, 0)
+            put(s, "life", t, f, th, Image.fromarray(a, "RGBA"))
+    return s
+
+
 def rendered_tiles(t):
     s = blank_sheet("tiles", t)
     soft = t >= 64
     for th in range(THEMES):
         cells = {}
-        for col in (0, 1, 3, 4, 5):
+        for col in (0, 1, 3, 4, 5, *range(A["ART_TILE_BORDER_B"], A["ART_TILE_COLS"])):
             im = resize(load_render("tile_%d_%d" % (th, col)), (t, t))
-            im.putalpha(255)
             floor = col < 2
-            cells[col] = punch(im, 1.0 if floor else 1.1, 1.05, 30 if floor else (60 if soft else 110))
-        cells[2] = shade_tile(cells[0])
+            im = punch(im, 1.0 if floor else 1.1, 1.05, 30 if floor else (60 if soft else 110))
+            cells[col] = stand_on(cells[0], im) if col in CLEAR else im
+            cells[col].putalpha(255)
+        cells[A["ART_TILE_FLOOR_SHADE"]] = shade_tile(cells[0])
+        cells[A["ART_TILE_SHADE_L"]] = shade_tile(cells[0], left=True)
+        cells[A["ART_TILE_SHADE_R"]] = shade_tile(cells[0], right=True)
+        cells[A["ART_TILE_SHADE_LR"]] = shade_tile(cells[0], left=True, right=True)
         for col, im in cells.items():
             put(s, "tiles", t, col, th, im)
         for f in range(A["ART_CRUMBLE_FRAMES"]):
             im = resize(load_render("crumble_%d_%d" % (th, f)), (t, t))
-            im = outline(punch(im), 1.0, strength=0.7) if soft else hard_outline(punch(im))
+            im = outline(punch(im), t / 64, strength=0.7) if soft else hard_outline(punch(im))
             put(s, "tiles", t, A["ART_TILE_CRUMBLE"] + f, th, im)
     return s
 
@@ -162,15 +222,32 @@ def fitted_actor(c, pose):
     """A bomber placed in its cell: (image, flames as (x, y, r) in its pixels)."""
     if (c, pose) not in _fitted:
         fit_colour(c)
-    k, kx, dx, oy = _fitted[c, pose]
-    src, w, h, flames = actor_render("actor_%d_%02d" % (c, pose))
+    return placed("actor_%d_%02d" % (c, pose), _fitted[c, pose])
+
+
+def fitted_mood(c, col):
+    """A mood stands where the resting robot stood, at its size."""
+    fitted_actor(c, A["ART_POSE_IDLE"])
+    name = "mood_%d_%d" % (c, col)
+    k, kx, _, oy = _fitted[c, A["ART_POSE_IDLE"]]
+    b = extent(name)
+    _, w, h, _ = actor_render(name)
+    kx = min(kx, 0.875 * w / (b[2] - b[0]))
+    dx = max(0.0, 0.063 * w - (w / 2 + kx * b[0])) - max(0.0, (w / 2 + kx * b[2]) - 0.937 * w)
+    oy += max(0.0, 0.045 * h - (oy + k * b[1]))
+    return placed(name, (k, kx, dx, oy))
+
+
+def placed(name, fit):
+    k, kx, dx, oy = fit
+    src, w, h, flames = actor_render(name)
     big = resize(src, (int(round(src.width * kx)), int(round(src.height * k))))
     left, top = int(round((w - big.width) / 2.0 + dx)), int(round(oy))
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     out.paste(big, (left, top))
     # a flame that would leave the cell burns at its edge instead
     edge = w / 16.0             # clear of the cell's sides and top
-    return out, [(min(max(left + x * kx, r * k + edge), w - r * k - edge), max(top + y * k, 1.6 * r * k + edge), r * k)
+    return out, [(min(max(left + x * kx, r * k + edge), w - r * k - edge), min(max(top + y * k, 1.6 * r * k + edge), h - 1.4 * r * k), r * k)
                  for x, y, r in flames]
 
 
@@ -193,7 +270,7 @@ def rendered_players(t):
             fitted, flames = fitted_actor(c, p)
             im = resize(fitted, size)
             if t >= 64:
-                im = outline(punch(im, 1.08, 1.08, 50), 1.4)
+                im = outline(punch(im, 1.08, 1.08, 50), 1.4 * t / 64)
                 # the contact shadow shrinks while a dancer is off the floor
                 box = im.getchannel("A").point(lambda v: 255 if v > 96 else 0).getbbox()
                 lift = 1.0
@@ -207,6 +284,24 @@ def rendered_players(t):
                 im = hard_outline(punch(im, 1.18, 1.2, 140))
             burn(im, flames, fitted, 97 * c + p, t >= 64)
             player_put(s, t, c, p, im)
+    return s
+
+
+def rendered_moods(t):
+    s = blank_sheet("moods", t)
+    size = (t, t * 3 // 2)
+    for c in range(A["ART_COLOURS"]):
+        for col in range(A["ART_MOOD_COLS"]):
+            fitted, flames = fitted_mood(c, col)
+            im = resize(fitted, size)
+            if t >= 64:
+                im = outline(punch(im, 1.08, 1.08, 50), 1.4 * t / 64)
+                shadow = contact_shadow(size, t * 0.5, size[1] - t * 0.14, t * 0.33, t * 0.12, 120)
+                shadow.alpha_composite(im)
+                im = shadow
+            else:
+                im = hard_outline(punch(im, 1.18, 1.2, 140))
+            put(s, "moods", t, col, c, burn(im, flames, fitted, 31 * c + col, t >= 64))
     return s
 
 
@@ -291,14 +386,24 @@ def rendered_powerups(t):
     return s
 
 
+def inked(im):
+    """A thin dark line outside what is solid in the glass, as everything else
+    has that stands on the field: blue alone is pale on ice, dark on stone."""
+    solid = im.getchannel("A").point(lambda v: 255 if v > 150 else 0)
+    line = Image.new("RGBA", im.size, INK + (0,))
+    line.putalpha(solid.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(0.4)).point(lambda v: int(v * 0.85)))
+    line.alpha_composite(im)
+    return line
+
+
 def rendered_shield(t):
-    """SDL keeps the soft glass. Colour classic has no translucency: only what
+    """SDL keeps the soft glass within a solid rim. Colour classic has no translucency: only what
     is bright or dense in the render stays, as a thin solid rim and glint."""
     s = blank_sheet("shield", t)
     size = (t, t * 3 // 2)
-    # The bubble is drawn a little larger than it was rendered, and higher, so
+    # The bubble is drawn a little taller than it was rendered, and higher, so
     # that it still goes round the robot from ears to feet.
-    wide, high = int(round(t * 1.14)), int(round(t * 1.5 * 1.13))
+    wide, high = t, int(round(t * 1.5 * 1.13))
     at = (int(round((t - wide) / 2.0)), int(round(t * 25.5 / 32.0 - high * 27.0 / 48.0)))
     for f in range(A["ART_SHIELD_FRAMES"]):
         im = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -311,6 +416,8 @@ def rendered_shield(t):
             out[solid] = (64, 190, 240, 255)
             out[solid & bright] = (236, 252, 255, 255)
             im = Image.fromarray(out, "RGBA")
+        else:
+            im = inked(im)
         put(s, "shield", t, f, 0, im)
     return s
 
@@ -333,144 +440,62 @@ def portrait(c, t):
     return burn(im, [(x - left, y - top, r) for x, y, r in flames], fitted, 11 + c, t >= 64)
 
 
-def flat_icon(kind, t):
-    """The trophy and the computer player: flat, bold shapes on a 24-unit grid,
-    which stay readable at the size the panels draw them."""
-    n = t * 8
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    u = n / 24.0
-    ink = (24, 18, 40, 255)
-
-    def q(*v):
-        return [c * u for c in v]
-
-    def rect(x0, y0, x1, y1, col, r=0.6):
-        d.rounded_rectangle(q(x0, y0, x1, y1), radius=r * u, fill=col)
-
-    def poly(pts, col):
-        d.polygon([(x * u, y * u) for x, y in pts], fill=col)
-
-    if kind == "trophy":
-        gold, light, dark = (248, 184, 32, 255), (255, 232, 130, 255), (188, 116, 16, 255)
-        for x0, a0, a1 in ((1.5, 60, 290), (14.0, 250, 120)):
-            d.arc(q(x0, 3.0, x0 + 8.5, 11.5), a0, a1, fill=gold, width=int(2.2 * u))
-        poly([(5.5, 3), (18.5, 3), (17.6, 9), (15, 12.6), (13, 13.6), (11, 13.6), (9, 12.6), (6.4, 9)], gold)
-        poly([(14.5, 4), (18.3, 4), (17.4, 9), (14.6, 12.4)], dark)
-        rect(4.5, 1.5, 19.5, 4.2, light, 1.0)
-        rect(7.6, 5.0, 9.6, 10.4, light, 1.0)
-        rect(10.4, 13, 13.6, 17.4, dark, 0.2)
-        rect(10.4, 13, 12.0, 17.4, gold, 0.2)
-        rect(7.0, 16.8, 17.0, 19.2, gold)
-        rect(5.0, 18.8, 19.0, 22.6, (120, 66, 30, 255), 0.8)
-        rect(9.0, 20.0, 15.0, 21.4, light, 0.3)
-    else:                       # a robot head with an antenna
-        shell, shade = (232, 240, 255, 255), (150, 168, 210, 255)
-        rect(10.9, 3.5, 13.1, 8, shade, 0.2)
-        d.ellipse(q(9.2, 0.8, 14.8, 6.4), fill=(255, 92, 60, 255))
-        for x in (1.2, 19.3):
-            rect(x, 11, x + 3.5, 17.5, (255, 196, 48, 255), 1.0)
-        rect(3.6, 7, 20.4, 22.4, shell, 3.5)
-        rect(3.6, 19, 20.4, 22.4, shade, 2.0)
-        for x in (6.0, 13.2):
-            d.ellipse(q(x, 10.2, x + 4.8, 15.4), fill=ink)
-            d.ellipse(q(x + 1.0, 11.0, x + 2.6, 12.6), fill=(90, 230, 255, 255))
-        rect(8, 17, 16, 18.8, ink, 0.6)
-    im = resize(im, (t, t))
-    return outline(im, 1.4) if t >= 64 else hard_outline(im)
-
-
 def rendered_icons(t):
     s = blank_sheet("icons", t)
     for i in range(A["ART_ICONS"]):
         if i < A["ART_COLOURS"]:
             im = portrait(i, t)
-        elif i in (A["ART_ICON_TROPHY"], A["ART_ICON_BOT"]):
-            im = flat_icon("trophy" if i == A["ART_ICON_TROPHY"] else "bot", t)
         else:
             im = finish(resize(load_render("icon_%d" % i), (t, t)), t)
         put(s, "icons", t, i, 0, im)
     return s
 
 
-# effects are flat shapes, drawn at four times the size and averaged down
-def fx_frame(kind, f, n):
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    u = f / (A["ART_FX_FRAMES"] - 1.0)
-    rng = np.random.RandomState(40 + kind)
-
-    def disc(x, y, r, col):
-        if r > 0.004:
-            d.ellipse([(x - r) * n, (y - r) * n, (x + r) * n, (y + r) * n], fill=col)
-
-    fade = int(255 * min(1.0, 1.6 - 1.45 * u))
-    if kind == A["ART_FX_DUST"]:
-        for side in (-1, 1):
-            for j in range(3):
-                x = 0.5 + side * (0.10 + (0.16 + 0.07 * j) * u)
-                y = 0.84 - 0.05 * j - 0.10 * u * j
-                r = (0.11 - 0.02 * j) * (0.55 + 0.9 * u) * (1.0 - 0.6 * u * u)
-                disc(x, y, r, (214, 200, 176, fade))
-                disc(x - 0.02, y - 0.02, r * 0.62, (244, 236, 218, fade))
-    elif kind == A["ART_FX_PICKUP"]:
-        for j in range(7):
-            a = j * 2 * np.pi / 7 + 0.3
-            rr = 0.10 + 0.34 * u
-            x, y = 0.5 + rr * np.cos(a), 0.5 + rr * np.sin(a) - 0.08 * u
-            s = (0.11 if j % 2 else 0.075) * (1.0 - 0.75 * u)
-            pts = []
-            for k in range(8):
-                ss = s if k % 2 == 0 else s * 0.28
-                pts.append(((x + ss * np.cos(k * np.pi / 4)) * n, (y + ss * np.sin(k * np.pi / 4)) * n))
-            d.polygon(pts, fill=(255, 230, 90, fade) if j % 2 else (255, 255, 255, fade))
-        if f < 2:
-            disc(0.5, 0.5, 0.13 - 0.05 * f, (255, 255, 236, 230))
-    elif kind == A["ART_FX_SMOKE"]:
-        for j in range(5):
-            x = 0.5 + (j - 2) * 0.14 + 0.05 * np.sin(j * 2.1 + f)
-            y = 0.62 - 0.36 * u - 0.10 * (j % 2)
-            r = (0.17 - 0.012 * j) * (0.75 + 0.5 * u) * (1.0 - 0.75 * u * u)
-            al = int(225 * (1.0 - 0.7 * u))
-            disc(x, y, r, (104, 98, 116, al))
-            disc(x - 0.03, y - 0.03, r * 0.65, (164, 158, 178, al))
-    else:
-        for j in range(8):
-            a = -np.pi * (0.08 + 0.84 * rng.rand())
-            v = 0.30 + 0.22 * rng.rand()
-            x = 0.5 + np.cos(a) * v * u * 1.3
-            y = 0.62 + np.sin(a) * v * u * 1.6 + 0.62 * u * u
-            s = (0.055 + 0.04 * rng.rand()) * (1.0 - 0.5 * u)
-            spin = rng.rand() * 6 + u * (6 if j % 2 else -6)
-            pts = [((x + s * (1 + 0.4 * (k % 2)) * np.cos(spin + k * np.pi / 2)) * n,
-                    (y + s * (1 + 0.4 * (k % 2)) * np.sin(spin + k * np.pi / 2)) * n) for k in range(4)]
-            d.polygon(pts, fill=((226, 164, 92, fade) if j % 2 else (150, 96, 52, fade)))
-    return img
-
-
 def rendered_fx(t):
     s = blank_sheet("fx", t)
-    for k in range(A["ART_FX_KINDS"]):
+    for row in range(A["ART_FX_ROWS"]):
         for f in range(A["ART_FX_FRAMES"]):
-            im = resize(fx_frame(k, f, t * 4), (t, t))
-            if t < 64:
+            im = punch(resize(load_render("fx_%d_%d" % (row, f)), (t, t)), 1.06, 1.05, 50)
+            if t >= 64:                 # it thins out as it goes
+                fade = min(1.0, 1.55 - 1.15 * f / (A["ART_FX_FRAMES"] - 1.0))
+                im = outline(im, 1.0, (54, 42, 52), 0.5)
+                im.putalpha(im.getchannel("A").point(lambda v, k=fade: int(v * k)))
+            else:
                 im = hard_outline(im, (70, 54, 60))
-            put(s, "fx", t, f, k, im)
+            put(s, "fx", t, f, row, im)
     return s
 
 
+def mark(look, colour, t):
+    """One mark, out of its parts: a bomb's reach, what pierces, whose it is."""
+    sizes = A["ART_MARK_SIZES"]
+    if look >= 2 * sizes:
+        name = ("scorch", "puff", "out_%d" % colour, "coming")[look - 2 * sizes]
+        return finish(resize(load_render("mark_" + name), (t, t)), t, 1.2)
+    names = ["rivets_%d" % colour]
+    names += ["reach_%d" % (look % sizes)] if look % sizes else []
+    names += ["arrow"] if look >= sizes else []
+    out = Image.new("RGBA", (t, t), (0, 0, 0, 0))
+    for name in names:
+        out.alpha_composite(finish(resize(load_render("mark_" + name), (t, t)), t, 1.2))
+    return out
+
+
+def rendered_marks(t):
+    s = blank_sheet("marks", t)
+    for c in range(A["ART_COLOURS"]):
+        for look in range(2 * A["ART_MARK_SIZES"] + 4):
+            put(s, "marks", t, look, c, mark(look, c, t))
+    return s
+
+
+MAKE = {"tiles": rendered_tiles, "players": rendered_players, "bombs": rendered_bombs, "flame": flame.sheet,
+        "powerups": rendered_powerups, "icons": rendered_icons, "fx": rendered_fx, "shield": rendered_shield,
+        "bigbots": rendered_bigbots, "marks": rendered_marks, "moods": rendered_moods, "life": rendered_life}
+
+
 def rendered_sheets(t):
-    return {
-        "tiles": rendered_tiles(t),
-        "players": rendered_players(t),
-        "bombs": rendered_bombs(t),
-        "flame": flame.sheet(t, "soft" if t >= 64 else "hard"),
-        "powerups": rendered_powerups(t),
-        "icons": rendered_icons(t),
-        "fx": rendered_fx(t),
-        "shield": rendered_shield(t),
-        "bigbots": rendered_bigbots(t),
-    }
+    return {name: make(t) for name, make in MAKE.items()}
 
 
 # ---------------------------------------------------------------- shared palette
@@ -550,16 +575,42 @@ def to_indexed(img, palette, dither=0.0):
     return out
 
 
+KEEP = 8.0              # how much worse than the nearest the colour to the left may be
+
+
 def diffuse(img, palette):
-    """Floyd-Steinberg to the shared palette, for the two full pictures."""
-    pal = Image.new("P", (1, 1))
-    flat = list(palette)
-    flat[1] = (0, 0, 0)
-    pal.putpalette([v for c in flat for v in c])
-    q = img.convert("RGB").quantize(palette=pal, dither=Image.FLOYDSTEINBERG)
-    q.putpalette([v for c in palette for v in c])
-    idx = np.asarray(q).copy()
-    idx[idx == 1] = 255
+    """Floyd-Steinberg to the shared palette, for the title. A dot stays with
+    the colour to its left where that is nearly as good: the error is carried on
+    all the same, and the rows pack to three quarters of the size."""
+    want = np.asarray(img.convert("RGB")).tolist()
+    h, w = len(want), len(want[0])
+    flat = np.array(palette, float)
+    flat[1] = 9e9                                               # the key
+    colours, weigh = flat.tolist(), (2.0, 4.0, 3.0)
+    idx, near = np.zeros((h, w), np.uint8), {}
+    err = [[0.0] * 3 for _ in range(w + 2)]
+
+    def off(v, i):
+        return math.sqrt(sum(k * (a - b) ** 2 for k, a, b in zip(weigh, v, colours[i])))
+
+    for y in range(h):
+        below, last = [[0.0] * 3 for _ in range(w + 2)], None
+        for x in range(w):
+            v = [a + e for a, e in zip(want[y][x], err[x + 1])]
+            key = tuple(int(a) >> 2 for a in v)
+            if key not in near:
+                near[key] = int((((flat - v) ** 2) * weigh).sum(axis=1).argmin())
+            best = near[key]
+            if last is not None and last != best and off(v, last) < off(v, best) + KEEP:
+                best = last
+            idx[y, x] = last = best
+            for c in range(3):
+                left = (v[c] - colours[best][c]) * 0.85         # less than all: no worms
+                err[x + 2][c] += left * 7 / 16
+                below[x][c] += left * 3 / 16
+                below[x + 1][c] += left * 5 / 16
+                below[x + 2][c] += left / 16
+        err = below
     out = Image.fromarray(idx, "P")
     out.putpalette([v for c in palette for v in c])
     return out
@@ -607,50 +658,217 @@ def dusk(field):
     return img
 
 
-def players_only():
-    """The robots in play alone, in the palette the other colour sheets already
-    have (with the shield that goes round them), so that nothing else changes."""
-    write_bmp(os.path.join(GFX, "sdl", "players.bmp"), rendered_players(64))
-    write_bmp(os.path.join(GFX, "sdl", "shield.bmp"), rendered_shield(64))
-    path = os.path.join(GFX, "colour", "players.png")
-    raw = Image.open(path).getpalette()
+def title_field(change=None):
+    """The title as modelled; with a change, the robots' parts rendered again
+    (scene.py, TITLE_LIFE) are laid over it."""
+    field = load_render("title")
+    flames = sparks.load("title")
+    for who in range(4) if change else ():
+        name = "life_%s_%d" % (change, who)
+        part = load_render(name)
+        box = part.getbbox()
+        field.paste(part.crop(box), box)
+        flames[who] = sparks.load(name)[who]
+    pic = dusk(field)
+    for i, (x, y, r) in enumerate(flames):
+        sparks.soft(pic, x * pic.width, y * pic.height, r * pic.width, 5 + i)
+    return pic
+
+
+def cells(pic, name):
+    """The four robots' cells out of a title, side by side."""
+    w, h = A[name + "_W"], A[name + "_H"]
+    out = Image.new(pic.mode, (4 * w, h))
+    if pic.mode == "P":
+        out.putpalette(pic.getpalette())
+    for k in range(4):
+        x, y = A["%s_X%d" % (name, k)], A["%s_Y%d" % (name, k)]
+        out.paste(pic.crop((x, y, x + w, y + h)), (k * w, 0))
+    return out
+
+
+def small_title(change=None):
+    return punch(resize(title_field(change), (640, 416)), 1.06, 1.08, 70).convert("RGB")
+
+
+def breath():
+    """SDL's robots breathe on the title: a row for each frame."""
+    rows = [cells(resize(title_field("breath%d" % f), (1280, 832)).convert("RGB"), "ART_TITLE_BREATH_SDL")
+            for f in range(A["ART_TITLE_BREATHS"])]
+    both = Image.new("RGB", (rows[0].width, len(rows) * rows[0].height))
+    for f, row in enumerate(rows):
+        both.paste(row, (0, f * row.height))
+    both.save(os.path.join(GFX, "sdl", "titlebreath.bmp"))
+
+
+# the tufts of ART_TITLE_WIND_SDL: the middle of each one's foot, in the window
+TUFTS = ((18, 690), (8, 703), (22, 701), (24, 709), (41, 701), (55, 692),
+         (142, 695), (110, 706), (104, 711), (155, 716), (403, 702), (392, 708), (399, 709),
+         (910, 696), (912, 708), (901, 721), (932, 725), (1137, 697), (1115, 708), (1126, 725), (1157, 727), (1125, 733),
+         (1177, 666), (1183, 674), (1208, 660))
+
+
+def wind():
+    """The grass and the stars of SDL's title, out of the title: blades lean
+    from the foot up, the ground behind them stays."""
+    title = np.asarray(Image.open(os.path.join(GFX, "sdl", "title.bmp")).convert("RGB")).astype(float)
+    n, w, h = (A["ART_TITLE_WIND_SDL_" + k] for k in ("COUNT", "W", "H"))
+    m, sw, sh = (A["ART_TITLE_STAR_SDL_" + k] for k in ("COUNT", "W", "H"))
+    out = Image.new("RGB", (max(n * w, m * sw), 2 * h + 2 * sh))
+    high, tall = title.shape[:2]
+    yy, xx = np.mgrid[0:high, 0:tall].astype(float)
+    for f, tip in enumerate((2.5, 5.0)):
+        lean = np.zeros((high, tall))
+        for x, y in TUFTS:
+            up = np.clip((y + 1 - yy) / 11.0, 0, None)
+            side = np.clip((11 - np.abs(xx - x - tip * up / 2)) / 4.0, 0, 1)
+            lean = np.maximum(lean, tip * np.minimum(up, 1) ** 1.3 * side * np.clip((1.7 - up) / 0.5, 0, 1))
+        for k in range(n):          # still at a cell's edge, so that no seam shows
+            x, y = A["ART_TITLE_WIND_SDL_X%d" % k], A["ART_TITLE_WIND_SDL_Y%d" % k]
+            cx, cy = np.mgrid[0:h, 0:w][::-1]
+            edge = np.minimum(np.minimum(cx, w - 1 - cx), np.minimum(cy, h - 1 - cy))
+            lean[y:y + h, x:x + w] *= np.clip(edge / 5.0, 0, 1)
+        x0 = np.clip(xx - lean, 0, tall - 1.001)
+        a, r = x0.astype(int), (x0 % 1)[..., None]
+        rows = yy.astype(int)
+        blown = Image.fromarray(np.clip(title[rows, a] * (1 - r) + title[rows, a + 1] * r + 0.5, 0, 255).astype(np.uint8))
+        for k in range(n):
+            x, y = A["ART_TITLE_WIND_SDL_X%d" % k], A["ART_TITLE_WIND_SDL_Y%d" % k]
+            out.paste(blown.crop((x, y, x + w, y + h)), (k * w, f * h))
+    for k in range(m):
+        x, y = A["ART_TITLE_STAR_SDL_X%d" % k], A["ART_TITLE_STAR_SDL_Y%d" % k]
+        cell = title[y:y + sh, x:x + sw]
+        sky = np.median(cell.reshape(-1, 3), axis=0)
+        dy, dx = np.abs(np.mgrid[0:sh, 0:sw] - np.array([sh // 2, sw // 2])[:, None, None])
+        far = np.maximum(dx, dy)
+        rays = np.where(np.minimum(dx, dy) == 0, np.clip(1 - far / 7.0, 0, 1), 0) + np.where((dx == 1) & (dy == 1), 0.5, 0)
+        glow = np.clip(rays + 0.22 * np.clip(1 - np.hypot(dx, dy) / 7, 0, 1), 0, 1)[..., None]
+        near = np.clip((7.5 - np.hypot(dx, dy)) / 2, 0, 1)[..., None]
+        for f, pic in enumerate((cell + (np.array([255, 250, 235.0]) - cell) * glow, cell + (sky - cell) * 0.65 * near)):
+            out.paste(Image.fromarray(np.clip(pic + 0.5, 0, 255).astype(np.uint8)), (k * sw, 2 * h + f * sh))
+    out.save(os.path.join(GFX, "sdl", "titlewind.bmp"))
+
+
+def titles(palette):
+    """The title, and what its robots do on it."""
+    def save(change, name, cut):
+        pic = resize(title_field(change), (1280, 832)).convert("RGB")
+        (cells(pic, cut) if cut else pic).save(os.path.join(GFX, "sdl", name + ".bmp"))
+
+    save(None, "title", None)
+    save("blink", "titlelife", "ART_TITLE_LIFE_SDL")
+    breath()
+    wind()
+    diffuse(small_title(), palette).save(os.path.join(GFX, "colour", "title.png"))
+    cells(diffuse(small_title("blink"), palette), "ART_TITLE_LIFE_COLOUR").save(os.path.join(GFX, "colour", "titlelife.png"))
+
+
+def some(names):
+    """These sheets alone, in the palette the other colour sheets already have,
+    so that nothing else changes. Their renders are enough for it. The last step
+    of build.sh makes every sheet so, in the palette as the menus left it: the
+    same command gives the same file at any time."""
+    raw = Image.open(os.path.join(GFX, "colour", "players.png")).getpalette()
     raw += [0] * (768 - len(raw))
     palette = [tuple(raw[i:i + 3]) for i in range(0, 768, 3)]
-    to_indexed(rendered_players(32), palette).save(path)
-    to_indexed(rendered_shield(32), palette).save(os.path.join(GFX, "colour", "shield.png"))
+    for name in names:
+        if name == "title":
+            titles(palette)
+            continue
+        if name == "titlebreath":
+            breath()
+            continue
+        if name == "titlewind":     # out of the title there is
+            wind()
+            continue
+        soft, hard = os.path.join(GFX, "sdl", name + ".bmp"), os.path.join(GFX, "colour", name + ".png")
+        sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name in ("tiles", "life") else 0.0)
+        if name == "tiles":         # the falling mark is a piece of the menus' (ui/): it stays
+            x = A["ART_TILE_FALLING"]
+            sdl.paste(Image.open(soft).convert("RGBA").crop((x * 64, 0, x * 64 + 64, THEMES * 64)), (x * 64, 0))
+            col.paste(Image.open(hard).crop((x * 32, 0, x * 32 + 32, THEMES * 32)), (x * 32, 0))
+        write_bmp(soft, sdl)
+        col.save(hard)
+
+
+def fewer(img, bits=6):
+    """The same picture packed smaller: this many bits a colour and for the
+    alpha (with 4 a soft shadow shows rings), nothing where nothing is seen."""
+    a = np.asarray(img.convert("RGBA")).astype(int)
+    top = (1 << bits) - 1
+    a = (a * top + 127) // 255 * 255 // top
+    a[a[..., 3] == 0] = 0
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def folded(sheet, cell, across):
+    """A sheet's cells one after the other in rows of `across`."""
+    (w, h), cols = cell, sheet.width // cell[0]
+    n = cols * (sheet.height // h)
+    out = Image.new("RGBA", (across * w, -(-n // across) * h))
+    for k in range(n):
+        x, y = k % cols * w, k // cols * h
+        out.paste(sheet.crop((x, y, x + w, y + h)), (k % across * w, k // across * h))
+    return out
+
+
+def big_set(maps):
+    """128 pixels a cell for large screens, from the same renders. No sheet is
+    wider or higher than 2048: one a map, one a robot (artdefs.h, ART_128_*)."""
+    t = 128
+    where = os.path.join(os.path.dirname(RENDERS), "sdl128")     # not in the game yet
+    os.makedirs(where, exist_ok=True)
+
+    def save(name, img, cell, across):
+        write_bmp(os.path.join(where, name + ".bmp"), fewer(folded(img, cell, across)))
+
+    tiles, bots = rendered_tiles(t), rendered_players(t)
+    for m in maps:
+        save("tiles%d" % m, tiles.crop((0, m * t, tiles.width, m * t + t)), (t, t), A["ART_128_TILES_ACROSS"])
+    high = A["ART_POSE_ROWS"] * t * 3 // 2
+    for c in range(A["ART_COLOURS"]):
+        save("players%d" % c, bots.crop((0, c * high, bots.width, c * high + high)), (t, t * 3 // 2), A["ART_128_POSES_ACROSS"])
+
+
+def se_sheets():
+    for name, img in se_art.sheets().items():
+        img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
+    se_art.off_signs()
+    se_art.off_maps()
+    se_art.empty_cup()
+    se_art.gifts()
+    se_art.tags()
+    window = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
+    se_pics.title(window).save(os.path.join(GFX, "se", "title.png"), optimize=True)
+    se_pics.title_life(window).save(os.path.join(GFX, "se", "titlelife.png"), optimize=True)
 
 
 def main():
     for sub in ("sdl", "colour", "se"):
         os.makedirs(os.path.join(GFX, sub), exist_ok=True)
 
-    title = dusk(load_render("title"))
-    for i, (x, y, r) in enumerate(sparks.load("title")):
-        sparks.soft(title, x * title.width, y * title.height, r * title.width, 5 + i)
-    back = load_render("backdrop")
-
     sdl = rendered_sheets(64)
     for name, img in sdl.items():
         write_bmp(os.path.join(GFX, "sdl", name + ".bmp"), img)
-    for name, img in (("title", title), ("backdrop", back)):
-        resize(img, (1280, 832)).convert("RGB").save(os.path.join(GFX, "sdl", name + ".bmp"))
 
     col = rendered_sheets(32)
-    pics = {"title": punch(resize(title, (640, 416)), 1.06, 1.08, 70).convert("RGB"),
-            "backdrop": resize(back, (640, 416)).convert("RGB")}
-    palette = make_palette(col, pics.values())
+    pic = small_title()
+    palette = make_palette(col, [pic])
     for name, img in col.items():
-        to_indexed(img, palette, 10.0 if name == "tiles" else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
-    for name, img in pics.items():
-        diffuse(img, palette).save(os.path.join(GFX, "colour", name + ".png"))
+        to_indexed(img, palette, 10.0 if name in ("tiles", "life") else 0.0).save(os.path.join(GFX, "colour", name + ".png"))
+    titles(palette)
 
-    se = se_art.sheets()
-    for name, img in se.items():
-        img.save(os.path.join(GFX, "se", name + ".png"), optimize=True)
-    size = (A["ART_SE_WIN_W"], A["ART_SE_WIN_H"])
-    se_pics.title(size).save(os.path.join(GFX, "se", "title.png"), optimize=True)
-    se_pics.backdrop(size).save(os.path.join(GFX, "se", "backdrop.png"), optimize=True)
+    se_sheets()
 
 
 if __name__ == "__main__":
-    players_only() if sys.argv[1:] == ["--players"] else main()
+    if sys.argv[1:] == ["--se"]:
+        se_sheets()
+    elif sys.argv[1:2] == ["--128"]:
+        big_set([int(m) for m in sys.argv[2:]] or range(THEMES))
+    elif sys.argv[1:] == ["--again"]:
+        some(list(MAKE) + ["title"])
+    elif sys.argv[1:]:
+        some(sys.argv[1:])
+    else:
+        main()

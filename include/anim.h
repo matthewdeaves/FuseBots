@@ -25,6 +25,7 @@ enum { ANIM_TIER_SE = 0, ANIM_TIER_COLOUR, ANIM_TIER_FULL };
 #define ANIM_SEATS      MAX_PLAYERS
 
 void Anim_Init(int tier);
+int  Anim_Full(void);    /* a fast machine: everything moves */
 
 /* Once a frame, in every screen. c may be NULL outside the game. */
 void Anim_Tick(const Core *c, short dt);
@@ -35,13 +36,23 @@ void Anim_Tick(const Core *c, short dt);
 int Anim_PlayerPose(const Core *c, int slot);
 /* 0 .. ART_BOMB_FRAMES - 1 */
 int Anim_BombFrame(const CBomb *b);
-/* For a tile with so many ticks of flame left: 0 .. ART_FLAME_FRAMES - 1, or
- * -1: -1 exactly when the tile cannot kill. */
-int Anim_FlameFrame(int left);
+/* of one that another's fire will set off before its own time */
+int Anim_BombDue(const CBomb *b);
+/* ART_MARK_* look of a bomb: how far it reaches, and whether it pierces. */
+int Anim_BombLook(const CBomb *b);
+/* For 1 to FLAME_TICKS ticks of flame left on a tile: 0 .. ART_FLAME_FRAMES
+ * - 1. With none left it cannot kill, and no flame is drawn. */
+const unsigned char *Anim_FlameFrames(void);
 /* 0 .. ART_CRUMBLE_FRAMES - 1, or -1 */
 int Anim_CrumbleFrame(const Core *c, int col, int row);
 /* 0 .. ART_POWER_FRAMES - 1; neighbours are out of step */
 int Anim_PowerFrame(int col, int row);
+/* What stirs on the field's border now: flowers, valves, crystals, on the
+ * tiles that are ART_TILE_BORDER_B. frame: 0 .. ART_LIFE_FRAMES - 1. Never
+ * two at a time on the Mac SE. Returns how many. */
+#define LIFE_PLACES 6
+typedef struct { unsigned char c, r, frame; } LifeCell;
+int Anim_Life(short theme, LifeCell *out);
 
 /* A pickup a blast destroyed: the item flashes in the flames and falls apart.
  * Not a picture of its own, so it follows the ART_FX_* kinds. */
@@ -78,6 +89,15 @@ enum { ANIM_BANNER_NONE = 0, ANIM_BANNER_READY, ANIM_BANNER_GO,
        ANIM_BANNER_ONE, ANIM_BANNER_TWO, ANIM_BANNER_THREE };
 void Anim_Count(int count);
 int Anim_Banner(short *lift);
+
+/* ---- A blast only just missed (nearmiss.h) ---- */
+
+/* 1 once, on the frame somebody got away. */
+int Anim_NearMiss(void);
+/* How high a slot's player hops for it, units: 0 as nearly always. */
+int Anim_Hop(int slot);
+/* 1 while the puff of it shows, with the top left of its tile, units. */
+int Anim_Puff(short *x, short *y);
 
 /* ---- Shields ---- */
 

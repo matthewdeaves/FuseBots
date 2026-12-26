@@ -6,13 +6,23 @@
  * anim.c says which picture; nothing here keeps time.
  */
 #include "screens.h"
+#include "ui.h"
 #include "core.h"
+#include "spark.h"
 #include "tilemap.h"
 #include "renderer.h"
 #include "artdefs.h"
 #include "anim.h"
+#include "tally.h"
+#include "tips.h"
+#include "evening.h"
+#include "keys.h"
 #include "input.h"
+#include "sound.h"
+#include "text.h"
+#include <ctype.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 
 typedef struct {
@@ -21,21 +31,19 @@ typedef struct {
 
 /* what the card on screen shows, to redraw it only when that changes */
 typedef struct {
-    short round, over, matchOver, referee, trophy, iris, confetti;
+    short round, over, matchOver, referee, trophy, iris, confetti, muted;
+    short watching, seatFree, asked;
+    short beat, hang;           /* the spark's picture, the bunting in the wind */
+    const char *said[MAX_PLAYERS];      /* a word of whoever plays it */
     short score[MAX_PLAYERS], lift[MAX_PLAYERS];
-    short pose[MAX_PLAYERS];
+    short pose[MAX_PLAYERS], left[MAX_PLAYERS];
 } Card;
-
-/* a cell of the floor with something to draw in it */
-typedef struct {
-    unsigned char c, r, power;   /* PW_*, PW_NONE if it only crumbles */
-} FloorCell;
 
 /* What the floor list was made from: it is made again when this changes. */
 typedef struct {
     unsigned long seed;
     long round;
-    unsigned char taken[MASK_BYTES];
+    unsigned short taken;       /* gC->takenSeq */
 } FloorKey;
 
 static unsigned short gTileSeq;  /* gC->tileSeq the field was drawn from */
@@ -47,12 +55,139 @@ static short gTheme;
 static int gFull;                /* redraw the whole field */
 static Card gCard;
 static int gCardShown;
+static short gClock;             /* on the panel; held once play is over */
 #define PIECES_MAX 30          /* confetti pieces tracked for redrawing */
+
+#define ASK_TICKS 180           /* how long a second Esc will do */
+enum { HIT_GO_ON = 1, HIT_LEAVE, HIT_STAY };
+
+static long gAskedUntil;        /* 0: not asked */
+
+static int Asked(void)
+{
+    if (gAskedUntil && gC->now - gAskedUntil >= 0) gAskedUntil = 0;
+    return gAskedUntil != 0;
+}
+
+/* Nobody is kept waiting by it: then the question stops the game, until it is
+ * answered. */
+int Game_Stands(void)
+{
+    return gAskedUntil && gC->phase == PHASE_PLAY && !gC->watching &&
+           Session_Alone();
+}
+
+void Game_Away(void)
+{
+    if (gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY &&
+        !gC->watching && !gC->autopilot && Session_Alone())
+        gAskedUntil = gC->now + ASK_TICKS;
+}
+
+static void Leave(void)
+{
+    gAskedUntil = 0;
+    Session_LeaveMatch();
+}
+
+/* Leaving a match one is playing gives it up, so Esc asks first; a second Esc
+ * leaves.  A watcher and a finished match lose nothing. */
+static void Escape(void)
+{
+    if (!gC->watching && !gC->matchOver && !Asked()) {
+        gAskedUntil = gC->now + ASK_TICKS;
+        Sound_Post(SND_MENU_MOVE);
+        return;
+    }
+    Leave();
+}
+
+static void Stay(void)
+{
+    gAskedUntil = 0;
+    Sound_Post(SND_MENU_MOVE);
+}
+
+/* The match's card: again with the same, or out to the title. */
+static void PlayAgain(void)
+{
+    Session_Continue();
+    gC->ready = 1;
+    Session_Changed();
+}
+
+static void ToTitle(void)
+{
+    Session_Quit();
+    Screens_TransitionTo(SCREEN_MENU);
+}
+
+static void GoOn(void)
+{
+    if (gC->phase == PHASE_MATCH) PlayAgain();
+    else Session_Continue();
+}
+
+int Game_CardUp(void)
+{
+    return gC->phase == PHASE_MATCH ||
+           (gC->phase == PHASE_SCORE &&
+            gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS);
+}
+
+/* A click on the card's buttons.  Returns 1 if that left the match. */
+static int CardClick(void)
+{
+    short part, hit = Screens_Clicked(&part);
+
+    if (hit == HIT_STAY) Stay();
+    else if (hit == HIT_GO_ON) GoOn();
+    else if (hit == HIT_LEAVE && gC->phase == PHASE_MATCH) ToTitle();
+    else if (hit == HIT_LEAVE) Escape();
+    else return 0;
+    return 1;
+}
+
+/* On the card, its buttons; during play, the panel stands for Esc.  Returns 1
+ * if the click was taken. */
+static int Clicks(void)
+{
+    short x, y;
+
+    if (Game_CardUp()) return CardClick();
+    if (!Screens_ClickAt(&x, &y) || x < gGame.playWidth) return 0;
+    Escape();
+    return 1;
+}
+
+/* Esc, Return and clicks.  Returns 1 if that is all for this frame; a
+ * question asked in play holds nothing up. */
+static int Commands(void)
+{
+    if (Input_WasKeyPressed(KEY_ESCAPE)) {
+        if (gC->phase == PHASE_MATCH) ToTitle();
+        else Escape();
+        return !Asked();
+    }
+    if (gScreensClicked && Clicks()) return 1;
+    /* two at one keyboard: T and E are under the second player's hand */
+    if (Input_WasKeyPressed(KEY_PERIOD) ||
+        (Input_WasKeyPressed(KEY_T) && gC->nlocal < 2)) Session_Taunt(0);
+    if (Input_WasKeyPressed(KEY_E) && gC->nlocal > 1) Session_Taunt(1);
+    if (Game_CardUp()) Screens_WordKeys();
+    if (Input_WasKeyPressed(KEY_RETURN)) {
+        if (Asked()) Stay();            /* Stay is what is chosen */
+        else GoOn();
+    }
+    return 0;
+}
 
 void Game_Init(void)
 {
+    gAskedUntil = 0;
     gFull = TRUE;
     gCardShown = 0;
+    gClock = (SUDDEN_DEATH_TICKS + 59) / 60;
     Input_SetLocalPlayers(gC->nlocal);
 }
 
@@ -67,11 +202,7 @@ void Game_Update(void)
     short i;
     InputIntent in;
 
-    if (Input_WasKeyPressed(KEY_ESCAPE)) {
-        Session_LeaveMatch();
-        return;
-    }
-    if (Input_WasKeyPressed(KEY_RETURN)) Session_Continue();
+    if (Commands()) return;
     for (i = 0; i < 2; i++) {
         gC->inDx[i] = 0;
         gC->inDy[i] = 0;
@@ -100,9 +231,14 @@ static void SetSprite(int i)
     s->on = pose >= 0;
     if (!s->on) return;
     s->colour = a->colour;
+    /* a taunt is the winner's dance, on the spot */
     s->pose = (short)pose;
+    if (a->tauntAt && a->alive && Session_Taunting(i))
+        s->pose = (short)Anim_DancePose();
     s->px = Pixels(a->x);
     s->py = Pixels(a->y);
+    pose = Anim_Hop(i);             /* a near miss: mostly 0, and Pixels */
+    if (pose) s->py = (short)(s->py - Pixels((short)pose));   /* is dear */
 }
 
 /* The item blinks over the flames that destroy it, then only pieces fly. */
@@ -136,9 +272,14 @@ static void DrawEffects(int under)
 /* What the panel marks as held. */
 static short Marks(int slot)
 {
-    return (short)((Round_HasShield(slot) ? HUD_MARK_SHIELD : 0) |
-                   (Round_HasPierce(slot) ? HUD_MARK_PIERCE : 0) |
-                   (Round_HasKick(slot) ? HUD_MARK_KICK : 0));
+    const Actor *a = &gC->a[slot];
+
+    /* read straight off the actor where that is all an asking would do: an
+     * SE has no time for the calls, four players a frame */
+    if (!(a->shields | a->pierce | a->kick)) return 0;
+    return (short)((ACTOR_SHIELDED(a) ? HUD_MARK_SHIELD : 0) |
+                   (a->pierce ? HUD_MARK_PIERCE : 0) |
+                   (a->kick ? HUD_MARK_KICK : 0));
 }
 
 /* Which player at this computer has the slot: 1 or 2, 0 for anyone else. */
@@ -148,40 +289,215 @@ static short HereAs(const Actor *a)
     return (short)(a->localIdx ? 2 : 1);
 }
 
+/* On the side of whoever plays here, and somebody else?  With two players here
+ * on two sides each has an ally of his own: then nobody is called one. */
+static int Ally(int i)
+{
+    int k, ours = 0;
+
+    if (!gC->mTeams || HereAs(&gC->a[i])) return 0;
+    for (k = 0; k < MAX_PLAYERS; k++)
+        if (HereAs(&gC->a[k])) ours |= 1 << Round_Team(k);
+    return ours == 1 << Round_Team(i);
+}
+
 /* Everyone goes by their robot's name; those at this computer are marked. */
-static void SlotName(int i, char *out)
+static void SlotName(int i, char *out, size_t size)
 {
     static const char *const kHere[3] = { "", " (you)", " (you 2)" };
     const Actor *a = &gC->a[i];
 
-    sprintf(out, "%s%s", Screens_RobotName(a->colour), kHere[HereAs(a)]);
+    Text_Form(out, size, "%s%s", Screens_RobotName(a->colour),
+              kHere[HereAs(a)]);
 }
 
 /* The same for the panel, written again only when it is someone else. */
-static void PanelName(int i, char *out)
+static void PanelName(int i, char *out, size_t size)
 {
     static short was[MAX_PLAYERS];
-    short who = (short)(gC->a[i].colour * 3 + HereAs(&gC->a[i]) + 1);
+    int bot = gC->a[i].kind == KIND_BOT;        /* never one of those here */
+    int ally = Ally(i);
+    short who = (short)(gC->a[i].colour * 8 + ally * 4
+                        + (bot ? 3 : HereAs(&gC->a[i])) + 1);
 
     if (who == was[i]) return;
     was[i] = who;
-    SlotName(i, out);
+    SlotName(i, out, size);
+    if (ally) Text_Add(out, size, " (ally)");
+    else if (bot) Text_Add(out, size, " (bot)");
 }
+
+enum { NOTE_PLAY, NOTE_OUT, NOTE_WATCH, NOTE_WAIT, NOTE_ASK, NOTE_KEY };
+
+/* Those at this computer who are out and can push crates: 1 for the first
+ * player, 2 for the second. */
+static int SparksHere(void)
+{
+    int i, who = 0;
+
+    if (Round_Decided()) return 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (Spark_On(i)) who |= HereAs(&gC->a[i]);
+    return who;
+}
+
+static const char *BombKey(int player)
+{
+    return Keys_Name(gKeys[(player == 2 ? ACTS : 0) + ACT_BOMB]);
+}
+
+static void NoteText(HudState *h, int state, int who)
+{
+    const char *key = BombKey(who);
+
+    Text_Put(ROOM(h->note), state == NOTE_ASK ? "Esc again: leave"
+             : "Esc: leave");
+    if (state == NOTE_OUT && who == 3) {
+        LayPlace room;
+
+        Text_Form(ROOM(h->note), "%s / %s: push a crate", BombKey(1), BombKey(2));
+        Ui_Place(UI_HUD_NOTE, 0, 0, &room);
+        if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
+            Text_Form(ROOM(h->note), "%s / %s: crate", BombKey(1), BombKey(2));
+    } else if (state == NOTE_OUT)
+        Text_Form(ROOM(h->note), "%s: push a crate", key);
+    if (state == NOTE_WAIT)
+        Text_Form(ROOM(h->note), "Waiting for %s",
+                  Screens_RobotName(gC->a[who].colour));
+    if (state == NOTE_KEY)
+        Text_Form(ROOM(h->note), "%s: lay a bomb", key);
+    if (state == NOTE_WATCH) {
+        Text_Put(ROOM(h->title), "Watching, Esc: leave");
+        Text_Put(ROOM(h->note), Session_SeatFree() ? "You play next round"
+                 : "No free seat yet");
+    }
+}
+
+/* What the line under the clock is about.  *who: the one waited for, or whose
+ * key it is, for NOTE_OUT perhaps both. */
+static int NoteState(int asked, int *who)
+{
+    *who = Session_Awaited();
+    if (asked) return NOTE_ASK;
+    if (gC->watching) return NOTE_WATCH;
+    if (*who >= 0) return NOTE_WAIT;
+    *who = SparksHere();
+    if (*who) return NOTE_OUT;
+    *who = Tips_Key();
+    return *who ? NOTE_KEY : NOTE_PLAY;
+}
+
+/* The header's lines, written again only when they would differ. */
+static void HeaderText(HudState *h)
+{
+    static long was = -1, next;
+    static int wasPhase = -1, wasAsked;
+    int asked = gAskedUntil && Asked();
+    int state, who;
+    long key;
+
+    /* looked at four times a second: an SE has no time to do it each frame */
+    if (gC->phase == wasPhase && asked == wasAsked && gC->now - next < 0)
+        return;
+    wasAsked = asked;
+    wasPhase = gC->phase;
+    next = gC->now + 15;
+    state = NoteState(asked, &who);
+    h->muted = (short)!Sound_IsEnabled();
+    key = gC->matchRound + 64L * (gC->mBestOf + 16L * (state + 8L *
+          (state == NOTE_WAIT ? gC->a[who].colour :
+           state == NOTE_WATCH ? Session_SeatFree() :
+           state == NOTE_ASK ? Game_Stands() :
+           state == NOTE_KEY || state == NOTE_OUT ? who : 0)));
+    if (key == was) return;
+    was = key;
+    h->textSeq++;
+    h->ask = (short)(state == NOTE_ASK);
+    if (h->ask)
+        Text_Put(ROOM(h->title), Game_Stands() ? "Paused. Return: play"
+                 : "Leave? Play goes on");
+    else
+        Text_Form(ROOM(h->title), "Round %d, first to %d", gC->matchRound,
+                  Match_WinsNeeded(gC->mBestOf));
+    NoteText(h, state, who);
+}
+
+/* What the panel shows of an actor comes first in it and changes seldom; the
+ * library's memcmp goes byte by byte on a 68000. */
+#ifdef __GNUC__
+typedef unsigned int __attribute__((may_alias, aligned(2))) SeenLong;
+#define SEEN_LONGS ((short)(offsetof(Actor, cls) / sizeof(SeenLong)))
+
+static int SameSeen(const Actor *a, const Actor *b)
+{
+    const SeenLong *p = (const SeenLong *)a, *q = (const SeenLong *)b;
+    short n;
+
+    for (n = SEEN_LONGS; n > 0; n--) if (*p++ != *q++) return 0;
+    return 1;
+}
+#else
+#define SameSeen(a, b) (memcmp((a), (b), offsetof(Actor, cls)) == 0)
+#endif
+
+/* Is slot i as the panel had it a frame ago? */
+static int SlotStays(int i)
+{
+    static Actor was[MAX_PLAYERS];
+    static unsigned char score[MAX_PLAYERS], moved[MAX_PLAYERS];
+    const Actor *a = &gC->a[i];
+    int moves = Anim_HudMoves(i);
+
+    if (!(moves | moved[i]) && score[i] == gC->scores[i] &&
+        SameSeen(a, &was[i])) return 1;
+    was[i] = *a;
+    score[i] = gC->scores[i];
+    moved[i] = (unsigned char)moves;
+    return 0;
+}
+
+/* What the panel's clock shows: seconds to sudden death; -1, it is on; below
+ * that, the seconds the walls rest before they take the middle, less one. */
+static short SecondsLeft(void)
+{
+    long left;
+
+    if (gC->phase <= PHASE_PLAY) {   /* full time before play */
+        left = SUDDEN_DEATH_TICKS;
+        if (gC->phase == PHASE_PLAY) left -= gC->now - gC->playStart;
+        left = left > 0 && !gC->closed ? (short)DIV16(left + 59, 60) : -1;
+        /* taking the referee's clock never turns ours back: it waits */
+        if (gC->phase < PHASE_PLAY || gC->watching || left < gClock)
+            gClock = (short)left;
+    }
+    if (gClock < 0 && gC->closed && gC->closed == Map_CloseField()) {
+        short rest = (short)Round_ClosingIn(0);
+
+        if (rest > CLOSE_WARN) return (short)(-1 - (short)DIV16(rest + 59, 60));
+    }
+    return gClock;
+}
+
+static short gSpread;       /* pictures of a blast to come, on a Mac SE */
 
 static void UpdateHud(void)
 {
     static HudState h;               /* keeps the names between frames */
-    long left;
     int i;
 
+    if (gSpread && !gFull) return;
+    h.changed = 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
         HudSlot *s = &h.slot[i];
+
+        if (SlotStays(i)) continue;
+        h.changed |= (short)(1 << i);
         s->active = a->kind != KIND_NONE;
         if (!s->active) continue;
         s->alive = a->alive;
+        s->left = a->left;
         s->colour = a->colour;
-        s->isBot = a->kind == KIND_BOT;
         s->score = gC->scores[i];
         s->bombs = a->bombsMax;
         s->range = a->range;
@@ -194,14 +510,10 @@ static void UpdateHud(void)
             s->lift[1] = Pixels((short)Anim_HudLift(i, 1));
             s->lift[2] = Pixels((short)Anim_HudLift(i, 2));
         }
-        PanelName(i, s->name);
+        PanelName(i, ROOM(s->name));
     }
-    h.round = gC->matchRound;
-    h.bestOf = gC->mBestOf;
-    left = gC->phase == PHASE_PLAY
-               ? SUDDEN_DEATH_TICKS - (gC->now - gC->playStart)
-               : SUDDEN_DEATH_TICKS;
-    h.secondsLeft = (short)(left > 0 && !gC->closed ? (left + 59) / 60 : -1);
+    HeaderText(&h);
+    h.secondsLeft = SecondsLeft();
     /* the renderer works out what of it changed */
     Renderer_DrawHud(&h);
 }
@@ -220,30 +532,37 @@ static void DrawBanner(int banner, short lift)
                       kText[banner], UI_BIG, UI_CENTRE, UI_ACCENT);
 }
 
-/* Take the theme and map as they are now; restore what needs restoring. */
 /* Lists the cells with a power-up or a crumbling block. A block starts to
  * crumble as its tile turns to floor, so no cell joins without a change that
  * SyncField sees. */
 static void ListFloor(void)
 {
     FloorCell *f = gFloor;
+    const unsigned char *drop = gC->drop;
     int c, r, p;
 
     for (r = 0; r < MAP_ROWS; r++) {
-        for (c = 0; c < MAP_COLS; c++) {
-            if (gC->map.tiles[r][c] != TILE_FLOOR) continue;
+        const unsigned char *tile = gC->map.tiles[r];
+        const unsigned char *crumble = gC->crumbleT[r];
+
+        for (c = 0; c < MAP_COLS; c++, tile++, crumble++, drop++) {
+            if (*tile != TILE_FLOOR) continue;
+            if (*drop == PW_NONE + 1 && !*crumble) continue; /* known bare */
             p = Round_Powerup(c, r);
-            if (p == PW_NONE && !gC->crumbleT[r][c]) continue;
+            if (p == PW_NONE && !*crumble) continue;
             f->c = (unsigned char)c;
             f->r = (unsigned char)r;
             f->power = (unsigned char)p;
+            f->phase = (unsigned char)MOD16(c * 2 + r, ART_POWER_FRAMES);
+            f->x = (short)(c * gGame.tileSize);
+            f->y = (short)(r * gGame.tileSize);
             f++;
         }
     }
     gFloorCount = (short)(f - gFloor);
     gFloorKey.seed = gC->seed;
     gFloorKey.round = (long)gC->round;
-    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+    gFloorKey.taken = gC->takenSeq;
 }
 
 /* The same when only power-ups have gone: nothing can join the list. */
@@ -259,26 +578,42 @@ static void ThinFloor(void)
         if (to->power != PW_NONE || gC->crumbleT[f->r][f->c]) to++;
     }
     gFloorCount = (short)(to - gFloor);
-    memcpy(gFloorKey.taken, gC->taken, sizeof(gC->taken));
+    gFloorKey.taken = gC->takenSeq;
 }
 
+/* Did the tiles change since the last picture?  A blast on a Mac SE takes four,
+ * as all in one took too long: the fire, its arms' ends, what it broke, and
+ * the panel (gSpread 3 to 0).  The next waits until that is through. */
+static int NewTiles(void)
+{
+    short was = gSpread;
+
+    if (was) gSpread--;
+    if (gC->tileSeq == gTileSeq) return FALSE;
+    if (!was && gC->lit && gGame.isMacSE && !gFull) gSpread = 3;
+    if (gSpread > 1) return FALSE;
+    gTileSeq = gC->tileSeq;
+    return TRUE;
+}
+
+/* Take the theme and map as they are now; restore what needs restoring. */
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
-    int tiles = gC->tileSeq != gTileSeq;
+    int tiles;
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
         Renderer_SetTheme(theme);
         gFull = TRUE;
     }
-    gTileSeq = gC->tileSeq;
+    tiles = NewTiles() || gFull;
     /* the renderer finds the tiles that changed and marks them itself */
-    if (tiles || gFull) Renderer_RequestRebuildBackground();
-    if (tiles || gFull || gFloorKey.seed != gC->seed
+    if (tiles) Renderer_RequestRebuildBackground();
+    if (tiles || gFloorKey.seed != gC->seed
         || gFloorKey.round != (long)gC->round)
         ListFloor();
-    else if (memcmp(gFloorKey.taken, gC->taken, sizeof(gC->taken)) != 0)
+    else if (gFloorKey.taken != gC->takenSeq)
         ThinFloor();
 }
 
@@ -292,26 +627,218 @@ static void MarkAll(void)
     }
 }
 
-/* What is set into the floor: power-ups and crumbling blocks. */
+static void ScorchSprite(short col, short row)
+{
+    Renderer_DrawMarks((short)(col * gGame.tileSize),
+                       (short)(row * gGame.tileSize), ART_MARK_SCORCH, 0);
+}
+
+/* What the ends of the fire to come hang on: cheap to take, each frame. */
+typedef struct {
+    unsigned short tiles, bombs, lit, at;   /* lit: in their last second */
+} DangerKey;
+
+static DangerKey DangerNow(void)
+{
+    DangerKey key;
+    short k, n = (short)Round_LiveBombs();
+
+    key.tiles = gC->tileSeq;
+    key.bombs = gC->bombSeq;
+    key.lit = key.at = 0;
+    for (k = 0; k < n; k++) {
+        const CBomb *b = &gC->bombs[gC->live[k]];
+
+        if (b->fuse <= DANGER_TICKS) key.lit++;
+        key.at = (unsigned short)(key.at * 3 + b->col + b->row * MAP_COLS);
+    }
+    return key;
+}
+
+/* Where the fire about to come will end, anybody's bomb.  Where that is
+ * stamped into the floor, what lies on it (a power-up, say) would hide one:
+ * that tile has it drawn on top as well. */
+static TileBits gEnds[MAP_ROWS];     /* where the fire to come will end */
+static TileBits gFire[MAP_ROWS];     /* and all it will burn */
+
+/* Finds them; is there one? */
+static int FindEnds(const DangerKey *key, short marks)
+{
+    int any = 0;
+    short r;
+
+    memset(gEnds, 0, sizeof(gEnds));
+    memset(gFire, 0, sizeof(gFire));
+    /* a bomb set off by another flashes with it, marks or none */
+    if (key->lit) Round_Danger(gEnds, gFire);
+    if (!marks) memset(gEnds, 0, sizeof(gEnds));
+    for (r = 0; r < MAP_ROWS; r++) any |= gEnds[r];
+    return any;
+}
+
+static void DrawScorches(void)
+{
+    static DangerKey was;
+    static int any, shown = -1;
+    DangerKey key = DangerNow();
+    short r, c, n = (short)Screens_BlastMarks();
+    const FloorCell *f = gFloor;
+    int had = any;
+
+    /* on a Mac SE a mark stays until the arm's end burns there */
+    if (shown != n || (gSpread < 3 && memcmp(&key, &was, sizeof(key)) != 0)) {
+        was = key;
+        shown = n;
+        any = FindEnds(&key, n);
+    }
+    if (!any && !had) return;   /* most frames */
+    if (Renderer_StampScorches(gEnds)) {
+        for (n = gFloorCount; n > 0; n--, f++) {
+            if (gEnds[f->r] & (1 << f->c)) ScorchSprite(f->c, f->r);
+        }
+        return;
+    }
+    for (r = 0; r < MAP_ROWS; r++) {
+        for (c = 0; gEnds[r] && c < MAP_COLS; c++) {
+            if (gEnds[r] & (1 << c)) ScorchSprite(c, r);
+        }
+    }
+}
+
+/* A robot played here would hide the mark it stands on: draw it again. */
+static void DrawUnderFeet(void)
+{
+    short i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        short c, r;
+
+        if (!a->alive || !HereAs(a)) continue;
+        c = (short)((a->x + UNIT / 2) / UNIT);
+        r = (short)((a->y + UNIT / 2) / UNIT);
+        if (gEnds[r] & (1 << c)) ScorchSprite(c, r);
+    }
+}
+
+/* Where the crates of those who are out are about to stand. */
+static void DrawComing(void)
+{
+    short ts = gGame.tileSize, i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Shove *v = &gC->shove[i];
+
+        if (v->mark > 0)
+            Renderer_DrawMarks((short)(v->cell % MAP_COLS * ts),
+                               (short)(v->cell / MAP_COLS * ts),
+                               ART_MARK_COMING, 0);
+    }
+}
+
+/* Those who are out, on the rim, between the tile they leave and the next. */
+static void DrawRim(void)
+{
+    short ts = gGame.tileSize, i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        short c, r, nc, nr, part, at, hop;
+
+        if (gC->a[i].alive || !Spark_On(i)) continue;
+        at = gC->spark[i].at;
+        part = (short)((short)((at % UNIT) * ts) / UNIT);
+        at = (short)(at / UNIT);
+        Spark_RimCell(at, &c, &r);
+        Spark_RimCell((at + 1) % RIM_CELLS, &nc, &nr);
+        /* a taunting spark jumps, on the top edge down: the board ends
+         * above it */
+        hop = (short)(Session_Taunting(i) && (gC->now & 8) ? ts / 4 : 0);
+        if (!r) hop = (short)-hop;
+        Renderer_DrawMarks((short)(c * ts + (nc - c) * part),
+                           (short)(r * ts + (nr - r) * part - hop),
+                           ART_MARK_SPARK, gC->a[i].colour);
+    }
+}
+
+/* The tiles the walls take next, marked: and all through their rest before
+ * the middle, where they will start on it. */
+static void DrawWallsToCome(void)
+{
+    short n;
+    int rest = gC->closed == Map_CloseField() &&
+               Round_ClosingIn(0) > CLOSE_WARN;
+
+    for (n = 0; n < CLOSE_AHEAD; n++) {
+        short wc, wr;
+        int c, r;
+
+        if (rest) {
+            Map_CloseCell(gC->closeFrom, gC->closed + n, &c, &r);
+            if (gC->map.tiles[r][c] != TILE_WALL)
+                Renderer_DrawFalling((short)c, (short)r);
+        } else if (Round_ClosingAt(n, &wc, &wr)) {
+            Renderer_DrawFalling(wc, wr);
+        }
+    }
+}
+
+/* What a player here is told (tips.h), at the top of the field. */
+static const char *gTipNow;         /* the line to show, or NULL */
+static int gTipFlat;        /* it is in the background, not to be drawn */
+
+static void ShowTip(void)
+{
+    gTipNow = Tips_Step(gGame.deltaTicks);
+    gTipFlat = Renderer_StampTop(gTipNow);
+}
+
+static void DrawTip(void)
+{
+    short mid = (short)(gGame.playWidth / 2), w;
+
+    if (gTipNow == NULL || gTipFlat) return;
+    /* on a box of its own: words alone are lost on the ice */
+    w = (short)(Renderer_TextWidth(gTipNow, UI_NORMAL) + 24);
+    Ui_Frame(UIS_TAG, 0, (short)(mid - w / 2), 0, w,
+             (short)(Renderer_LineHeight(UI_NORMAL) + 2));
+    Renderer_DrawText(mid, 1, gTipNow, UI_NORMAL, UI_CENTRE, UI_WHITE);
+}
+
+/* The border's life: what is left of the time, so on a Mac SE it waits while
+ * something burns. */
+static void DrawLife(void)
+{
+    LifeCell cell[LIFE_PLACES];
+    int n;
+
+    if (gTipNow != NULL || (gGame.isMacSE && gC->lit)) return;
+    for (n = Anim_Life(gTheme, cell) - 1; n >= 0; n--)
+        Renderer_DrawLife(cell[n].c, cell[n].r, cell[n].frame);
+}
+
 static void DrawFloor(void)
 {
     const FloorCell *f = gFloor;
     short n;
 
-    for (n = gFloorCount; n > 0; n--, f++) {
-        if (f->power != PW_NONE)
-            Renderer_DrawPowerup(f->c, f->r, (short)(f->power - 1),
-                                 (short)Anim_PowerFrame(f->c, f->r));
+    DrawLife();
+    Renderer_DrawPowerups(gFloor, gFloorCount, (short)Anim_PowerFrame(0, 0));
+    for (n = gC->lit ? gFloorCount : 0; n > 0; n--, f++) {
         if (gC->crumbleT[f->r][f->c])
             Renderer_DrawCrumble(f->c, f->r,
                                  (short)Anim_CrumbleFrame(gC, f->c, f->r));
     }
+    if (gC->closeFrom != CLOSE_UNSET) DrawWallsToCome();
+    DrawComing();
+    DrawScorches();
+    ShowTip();
 }
 
 /* This frame's bombs, listed once: they are drawn, and then every player is
  * held against them. */
 typedef struct {
     short px, py, frame;
+    short look, colour;         /* ART_MARK_*, and whose it is */
 } BombSeen;
 
 static BombSeen gBomb[MAX_BOMBS];
@@ -319,12 +846,13 @@ static short gBombCount;
 
 static void DrawBombs(void)
 {
-    const CBomb *b = gC->bombs;
+    const unsigned char *live = gC->live;
     BombSeen *s = gBomb;
-    short i, back, ts = gGame.tileSize;
+    short n, back, ts = gGame.tileSize;
 
-    for (i = MAX_BOMBS; i > 0; i--, b++) {
-        if (!b->on) continue;
+    for (n = (short)Round_LiveBombs(); n > 0; n--) {
+        const CBomb *b = &gC->bombs[*live];
+
         s->px = (short)(b->col * ts);
         s->py = (short)(b->row * ts);
         if (b->slideT) {
@@ -332,28 +860,29 @@ static void DrawBombs(void)
             s->px = (short)(s->px - b->slideC * back);
             s->py = (short)(s->py - b->slideR * back);
         }
-        s->frame = (short)Anim_BombFrame(b);
-        Renderer_DrawBombFrame(s->px, s->py, s->frame);
+        s->frame = (short)((gFire[b->row] & (1 << b->col)) != 0
+                               ? Anim_BombDue(b) : Anim_BombFrame(b));
+        s->look = (short)Anim_BombLook(b);
+        s->colour = gC->a[*live++ / BOMBS_PER_SLOT].colour;
+        Renderer_DrawBombFrame(s->px, s->py, s->frame, s->look, s->colour);
         s++;
     }
     gBombCount = (short)(s - gBomb);
 }
 
-/* What stands on it: bombs, then the flames over them. */
+/* What stands on it: bombs, then the flames over them.  On the Mac SE a blast
+ * grows: its ends come one picture after the rest (NewTiles). */
 static void DrawThings(void)
 {
-    const unsigned char *left;
+    const short fresh = (short)(gGame.isMacSE ? FLAME_TICKS : 0);
     unsigned short rows = gC->lit;
-    int c, r;
+    short r;
 
     DrawBombs();
     for (r = 0; rows; r++, rows >>= 1) {
-        if (!(rows & 1)) continue;
-        for (c = 0, left = gC->flameT[r]; c < MAP_COLS; c++, left++) {
-            if (*left)
-                Renderer_DrawFlame((short)c, (short)r, gC->flamePiece[r][c],
-                                   (short)Anim_FlameFrame(*left));
-        }
+        if (rows & 1)
+            Renderer_DrawFlames(r, gC->flameT[r], gC->flamePiece[r],
+                                Anim_FlameFrames(), fresh);
     }
 }
 
@@ -368,7 +897,7 @@ static void DrawBombUnder(const Sprite *s)
         if (d >= half || d <= -half) continue;
         d = (short)(s->py - b->py);
         if (d >= half || d <= -half) continue;
-        Renderer_DrawBombOver(b->px, b->py, b->frame);
+        Renderer_DrawBombOver(b->px, b->py, b->frame, b->look, b->colour);
     }
 }
 
@@ -398,6 +927,41 @@ static void DrawPlayers(void)
     }
 }
 
+/* Until play starts, each player at this computer and an ally has a tag over
+ * their robot, or under it on the top row.  Nothing is drawn once play starts. */
+static void DrawTags(void)
+{
+    short ts, line;
+    int i;
+
+    if (gC->phase != PHASE_WAIT) return;    /* play pays nothing */
+    ts = gGame.tileSize;
+    line = Renderer_LineHeight(UI_NORMAL);
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        const Actor *a = &gC->a[i];
+        short here = HereAs(a), x, y, w;
+        const char *tag;
+
+        if (!(here && a->kind == KIND_HUMAN) && !Ally(i)) continue;
+        y = (short)(Pixels(a->y) - ts / 2 - line);
+        if (y < 0) y = (short)(Pixels(a->y) + ts + 1);
+        tag = !here ? "ALLY" : gC->nlocal < 2 ? "YOU" : here == 2 ? "2" : "1";
+        x = (short)(Pixels(a->x) + ts / 2);
+        w = (short)(Renderer_TextWidth(tag, UI_NORMAL) + 14);
+        Ui_Frame(UIS_TAG, 1, (short)(x - w / 2), (short)(y - 1), w,
+                 (short)(line + 2));
+        Renderer_DrawText(x, y, tag, UI_NORMAL, UI_CENTRE, UI_WHITE);
+    }
+}
+
+static void DrawPuff(void)
+{
+    short x, y;
+
+    if (Anim_Puff(&x, &y))
+        Renderer_DrawMarks(Pixels(x), Pixels(y), ART_MARK_PUFF, 0);
+}
+
 static void DrawField(void)
 {
     int banner;
@@ -416,9 +980,14 @@ static void DrawField(void)
     DrawEffects(TRUE);
     DrawThings();
     DrawPlayers();
+    DrawUnderFeet();
     DrawEffects(FALSE);
+    DrawPuff();
+    DrawRim();
     Renderer_EndSpriteDraw();
     DrawBanner(banner, lift);
+    DrawTags();
+    DrawTip();
     UpdateHud();
     Screens_DrawIris();
     Renderer_EndFrame();
@@ -427,11 +996,44 @@ static void DrawField(void)
 
 /* ---- Score and match-over cards ---- */
 
+/* The match ended with nobody at the wins it takes, nor out of rounds: the
+ * others left. */
+static int WonByLeaving(void)
+{
+    int i;
+
+    if (!gC->matchOver || gC->matchRound >= Match_RoundsMost(gC->mBestOf)) return 0;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->scores[i] >= Match_WinsNeeded(gC->mBestOf)) return 0;
+    }
+    return 1;
+}
+
+/* The only player still here, or -1. */
+static short TheOneLeft(void)
+{
+    short i, one = -1;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gC->a[i].kind == KIND_NONE || Session_SlotLeft(i)) continue;
+        if (one >= 0) return -1;
+        one = i;
+    }
+    return one;
+}
+
+/* The winner, or on the winner's side. */
+static int Won(int i, short winner)
+{
+    return winner < MAX_PLAYERS && Round_Team(i) == Round_Team(winner);
+}
+
 /* How many play, and who the card calls the winner: of the round, or, once
  * the match is over, whoever alone has the most. */
 static short CardWinner(int over, short *players)
 {
     short i, n = 0, best = 0, leaders = 0, winner = gC->winner;
+    short stayed = over && WonByLeaving() ? TheOneLeft() : -1;
 
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
@@ -440,12 +1042,23 @@ static short CardWinner(int over, short *players)
             best = gC->scores[i];
             leaders = 1;
             if (over) winner = i;
-        } else if (gC->scores[i] == best) {
+        } else if (gC->scores[i] == best &&
+                   !(gC->mTeams && over && Won(i, winner))) {
             leaders++;
         }
     }
     *players = n;
+    if (stayed >= 0) return stayed;
     return (short)(over && (leaders != 1 || !best) ? WINNER_DRAW : winner);
+}
+
+/* What keeps this computer from going on, or NULL. */
+static const char *Waiting(void)
+{
+    if (gC->phase == PHASE_MATCH || gC->matchOver) return NULL;
+    if (gC->watching)
+        return Session_SeatFree() ? "You play next round" : "No free seat yet";
+    return Session_IsReferee() ? NULL : "Next round in a moment";
 }
 
 static void CardNow(Card *now)
@@ -458,45 +1071,149 @@ static void CardNow(Card *now)
     now->round = (short)gC->round;
     now->over = (short)over;
     now->matchOver = gC->matchOver;
+    now->muted = (short)!Sound_IsEnabled();
     now->referee = (short)Session_IsReferee();
     winner = CardWinner(over, &players);
+    now->watching = gC->watching;
+    now->seatFree = (short)Session_SeatFree();
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (gC->a[i].kind == KIND_NONE) continue;
-        now->pose[i] = (short)(winner == i
+        now->left[i] = (short)Session_SlotLeft(i);
+        if (gC->a[i].kind == KIND_HUMAN && !gC->a[i].localIdx)
+            now->said[i] = Screens_Word(gC->a[i].ip);
+        now->pose[i] = (short)(Won(i, winner)
             ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
     }
     now->trophy = over ? (short)Anim_TrophyLift() : 0;
     now->iris = Screens_Iris();
+    now->asked = (short)Asked();
     now->confetti = (short)Anim_ConfettiStep();
+    if (now->asked || !Waiting()) now->beat = Ui_SparkBeat();
+    if (over && Anim_Full()) now->hang = (short)(gC->now / 6 & 15);
     for (i = 0; i < MAX_PLAYERS; i++)
         now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
 }
 
+/* What the winner did to the match: how it was won is in the words. */
+static const char *Feat(void)
+{
+    static const char *const kFeat[3] = {
+        "WINS THE MATCH!", "SWEEPS THE MATCH!", "WINS BY A WHISKER!"
+    };
+
+    return kFeat[Match_How()];
+}
+
+/* The heading, on a sign as wide as its words. */
+static void CardSign(short id, short words, const char *text)
+{
+    LayPlace sign, at;
+    short w;
+
+    Ui_Place(id, 0, 0, &sign);
+    Ui_Place(words, 0, 0, &at);
+    w = (short)(Ui_HeadWidth(text) + sign.w);
+    Ui_Frame(UIS_BOARD, 0, (short)(at.x - w / 2), sign.y, w, sign.h);
+    Ui_Head(at.x, at.y, text);
+}
+
+/* The robot's name in capitals, as headings are written. */
+static void Shout(short i, char *out, size_t size)
+{
+    Text_Put(out, size, Screens_RobotName(gC->a[i].colour));
+    for (; *out; out++) *out = (char)toupper((unsigned char)*out);
+}
+
+/* Why the round went as it did, from the counts END carried.  Returns the
+ * reason's mark in the sheet of marks, or -1. */
+static short Reason(short winner, char *out, size_t size)
+{
+    const Tally *t = &gC->tally;
+    const char *name, *rival;
+
+    if (WonByLeaving()) {
+        Text_Put(out, size, "The others left.");
+        return -1;
+    }
+    if (winner >= MAX_PLAYERS) {
+        Text_Form(out, size, "Round %d, first to %d", gC->matchRound,
+                  Match_WinsNeeded(gC->mBestOf));
+        return -1;
+    }
+    name = Screens_RobotName(gC->a[winner].colour);
+    rival = Screens_RobotName(gC->a[t->rival].colour);
+    if (t->why == WHY_KNOCKS) {
+        Text_Form(out, size,
+                  "The walls closed in. %s beat %s on knockouts, %d to %d.",
+                  name, rival, t->knocks[winner], t->than);
+        return 3;
+    }
+    if (t->why == WHY_CRATES) {
+        Text_Form(out, size,
+                  "The walls closed in. %s beat %s on crates, %d to %d.",
+                  name, rival, t->crates[winner], t->than);
+        return 4;
+    }
+    if (t->why == WHY_LOT) {
+        Text_Form(out, size, "The walls closed in, all even. %s won by luck.",
+                  name);
+        return 6;
+    }
+    Text_Put(out, size, "Last one standing");
+    return 7;
+}
+
+/* The reason on its strip, its mark before the words and both centred. */
+static void CardReason(short winner)
+{
+    char text[UI_WORDS_MAX];
+    int se = Ui_Size() == LAY_SE;
+    short mark = Reason(winner, ROOM(text));
+    short pad = Ui_Scaled((short)(se ? 18 : 22));
+    short shift = (short)(mark < 0 ? 0 : se ? 9 : 11);
+    LayPlace at;
+    short w;
+
+    Ui_Box(UI_CARD_REASON, 0, 0, UIS_STEEL, 0);
+    Ui_Place(UI_CARD_REASON_T, 0, 0, &at);
+    if (mark >= 0) {
+        w = Renderer_TextWidth(text, at.size);
+        if (w > at.w) w = at.w;
+        Ui_Cell(UIS_MARK, 0, mark, (short)(at.x - (w + pad) / 2),
+                (short)(at.y - (se ? 1 : 0)), UI_INK_WHITE);
+    }
+    Ui_Words(UI_CARD_REASON_T, shift, 0, text, UI_WHITE | UI_PLAIN);
+}
+
 static void CardTitle(int over, short winner)
 {
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short small = Renderer_LineHeight(UI_SMALL);
-    char text[48], name[24];
+    char text[UI_WORDS_MAX], name[24];
 
-    if (winner < MAX_PLAYERS) {
-        SlotName(winner, name);
-        /* no second line here to say what it is */
-        sprintf(text, "%s%s wins%s", name,
-                gC->a[winner].kind == KIND_BOT ? " (CPU)" : "",
-                over ? " the match!" : "");
+    if (winner < MAX_PLAYERS && gC->mTeams) {
+        char mate[24];
+
+        Shout((short)(winner & ~1), ROOM(name));
+        Shout((short)(winner | 1), ROOM(mate));
+        Text_Form(ROOM(text), "%s AND %s WIN THE %s", name, mate,
+                  over ? "MATCH!" : "ROUND");
+    } else if (winner < MAX_PLAYERS) {
+        Shout(winner, ROOM(name));
+        Text_Form(ROOM(text), "%s %s", name, over ? Feat() : "WINS THE ROUND");
     } else {
-        strcpy(text, over ? "The match is drawn" : "Draw");
+        Text_Put(ROOM(text), over ? "THE MATCH IS DRAWN"
+                 : "THE ROUND IS DRAWN");
     }
-    Renderer_DrawPanelBox((short)(w / 8), (short)(h / 16),
-                          (short)(w * 3 / 4),
-                          (short)(Renderer_LineHeight(UI_BIG) + small +
-                                  h / 26));
-    Renderer_DrawText((short)(w / 2), (short)(h / 12), text, UI_BIG,
-                      UI_CENTRE, UI_ACCENT);
-    sprintf(text, "Round %d, best of %d", gC->matchRound, gC->mBestOf);
-    Renderer_DrawText((short)(w / 2),
-                      (short)(h / 12 + Renderer_LineHeight(UI_BIG)), text,
-                      UI_SMALL, UI_CENTRE, UI_DIM);
+    if (over) {
+        CardSign(UI_MATCH_SIGN, UI_MATCH_SIGN_T, text);
+        Evening_Say(ROOM(text));
+        if (text[0]) {
+            Ui_Box(UI_MATCH_TONIGHT, 0, 0, UIS_STEEL, 0);
+            Ui_Words(UI_MATCH_TONIGHT_T, 0, 0, text, UI_WHITE | UI_PLAIN);
+        }
+        return;
+    }
+    CardSign(UI_CARD_SIGN, UI_CARD_SIGN_T, text);
+    CardReason(winner);
 }
 
 /* Paper strips and squares that tumble, behind the characters. */
@@ -517,118 +1234,268 @@ static void CardConfetti(void)
     }
 }
 
-/* A place for each round it takes to win the match, filled by those won. */
-static void CardTrophies(int i, short cx, short y, const Card *now)
+/* Where the players stand on the card: their slots from the left, the
+ * winner of a match in the middle.  Returns how many. */
+static short CardOrder(short winner, int over, short *slot)
 {
-    short ts = gGame.tileSize;
-    short need = (short)(gC->mBestOf / 2 + 1);
-    short x = (short)(cx - need * ts / 2);
-    short k;
+    short i, n = 0, k, mid;
 
-    for (k = 0; k < need; k++, x = (short)(x + ts)) {
-        if (k < now->score[i])
-            Renderer_DrawIcon(x, (short)(k == now->score[i] - 1
-                                             ? y - Pixels(now->lift[i]) : y),
-                              ART_ICON_TROPHY);
-        else
-            Renderer_DrawPanelBox((short)(x + ts / 4), (short)(y + ts / 4),
-                                  (short)(ts / 2), (short)(ts / 2));
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (gC->a[i].kind != KIND_NONE) slot[n++] = i;
+    mid = (short)((n - 1) / 2);
+    for (k = 0; over && k < n; k++) {
+        if (slot[k] != winner) continue;
+        slot[k] = slot[mid];
+        slot[mid] = winner;
+        break;
+    }
+    return n;
+}
+
+/* The k-th player's middle, from the window's, in the table's pixels. */
+static short CardMiddle(short k, short n)
+{
+    return Layout_Column(Ui_Size(), k, n);
+}
+
+/* One that was won, on a white card: on the Mac SE dark, as the icon is white. */
+static void Trophy(short x, short y)
+{
+    if (!Ui_Cell(UIS_CUP, 0, 1, x, y, UI_INK_BLACK))
+        Renderer_DrawIcon(x, y, ART_ICON_TROPHY);
+}
+
+/* A trophy for each win the match takes, those not yet won as places. */
+static void CardCups(int i, short mid, short top, const Card *now)
+{
+    short need = (short)(Match_WinsNeeded(gC->mBestOf));
+    short k, x;
+    LayPlace cup;
+
+    Ui_Place(UI_CARD_CUP, 0, top, &cup);
+    x = (short)(Ui_Scaled(mid) - need * cup.w / 2 + Ui_Scaled(1));
+    for (k = 0; k < need; k++, x = (short)(x + cup.w)) {
+        short won = (short)(k < now->score[i]), y = cup.y;
+
+        if (k == now->score[i] - 1) y = (short)(y - Pixels(now->lift[i]));
+        if (won) Trophy(x, y);
+        else (void)Ui_Cell(UIS_CUP, 0, 0, x, y, UI_INK_BLACK);
     }
 }
 
-/* A player on their podium, face on: the winner large, higher and cheering,
- * the others slumped or applauding. */
-static void CardPlayer(int i, short cx, short top, int won, const Card *now)
+/* One of the two counts, after its mark; the one that decided the round is
+ * lit. */
+typedef struct {
+    short lit, mark, words, icon;
+} Count;
+
+static const Count kOut = { UI_CARD_OUT_LIT, UI_CARD_OUT_MARK, UI_CARD_OUT,
+                            3 };
+static const Count kCrates = { UI_CARD_BOX_LIT, UI_CARD_BOX_MARK, UI_CARD_BOX,
+                               4 };
+
+static void CardCount(const Count *c, short mid, short top, unsigned count,
+                      int decided)
 {
-    short ts = gGame.tileSize, column = (short)(gGame.winWidth / MAX_PLAYERS);
-    short small = Renderer_LineHeight(UI_SMALL);
-    short times = (short)(won ? 4 : 2);
-    short height = (short)(small * 2 + ts + ts / 6 + 8);
-    short text, bottom;
-    char name[24];
+    char text[8];
+    int se = Ui_Size() == LAY_SE;
+    LayPlace lit;
 
-    if (Renderer_ActorScale(times) == 1) {
-        /* characters at their own size: tall podiums lift them into view */
-        short lift = (short)(top - gGame.winHeight / 2);
+    if (decided) {
+        Ui_Place(c->lit, mid, top, &lit);
+        Renderer_DrawPaper(lit.x, lit.y, lit.w, lit.h,
+                           (short)(se ? UI_INK : UI_ACCENT));
+    }
+    Ui_Piece(c->mark, mid, top, UIS_MARK, 0, c->icon, UI_INK_BLACK);
+    Text_Form(ROOM(text), "%u", count);
+    Ui_Words(c->words, mid, top, text,
+             (short)(decided && se ? UI_WHITE | UI_PLAIN : UI_INK));
+}
 
-        top = (short)(top - lift);
-        height = (short)(height + lift);
+/* Whose robot it is: the person's name, or the computer's level. */
+static const char *CardWho(int i, int left)
+{
+    static const char *const kBot[3] = {
+        "Bot, easy", "Bot, normal", "Bot, hard"
+    };
+    const Actor *a = &gC->a[i];
+    const char *name;
+
+    if (left) return "Left the match";
+    if (a->kind == KIND_BOT) return kBot[gC->mBotLevel % 3];
+    if (a->ip == gC->myIp) return a->localIdx ? "You, player 2" : "You";
+    name = Peer_NameAt(a->ip);
+    return name ? name : "Another player";
+}
+
+/* Who or what put them out, or NULL. */
+static const char *CaughtBy(int i)
+{
+    static char text[UI_WORDS_MAX];
+    int by = gC->tally.by[i], chain = gC->tally.chain[i];
+
+    if (by == CAUGHT_WALL) return "Caught by a wall";
+    if (by >= MAX_PLAYERS) return NULL;
+    if (chain < MAX_PLAYERS && chain != by) {
+        Text_Form(ROOM(text), "%s's chain",
+                  Screens_RobotName(gC->a[chain].colour));
+    } else if (by == i) {
+        return "Caught by own bomb";
+    } else {
+        Text_Form(ROOM(text), "Caught by %s",
+                  Screens_RobotName(gC->a[by].colour));
     }
-    if (won) {
-        top = (short)(top - ts / 2);
-        height = (short)(height + ts / 2);
+    return text;
+}
+
+/* The match's award of slot i, or NULL. */
+static const char *Award(int i)
+{
+    static const char *const kText[] = {
+        NULL, "Top blaster", "Crate king", "First blood", "Own worst enemy",
+        "Gentle soul"
+    };
+
+    return kText[Tally_Award(i)];
+}
+
+/* The crate a player stands on, the winner's higher, and on its front their
+ * name, wins and counts.  `top` is the crate's, in the table's pixels. */
+static void CardPlate(int i, short mid, short top, int won, const Card *now)
+{
+    int why = won ? gC->tally.why : WHY_NONE;
+    int over = now->over;
+    const char *who = CardWho(i, now->left[i]);
+    /* on that line: how they went, or at the end their award */
+    const char *caught = now->left[i] ? NULL : over ? Award(i) : CaughtBy(i);
+    char name[UI_WORDS_MAX];
+    const Actor *a = &gC->a[i];
+
+    /* which takes the line of who plays: that goes by the name */
+    Text_Put(ROOM(name), Screens_RobotName(a->colour));
+    if (caught) {
+        if (HereAs(a)) Text_Add(ROOM(name), HereAs(a) == 2 ? " (you 2)"
+                                : " (you)");
+        who = caught;
     }
-    text = (short)(top + ts / 6 + 3);
-    /* the soles just into the slab's top face */
-    bottom = (short)(top + Renderer_ActorScale(times) * ts / 16);
-    SlotName(i, name);
-    Screens_Podium(cx, top, (short)(column - gGame.winWidth / 40), height);
-    Renderer_DrawActorBig(gC->a[i].colour, cx, bottom, now->pose[i], times);
-    Renderer_DrawText(cx, text, name, UI_SMALL, UI_CENTRE,
-                      (short)(UI_P0 + (gC->a[i].colour & 3)));
-    if (gC->a[i].kind == KIND_BOT)
-        Renderer_DrawText(cx, (short)(text + small), "Computer", UI_SMALL,
-                          UI_CENTRE, UI_DIM);
-    CardTrophies(i, cx, (short)(text + small * 2), now);
-    if (won && now->over)       /* the match: a trophy drops in, clear of
-                                 * the head and its fuse */
-        Renderer_DrawIcon((short)(cx - ts / 2),
-                          (short)(bottom - ts * 3 / 2 *
-                                      Renderer_ActorScale(times) -
-                                  Pixels(now->trophy) - ts - 2),
+    if (now->said[i]) who = now->said[i];
+
+    Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
+    Ui_Name(UI_CARD_NAME, mid, top, name, UI_INK);
+    Ui_Name(UI_CARD_WHO, mid, top, who, UI_INK);
+    CardCups(i, mid, top, now);
+    CardCount(&kOut, mid, top,
+              over ? gC->tally.matchKnocks[i] : gC->tally.knocks[i],
+              !over && why == WHY_KNOCKS);
+    CardCount(&kCrates, mid, top,
+              over ? gC->tally.matchCrates[i] : gC->tally.crates[i],
+              !over && why == WHY_CRATES);
+}
+
+/* A player face on, on their crate: the winner cheering, the others slumped
+ * or applauding. */
+static void CardPlayer(int i, short mid, int won, const Card *now)
+{
+    LayPlace crate, foot, cup;
+    short id = won ? UI_CARD_WON : UI_CARD_LOST;
+    short size = Ui_Size();
+    LayPlace at;
+
+    Layout_Get(size, id, &at);
+    Ui_Box(id, mid, 0, UIS_CRATE, 0);
+    Ui_Place(id, mid, 0, &crate);
+    Ui_Place(UI_CARD_FOOT, 0, 0, &foot);
+    Renderer_DrawActorBig(gC->a[i].colour, Ui_Scaled(mid),
+                          (short)(crate.y + foot.y), now->pose[i], 2);
+    CardPlate(i, mid, at.y, won, now);
+    if (won && now->over) {     /* the match: a trophy drops in */
+        Ui_Place(UI_MATCH_TROPHY, mid, 0, &cup);
+        /* half before the light, half before the dark wall: with its rim */
+        Renderer_DrawIcon(cup.x, (short)(cup.y - Pixels(now->trophy)),
                           ART_ICON_TROPHY);
-}
-
-/* Light on the winner's place in the row, whose first is at cx. */
-static void CardLight(short winner, short cx, short top)
-{
-    short ts = gGame.tileSize;
-    short i;
-
-    for (i = 0; i < winner; i++)
-        if (gC->a[i].kind != KIND_NONE)
-            cx = (short)(cx + gGame.winWidth / MAX_PLAYERS);
-    Renderer_DrawSpotlight(cx, (short)(top - ts * 2), (short)(ts * 8),
-                           (short)(ts * 8));
-}
-
-/* Everyone who played, side by side, on a common floor. */
-static void CardTable(short players, short winner, const Card *now)
-{
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short small = Renderer_LineHeight(UI_SMALL);
-    short column = (short)(w / MAX_PLAYERS);
-    short cx = (short)(w / 2 - (players - 1) * column / 2);
-    short top = (short)(h - small * 7 / 2 - small * 2 - gGame.tileSize * 7 / 6 -
-                        h / 40);
-    short i;
-
-    if (winner < MAX_PLAYERS) {
-        CardLight(winner, cx, top);
-        CardConfetti();
-    }
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        if (gC->a[i].kind == KIND_NONE) continue;
-        CardPlayer(i, cx, top, winner == i, now);
-        cx = (short)(cx + column);
     }
 }
 
-static void CardFooter(int over)
+/* Light behind the winner. */
+static void CardLight(short mid)
 {
-    short w = gGame.winWidth, h = gGame.winHeight;
-    short small = Renderer_LineHeight(UI_SMALL);
-    const char *next = "Next round in a moment";
+    Ui_Piece(UI_CARD_RAYS, mid, 0, UIS_RAYS, 0, 0, UI_INK_WHITE);
+}
 
-    if (over) next = "Return: back to the lobby";
-    else if (gC->matchOver) next = "";
-    else if (Session_IsReferee()) next = "Return: next round";
-    Renderer_DrawPanelBox((short)(w / 6), (short)(h - small * 13 / 4),
-                          (short)(w * 2 / 3), (short)(small * 5 / 2));
-    Renderer_DrawText((short)(w / 2), (short)(h - small * 3), next,
-                      UI_SMALL, UI_CENTRE, UI_WHITE);
-    Renderer_DrawText((short)(w / 2), (short)(h - small * 2),
-                      "Esc: leave", UI_SMALL, UI_CENTRE, UI_DIM);
+/* Everyone who played, side by side. */
+static void CardTable(short winner, const Card *now)
+{
+    short slot[MAX_PLAYERS];
+    short n = CardOrder(winner, now->over, slot), k;
+
+    if (now->over)
+    {
+        if (Anim_Full()) Ui_Hang(UI_MATCH_BUNTING, UIS_BUNTING);
+        else Ui_Piece(UI_MATCH_BUNTING, 0, 0, UIS_BUNTING, 0, 0, UI_INK_BLACK);
+    }
+    for (k = 0; k < n; k++)
+        if (slot[k] == winner) {
+            CardLight(CardMiddle(k, n));
+            CardConfetti();
+        }
+    CardTitle(now->over, winner);
+    for (k = 0; k < n; k++)
+        CardPlayer(slot[k], CardMiddle(k, n), Won(slot[k], winner), now);
+}
+
+static void Chosen(short id)
+{
+    LayPlace p;
+
+    Ui_Place(id, 0, 0, &p);
+    Ui_Spark(&p);
+}
+
+/* Under the buttons: what one can say to the others. */
+static void Say(void)
+{
+    char text[UI_WORDS_MAX];
+
+    Screens_SayWords(ROOM(text));
+    Ui_Words(UI_CARD_SAY, 0, 0, text, UI_WHITE);
+}
+
+static void CardButtons(int over)
+{
+    const char *wait = Waiting();
+    const char *next = over ? "Play again" : gC->matchOver ? "Go on"
+                                                           : "Next round";
+    short state = (short)(wait ? UI_BTN_OFF : UI_BTN_CHOSEN);
+
+    Ui_Button(HIT_GO_ON, UI_CARD_GO, 0, 0, state);
+    if (wait) {
+        Ui_Words(UI_CARD_WAIT, 0, 0, wait, Ui_Ink(state));
+    } else {
+        Chosen(UI_CARD_GO);
+        Ui_Cap(UI_CARD_GO_CAP, "Return");
+        Ui_Words(UI_CARD_GO_T, 0, 0, next, UI_INK);
+    }
+    Ui_Button(HIT_LEAVE, UI_CARD_LEAVE, 0, 0, UI_BTN_REST);
+    Ui_Cap(UI_CARD_LEAVE_CAP, "Esc");
+    Ui_Words(UI_CARD_LEAVE_T, 0, 0, over ? "Title" : "Leave", UI_INK);
+    if (!Session_Alone())
+        Say();
+}
+
+/* The question, in the buttons' place. */
+static void CardAsk(void)
+{
+    Ui_Box(UI_CARD_ASK, 0, 0, UIS_HAZARD, 0);
+    Ui_Words(UI_CARD_ASK_T, 0, 0, "Leave the match?",
+             (short)((Ui_Size() == LAY_SE ? UI_WHITE : UI_ACCENT) | UI_PLAIN));
+    Ui_Words(UI_CARD_ASK_T2, 0, 0, Session_Alone() ? "You give up the match." : "The others play on.",
+             UI_WHITE | UI_PLAIN);
+    Ui_Button(HIT_LEAVE, UI_ASK_LEAVE, 0, 0, UI_BTN_REST);
+    Ui_Cap(UI_ASK_LEAVE_CAP, "Esc");
+    Ui_Words(UI_ASK_LEAVE_T, 0, 0, "Leave", UI_INK);
+    Ui_Button(HIT_STAY, UI_ASK_STAY, 0, 0, UI_BTN_CHOSEN);
+    Chosen(UI_ASK_STAY);
+    Ui_Words(UI_ASK_STAY_T, 0, 0, "Stay", UI_INK);
 }
 
 /* Where the confetti is now; -1 if there is too much to track. */
@@ -649,39 +1516,85 @@ static short PieceRects(UiRect *out)
     return i;
 }
 
-/* A player's column of the card, from the jumping winner's head down. */
-static void ColumnRect(short i, short players, UiRect *out)
+/* The k-th player's column of the card, from the jumping winner's head
+ * down. */
+static void ColumnRect(short k, short n, UiRect *out)
 {
-    short column = (short)(gGame.winWidth / MAX_PLAYERS);
-    short left = (short)(gGame.winWidth / 2 - players * column / 2);
-    short k;
+    LayPlace step;
+    short mid = Ui_Scaled(CardMiddle(k, n));
 
-    for (k = 0; k < i; k++)
-        if (gC->a[k].kind != KIND_NONE) left = (short)(left + column);
-    out->left = left;
-    out->right = (short)(left + column);
+    Ui_Place(UI_CARD_STEP, 0, 0, &step);
+    out->left = (short)(mid - step.x / 2);
+    out->right = (short)(mid + step.x / 2);
     out->top = (short)(gGame.winHeight / 4);
     out->bottom = gGame.winHeight;
 }
 
-/* The players' columns that differ from the card shown, as rects. */
-static short ColumnChanges(const Card *now, short players, short winner,
-                           UiRect *out)
+/* What of player i's column a pose, or the cups, take. */
+static void RobotRect(short mid, int won, UiRect *out)
 {
-    short i, n = 0;
+    LayPlace crate, foot;
+    short t = gGame.tileSize;
 
-    for (i = 0; i < MAX_PLAYERS; i++) {
-        int mine = winner == i && now->trophy != gCard.trophy;
+    Ui_Place(won ? UI_CARD_WON : UI_CARD_LOST, mid, 0, &crate);
+    Ui_Place(UI_CARD_FOOT, 0, 0, &foot);
+    out->left = (short)(Ui_Scaled(mid) - t);
+    out->right = (short)(Ui_Scaled(mid) + t);
+    out->bottom = (short)(crate.y + foot.y);
+    out->top = (short)(out->bottom - 3 * t);
+}
 
-        if (gC->a[i].kind == KIND_NONE) continue;
-        if (mine || now->pose[i] != gCard.pose[i] ||
-            now->score[i] != gCard.score[i] ||
-            now->lift[i] != gCard.lift[i]) {
-            ColumnRect(i, players, &out[n]);
-            if (mine)
-                out[n].top = 0;         /* it drops from the very top */
-            n++;
+static void CupsRect(short i, short mid, int won, const Card *now,
+                     UiRect *out)
+{
+    LayPlace at, cup;
+    short need = (short)(Match_WinsNeeded(gC->mBestOf));
+    short lift = now->lift[i] > gCard.lift[i] ? now->lift[i] : gCard.lift[i];
+
+    Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
+    Ui_Place(UI_CARD_CUP, 0, at.y, &cup);
+    out->left = (short)(Ui_Scaled(mid) - need * cup.w / 2);
+    out->right = (short)(Ui_Scaled(mid) + need * cup.w / 2 + Ui_Scaled(2));
+    out->top = (short)(cup.y - Pixels(lift));
+    out->bottom = (short)(cup.y + cup.h);
+}
+
+/* The line a word is said on. */
+static void WordRect(short mid, int won, UiRect *out)
+{
+    LayPlace at, who;
+
+    Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
+    Ui_Place(UI_CARD_WHO, mid, at.y, &who);
+    out->left = (short)(who.x - who.w / 2);
+    out->right = (short)(who.x + who.w / 2);
+    out->top = who.y;
+    out->bottom = (short)(who.y + Renderer_LineHeight(UI_SMALL));
+}
+
+/* The players' columns that differ from the card shown, as rects. */
+static short ColumnChanges(const Card *now, short winner, UiRect *out)
+{
+    short slot[MAX_PLAYERS];
+    short players = CardOrder(winner, now->over, slot), k, n = 0;
+
+    for (k = 0; k < players; k++) {
+        short i = slot[k];
+        short mid = CardMiddle(k, players);
+        int won = Won(i, winner);       /* two, with two against two */
+
+        if (won && now->trophy != gCard.trophy) {
+            ColumnRect(k, players, &out[n]);
+            out[n++].top = 0;           /* it drops from the very top */
+            continue;
         }
+        if (now->pose[i] != gCard.pose[i])
+            RobotRect(mid, won, &out[n++]);
+        if (now->said[i] != gCard.said[i])
+            WordRect(mid, won, &out[n++]);
+        if (now->score[i] != gCard.score[i] ||
+            now->lift[i] != gCard.lift[i])
+            CupsRect(i, mid, won, now, &out[n++]);
     }
     return n;
 }
@@ -690,8 +1603,7 @@ static short ColumnChanges(const Card *now, short players, short winner,
  * What of the card shown has changed, as rects: confetti, the players moving,
  * a trophy. 0 if it is something else, and the whole card is due.
  */
-static short CardChanges(const Card *now, short players, short winner,
-                         UiRect *out)
+static short CardChanges(const Card *now, short winner, UiRect *out)
 {
     static UiRect was[PIECES_MAX];
     static short wasCount = -1;
@@ -699,8 +1611,10 @@ static short CardChanges(const Card *now, short players, short winner,
     short i, n = 0, pieces;
     int confetti = !gCardShown || now->confetti != gCard.confetti;
 
+    memcpy(same.said, gCard.said, sizeof(same.said));
     memcpy(same.pose, gCard.pose, sizeof(same.pose));
     same.trophy = gCard.trophy;
+    same.beat = gCard.beat;
     same.confetti = gCard.confetti;
     memcpy(same.score, gCard.score, sizeof(same.score));
     memcpy(same.lift, gCard.lift, sizeof(same.lift));
@@ -712,12 +1626,19 @@ static short CardChanges(const Card *now, short players, short winner,
     }
     if (!gCardShown || pieces < 0 || wasCount < 0 ||
         memcmp(&same, &gCard, sizeof(same)) != 0) return 0;
-    return (short)(n + ColumnChanges(now, players, winner, &out[n]));
+    n = (short)(n + ColumnChanges(now, winner, &out[n]));
+    if (now->beat != gCard.beat) {
+        LayPlace p;
+
+        Ui_Place(now->asked ? UI_ASK_STAY : UI_CARD_GO, 0, 0, &p);
+        Ui_SparkRect(&p, &out[n++]);
+    }
+    return n;
 }
 
 static void DrawCard(void)
 {
-    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS];
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3 + 1];
     short count;
     short players, winner;
     Card now;
@@ -725,7 +1646,7 @@ static void DrawCard(void)
     CardNow(&now);
     if (gCardShown && memcmp(&now, &gCard, sizeof(now)) == 0) return;
     winner = CardWinner(now.over, &players);
-    count = CardChanges(&now, players, winner, changed);
+    count = CardChanges(&now, winner, changed);
     gCard = now;
     gCardShown = 1;
 
@@ -733,23 +1654,30 @@ static void DrawCard(void)
     if (!Renderer_BeginScreenPatch(changed, count))
         Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
-    CardTable(players, winner, &now);
-    CardTitle(now.over, winner);
-    CardFooter(now.over);
+    Screens_ClearHits();
+    CardTable(winner, &now);
+    if (now.asked) CardAsk();
+    else CardButtons(now.over);
+    Screens_SoundOff();
     Screens_DrawIris();
+    /* from the field to the card: only now that the card is drawn, so that
+     * the black does not last as long as the drawing (a second on an SE) */
+    if (!gFull) Renderer_Wipe();
     Renderer_EndScreenDraw();
 }
 
 void Game_Draw(void)
 {
     /* the field stays up for the winner's pose, then the card */
-    if (gC->phase == PHASE_MATCH ||
-        (gC->phase == PHASE_SCORE &&
-         gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)) {
+    if (gC->phase > PHASE_PLAY && Game_CardUp()) {
         DrawCard();
         gFull = TRUE;
     } else if (gC->phase >= PHASE_WAIT) {
         gCardShown = 0;
         DrawField();
+        if (gC->phase == PHASE_WAIT) Renderer_PrepareMarks();
+        /* the card's art comes in under the winner's pose, not in the black
+         * before the card (a colour Mac lets it go for a round) */
+        if (gC->phase > PHASE_PLAY) Renderer_Prepare();
     }
 }

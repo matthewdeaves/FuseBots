@@ -130,8 +130,8 @@ static void Place(int slot, int col, int row)
     int i;
 
     for (i = 0; i < 2; i++) {
-        cores[i].a[slot].x = (short)(col * UNIT);
-        cores[i].a[slot].y = (short)(row * UNIT);
+        cores[i].a[slot].x = cores[i].a[slot].tx = (short)(col * UNIT);
+        cores[i].a[slot].y = cores[i].a[slot].ty = (short)(row * UNIT);
     }
 }
 
@@ -145,16 +145,16 @@ static int Item(int want, int *col, int *row)
     for (seed = 1; seed < 500; seed++) {
         Use(0);
         gC->seed = seed;
-        Round_PlaceShields();
+        Round_HidePowerups();
         for (r = 1; r < MAP_ROWS - 1; r++) {
             for (c = 1; c < MAP_COLS - 1; c++) {
-                if (!Map_HasBlock(gC->mMap, c, r) || MASK_GET(gC->taken,
+                if (!Map_HasBlock(c, r) || MASK_GET(gC->taken,
                     r * MAP_COLS + c) || Round_Powerup(c, r) != want)
                     continue;
                 for (i = 0; i < 2; i++) {
                     Use(i);
                     gC->seed = seed;
-                    Round_PlaceShields();
+                    Round_HidePowerups();
                 }
                 *col = c;
                 *row = r;
@@ -185,7 +185,7 @@ static void Flame(int i, int col, int row)
     static const unsigned char none[4] = { 0, 0, 0, 0 };
 
     Use(i);
-    Round_Blast(-1, col, row, 0, none);
+    Round_Blast(BOMBS_PER_SLOT - 1, col, row, 0, none);
 }
 
 static int Holds(int slot, int i)
@@ -208,13 +208,13 @@ static void test_drop_rates(void)
     for (k = 0; k < MAX_PLAYERS; k++) {
         if (gC->a[k].kind != KIND_NONE) players++;
     }
-    for (seed = 1; seed <= 3000; seed++) {
+    for (seed = 1; seed <= TIMES(3000); seed++) {
         gC->seed = (unsigned long)seed * 2654435761UL;
-        Round_PlaceShields();
+        Round_HidePowerups();
         shields = 0;
         for (r = 0; r < MAP_ROWS; r++) {
             for (c = 0; c < MAP_COLS; c++) {
-                if (!Map_HasBlock(gC->mMap, c, r)) continue;
+                if (!Map_HasBlock(c, r)) continue;
                 k = Round_Powerup(c, r);
                 if (k == PW_SHIELD) {
                     shields++;
@@ -246,7 +246,7 @@ static void test_shield_takes_one_hit(void)
     CHECK(cores[1].a[1].alive && !Holds(1, 1), "broken, not dead");
     CHECK(cores[1].events & (1 << EV_SHIELD_HIT), "heard at home");
     Use(1);
-    CHECK(Round_SafeTicks(1) > 80, "safe for a while");
+    CHECK(gC->a[1].safeT > 80, "safe for a while");
     Use(0);
     gC->events = 0;
     DeliverFrom(1);
@@ -561,13 +561,22 @@ static int WalkBombs(int down, int bombs, int owner, int off, int d, int dt)
     return (down ? a->y : a->x) - LANE * UNIT;
 }
 
+/* Back to the start of the round, for the many walks. */
+static Core first[2];
+
+static void Again(void)
+{
+    memcpy(cores, first, sizeof(cores));
+    nq = 0;
+}
+
 static void WalkOne(int down, int owner, int dt)
 {
     int off, d, end, on;
 
-    for (off = -UNIT; off <= UNIT; off++) {
+    for (off = -UNIT; off <= UNIT; off += EACH(16)) {
         for (d = -1; d <= 1; d += 2) {
-            Start();
+            Again();
             end = WalkBombs(down, 1, owner, off, d, dt);
             on = off >= -UNIT / 2 && off < UNIT / 2;
             if (on || off * d > 0)
@@ -583,10 +592,10 @@ static void WalkTwo(int down, int dt)
 {
     int off, back, on;
 
-    for (off = -UNIT; off <= 2 * UNIT; off++) {
-        Start();
+    for (off = -UNIT; off <= 2 * UNIT; off += EACH(16)) {
+        Again();
         back = WalkBombs(down, 2, 0, off, -1, dt);
-        Start();
+        Again();
         on = WalkBombs(down, 2, 0, off, 1, dt);
         CHECK(back <= -UNIT || on >= 2 * UNIT, "a way out");
         if (off < UNIT / 2) CHECK(back <= -UNIT, "out on the near side");
@@ -600,6 +609,8 @@ static void test_bombs_block(void)
     int i, down;
 
     printf("test_bombs_block\n");
+    Start();
+    memcpy(first, cores, sizeof(first));
     for (i = 0; i < 4; i++) {
         for (down = 0; down <= 1; down++) {
             WalkOne(down, 1, kDt[i]);   /* his own bomb */
@@ -833,9 +844,8 @@ static void test_blast_burns(void)
 /* Slot 1 claims the pickup at column 5 from the far machine. */
 static void FarClaim(void)
 {
+    Place(1, 5, BURN_ROW);
     Use(1);
-    gC->a[1].x = (short)(5 * UNIT);
-    gC->a[1].y = (short)(BURN_ROW * UNIT);
     nq = 0;
     Step(1);
 }
@@ -968,11 +978,12 @@ static void test_same_everywhere(void)
         gC->seed = want[n].seed;
         gC->shieldAt[0] = gC->shieldAt[1] = -1;
         memset(gC->drop, 0, sizeof(gC->drop));
+        memset(gC->roll, 0, sizeof(gC->roll));
         memset(gC->taken, 0, sizeof(gC->taken));
         for (cell = 0, seen = 0, wrong = 0; cell < MAP_CELLS; cell++) {
             int c = cell % MAP_COLS, r = cell / MAP_COLS;
 
-            if (!Map_HasBlock(gC->mMap, c, r)) continue;
+            if (!Map_HasBlock(c, r)) continue;
             seen++;
             wrong += Round_Powerup(c, r) != want[n].item[cell] - '0';
         }
@@ -1009,9 +1020,52 @@ static void test_late_bomb(void)
     CHECK(gC->bombs[id].on && gC->bombs[id].col == 3, "a new one is laid");
 }
 
+/* Push slot 0 up from row 3 at x, into the pillars of row 2, for a while. */
+static void PushUp(int x, int frame, int *endX, int *endY)
+{
+    int t;
+
+    Start();
+    Use(0);
+    cores[0].a[0].x = (short)x;
+    cores[0].a[0].y = 3 * UNIT;
+    cores[0].inDy[0] = -1;
+    for (t = 0; t < 40; t += frame) {
+        Use(0);
+        now += frame;
+        Session_Tick(now, (short)frame);
+        Deliver();
+    }
+    *endX = cores[0].a[0].x;
+    *endY = cores[0].a[0].y;
+}
+
+/* Corridor 1 or 3 free, a pillar between them: a player is slid into the free
+ * one unless all but squarely facing the pillar. */
+static void test_corner_slide(void)
+{
+    static const int kFrom[] = { 26, 90, 128, 160, 176, 200, 240 };
+    static const int kFrame[] = { 1, 9, 20 };    /* a fast Mac to a busy SE */
+    int i, x, y, d, f, slid;
+
+    for (i = 0; i < 3 * (int)(sizeof(kFrom) / sizeof(kFrom[0])); i++) {
+        d = kFrom[i / 3];
+        f = kFrame[i % 3];
+        slid = d <= 176;
+        PushUp(UNIT + d, f, &x, &y);        /* mostly by corridor 1 */
+        CHECK(gC->map.tiles[2][2] == TILE_WALL, "a pillar where the test wants one");
+        CHECK(slid ? x == UNIT && y < 3 * UNIT
+                   : x == UNIT + d && y == 3 * UNIT, "left of a pillar");
+        PushUp(3 * UNIT - d, f, &x, &y);    /* and by corridor 3 */
+        CHECK(slid ? x == 3 * UNIT && y < 3 * UNIT
+                   : x == 3 * UNIT - d && y == 3 * UNIT, "right of a pillar");
+    }
+}
+
 int main(void)
 {
     printf("== test_powerups ==\n");
+    test_corner_slide();
     test_drop_rates();
     test_shield_takes_one_hit();
     test_wall_beats_shield();

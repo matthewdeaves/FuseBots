@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import icon_art
+import resources
 from common import GFX, ROOT, artdefs, player_cell
 
 OUT = os.path.join(ROOT, "notes", "art")
@@ -35,7 +36,7 @@ class Tier:
         self.t = t
         self.sub = sub
         self.sheets = {}
-        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield"):
+        for n in ("tiles", "players", "bombs", "flame", "powerups", "icons", "fx", "shield", "marks"):
             if sub == "sdl":
                 im = Image.open(os.path.join(GFX, "sdl", n + ".bmp")).convert("RGBA")
             else:
@@ -53,6 +54,28 @@ class Tier:
         return self.sheets[sheet].crop((col * t, row * h, (col + 1) * t, (row + 1) * h))
 
 
+def tile_for(d, g, r, c):
+    """Which picture a place shows: more of a kind by the place alone, and a
+    shadow that ends where the next one has none."""
+    pick = (r * 7 + c * 5 + r * c) % 5
+    if g[r, c] == "B":
+        right, end = c == 14, c in (0, 14)
+        if r in (0, 12) and end:
+            return d["ART_TILE_CORNER_TL" if r == 0 else "ART_TILE_CORNER_BL"] + right
+        if r == 0:
+            return d["ART_TILE_BORDER_B" if c % 2 else "ART_TILE_BORDER"]
+        return d["ART_TILE_BOTTOM"] + (pick == 2) if r == 12 else d["ART_TILE_SIDE_L"] + right + 2 * (pick == 2)
+    if g[r, c] == "P":
+        return d["ART_TILE_PILLAR_B"] if pick in (1, 3) else d["ART_TILE_PILLAR"]
+    if g[r, c] == "X":
+        return (d["ART_TILE_BLOCK"], d["ART_TILE_BLOCK_B"], d["ART_TILE_BLOCK"], d["ART_TILE_BLOCK_C"], d["ART_TILE_BLOCK_B"])[pick]
+    if g[r - 1, c] not in "BPX":
+        return d["ART_TILE_FLOOR_A"] if (r + c) % 2 == 0 else d["ART_TILE_FLOOR_B"]
+    left, right = (g[r, c + k] == "." and g[r - 1, c + k] == "." for k in (-1, 1))
+    return d["ART_TILE_SHADE_LR" if left and right else "ART_TILE_SHADE_L" if left else
+             "ART_TILE_SHADE_R" if right else "ART_TILE_FLOOR_SHADE"]
+
+
 def screen(tier, theme):
     d = artdefs()
     t = tier.t
@@ -65,30 +88,29 @@ def screen(tier, theme):
     for r in range(13):
         for c in range(15):
             x, y = c * t, r * t
-            ch = g[r, c]
-            if ch == "B":
-                put(tier.cell("tiles", d["ART_TILE_BORDER"], theme), x, y)
-            elif ch == "P":
-                put(tier.cell("tiles", d["ART_TILE_PILLAR"], theme), x, y)
-            elif ch == "X":
-                put(tier.cell("tiles", d["ART_TILE_BLOCK"], theme), x, y)
-            else:
-                col = d["ART_TILE_FLOOR_A"] if (r + c) % 2 == 0 else d["ART_TILE_FLOOR_B"]
-                if r > 0 and g[r - 1, c] in "BPX" and tier.sub != "se":
-                    col = d["ART_TILE_FLOOR_SHADE"]
-                put(tier.cell("tiles", col, theme), x, y)
+            put(tier.cell("tiles", tile_for(d, g, r, c), theme), x, y)
     # a blast with its centre at (5, 5)
     pieces = [(5, 5, 0), (4, 5, 1), (3, 5, 5), (6, 5, 1), (7, 5, 6), (5, 4, 2), (5, 3, 3), (5, 6, 2), (5, 7, 4)]
     for c, r, p in pieces:
-        put(tier.cell("flame", p, d["ART_FLAME_BURN"] + 1), c * t, r * t)
+        se = tier.sub == "se"
+        put(tier.cell("flame", p, d["ART_SE_FLAME_ROWS"] - 1 if se else d["ART_FLAME_BURN"] + 1), c * t, r * t)
     for k, (c, r) in enumerate(((3, 9), (9, 7))):
         put(tier.cell("tiles", d["ART_TILE_CRUMBLE"] + 1 + 2 * k, theme), c * t, r * t)
     put(tier.cell("bombs", 0, 0), 8 * t, 9 * t)
     put(tier.cell("bombs", d["ART_BOMB_HOT"], 0), 11 * t, 7 * t)
+    sizes = d["ART_MARK_SIZES"]
+    put(tier.cell("marks", 1, 2), 8 * t, 9 * t)
+    put(tier.cell("marks", sizes + 2, 1), 11 * t, 7 * t)
+    for k, (c, r) in enumerate(((12, 3), (1, 7), (6, 0), (3, 1))):      # scorch, near miss, one who is out, a crate to come
+        put(tier.cell("marks", 2 * sizes + k, 3), c * t, r * t)
     for k in range(d["ART_POWER_TYPES"]):
         put(tier.cell("powerups", k, k % 2 * 3), (6 + k) * t, 11 * t)
-    put(tier.cell("fx", 2, d["ART_FX_DUST"]), 13 * t, 11 * t)
-    put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
+    if tier.sub == "se":
+        put(tier.cell("fx", 2, d["ART_SE_FX_ROW_CHIPS"] + theme), 13 * t, 11 * t)
+        put(tier.cell("fx", 2, 0), 3 * t, 7 * t)
+    else:
+        put(tier.cell("fx", 2, d["ART_FX_ROW_CHIPS"] + theme), 13 * t, 11 * t)
+        put(tier.cell("fx", 2, d["ART_FX_PICKUP"]), 3 * t, 7 * t)
     # bombers: (colour, pose, x, y)
     actors = [(0, 7, 1, 1), (1, 17, 12.6, 1),
               (2, 3, 1.4, 11), (3, 24, 13, 11), (2, d["ART_POSE_WIN"] + 1, 9, 3)]
@@ -122,7 +144,7 @@ def panel(tier, img, x0):
         dr.text((x0 + t * 3 // 2 + 2, y), name, font=font, fill=ink)
         for k in range(3 - i % 3):
             img.alpha_composite(tier.cell("icons", 4, 0), (x0 + t * 7 // 2 + k * t * 3 // 8, y))
-    for k, icon in enumerate((5, 6, 7)):
+    for k, icon in enumerate((5, 6)):
         img.alpha_composite(tier.cell("icons", icon, 0), (x0 + t // 2 + k * t * 3 // 2, int(8.2 * t)))
     for k in range(6):
         img.alpha_composite(tier.cell("powerups", k, 0), (x0 + t // 4 + (k % 3) * t * 3 // 2,
@@ -132,7 +154,8 @@ def panel(tier, img, x0):
 def contact(sub):
     """Every finished sheet of a tier but the two full screens, on one page."""
     parts = []
-    for n in ("tiles", "players", "bigbots", "bombs", "flame", "powerups", "shield", "icons", "fx"):
+    for n in ("tiles", "players", "bigbots", "bombs", "flame", "powerups", "shield", "icons", "fx", "marks") \
+            + (() if sub == "se" else ("moods",)):
         raw = Image.open(os.path.join(GFX, sub, n + (".bmp" if sub == "sdl" else ".png")))
         im = raw.convert("RGBA")
         if sub == "colour":              # index 1 is transparent
@@ -152,14 +175,14 @@ def contact(sub):
 
 
 def small_icon(rows, inverted=False):
-    """One drawing of icon_art.py; black and white ones can be shown selected."""
+    """One black and white drawing of icon_art.py, or as it looks selected."""
     ink = {"#": (0, 0, 0), "-": (255, 255, 255)}
     out = Image.new("RGBA", (len(rows), len(rows)), (0, 0, 0, 0))
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
             if ch == ".":
                 continue
-            c = ink[ch] if ch in ink else icon_art.INK[ch][0]
+            c = ink[ch]
             if inverted:
                 c = tuple(255 - v for v in c)
             out.putpixel((x, y), c + (255,))
@@ -172,8 +195,8 @@ def icons():
     master = Image.open(os.path.join(GFX, "icons", "FuseBots-512.png")).convert("RGBA")
     items = []
     for size in (32, 16):
-        mono, colour = getattr(icon_art, "MONO_%d" % size), getattr(icon_art, "COLOUR_%d" % size)
-        items += [small_icon(mono), small_icon(mono, True), small_icon(colour)]
+        mono = getattr(icon_art, "MONO_%d" % size)
+        items += [small_icon(mono), small_icon(mono, True), Image.fromarray(resources.small_rgba(size), "RGBA")]
     grounds = ((255, 255, 255), (128, 128, 128), (102, 51, 153))
     sheet = Image.new("RGB", (1240, 580), (176, 176, 184))
     x = 10

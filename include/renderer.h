@@ -23,11 +23,7 @@ void Renderer_RequestRebuildBackground(void);
 
 /* Per-frame rendering: copy bg to work, draw sprites, blit to window */
 void Renderer_BeginFrame(void);
-void Renderer_DrawPlayer(short playerID, short pixelX, short pixelY, short facing);
-void Renderer_DrawBomb(short col, short row, short frameIndex);
 void Renderer_DrawSplashBackground(void);
-void Renderer_ReleaseSplash(void);
-void Renderer_DrawExplosion(short col, short row);
 
 /* Bracket all per-frame sprite drawing to batch port save/restore */
 void Renderer_BeginSpriteDraw(void);
@@ -43,8 +39,8 @@ void Renderer_MarkDirty(short col, short row);
  * Screen drawing helpers -- for non-gameplay screens (menu, lobby, loading).
  * BeginScreenDraw clears the work buffer and sets the drawing port to it.
  * EndScreenDraw restores the port and blits the work buffer to the window.
- * Between the two calls, use standard QuickDraw (MoveTo, DrawString, etc.)
- * and everything goes into the offscreen buffer -- no flicker.
+ * Between the two calls use only the Renderer_ calls below: they draw into the
+ * offscreen buffer -- no flicker.
  */
 void Renderer_BeginScreenDraw(void);
 void Renderer_EndScreenDraw(void);
@@ -69,12 +65,45 @@ void Renderer_DrawFPS(short fps);
  */
 void Renderer_SetTheme(short theme);
 void Renderer_DrawActor(short colour, short pixelX, short pixelY, short pose);
-void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame);
+/* look: ART_MARK_*, the reach the bomb shows; colour: its owner's. */
+void Renderer_DrawBombFrame(short pixelX, short pixelY, short frame,
+                            short look, short colour);
 /* The lower part of a bomb, drawn over the player standing on it. */
-void Renderer_DrawBombOver(short pixelX, short pixelY, short frame);
-void Renderer_DrawFlame(short col, short row, short piece, short frame);
+void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
+                           short look, short colour);
+void Renderer_DrawFlame(short col, short row, short piece, short frame);  /* SDL */
+/* A row of the field at once: where left is not 0 the piece burns there, and
+ * shows frames[left].  An arm's end with `fresh` left is not drawn yet. */
+void Renderer_DrawFlames(short row, const unsigned char *left,
+                         const unsigned char *piece,
+                         const unsigned char *frames, short fresh);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
+/* A cell of the floor with something to draw in it, x and y in pixels. */
+typedef struct {
+    unsigned char c, r, power;   /* its picture + 1; 0 if it only crumbles */
+    unsigned char phase;         /* how many pictures ahead of tile 0, 0 */
+    short x, y;
+} FloorCell;
+/* The power-ups of n cells, where tile 0, 0 would show picture `first`. */
+void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
+/* On a screen, anywhere: a tile of the Garden (ART_TILE_*), or a piece of
+ * flame. */
+void Renderer_DrawTile(short x, short y, short look);
+void Renderer_DrawFire(short x, short y, short piece, short frame);
+/* The mark where sudden death's next wall comes down. */
+void Renderer_DrawFalling(short col, short row);
+/* Over a border tile: a flower that nods, a valve, a light (Anim_Life). */
+void Renderer_DrawLife(short col, short row, short frame);
+/* The tiles that are to carry a scorch, a row of bits each: stamped into the
+ * background, where one costs nothing until it goes.  0 where a tier does not
+ * do that: draw them as sprites. */
+int Renderer_StampScorches(const TileBits *want);
+/* Words in the middle of the field's top row, or NULL for none; the text is
+ * known by its address. Before the frame's sprites, and 0, as above. */
+int Renderer_StampTop(const char *text);
+/* An ART_MARK_* cell on its own: a scorch or a puff. */
+void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour);
 /* ART_FX_*; pixel position of the cell's top left. */
 void Renderer_DrawEffect(short pixelX, short pixelY, short kind, short frame);
 /* The bubble round an actor: ART_SHIELD_* frame. Same coordinates as
@@ -95,8 +124,8 @@ void Renderer_DrawActorBlink(short colour, short pixelX, short pixelY,
 typedef struct {
     short active;       /* slot is in this match */
     short alive;
+    short left;         /* its machine has gone: not a death */
     short colour;
-    short isBot;
     short score;        /* rounds won */
     short bombs;
     short range;
@@ -111,9 +140,14 @@ typedef struct {
 
 typedef struct {
     HudSlot slot[MAX_PLAYERS];
-    short   round;      /* 1-based */
-    short   bestOf;
-    short   secondsLeft; /* -1 = no clock */
+    char    title[24];  /* the header's two lines: the match, and what */
+    char    note[40];   /* the player should know (Esc, out, waiting) */
+    short   textSeq;    /* changes whenever either line does */
+    short   secondsLeft; /* -1: sudden death; -1 - n: the middle
+                          * stands n seconds yet */
+    short   muted;       /* sound off: a sign beside the clock */
+    short   ask;         /* leaving is being asked: a question's frame */
+    short   changed;     /* a bit for each slot not as at the last call */
 } HudState;
 
 void Renderer_DrawHud(const HudState *hud);
@@ -139,6 +173,9 @@ void Renderer_DrawHud(const HudState *hud);
  * Renderer_EndSpriteDraw (the 3, 2, 1, GO count). The screen redraws the
  * whole field while such text is up or moving.
  *
+ * Renderer_DrawEffect may also be called in a screen draw, in window pixels
+ * (the sparks on the title).
+ *
  * Renderer_DrawActor may also be called in a screen draw, between
  * Renderer_BeginScreenDraw and Renderer_EndScreenDraw (characters in the
  * lobby, the winner on the score card). pixelX and pixelY are then window
@@ -154,21 +191,31 @@ void Renderer_DrawActorBig(short colour, short cx, short bottom, short pose,
 short Renderer_ActorScale(short times);
 /* For a renderer with the big art (artdefs.h ART_BIG_*): the column that
  * shows a player pose in Renderer_DrawActorBig, or -1 where only the player
- * sheet has it. Shared code (anim.c), so every renderer animates alike. */
+ * sheet has it. Shared code (poses.c), so every renderer animates alike. */
+/* The column of the tiles sheet (artdefs.h) that shows a place of the map.
+ * It hangs on that place, the row above and the two beside it. plain: one
+ * shadow, for the Mac SE, where its ends cost a crate's blast a tick or two. */
+short Renderer_TileColumn(const TileMap *map, short c, short r,
+                          short cols, short rows, int plain);
+
 short Renderer_BigColumn(short pose);
 /* The player sheet's pose that stands in for one only the big art has. */
 short Renderer_SmallPose(short pose);
 
-/* A piece of confetti, a filled w x h slip with its top left at (x, y), in
- * window pixels; colour UI_P0 + 0..3 (black or white on a 1-bit screen). */
+/* A piece of confetti or a small mark, a filled w x h slip with its top left
+ * at (x, y), in window pixels; colour UI_P0 + 0..3 or a UI_* text colour (on
+ * a 1-bit screen UI_INK is black, the rest white). */
 void Renderer_DrawPaper(short x, short y, short w, short h, short colour);
-/* A soft pool of light in the w x h box centred on (cx, cy), drawn over the
- * backdrop and behind the winner. A renderer without one draws nothing. */
-void Renderer_DrawSpotlight(short cx, short cy, short w, short h);
 
 #define RENDERER_IRIS_STEPS 16
 
 void Renderer_DrawIris(short cx, short cy, short step);
+
+/* The Mac SE's screen change, as it has no iris: black closes in on the old
+ * screen in a few boxes, painted straight on the window, and whatever is
+ * drawn next replaces it.  Takes about a quarter of a second, so only outside
+ * play and never before a round.  Does nothing on the other machines. */
+void Renderer_Wipe(void);
 void Renderer_SetShake(short dx, short dy);
 
 /* Whole-window screens (menu, lobby, scores): use between
@@ -177,6 +224,7 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_SMALL        0
 #define UI_NORMAL       1
 #define UI_BIG          2
+#define UI_STRONG       3   /* Chicago 12 on the SE; SDL: UI_SMALL */
 #define UI_LEFT         0
 #define UI_CENTRE       1
 #define UI_RIGHT        2
@@ -185,13 +233,75 @@ void Renderer_SetShake(short dx, short dy);
 #define UI_ACCENT       2   /* highlight: selection, titles */
 #define UI_WARN         3
 #define UI_P0           4   /* UI_P0 + colour: a player's colour */
+#define UI_INK          8   /* black words, on a light piece */
+#define UI_PLAIN        16  /* added: no outline or shadow, on a piece */
+
+/* ---- the menus' and the panel's pieces: uiplaces.def's sheets ----
+ * A part of a sheet copied to the window, both in that window's pixels (SDL:
+ * its sheets and its window are both the colour ones doubled).  On the Mac SE
+ * only the black dots of a "D" sheet are drawn, in `ink`; elsewhere `ink`
+ * does nothing.  FALSE: there is no such sheet (no art, or no memory). */
+#define UI_BOX(n, a, b, c, d, e, f, g, h)
+#define UI_TEXT(n, al, sz, a, b, c, d, e, f)
+#define UI_SHEET(n, f, c, r, sw, sh, sc, how, cw, ch, cc, gr)  UIS_##n,
+enum {
+#include "uiplaces.def"
+    UIS_SHEETS
+};
+#undef UI_BOX
+#undef UI_TEXT
+#undef UI_SHEET
+#define UI_INK_BLACK 0
+#define UI_INK_WHITE 1
+int   Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
+                      short ink);
+/* Loads ahead what the menus would otherwise wait for. */
+void Renderer_Prepare(void);
+/* Before a round, once a frame: the Mac SE makes one marked bomb's cell. */
+void Renderer_PrepareMarks(void);
+/* Mac SE: put the screen's picture by, and bring it back as if it had just
+ * been drawn. The next EndScreenDraw shows all of it. FALSE: there is none. */
+void Renderer_KeepScreen(void);
+int  Renderer_RecallScreen(void);
+/* Mac SE, during a whole screen: put what is drawn so far on the window, so
+ * that a screen which takes a second shows at once that it is coming. */
+void Renderer_ShowSoFar(void);
+/* TRUE when a frame of this sheet may be made by repeating what was drawn:
+ * opaque pieces, and the whole screen being drawn. */
+int Renderer_UiRepeats(short sheet);
+/* The w x h pixels drawn at (x, y) repeated over wide x high. */
+void Renderer_UiRepeat(short x, short y, short w, short h, short wide,
+                       short high);
+/* How far into its w x h cell at (sx, sy) the drawing reaches: 0 if clear. */
+short Renderer_UiInkWidth(short sheet, short sx, short sy, short w, short h);
 
 void  Renderer_DrawPicture(short pic);              /* ART_PIC_* */
+/* The title's robots, from left to right, with their eyes shut, and where. */
+void  Renderer_DrawTitleLids(short robot);
+void  Renderer_TitleLids(short robot, UiRect *at);
+/* Grass and stars, a step a beat; only a fast machine has the art for it. */
+void  Renderer_DrawTitleWind(unsigned short beat);
+/* And breathing out: 0 half way, 1 all the way. Only where there is art for
+ * it, in the SDL version's large window. */
+int   Renderer_TitleBreathes(void);
+void  Renderer_DrawTitleBreath(short robot, short frame);
 void  Renderer_DrawIcon(short x, short y, short icon); /* top left */
 void  Renderer_DrawText(short x, short y, const char *text, short size,
                         short align, short colour);    /* y = top of line */
 short Renderer_TextWidth(const char *text, short size);
 short Renderer_LineHeight(short size);
-void  Renderer_DrawPanelBox(short x, short y, short w, short h);
+
+/* Menu pieces.  Each kind is where a sheet of rendered art goes (uiplaces.def);
+ * words are drawn over their middle afterwards.  A state: rest, chosen (the
+ * keys are on it), pressed (held down), off (not to be had).  Menus draw when
+ * they change, never each frame. */
+enum { UI_BOX_FRAME, UI_BOX_BUTTON, UI_BOX_PLATE, UI_BOX_DRAWER,
+       UI_BOX_HAZARD };         /* HAZARD: a question */
+enum { UI_BTN_REST, UI_BTN_CHOSEN, UI_BTN_PRESSED, UI_BTN_OFF };
+void  Renderer_DrawBox(short kind, short x, short y, short w, short h,
+                       short state);
+
+/* SDL: a point in the window, in game pixels. */
+void  Renderer_ToGame(int *x, int *y);
 
 #endif /* RENDERER_H */

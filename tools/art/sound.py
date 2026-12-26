@@ -1,173 +1,132 @@
 """
-sound.py -- turn the downloaded CC0 sources in tools/art/sources/ (credits in
-resources/sfx/CREDITS.md) into the game's sounds. Only the countdown note is
-synthesised here.
+sound.py -- lay the game's sounds and music out for the three tiers.
 
-Writes resources/sfx/sdl/*.wav (16-bit mono 22050 Hz) and, for the classic
-resources, resources/sfx/classic/{22k,11k}/*.wav (8-bit unsigned mono).
+  python3 tools/art/sound.py            take them in from tools/art/out/music, if
+                                        tools/art/music/make.sh has been run, and
+                                        make the whistle
+
+All of it is ours: tools/art/music makes the sounds and the tunes from text, and
+the whistle is made here.
+
+resources/sfx/sdl/*.wav is 16-bit mono at 22050 Hz, resources/sfx/classic/
+{22k,11k}/*.wav 8-bit unsigned mono at the Mac's own two rates.
 """
 import os
-import subprocess
+import re
+import shutil
 import wave
 
 import numpy as np
 
-from common import SFX
+from common import ROOT, SFX
 
-SR = 88200            # working rate; decimated at the end
-SOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources")
-
-# name: source file, seconds kept, loudness (RMS, dB), peak limit
-EFFECTS = {
-    "place":       ("drop_003.ogg",                  0.08, -14, 0.75),
-    "explode":     ("soundpack03_explosion04.wav",   0.70, -11, 0.95),
-    "death":       ("creature_cute_10.ogg",          0.42, -13, 0.80),
-    "pickup":      ("retro_power_up_01.ogg",         0.44, -13, 0.70),
-    "menu_move":   ("select_002.ogg",                0.04, -18, 0.45),
-    "menu_ok":     ("confirmation_002.ogg",          0.47, -16, 0.60),
-    "round_start": ("jingles_NES03.ogg",             0.53, -13, 0.75),
-    "round_win":   ("jingles_NES12.ogg",             0.76, -13, 0.75),
-    "draw":        ("jingles_NES04.ogg",             0.53, -14, 0.70),
-    "hurry":       ("essential_sfx_alarm_loop2.wav", 0.65, -14, 0.65),
-    "count":       (None,                            0.12, -13, 0.60),
-    "shield":      ("bfh1_glass_breaking_01.ogg",    0.32, -13, 0.80),
+MUSIC = os.path.join(ROOT, "tools/art/out/music")
+# our folder: the tools' name for it, Hz, bits
+TIERS = {"sdl": ("modern", 22050, 16), "classic/22k": ("mac22", 22255, 8), "classic/11k": ("macse", 11127, 8)}
+# The game's sounds that are music. A modern computer has the whole tune. A
+# classic Mac has a sample: of a second and a third in colour, at 11 kHz for its
+# memory, and on a Mac SE a figure of a third of a second, 3 KB each. Its cards
+# of a second are there too, for 11 KB each: wincard and drawcard.
+TUNES = {
+    "go": ("fusebots-go-modern", "mac22/go", "macse/go"),
+    "hurry": ("fusebots-hurry-modern", "mac22/hurry", "macse/hurry"),
+    "win": ("fusebots-win-modern", "mac11/wincard", "macse/chain"),
+    "draw": ("fusebots-draw-modern", "mac11/drawcard", "macse/stumble"),
 }
-TITLE = "junkala_title_screen.flac"     # its first half loops on the classic Macs
-GAME = "summer_park_8bit_attempt.ogg"
+# The loops: folder, file, tune, recording, ticks a step, bars. mus_title and
+# mus_game begin at the beginning; 36 bars are all of the title, 40 the first of three
+# takes of play.
+LOOPS = [
+    ("sdl", "mus_title", "title", "modern", 7, 36),
+    ("sdl", "mus_game", "play", "modern", 6, 40),
+    ("sdl", "mus_sudden", "sudden", "modern", 5, 32),
+    ("classic/11k", "mus_title", "title", "mac11", 7, 4),
+]
+ONCE = {"mus_match": "match"}   # sdl: played once, with what rings after it
+TICKS_A_SECOND = 60.1474        # the Mac's, by which the music counts
+STEPS_A_BAR = 16
 
 
-def t_of(sec):
-    return np.arange(int(sec * SR)) / float(SR)
+def sounds():
+    """(name, takes, takes on a one voice Mac) for each line of sounds.def."""
+    with open(os.path.join(ROOT, "include", "sounds.def")) as f:
+        return [(n, int(t), int(few)) for n, t, few in
+                re.findall(r'^SOUND\(\w+, *"(\w+)", *(\d+), *(\d+), *\d+\)', f.read(), re.M)]
 
 
-def phase_of(freq, n):
-    f = np.broadcast_to(np.asarray(freq, np.float64), (n,))
-    return np.cumsum(f) / SR
+def read(path):
+    """The samples as floats, and the rate."""
+    with wave.open(path, "rb") as w:
+        assert w.getnchannels() == 1, path
+        raw, rate = w.readframes(w.getnframes()), w.getframerate()
+        if w.getsampwidth() == 2:
+            return np.frombuffer(raw, "<i2") / 32768.0, rate
+        return (np.frombuffer(raw, np.uint8) - 128.0) / 128.0, rate
 
 
-def pulse(freq, n, duty=0.5):
-    return np.where(phase_of(freq, n) % 1.0 < duty, 1.0, -1.0) + (1.0 - 2.0 * duty)
-
-
-def sine(freq, n):
-    return np.sin(2 * np.pi * phase_of(freq, n))
-
-
-def env(n, attack=0.002, release=0.008):
-    e = np.ones(n)
-    a = max(1, int(attack * SR))
-    e[:a] = np.linspace(0, 1, a)
-    r = min(n, max(1, int(release * SR)))
-    e[-r:] *= np.linspace(1, 0, r)
-    return e
-
-
-def lowpass(x, cutoff, taps=255):
-    m = np.arange(taps) - (taps - 1) / 2.0
-    h = np.sinc(2.0 * cutoff / SR * m) * np.blackman(taps)
-    h /= h.sum()
-    n = len(x) + taps - 1
-    size = 1 << int(np.ceil(np.log2(n)))
-    y = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(h, size), size)[:n]
-    return y[(taps - 1) // 2:(taps - 1) // 2 + len(x)]
-
-
-def highpass(x, cutoff, loop=False):
-    """Zero-phase, 12 dB an octave. A loop is filtered as the circle it is."""
-    size = len(x) if loop else 1 << int(np.ceil(np.log2(len(x) + SR // 4)))
-    f = np.fft.rfftfreq(size, 1.0 / SR) / cutoff
-    return np.fft.irfft(np.fft.rfft(x, size) * (f * f / (1.0 + f * f)), size)[:len(x)]
-
-
-def load(name):
-    """A source file as mono floats at SR."""
-    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", os.path.join(SOURCES, name),
-                                   "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"])
-    return np.frombuffer(raw, np.float32).astype(np.float64)
-
-
-def cut(x, seconds):
-    """Drop the leading and trailing silence, keep at most `seconds`, and fade
-    whatever was cut off."""
-    on = np.nonzero(np.abs(x) > 0.02 * np.abs(x).max())[0]
-    x = x[on[0]:on[-1] + 1]
-    n = int(seconds * SR)
-    chopped = len(x) > n
-    x = x[:n].copy()
-    k = SR // 1000
-    x[:k] *= np.linspace(0, 1, k)
-    m = min(len(x), int(len(x) * 0.3) if chopped else SR // 200)
-    x[-m:] *= np.linspace(1, 0, m)
-    return x
-
-
-def level(x, rms_db, peak):
-    """Bring x to a loudness, but never past the peak limit."""
-    x = x - x.mean()
-    loud = x[np.abs(x) > 0.02 * np.abs(x).max()]
-    gain = 10 ** (rms_db / 20.0) / np.sqrt(np.mean(loud ** 2))
-    return x * min(gain, peak / np.abs(x).max())
-
-
-def seal(y, rate):
-    """Spread any step between a loop's end and its start over 4 ms."""
-    n = rate // 250
-    y = y.copy()
-    y[-n:] += (y[0] - y[-1]) * np.linspace(0, 1, n)
-    return y
-
-
-def fx_count():
-    """The 3, 2, 1 before a round: one plain, round note, nothing like the
-    round_start jingle."""
-    n = len(t_of(0.12))
-    f = 880.0                              # A5
-    x = sine(np.full(n, f), n) * 0.8 + pulse(np.full(n, f), n, 0.5) * 0.2
-    return x * env(n, 0.004, release=0.035)
-
-
-def decimate(x, rate, loop=False):
-    factor = SR // rate
-    if loop:                      # filter around the seam
-        pad = 4096
-        y = lowpass(np.concatenate([x[-pad:], x, x[:pad]]), rate * 0.45, 511)[pad:pad + len(x)]
-    else:
-        y = lowpass(x, rate * 0.45, 511)
-    return y[::factor]
-
-
-def write_wav(path, x, rate, bits):
+def write(path, x, rate, bits):
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(bits // 8)
         w.setframerate(rate)
         if bits == 16:
-            data = np.clip(np.round(x * 32767), -32768, 32767).astype("<i2")
+            data = np.clip(np.round(x * 32768), -32768, 32767).astype("<i2")
         else:
-            data = np.clip(np.round(x * 127) + 128, 0, 255).astype(np.uint8)
+            data = np.clip(np.round(x * 128) + 128, 0, 255).astype(np.uint8)
         w.writeframes(data.tobytes())
 
 
+def loop(path, ticks, bars):
+    """The first bars, with 4 ms faded at either side of the seam."""
+    x, rate = read(path)
+    x = x[:int(round(bars * STEPS_A_BAR * ticks * rate / TICKS_A_SECOND))].copy()
+    n = rate // 250
+    x[:n] *= np.linspace(0, 1, n)
+    x[-n:] *= np.linspace(1, 0, n)
+    return x, rate
+
+
+def heard(tune, recording):
+    return os.path.join(MUSIC, "heard/fusebots-%s-%s.wav" % (tune, recording))
+
+
+def take_in():
+    for tier, (made, _, _) in TIERS.items():
+        out = os.path.join(SFX, tier)
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        for name, takes, few in sounds():
+            if name in TUNES:
+                file = TUNES[name][["modern", "mac22", "macse"].index(made)]
+                shutil.copyfile(os.path.join(MUSIC, "heard" if made == "modern" else "tunes", file + ".wav"),
+                                os.path.join(out, name + "-1.wav"))
+            elif name != "whistle":
+                for n in range(1, (few if made == "macse" else takes) + 1):
+                    file = "%s-%d.wav" % (name, n)
+                    shutil.copyfile(os.path.join(MUSIC, "sounds", made, file), os.path.join(out, file))
+    for tier, name, tune, recording, ticks, bars in LOOPS:
+        x, rate = loop(heard(tune, recording), ticks, bars)
+        write(os.path.join(SFX, tier, name + ".wav"), x, rate, TIERS[tier][2])
+    for name, tune in ONCE.items():
+        shutil.copyfile(heard(tune, "modern"), os.path.join(SFX, "sdl", name + ".wav"))
+
+
+def whistle(rate):
+    """A soft slide down, as of something that has just gone past."""
+    n = int(0.22 * rate)
+    x = np.sin(2 * np.pi * np.cumsum(np.linspace(2100.0, 1100.0, n)) / rate)
+    rise, fall = int(0.02 * rate), int(0.09 * rate)
+    x[:rise] *= np.linspace(0, 1, rise)
+    x[-fall:] *= np.linspace(1, 0, fall)
+    return x
+
+
 def main():
-    for d in ("sdl", "classic/22k", "classic/11k"):
-        os.makedirs(os.path.join(SFX, d), exist_ok=True)
-    for name, (source, seconds, loud, peak) in EFFECTS.items():
-        x = cut(fx_count() if source is None else load(source), seconds)
-        write_wav(os.path.join(SFX, "sdl", name + ".wav"),
-                  decimate(level(x, loud, peak), 22050), 22050, 16)
-        # the classic Macs' speakers have no bass to give and want level
-        x = highpass(x, 150.0)
-        for rate, d in ((22050, "22k"), (11025, "11k")):
-            y = level(decimate(x, rate), loud + 1.5, min(0.99, peak * 1.2))
-            y[-24:] *= np.linspace(1, 0, 24)
-            write_wav(os.path.join(SFX, "classic", d, name + ".wav"), y, rate, 8)
-    title = load(TITLE)
-    for name, x in (("mus_title", title), ("mus_game", load(GAME))):
-        y = seal(level(decimate(x, 22050, True), -16, 0.70), 22050)
-        write_wav(os.path.join(SFX, "sdl", name + ".wav"), y, 22050, 16)
-    half = highpass(title[:len(title) // 2], 180.0, True)     # four bars
-    y = seal(level(decimate(half, 11025, True), -13, 0.95), 11025)
-    write_wav(os.path.join(SFX, "classic", "11k", "mus_title.wav"), y, 11025, 8)
+    if os.path.isdir(os.path.join(MUSIC, "heard")):
+        take_in()
+    for tier, (made, rate, bits) in TIERS.items():
+        write(os.path.join(SFX, tier, "whistle-1.wav"),
+              whistle(rate) * (0.19 if made == "modern" else 0.23), rate, bits)
 
 
 if __name__ == "__main__":

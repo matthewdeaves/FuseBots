@@ -6,8 +6,11 @@
 #include "renderer.h"
 #include "anim.h"
 #include "core.h"
+#include "tally.h"
+#include "evening.h"
 #include "input.h"
 #include "sound.h"
+#include "text.h"
 #include "bt_profile.h"
 #include <clog.h>
 #include <stdlib.h>
@@ -16,49 +19,258 @@
 static short gMusic = -1;
 static unsigned short gLoggedRound = 0;
 
+#define HITS_MAX 20
+
+typedef struct {
+    UiRect r;
+    short id;
+} Hit;
+
+static Hit gHit[HITS_MAX];
+static short gHits;
+static Hit gKeptHit[HITS_MAX];      /* of a screen put by */
+static short gKeptHits;
+static short gClickX, gClickY;
+int gScreensClicked;
+
+void Screens_Click(short x, short y)
+{
+    gClickX = x;
+    gClickY = y;
+    gScreensClicked = TRUE;
+}
+
+void Screens_ClearHits(void)
+{
+    gHits = 0;
+}
+
+void Screens_KeepHits(void)
+{
+    memcpy(gKeptHit, gHit, sizeof(gHit));
+    gKeptHits = gHits;
+}
+
+void Screens_RecallHits(void)
+{
+    memcpy(gHit, gKeptHit, sizeof(gHit));
+    gHits = gKeptHits;
+}
+
+void Screens_AddHit(short id, short x, short y, short w, short h)
+{
+    Hit *t;
+    short i;
+
+    /* drawn again in part, a screen adds what it has: once is enough */
+    for (i = 0; i < gHits; i++)
+        if (gHit[i].id == id && gHit[i].r.left == x && gHit[i].r.top == y)
+            break;
+    if (i >= HITS_MAX) return;
+    t = &gHit[i];
+    if (i == gHits) gHits++;
+    t->id = id;
+    t->r.left = x;
+    t->r.top = y;
+    t->r.right = (short)(x + w);
+    t->r.bottom = (short)(y + h);
+}
+
+void Screens_DropHits(short x, short y, short w, short h)
+{
+    short i, n = 0;
+
+    for (i = 0; i < gHits; i++) {
+        const UiRect *r = &gHit[i].r;
+
+        if (r->left < x || r->left >= x + w || r->top < y || r->top >= y + h)
+            gHit[n++] = gHit[i];
+    }
+    gHits = n;
+}
+
+int Screens_HasClick(void)
+{
+    return gScreensClicked;
+}
+
+int Screens_ClickAt(short *x, short *y)
+{
+    if (!gScreensClicked) return 0;
+    gScreensClicked = FALSE;
+    *x = gClickX;
+    *y = gClickY;
+    return 1;
+}
+
+short Screens_Clicked(short *part)
+{
+    short x, y, i;
+
+    if (!Screens_ClickAt(&x, &y)) return HIT_NONE;
+    for (i = 0; i < gHits; i++) {
+        const UiRect *r = &gHit[i].r;
+
+        if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
+            continue;
+        if (gHit[i].id == HIT_SOUND) {
+            Sound_SetEnabled(TRUE);
+            return HIT_NONE;
+        }
+        *part = (short)((long)(x - r->left) * 3 / (r->right - r->left));
+        return gHit[i].id;
+    }
+    return HIT_NONE;
+}
+
+int Screens_WantsPointer(void)
+{
+    return gGame.currentScreen != SCREEN_GAME ||
+           (gC->phase > PHASE_PLAY && Game_CardUp());
+}
+
+static unsigned char gKept[CHOICES_LEN];
+static unsigned char gMarks = 1;
+static unsigned char gWords = 1;    /* those of others are shown */
+
+int Screens_BlastMarks(void)
+{
+    return gMarks;
+}
+
+void Screens_ToggleBlastMarks(void)
+{
+    gMarks = (unsigned char)!gMarks;
+}
+
+static void NowChosen(Choices *c)
+{
+    c->sound = (unsigned char)Sound_IsEnabled();
+    c->volume = (unsigned char)Sound_Volume();
+    c->marks = gMarks;
+    c->colour = gC->colour;
+    c->nlocal = gC->nlocal;
+    c->map = gC->mapId;
+    c->bestOf = gC->bestOf;
+    c->bots = gC->bots;
+    c->level = gC->botLevel;
+    c->teams = gC->teams;
+    c->head = gC->head;
+    c->words = gWords;
+    memcpy(c->keys, gKeys, KEYS_LEN);
+    Evening_Get(c->won, &c->hour);
+}
+
+static void PackChoices(unsigned char *b)
+{
+    Choices c;
+
+    NowChosen(&c);
+    Choices_Pack(&c, b);
+}
+
+/* Unattended and timed runs start the same every time: nothing is read or
+ * written for them. */
+static int Unattended(void)
+{
+#ifdef BT_PROFILE
+    return 1;
+#else
+    return App_Autoplay() != NULL;
+#endif
+}
+
+static void LoadChoices(void)
+{
+    unsigned char b[CHOICES_LEN];
+    Choices c;
+    int n;
+
+    /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
+    if (Unattended()) return;
+    NowChosen(&c);
+    n = App_ReadChoices(b, CHOICES_LEN);
+    if (!Choices_Unpack(b, n, &c)) {
+        gC->botLevel = 0;       /* a first evening: Easy robots */
+        return;
+    }
+    gMarks = c.marks;
+    Sound_SetVolume(c.volume);
+    Sound_SetEnabled(c.sound);
+    gC->colour = c.colour;
+    gC->nlocal = c.nlocal;
+    gC->mapId = c.map;
+    gC->bestOf = c.bestOf;
+    gC->bots = c.bots;
+    gC->botLevel = c.level;
+    gC->teams = c.teams;
+    gC->head = (unsigned char)Head_Allowed(c.nlocal > 1 ? c.head
+                                                        : c.head & HEAD_MASK);
+    gWords = c.words;
+    (void)Keys_Take(c.keys);
+    Evening_Set(c.won, c.hour);
+    PackChoices(gKept);
+}
+
+void Screens_KeepChoices(void)
+{
+    unsigned char b[CHOICES_LEN];
+
+    /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
+    if (Unattended()) return;
+    PackChoices(b);
+    if (memcmp(b, gKept, CHOICES_LEN) == 0) return;
+    /* what a full disk did not take is tried again at the next screen */
+    if (App_WriteChoices(b, CHOICES_LEN)) memcpy(gKept, b, CHOICES_LEN);
+}
+
 void Screens_Init(void)
 {
+    LoadChoices();
     Anim_Init(gGame.isMacSE ? ANIM_TIER_SE
               : gGame.tileSize >= 64 ? ANIM_TIER_FULL : ANIM_TIER_COLOUR);
     gGame.currentScreen = SCREEN_LOADING;
     Loading_Init();
 }
 
-#ifndef CLOG_STRIP
-static const char *gScreenNames[] = {"LOADING", "MENU", "LOBBY", "GAME"};
-#endif
+/* Indexed by ScreenState. */
+static const struct {
+    const char *name;
+    void (*init)(void), (*update)(void), (*draw)(void), (*redraw)(void);
+} kScreens[] = {
+    { "LOADING", Loading_Init, Loading_Update, Loading_Draw, Loading_Redraw },
+    { "MENU",    Menu_Init,    Menu_Update,    Menu_Draw,    Menu_Redraw },
+    { "LOBBY",   Lobby_Init,   Lobby_Update,   Lobby_Draw,   Lobby_Redraw },
+    { "GAME",    Game_Init,    Game_Update,    Game_Draw,    Game_Redraw }
+};
 
 static void Enter(ScreenState newScreen)
 {
     CLOG_INFO("Screen transition: %s -> %s",
-              gScreenNames[gGame.currentScreen], gScreenNames[newScreen]);
+              kScreens[gGame.currentScreen].name, kScreens[newScreen].name);
     gGame.currentScreen = newScreen;
 
     /* Flush stale key presses so the new screen starts clean. */
     Input_ConsumeFrame();
+    gScreensClicked = FALSE;
+    Screens_ClearHits();
+    /* a menu is left: what was chosen there is worth keeping */
+    if (newScreen != SCREEN_GAME) Screens_KeepChoices();
 
-    switch (newScreen) {
-    case SCREEN_LOADING: Loading_Init(); break;
-    case SCREEN_MENU:    Menu_Init();    break;
-    case SCREEN_LOBBY:   Lobby_Init();   break;
-    case SCREEN_GAME:    Game_Init();    break;
-    }
+    kScreens[newScreen].init();
 }
 
 void Screens_TransitionTo(ScreenState newScreen)
 {
+    /* the Mac SE's wipe; a round starts without one */
+    if (newScreen != SCREEN_GAME) Renderer_Wipe();
     Enter(newScreen);
     Anim_OpenScreen();
 }
 
 void Screens_Redraw(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Redraw(); break;
-    case SCREEN_MENU:    Menu_Redraw();    break;
-    case SCREEN_LOBBY:   Lobby_Redraw();   break;
-    case SCREEN_GAME:    Game_Redraw();    break;
-    }
+    kScreens[gGame.currentScreen].redraw();
 }
 
 short Screens_Iris(void)
@@ -87,6 +299,22 @@ void Screens_DrawIris(void)
     Renderer_DrawIris(x, y, step);
 }
 
+void Screens_SoundOff(void)
+{
+    static const char kText[] = "Sound off";
+    short w, x, h;
+
+    if (Sound_IsEnabled()) return;
+    w = (short)(Renderer_TextWidth(kText, UI_SMALL) + 8);
+    x = (short)(gGame.winWidth - w - 2);
+    h = (short)(Renderer_LineHeight(UI_SMALL) + 2);
+    Screens_AddHit(HIT_SOUND, x, 2, w, h);
+    Renderer_DrawBox(UI_BOX_FRAME, x, 2, w, h,
+                     UI_BTN_REST);
+    Renderer_DrawText((short)(x + w / 2), 3, kText, UI_SMALL, UI_CENTRE,
+                      UI_DIM);
+}
+
 const char *Screens_RobotName(short colour)
 {
     static const char *const kName[4] = { "Pip", "Rusty", "Bolt", "Zig" };
@@ -94,14 +322,65 @@ const char *Screens_RobotName(short colour)
     return kName[colour & 3];
 }
 
-void Screens_Podium(short cx, short top, short width, short height)
-{
-    short slab = (short)(gGame.tileSize / 6 + 2);
-    short base = (short)(width - width / 10);
+static const char *const kWord[SAY_WORDS] = {
+    "Ready!", "Again!", "Well played!", "Nice one!", "Oops!"
+};
 
-    Renderer_DrawPanelBox((short)(cx - base / 2), (short)(top + slab - 1),
-                          base, (short)(height - slab + 1));
-    Renderer_DrawPanelBox((short)(cx - width / 2), top, width, slab);
+const char *Screens_Word(unsigned long ip)
+{
+    int word = Session_Said(ip);
+
+    return word && (gWords || ip == gC->myIp) ? kWord[word - 1] : NULL;
+}
+
+void Screens_SayWords(char *out, size_t size)
+{
+    int i;
+
+    Text_Put(out, size, "");
+    for (i = 0; i < SAY_WORDS; i++) {
+        const char number[3] = { (char)('1' + i), ' ', '\0' };
+
+        Text_Add(out, size, number);
+        Text_Add(out, size, kWord[i]);
+        Text_Add(out, size, "   ");
+    }
+    Text_Add(out, size, gWords ? "0: hide words" : "0: show words");
+}
+
+void Screens_WordKeys(void)
+{
+    static const unsigned char kKey[SAY_WORDS] = {
+        KEY_1, KEY_2, KEY_3, KEY_4, KEY_5
+    };
+    int i;
+
+    if (Session_Alone()) return;
+    for (i = 0; i < SAY_WORDS; i++)
+        if (Input_WasKeyPressed(kKey[i])) (void)Session_Say(i + 1);
+    if (Input_WasKeyPressed(KEY_0)) gWords = (unsigned char)!gWords;
+}
+
+int Screens_WordsShown(void)
+{
+    return gWords;
+}
+
+/* A match has ended: once each, it counts for the evening. */
+static void KeepEvening(void)
+{
+    static int counted;
+    int over = gC->phase >= PHASE_SCORE && gC->matchOver;
+    int who, i, colours = 0;
+
+    if (over == counted) return;
+    counted = over;
+    if (!over || gC->watching) return;
+    who = Match_Winners();
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (who & (1 << i)) colours |= 1 << gC->a[i].colour;
+    Evening_Won(colours, App_Hour());
+    Screens_KeepChoices();
 }
 
 /* One line per finished round: what every machine must agree on. */
@@ -124,18 +403,6 @@ static void LogResult(void)
               gC->a[2].kind, gC->a[3].kind);
 }
 
-/* What a slot holds, in the order of kPower. */
-static void Powers(const Actor *a, unsigned char *v)
-{
-    v[0] = a->range;
-    v[1] = a->bombsMax;
-    v[2] = a->speed;
-    v[3] = a->shields;
-    v[4] = a->pierce;
-    v[5] = a->kick;
-    v[6] = a->broken;
-}
-
 /* One line per pickup and per shield break, so that a match between real
  * machines shows they happened.  A new round starts from nothing. */
 static void LogPowers(void)
@@ -145,6 +412,7 @@ static void LogPowers(void)
         "PICKUP kick",
         "SHIELD_BREAK" };
     static unsigned char had[MAX_PLAYERS][7];
+    static short sum[MAX_PLAYERS];  /* of had: none of them falls in a round */
     static unsigned short round;
     unsigned char v[7];
     int slot, i;
@@ -152,7 +420,14 @@ static void LogPowers(void)
 
     round = gC->round;
     for (slot = 0; slot < MAX_PLAYERS; slot++) {
-        Powers(&gC->a[slot], v);
+        const Actor *a = &gC->a[slot];
+        short now = (short)(a->range + a->bombsMax + a->speed + a->shields +
+                            a->pierce + a->kick + a->broken);
+
+        if (!fresh && now == sum[slot]) continue;       /* nearly always */
+        sum[slot] = now;
+        Tally_Holds(slot, v);
+        v[6] = a->broken;
         for (i = 0; i < 7; i++) {
             if (!fresh && v[i] > had[slot][i])
                 CLOG_INFO("%s round=%u slot=%d", kPower[i],
@@ -174,14 +449,22 @@ static int AutoValue(const char *env, const char *key, int fallback)
     return (int)strtol(p + strlen(key) + 1, NULL, 10);
 }
 
+/* The same from 0 to most; what is beyond is not said. */
+static int AutoUpTo(const char *env, const char *key, int fallback, int most)
+{
+    int v = AutoValue(env, key, fallback);
+
+    return v < 0 || v > most ? fallback : v;
+}
+
 /* The unattended player's way from the menu into the lobby. */
 static void AutoEnter(const char *env)
 {
     gC->nlocal = (unsigned char)(AutoValue(env, "local", 1) == 2 ? 2 : 1);
-    gC->bots = (unsigned char)AutoValue(env, "bots", 0);
-    gC->bestOf = (unsigned char)AutoValue(env, "bestof", 3);
-    gC->botLevel = (unsigned char)AutoValue(env, "level", 1);
-    gC->mapId = (unsigned char)(AutoValue(env, "map", 0) % MAP_COUNT);
+    gC->bots = (unsigned char)AutoUpTo(env, "bots", 0, MAX_PLAYERS - 1);
+    gC->bestOf = (unsigned char)(AutoUpTo(env, "bestof", 3, 5) | 1);
+    gC->botLevel = (unsigned char)AutoUpTo(env, "level", 1, 2);
+    gC->mapId = (unsigned char)AutoUpTo(env, "map", 0, MAP_ALL);
     Session_EnterLobby();
     Screens_TransitionTo(SCREEN_LOBBY);
 }
@@ -192,7 +475,9 @@ static void AutoReady(const char *env, long lobbyAt)
     int i, n = 1;
 
     for (i = 0; i < MAX_PEERS; i++) {
-        if (gC->peers[i].used && gC->peers[i].lobbyAt) n++;
+        const Peer *p = &gC->peers[i];
+
+        if (p->used && p->lobbyAt && p->cls != CLASS_SERVER) n++;
     }
     if (n >= AutoValue(env, "machines", 1) && App_Ticks() - lobbyAt >= 120) {
         gC->ready = 1;
@@ -248,27 +533,65 @@ static void FollowSession(void)
                                                     : SCREEN_LOBBY);
 }
 
-/* One per event, in EV_* order. */
-static const short kSound[] = { SND_PLACE, SND_EXPLODE, SND_DEATH,
-    SND_PICKUP, SND_ROUND_START, SND_ROUND_WIN, SND_DRAW, SND_HURRY,
-    SND_COUNTDOWN, SND_SHIELD,
-    SND_EXPLODE /* a burnt pickup goes with the bang */,
-    SND_PLACE /* a kick */ };
-/* does not compile when a new event has no sound */
-typedef char SoundForEveryEvent[
-    sizeof(kSound) / sizeof(kSound[0]) == EV_COUNT ? 1 : -1];
+static unsigned long gHurryAt, gOverAt;     /* 0: not in this round */
+
+/* The event does not say who: the one who began last, in his own voice. */
+static short TaunterVoice(void)
+{
+    short i, who = 0;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (Session_Taunting(i) && (!Session_Taunting(who) ||
+                                    gC->a[i].tauntAt - gC->a[who].tauntAt > 0))
+            who = i;
+    }
+    return gC->a[who].colour;
+}
+
+static void EventSounds(void)
+{
+    int i;
+
+    for (i = 0; i < EV_COUNT; i++) {
+        short id = Sound_OfEvent((short)i);
+
+        if (!(gC->events & (1 << i))) continue;
+        if (i == EV_TAUNT) id = (short)(id + TaunterVoice());
+        if (i == EV_SAY && !gWords) continue;
+        if (i == EV_HURRY) gHurryAt = (unsigned long)App_Ticks();
+        Sound_Post(id);
+    }
+    gC->events = 0;
+}
+
+/* The music of the moment.  The round's tune waits for "go" to end, the card
+ * for the jingle of the win or draw. */
+static short Track(void)
+{
+    unsigned long now = (unsigned long)App_Ticks();
+
+    if (gC->phase != PHASE_PLAY) gHurryAt = 0;
+    if (gC->phase <= PHASE_PLAY) gOverAt = 0;
+    if (gGame.currentScreen == SCREEN_LOADING) return MUS_NONE;
+    if (gC->phase <= PHASE_LOBBY) return MUS_TITLE;
+    if (gC->phase == PHASE_WAIT) return MUS_NONE;
+    if (gC->phase == PHASE_PLAY) {
+        if (gHurryAt)       /* after the alarm */
+            return now - gHurryAt >= 39 ? MUS_SUDDEN : MUS_GAME;
+        return gC->now - gC->playStart >= 36 ? MUS_GAME : MUS_NONE;
+    }
+    if (gC->matchOver) return MUS_MATCH;
+    if (!gOverAt) gOverAt = now;
+    return now - gOverAt >= 240 ? MUS_TITLE : MUS_NONE;
+}
 
 static void Sounds(void)
 {
-    short i, track;
+    short track;
 
-    for (i = 0; i < EV_COUNT; i++) {
-        if (gC->events & (1 << i)) Sound_Post(kSound[i]);
-    }
-    gC->events = 0;
-    track = (short)(gGame.currentScreen == SCREEN_LOADING ? MUS_NONE :
-                    gC->phase == PHASE_WAIT || gC->phase == PHASE_PLAY
-                        ? MUS_GAME : MUS_TITLE);
+    if (gC->events) EventSounds();      /* in few frames */
+    if (Anim_NearMiss()) Sound_Post(SND_WHISTLE);
+    track = Track();
     if (track != gMusic) {
         gMusic = track;
         Sound_Music(track);
@@ -289,19 +612,42 @@ void Screens_SoundKeys(void)
     if (Input_WasKeyPressed(KEY_EQUAL)) Screens_StepVolume(1);
 }
 
+static long gStood;                 /* ticks the game has stood still in all */
+static long gStandsAt;              /* it does, since then: */
+static int gStands;
+
+long Game_Clock(void)
+{
+    return (gStands ? gStandsAt : App_Ticks()) - gStood;
+}
+
+static int gHeld;       /* the system has the Mac: a menu, a box */
+
+/* Lets the time go on or stops it, as it should be now. */
+static int Standing(void)
+{
+    int stands = gGame.currentScreen == SCREEN_GAME &&
+                 (Game_Stands() || (gHeld && Session_Alone()));
+
+    if (stands != gStands) {
+        if (stands) gStandsAt = App_Ticks();
+        else gStood += App_Ticks() - gStandsAt;
+        gStands = stands;
+    }
+    return stands;
+}
+
 void Screens_Update(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Update(); break;
-    case SCREEN_MENU:    Menu_Update();    break;
-    case SCREEN_LOBBY:   Lobby_Update();   break;
-    case SCREEN_GAME:    Game_Update();    break;
-    }
+    kScreens[gGame.currentScreen].update();
 
+    gScreensClicked = FALSE;           /* a click nothing took is gone */
+    if (Standing()) return;
     Autoplay();
     PROF_SCENE();
-    Session_Tick(PROF_TICKS(App_Ticks()), gGame.deltaTicks);
+    Session_Tick(PROF_TICKS(Game_Clock()), gGame.deltaTicks);
     LogResult();
+    KeepEvening();
     LogPowers();
     FollowSession();
     Sounds();
@@ -309,12 +655,17 @@ void Screens_Update(void)
     Anim_Count(Session_Countdown());
 }
 
+void Screens_Held(void)
+{
+    gHeld = TRUE;
+    memset(gC->inDx, 0, sizeof(gC->inDx));
+    memset(gC->inDy, 0, sizeof(gC->inDy));
+    memset(gC->inBomb, 0, sizeof(gC->inBomb));
+    if (!Standing()) Session_Tick(Game_Clock(), gGame.deltaTicks);
+    gHeld = FALSE;
+}
+
 void Screens_Draw(void)
 {
-    switch (gGame.currentScreen) {
-    case SCREEN_LOADING: Loading_Draw(); break;
-    case SCREEN_MENU:    Menu_Draw();    break;
-    case SCREEN_LOBBY:   Lobby_Draw();   break;
-    case SCREEN_GAME:    Game_Draw();    break;
-    }
+    kScreens[gGame.currentScreen].draw();
 }

@@ -23,7 +23,6 @@ void Loading_Redraw(void)
 void Loading_Update(void)
 {
     if (App_Ticks() - gLoadingStartTick >= 120) {
-        Renderer_ReleaseSplash();
         Screens_TransitionTo(SCREEN_MENU);
     }
 }
@@ -40,4 +39,6 @@ void Loading_Draw(void)
                               Renderer_LineHeight(UI_NORMAL) * 2),
                       "Loading...", UI_NORMAL, UI_CENTRE, UI_WHITE);
     Renderer_EndScreenDraw();
+    /* the menus' art now, while the splash is up and being waited out */
+    Renderer_Prepare();
 }

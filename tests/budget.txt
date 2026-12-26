@@ -1,0 +1,39 @@
+# The most each may be. tools/budget.sh compares; a build or a bench that goes
+# over fails. Lower a figure when the game got better, raise one only with the
+# reason in the commit.
+#
+# Cycles of a Mac SE's 68000 (tests/cycles.c, by ctest in the 68k build)
+cycles: sprite, on the word grid | 3000
+cycles: sprite, off it by 8 | 3020
+cycles: sprite, off it by 5 | 4230
+cycles: sprite, off it by 12 | 5730
+cycles: 40 tiles restored | 41700
+cycles: 40 tiles shown | 32300
+cycles: plan, 100 sprites as they were | 22900
+cycles: plan, a third with another picture | 23600
+cycles: plan, a chain brings 30 flames | 99900
+cycles: a tick of sound | 3560
+cycles: rules, a frame on average | 107000
+cycles: rules, the dearest frame | 285000
+# A round of four people, one at a Mac SE that is the last to lead (test_cases)
+traffic: datagrams a second, into an SE | 5
+traffic: bytes a second, into an SE | 125
+traffic: datagrams a second, out of an SE | 3
+traffic: bytes a second, out of an SE | 28
+traffic: datagrams a second, into the referee | 10
+traffic: bytes a second, into the referee | 83
+traffic: datagrams a second, out of the referee | 13
+traffic: bytes a second, out of the referee | 325
+# Bytes, the 68k build as it is by default
+bytes: the program file | 1850000
+bytes: code | 320000
+bytes: data and zeros at the start | 43000
+# The build for an SE only: on an 800 K floppy, with its Read Me
+floppy: the SE program file | 700000
+# The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
+bench: ticks, quiet | 407
+bench: ticks, busy | 700
+bench: slowest frame, quiet, ms | 83
+bench: slowest frame, busy, ms | 117
+bench: stack used, bytes | 3000
+least bench: free memory, K | 2660

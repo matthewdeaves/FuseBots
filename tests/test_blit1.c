@@ -28,7 +28,7 @@ static void SetPixel(unsigned short *base, int rowWords, int x, int y, int v)
     else base[y * rowWords + x / 16] &= (unsigned short)~bit;
 }
 
-/* One pixel at a time: the meaning Blit1_Cell has to match. */
+/* One pixel at a time: what a cell has to look like. */
 static void Reference(unsigned short *dst, int width, int height,
                       int x, int y, const unsigned short *src,
                       const unsigned short *mask, int w, int h)
@@ -60,8 +60,16 @@ static void TestPacked(void)
     static unsigned int pairs[36 * 2 * 2];
     Blit1Surf s;
     Blit1Src cell;
-    Blit1Packed packed;
+    static FramePlan plan;
+    PlanSprite *q;
+    Blit1Packed packed[6];
+    Blit1Sheet sheets[2];
     int n, i, drawn = 0;
+
+    memset(sheets, 0, sizeof(sheets));
+    sheets[1].cells = packed;
+    sheets[1].cols = 3;
+    sheets[1].count = 6;
 
     for (n = 0; n < 40000; n++) {
         int height = 1 + rand() % ROWS;
@@ -88,108 +96,241 @@ static void TestPacked(void)
         cell.rowWords = SRC_ROW;
         cell.w = (short)w;
         cell.h = (short)h;
-        Blit1_Pack(&cell, pairs, 72, &packed);
-        CHECK(packed.rows >= 0 && packed.first + packed.rows <= h);
-        if (Blit1_DrawPacked(&s, (short)x, (short)y, &packed, 72, (short)w,
-                             (short)skip)) {
+        memset(packed, 0, sizeof(packed));
+        i = rand() % 6;
+        Blit1_Pack(&cell, pairs, 72, &packed[i]);
+        CHECK(packed[i].rows >= 0 && packed[i].first + packed[i].rows <= h);
+        /* the second of the plan's sprites; the first is not to be drawn */
+        plan.count = 2;
+        plan.draw[0] = 0;
+        plan.draw[1] = 1;
+        q = &plan.list[plan.now][1];
+        q->x = (short)x;
+        q->y = (short)(y + skip);
+        q->w = (unsigned char)w;
+        q->h = (unsigned char)(h - skip);
+        q->which = 1;
+        q->col = (unsigned char)(i % 3);
+        q->row = (unsigned char)(i / 3);
+        sheets[1].half = 72;
+        sheets[1].h = (short)h;
+        i = Blit1_DrawList(&s, sheets, &plan, 0);
+        CHECK(i == 1 || i == 2);
+        if (i == 2) {
             drawn++;
             Reference(want + GUARD * W_WORDS, width, height, x, y + skip,
                       src + skip * SRC_ROW, mask + skip * SRC_ROW, w,
                       h - skip);
         } else {
-            CHECK(x < 0 || x + w > width || x / 16 + 3 > W_WORDS);
+            CHECK(x < 0 || x + w > width || x + w > (W_WORDS - 2) * 16);
         }
         CHECK(memcmp(got, want, sizeof(got)) == 0);
     }
     CHECK(drawn > 10000);
+    /* faint, or a sheet without packed cells: left to the caller */
+    q = &plan.list[plan.now][1];
+    q->x = q->y = 0;
+    q->which = 1 | BLIT1_FAINT;
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 0) == 1);
+    q->which = 0;
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 0) == 1);
+    CHECK(Blit1_DrawList(&s, sheets, &plan, 2) == 2);
 }
 
-static void TestBlit(void)
+/* Pictures that end where their memory ends: the address sanitizer sees a word
+ * read after them (cmake/host.cmake). */
+static void TestEnds(void)
+{
+    unsigned short screen[4 * 4];
+    Blit1Surf s;
+    Blit1Cut cut;
+    Blit1Image img;
+    int words, how, x, w, sx;
+
+    s.base = screen;
+    s.rowWords = 4;
+    s.width = 64;
+    s.height = 4;
+    memset(screen, 0, sizeof(screen));
+    for (words = 1; words < 4; words++) {
+        size_t size = (size_t)words * 4 * sizeof(unsigned short);
+        unsigned short *bits = (unsigned short *)malloc(size);
+
+        if (!bits) return;
+        memset(bits, 0xFF, size);
+        img.bits = img.mask = bits;
+        img.rowWords = (short)words;
+        cut.sy = 0;
+        cut.h = 4;
+        for (sx = 0; sx < words * 16; sx++) {
+            for (w = 1; w <= words * 16 - sx; w++) {
+                for (x = 0; x < 16; x++) {
+                    how = (x + w) & 3;
+                    cut.sx = (short)sx;
+                    cut.w = (short)w;
+                    Blit1_Part(&s, (short)x, 0, &img, &cut, how);
+                }
+            }
+        }
+        free(bits);
+    }
+}
+
+#define PART_SRC 6              /* words a row of the part's picture */
+#define PART_ROWS 20
+
+/* Pixel by pixel what a part has to do: any place on both sides, the four
+ * ways, clipped. */
+static void TestPart(void)
 {
     static unsigned short got[(ROWS + 2 * GUARD) * W_WORDS];
     static unsigned short want[(ROWS + 2 * GUARD) * W_WORDS];
-    static unsigned short src[36 * SRC_ROW], mask[36 * SRC_ROW];
-    static const short widths[4] = { 16, 24, 32, 7 };
+    static unsigned short bits[PART_ROWS * PART_SRC];
+    static unsigned short mask[PART_ROWS * PART_SRC];
     Blit1Surf s;
-        Blit1Src cell;
-    int n, i;
+    Blit1Cut cut;
+    Blit1Image img;
+    int n, i, j, k;
 
-    srand(1);
+    srand(3);
     for (n = 0; n < 40000; n++) {
         int width = 1 + rand() % (W_WORDS * 16);
         int height = 1 + rand() % ROWS;
+        int w = 1 + rand() % (PART_SRC * 16);
+        int h = 1 + rand() % PART_ROWS;
+        int sx = rand() % (PART_SRC * 16 - w + 1);
+        int sy = rand() % (PART_ROWS - h + 1);
         int x = rand() % 150 - 40;
         int y = rand() % 80 - 36;
-        int w = widths[rand() % 4];
-        int h = (rand() & 1) ? 24 : 36;
-        int masked = rand() % 4 != 0;
+        int how = rand() % 4;
+        unsigned short *ref = want + GUARD * W_WORDS;
 
-        for (i = 0; i < 36 * SRC_ROW; i++) {
-            src[i] = (unsigned short)rand();
-            mask[i] = (unsigned short)(rand() % 5 == 0 ? 0 : rand());
+        for (i = 0; i < PART_ROWS * PART_SRC; i++) {
+            bits[i] = (unsigned short)rand();
+            mask[i] = (unsigned short)rand();
         }
-        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++) {
+        for (i = 0; i < (ROWS + 2 * GUARD) * W_WORDS; i++)
             got[i] = want[i] = (unsigned short)rand();
-        }
         s.base = got + GUARD * W_WORDS;
         s.rowWords = W_WORDS;
         s.width = (short)width;
         s.height = (short)height;
-        cell.bits = src;
-        cell.mask = masked ? mask : NULL;
-        cell.rowWords = SRC_ROW;
-        cell.w = (short)w;
-        cell.h = (short)h;
-        Blit1_Cell(&s, (short)x, (short)y, &cell);
-        Reference(want + GUARD * W_WORDS, width, height, x, y, src,
-                  masked ? mask : NULL, w, h);
+        img.bits = bits;
+        img.mask = mask;
+        img.rowWords = PART_SRC;
+        cut.sx = (short)sx;
+        cut.sy = (short)sy;
+        cut.w = (short)w;
+        cut.h = (short)h;
+        Blit1_Part(&s, (short)x, (short)y, &img, &cut, how);
+        for (j = 0; j < h; j++) {
+            for (i = 0; i < w; i++) {
+                int dx = x + i, dy = y + j, v;
+
+                if (dx < 0 || dy < 0 || dx >= width || dy >= height
+                    || dx >= W_WORDS * 16) continue;
+                v = Pixel(bits, PART_SRC, sx + i, sy + j);
+                k = Pixel(ref, W_WORDS, dx, dy);
+                if (how == BLIT1_COPY) k = v;
+                else if (how == BLIT1_OR) k |= v;
+                else if (how == BLIT1_BIC) k &= !v;
+                else k = (k & !Pixel(mask, PART_SRC, sx + i, sy + j)) | v;
+                SetPixel(ref, W_WORDS, dx, dy, k);
+            }
+        }
         CHECK(memcmp(got, want, sizeof(got)) == 0);
         if (memcmp(got, want, sizeof(got)) != 0) {
-            printf("  x=%d y=%d w=%d h=%d width=%d height=%d masked=%d\n",
-                   x, y, w, h, width, height, masked);
+            printf("  x=%d y=%d sx=%d sy=%d w=%d h=%d how=%d\n",
+                   x, y, sx, sy, w, h, how);
             return;
         }
     }
 }
 
-/* Every start and end in a row, several rows, against a byte at a time. */
-/* rows of the two sides differ: the SE's field is 32 bytes wide, its frame 40 */
-static void CheckCopyRect(int dstRow, int srcRow, int first, int end)
+/* Every pattern of a row's dirty tiles, and the row under it. */
+static void TestCopyTiles(void)
 {
-    static unsigned int a[64], b[64], c[64];
-    unsigned char *got = (unsigned char *)a;
-    const unsigned char *from = (const unsigned char *)b;
-    const unsigned char *was = (const unsigned char *)c;
-    int rows = 1 + (first + end + 1) % 3;
-    int i, x, y;
+    enum { COLS = 10, DST = 32, SRC = 36, HIGH = 3 * SE_TILE };
+    static unsigned int to[DST * HIGH / 4], from[SRC * HIGH / 4];
+    unsigned char *got = (unsigned char *)to;
+    unsigned char *src = (unsigned char *)from;
+    TileBits grid[2];
+    int n, i, x, y, bad;
 
-    for (i = 0; i < 64; i++) {
-        a[i] = c[i] = (unsigned int)i * 0x01010101U;
-        b[i] = (unsigned int)i * 0x9E3779B9U + 7U;
-    }
-    Copy_Rect(got, (short)dstRow, from, (short)srcRow, (short)first,
-              (short)end, (short)rows);
-    for (i = 0; i < 4 * dstRow; i++) {
-        x = i % dstRow;
-        y = i / dstRow;
-        CHECK(got[i] == (y < rows && x >= first && x < end
-                         ? from[y * srcRow + x] : was[i]));
+    for (i = 0; i < SRC * HIGH; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (n = 0; n < (1 << COLS); n++) {
+        memset(to, 0xFF, sizeof(to));
+        grid[0] = (TileBits)n;
+        grid[1] = (TileBits)(n * 37 & ((1 << COLS) - 1));
+        Copy_Tiles(got, DST, src, SRC, grid, 2);
+        for (y = bad = 0; y < HIGH; y++) {
+            for (x = 0; x < DST; x++) {
+                int on = y < 2 * SE_TILE && (grid[y / SE_TILE] >> (x / 3)) & 1;
+
+                bad += got[y * DST + x] != (on ? src[y * SRC + x] : 0xFF);
+            }
+        }
+        CHECK(bad == 0);
     }
 }
 
-static void TestCopyRect(void)
+/* One tile, to an even byte and to an odd one. */
+static void TestCopyTile(void)
 {
-    int dstRow, srcRow, first, end;
+    enum { DST = 12, SRC = 4 };
+    static unsigned int to[DST * (SE_TILE + 2) / 4], from[SRC * SE_TILE / 4];
+    unsigned char *got = (unsigned char *)to, *src = (unsigned char *)from;
+    int at, i, x, y;
 
-    for (dstRow = 4; dstRow <= 48; dstRow += 4) {
-        for (srcRow = 4; srcRow <= 48; srcRow += 4) {
-            int both = dstRow < srcRow ? dstRow : srcRow;
-            for (first = 0; first <= both; first++) {
-                for (end = first - 1; end <= both; end++) {
-                    CheckCopyRect(dstRow, srcRow, first, end);
-                }
+    for (i = 0; i < SRC * SE_TILE; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (at = 0; at < 9; at += 3) {
+        memset(to, 0xFF, sizeof(to));
+        Copy_Tile(got + DST + at, DST, src, SRC);
+        for (y = 0; y < SE_TILE + 2; y++) {
+            for (x = 0; x < DST; x++) {
+                int on = y > 0 && y <= SE_TILE && x >= at && x < at + 3;
+
+                CHECK(got[y * DST + x]
+                      == (on ? src[(y - 1) * SRC + x - at] : 0xFF));
             }
         }
+    }
+}
+
+/* Two pictures that differ only in the tiles set are the same after it, and
+ * nothing past the last column's extra byte is touched. */
+static void TestShowTiles(void)
+{
+    enum { COLS = 10, HIGH = 3 * SE_TILE };
+    static unsigned int to[SE_ROW * HIGH / 4], from[SE_ROW * HIGH / 4];
+    unsigned char *got = (unsigned char *)to;
+    unsigned char *src = (unsigned char *)from;
+    TileBits grid[2];
+    int n, i, x, y, bad;
+
+    for (i = 0; i < SE_ROW * HIGH; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (n = 0; n < (1 << COLS); n++) {
+        grid[0] = (TileBits)n;
+        grid[1] = (TileBits)(n * 37 & ((1 << COLS) - 1));
+        for (y = 0; y < HIGH; y++) {
+            for (x = 0; x < SE_ROW; x++) {
+                int on = y < 2 * SE_TILE && (grid[y / SE_TILE] >> (x / 3)) & 1;
+                int far = x > 3 * COLS || y >= 2 * SE_TILE;
+
+                got[y * SE_ROW + x] = (unsigned char)(src[y * SE_ROW + x]
+                                                      ^ (on || far ? 0xA5 : 0));
+            }
+        }
+        Show_Tiles(got, src, grid, 2);
+        for (y = bad = 0; y < HIGH; y++) {
+            for (x = 0; x < SE_ROW; x++) {
+                int far = x > 3 * COLS || y >= 2 * SE_TILE;
+
+                bad += got[y * SE_ROW + x]
+                    != (unsigned char)(src[y * SE_ROW + x] ^ (far ? 0xA5 : 0));
+            }
+        }
+        CHECK(bad == 0);
     }
 }
 
@@ -267,7 +408,6 @@ static void TestBlocks(void)
 static void TestClipAndLayout(void)
 {
     CellClip c = { -4, 10, 32, 0, 32, 48 };
-    short head, slot, tile;
 
     CHECK(Clip_Cell(&c, 480, 40));
     CHECK(c.dx == 0 && c.sx == 36 && c.w == 28 && c.dy == 10 && c.h == 30);
@@ -276,12 +416,6 @@ static void TestClipAndLayout(void)
     c.dx = 0; c.dy = -16; c.sx = 0; c.sy = 0; c.w = 32; c.h = 48;
     CHECK(Clip_Cell(&c, 480, 416));
     CHECK(c.dy == 0 && c.sy == 16 && c.h == 32);
-
-    for (tile = 16; tile <= 32; tile = (short)(tile + 8)) {
-        Hud_Layout(tile, 13, &head, &slot);
-        CHECK(head + 4 * slot == 13 * tile);
-        CHECK(head >= tile && slot >= 2 * tile + 4);
-    }
 }
 
 static void TestSum(void)
@@ -336,17 +470,129 @@ static void TestSnd(void)
     CHECK(ticks == (22050L * 60) / 22254 + 1);
 }
 
+/* The Sound Driver's loop, one tick of it: what it stores, sample by sample,
+ * and where it is afterwards. */
+static long DriverTick(unsigned char *out, const unsigned char *in, long at,
+                       long length, unsigned long step, unsigned long *frac)
+{
+    long n;
+
+    for (n = 0; n < SND_TICK_SAMPLES; n++) {
+        out[n] = (unsigned char)(at < length ? in[at] : 0);
+        if (at >= length) continue;
+        *frac += step;
+        at += (long)(*frac >> 16);
+        *frac &= 0xFFFF;
+    }
+    return at;
+}
+
+static void TestStretch(void)
+{
+    static const unsigned long steps[] = {
+        0x7EF1, 0x8000, 0x10000, 0xFDE2, 0x18000, 1
+    };
+    static unsigned char in[2000], out[2000 * 70], tick[SND_TICK_SAMPLES];
+    unsigned int i;
+    long n, length, at, ticks;
+
+    for (i = 0; i < sizeof(in); i++) in[i] = (unsigned char)(1 + i % 251);
+    for (i = 0; i < 6; i++) {
+        unsigned long frac = 0;
+
+        length = i == 5 ? 1 : 1999 - (long)i * 111;
+        if (i == 5) {
+            CHECK(SndRes_Ticks(length, steps[i]) == 65536L / 370 + 1);
+            continue;
+        }
+        ticks = SndRes_Ticks(length, steps[i]);
+        CHECK(ticks > 0 && ticks * SND_TICK_SAMPLES <= (long)sizeof(out));
+        SndRes_Stretch(out, ticks, in, length, steps[i]);
+        for (n = 0, at = 0; n < ticks; n++) {
+            CHECK(at < length);
+            at = DriverTick(tick, in, at, length, steps[i], &frac);
+            CHECK(memcmp(tick, out + n * SND_TICK_SAMPLES, sizeof(tick)) == 0);
+        }
+        CHECK(at >= length);
+    }
+}
+
+static void TestSpread(void)
+{
+    unsigned char in[SND_TICK_SAMPLES], words[2 * SND_TICK_SAMPLES + 2];
+    int i, good = 1;
+
+    for (i = 0; i < SND_TICK_SAMPLES; i++) in[i] = (unsigned char)(i * 7 + 1);
+    memset(words, 0xEE, sizeof(words));
+    SndRes_Tick(words, in);
+    for (i = 0; i < SND_TICK_SAMPLES; i++) {
+        int at = i < SND_LEAD ? i + SND_TICK_SAMPLES - SND_LEAD : i - SND_LEAD;
+
+        if (words[2 * i] != in[at] || words[2 * i + 1] != 0xEE) good = 0;
+    }
+    CHECK(good);
+    CHECK(words[2 * i] == 0xEE && words[2 * i + 1] == 0xEE);
+}
+
+/* a block repeated is each of its pixels again, every block's width and
+ * height on, and nothing outside is touched */
+static void TestRepeat(void)
+{
+    static unsigned short got[ROWS * W_WORDS], was[ROWS * W_WORDS];
+    Blit1Surf s;
+    Blit1Cut block;
+    int n, i, j;
+
+    srand(11);
+    s.base = got;
+    s.rowWords = W_WORDS;
+    s.width = W_WORDS * 16;
+    s.height = ROWS;
+    for (n = 0; n < 3000; n++) {
+        int w = 1 + rand() % 24, h = 1 + rand() % 8;
+        int x = rand() % 20, y = rand() % 8;
+        int wide = w + rand() % (W_WORDS * 16 - x - w);
+        int high = h + rand() % (ROWS - y - h);
+
+        for (i = 0; i < ROWS * W_WORDS; i++)
+            got[i] = was[i] = (unsigned short)rand();
+        block.sx = block.sy = 0;
+        block.w = (short)w;
+        block.h = (short)h;
+        Blit1_Repeat(&s, (short)x, (short)y, &block, (short)wide,
+                     (short)high);
+        for (j = 0; j < ROWS; j++) {
+            for (i = 0; i < W_WORDS * 16; i++) {
+                int in = i >= x && i < x + wide && j >= y && j < y + high;
+                int fx = in ? x + (i - x) % w : i;
+                int fy = in ? y + (j - y) % h : j;
+
+                if (Pixel(got, W_WORDS, i, j) != Pixel(was, W_WORDS, fx, fy))
+                    break;
+            }
+            CHECK(i == W_WORDS * 16);
+            if (i != W_WORDS * 16) return;
+        }
+    }
+}
+
 int main(void)
 {
-    TestBlit();
+    TestPart();
+    TestEnds();
+    TestRepeat();
     TestPacked();
-    TestCopyRect();
+    TestCopyTiles();
+    TestCopyTile();
+    TestShowTiles();
     TestIris();
     TestRuns();
     TestBlocks();
     TestClipAndLayout();
     TestSum();
     TestSnd();
+    TestStretch();
+    TestSpread();
     printf("test_blit1: %ld checks, %ld failures\n", gChecks, gFails);
     return gFails ? 1 : 0;
 }

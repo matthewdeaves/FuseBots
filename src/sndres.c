@@ -68,3 +68,60 @@ long SndRes_Header(const unsigned char *data, long size, long *ticks)
     }
     return -1;
 }
+
+long SndRes_Ticks(long length, unsigned long step)
+{
+    unsigned long frac = 0;
+    long pos = 0, n = 0;
+
+    while (pos < length) {
+        frac += step;
+        pos += (long)(frac >> 16);
+        frac &= 0xFFFF;
+        n++;
+    }
+    return (n + SND_TICK_SAMPLES - 1) / SND_TICK_SAMPLES;
+}
+
+void SndRes_Stretch(unsigned char *out, long ticks, const unsigned char *in,
+                    long length, unsigned long step)
+{
+    unsigned long frac = 0;
+    long pos = 0, n;
+
+    for (n = ticks * SND_TICK_SAMPLES; n > 0; n--) {
+        *out++ = (unsigned char)(pos < length ? in[pos] : 0);
+        frac += step;
+        pos += (long)(frac >> 16);
+        frac &= 0xFFFF;
+    }
+}
+
+/* Runs at interrupt level every tick a sound plays, so no loop: movep puts
+ * four bytes into every other one in 24 cycles. */
+/* cppcheck-suppress constParameterPointer; the assembler writes there */
+void SndRes_Tick(unsigned char *words, const unsigned char *in)
+{
+#if defined(__GNUC__) && defined(__mc68000__)
+    long four;
+
+/* n longs of samples from byte offset `at` on */
+#define LONGS(at, n) \
+        ".set sndAt," #at "\n\t" ".rept " #n "\n\t" \
+        "move.l (%1)+,%2\n\t" "movep.l %2,sndAt(%0)\n\t" \
+        ".set sndAt,sndAt+8\n\t" ".endr\n\t"
+    __asm__ volatile (
+        LONGS(24, 89)
+        "move.b (%1)+,736(%0)\n\t"
+        "move.b (%1)+,738(%0)\n\t"
+        LONGS(0, 3)
+        : "+a" (words), "+a" (in), "=&d" (four)
+        : : "cc", "memory");
+#undef LONGS
+#else
+    short n;
+
+    for (n = SND_LEAD; n < SND_TICK_SAMPLES; n++) words[2 * n] = *in++;
+    for (n = 0; n < SND_LEAD; n++) words[2 * n] = *in++;
+#endif
+}

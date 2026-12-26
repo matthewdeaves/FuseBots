@@ -7,6 +7,7 @@
 #define APP_H
 
 #include "coredefs.h"
+#include "keys.h"
 
 #ifndef TRUE
 #define TRUE    1
@@ -15,23 +16,18 @@
 
 /* ---- Key Codes (hardware scan codes for GetKeys) ---- */
 /* Source: Black Art of Macintosh Game Programming, p.87 */
-#define KEY_UP_ARROW    0x7E
-#define KEY_DOWN_ARROW  0x7D
-#define KEY_LEFT_ARROW  0x7B
-#define KEY_RIGHT_ARROW 0x7C
-#define KEY_SPACE       0x31
-#define KEY_RETURN      0x24
-#define KEY_ESCAPE      0x35
-#define KEY_Q           0x0C
-#define KEY_F           0x03
-#define KEY_W           0x0D
-#define KEY_A           0x00
-#define KEY_S           0x01
-#define KEY_D           0x02
-#define KEY_TAB         0x30
-#define KEY_M           0x2E    /* sound on/off */
-#define KEY_MINUS       0x1B    /* quieter */
-#define KEY_EQUAL       0x18    /* louder */
+enum {
+#define OWN_KEY(name, code, what) name = (code),
+#include "ownkeys.def"
+#undef OWN_KEY
+    /* what the players walk and bomb with as long as they choose no others,
+     * keys.h; Space is Return's twin outside a match */
+    KEY_UP_ARROW = 0x7E, KEY_DOWN_ARROW = 0x7D, KEY_LEFT_ARROW = 0x7B,
+    KEY_RIGHT_ARROW = 0x7C, KEY_SPACE = 0x31,
+    KEY_W = 0x0D, KEY_A = 0x00, KEY_S = 0x01, KEY_D = 0x02, KEY_TAB = 0x30,
+    /* on the title and its pages only: help, keys, and there the usual ones */
+    KEY_H = 0x04, KEY_K = 0x28, KEY_DELETE = 0x33
+};
 
 typedef enum {
     SCREEN_LOADING,
@@ -61,7 +57,38 @@ extern GameState gGame;
 void Game_RequestQuit(void);
 
 long App_Ticks(void);               /* 60ths of a second */
+/* The letter or sign that this computer's keyboard has on a key (a Mac's key
+ * code), a capital; 0: not known. */
+#define KEY_SIGNS 51            /* the key codes that have one are below */
+char App_KeyLetter(int code);
+unsigned long App_Hour(void);       /* by the computer's own calendar */
+long Game_Clock(void);              /* less those the game stood still: the
+                                     * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
 const char *App_Autoplay(void);
+/* The choices kept between launches, as the game packs them.  Read returns
+ * how much it got, 0 if there is nothing kept. */
+/* The choices kept from one launch to the next, and their bytes: a mark and a
+ * version, then one byte each.  Old records are shorter. */
+typedef struct {
+    unsigned char sound, volume, marks;
+    unsigned char colour, nlocal, map, bestOf, bots, level, teams;
+    unsigned char head, words;      /* words: 1, others' are shown */
+    unsigned char keys[KEYS_LEN];
+    /* the evening: matches each robot has won, and when the last was */
+    unsigned char won[MAX_PLAYERS];
+    unsigned long hour;
+} Choices;
+
+#define CHOICES_LEN (15 + KEYS_LEN + MAX_PLAYERS + 4)
+void Choices_Pack(const Choices *c, unsigned char *bytes);
+/* What the n bytes hold laid over c, which keeps what they do not say; 0, c
+ * untouched, where they are no record of ours. */
+int  Choices_Unpack(const unsigned char *bytes, int n, Choices *c);
+int  App_ReadChoices(unsigned char *bytes, int len);
+int  App_WriteChoices(const unsigned char *bytes, int len);
+/* Those of version 2.0.0, which had another place for them. */
+int  App_ReadOldChoices(unsigned char *bytes, int len);
+void App_DropOldChoices(void);
 
 #endif /* APP_H */

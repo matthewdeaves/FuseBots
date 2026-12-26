@@ -24,30 +24,3 @@ unsigned long NetWire_GetU32(const unsigned char *p)
 {
     return ((unsigned long)NetWire_GetU16(p) << 16) | NetWire_GetU16(p + 2);
 }
-
-unsigned long NetWire_ParseIp(const char *s)
-{
-    unsigned long ip = 0, part = 0;
-    int dots = 0, digits = 0;
-
-    if (!s) return 0;
-    for (;; s++) {
-        if (*s >= '0' && *s <= '9') {
-            part = part * 10 + (unsigned long)(*s - '0');
-            if (++digits > 3 || part > 255) return 0;
-        } else if (*s == '.' || *s == '\0' || *s == ':') {
-            if (!digits) return 0;
-            ip = (ip << 8) | part;
-            part = 0;
-            digits = 0;
-            if (*s == '.') {
-                if (++dots > 3) return 0;
-            } else {
-                break;
-            }
-        } else {
-            return 0;
-        }
-    }
-    return dots == 3 ? ip & 0xFFFFFFFFUL : 0;
-}

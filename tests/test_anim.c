@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <string.h>
 #include "anim.h"
+#include "nearmiss.h"
 #include "artdefs.h"
 #include "renderer.h"
 #include "test_util.h"
@@ -35,7 +36,18 @@ static void Setup(int tier)
     Anim_Tick(&c, 1);
 }
 
-static int PoseOk(int pose) { return pose >= -1 && pose < ART_POSES; }
+/* What a tile with so many ticks left shows; -1: no flame. */
+static int FlameFrame(int left)
+{
+    return left > 0 ? Anim_FlameFrames()[left] : -1;
+}
+
+static int PoseOk(int pose)
+{
+    return pose >= -1 &&
+           (pose < ART_POSES || (pose >= ART_POSE_MOOD &&
+                              pose < ART_POSE_MOOD + ART_MOOD_COLS));
+}
 
 static void TestWalk(void)
 {
@@ -67,7 +79,7 @@ static void TestWalk(void)
 
 static void TestIdle(void)
 {
-    int n, i, pose, differ = 0, idle[MAX_PLAYERS];
+    int n, i, pose, differ = 0, fidgets = 0, idle[MAX_PLAYERS];
 
     Setup(ANIM_TIER_FULL);
     for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
@@ -77,13 +89,44 @@ static void TestIdle(void)
         Anim_Tick(&c, 7);
         for (i = 0; i < MAX_PLAYERS; i++) {
             pose = Anim_PlayerPose(&c, i);
-            CHECK(pose >= ART_POSE_IDLE &&
-                  pose < ART_POSE_IDLE + ART_IDLE_FRAMES, "idle frame");
+            CHECK((pose >= ART_POSE_IDLE &&
+                   pose < ART_POSE_IDLE + ART_IDLE_FRAMES) ||
+                  (pose >= ART_POSE_MOOD &&
+                   pose < ART_POSE_MOOD + ART_MOOD_FIDGET_FRAMES),
+                  "idle frame");
+            fidgets += pose >= ART_POSE_MOOD;
             idle[i] = pose;
         }
         if (idle[0] != idle[1] || idle[1] != idle[2]) differ = 1;
     }
     CHECK(differ, "players idle out of step");
+    CHECK(fidgets > 0 && fidgets < 2000 * MAX_PLAYERS / 5,
+          "a habit now and then");
+}
+
+/* Beside a lit bomb he looks worried, and only while he stands. */
+static void TestWorried(void)
+{
+    static const struct { signed char dc, dr; int worried; } kAt[] = {
+        { 1, 0, 1 }, { 0, 2, 1 }, { 0, 0, 1 }, { 3, 0, 0 }, { 1, 1, 0 }
+    };
+    int i, n, pose;
+
+    for (i = 0; i < (int)(sizeof(kAt) / sizeof(kAt[0])); i++) {
+        Setup(ANIM_TIER_FULL);
+        for (n = 0; n < 60; n++) Anim_Tick(&c, 1);
+        c.bombs[3].on = 1;
+        c.bombs[3].fuse = 100;
+        c.bombs[3].col = (unsigned char)(1 + kAt[i].dc);
+        c.bombs[3].row = (unsigned char)(1 + kAt[i].dr);
+        pose = Anim_PlayerPose(&c, 0);
+        CHECK_EQ(pose >= ART_POSE_MOOD + ART_MOOD_WORRY, kAt[i].worried,
+                 "worried within two tiles in line");
+        c.a[0].x = (short)(c.a[0].x + 20);
+        Anim_Tick(&c, 1);
+        CHECK(Anim_PlayerPose(&c, 0) < ART_POSES, "not on the move");
+        c.bombs[3].on = 0;
+    }
 }
 
 static void TestEveryTick(void)
@@ -172,6 +215,7 @@ static void TestPool(void)
         CHECK_EQ(Effects(), kMax[tier], "a full pool stays its size");
         /* a pickup pushes chips out */
         MASK_SET(c.taken, 20);
+        c.takenSeq++;
         Anim_Tick(&c, 1);
         pickups = 0;
         for (i = 0; i < ANIM_FX_MAX; i++)
@@ -192,7 +236,9 @@ static void TestBurn(void)
     for (tier = 0; tier < 3; tier++) {
         Setup(tier);
         MASK_SET(c.taken, 20);
+        c.takenSeq++;
         MASK_SET(c.taken, 40);
+        c.takenSeq++;
         c.nBurnt = 1;
         c.burnCell[0] = 40;
         c.burnItem[0] = PW_SHIELD;
@@ -222,34 +268,35 @@ static void TestFlame(void)
     Setup(ANIM_TIER_FULL);
     for (t = 0; t <= FLAME_TICKS; t++) {
         c.flameT[3][3] = (unsigned char)t;
-        f = Anim_FlameFrame(c.flameT[3][3]);
+        f = FlameFrame(c.flameT[3][3]);
         CHECK_EQ(f >= 0, t > 0, "flame shows exactly while it kills");
-        CHECK(f < ART_FLAME_FRAMES, "flame frame in range");
+        CHECK(f <= ART_FLAME_DIE, "no frame past the dying one");
     }
-    /* the Mac SE: burst, fire, smoke, each drawn once */
+    /* the Mac SE: burst then fire, each drawn once; its later frames are
+     * pale enough to read as smoke */
     Setup(ANIM_TIER_SE);
     for (t = FLAME_TICKS, burn = 0, k = -1; t > 0; t--) {
-        f = Anim_FlameFrame(t);
-        CHECK(f >= 0 && f < ART_FLAME_FRAMES, "SE flame frame in range");
+        f = FlameFrame(t);
+        CHECK(f >= 0 && f <= ART_FLAME_BURN, "SE shows fire while it kills");
         CHECK(f >= k, "SE flame never goes back a frame");
         if (f != k) burn++;
         k = f;
     }
-    CHECK_EQ(burn, 3, "three pictures to a flame on the SE");
-    CHECK_EQ(Anim_FlameFrame(0), -1, "dead flame is not drawn on the SE");
+    CHECK_EQ(burn, 2, "two pictures to a flame on the SE");
+    CHECK_EQ(FlameFrame(0), -1, "dead flame is not drawn on the SE");
     Setup(ANIM_TIER_FULL);
     /* the same, counted down as round.c does it */
     for (k = 0; k < 8; k++) {
         c.flameT[3][3] = FLAME_TICKS;
         burn = 0;
         while (c.flameT[3][3]) {
-            f = Anim_FlameFrame(c.flameT[3][3]);
+            f = FlameFrame(c.flameT[3][3]);
             CHECK(f >= 0, "live flame is drawn");
             if (f >= ART_FLAME_BURN && f < ART_FLAME_DIE) burn = 1;
             c.flameT[3][3] = (unsigned char)
                 (c.flameT[3][3] > kDt[k] ? c.flameT[3][3] - kDt[k] : 0);
         }
-        CHECK_EQ(Anim_FlameFrame(c.flameT[3][3]), -1, "dead flame is not drawn");
+        CHECK_EQ(FlameFrame(c.flameT[3][3]), -1, "dead flame is not drawn");
         if (k < 4) CHECK(burn, "the burn frames are reached");
     }
     for (t = 0; t <= CRUMBLE_TICKS; t++) {
@@ -298,6 +345,16 @@ static void TestMoments(void)
     for (n = 0; n < 50; n++) Anim_Tick(&c, 1);
     CHECK_EQ(Anim_Score(&c, 2, &lift), 1, "then the new one");
     CHECK(lift > 0, "with a bounce");
+
+    /* two against two: the mate's cup comes with the winner's */
+    c.mTeams = 1;
+    c.scores[3] = 1;
+    c.scores[0] = 1;
+    CHECK_EQ(Anim_Score(&c, 3, &lift), 1, "the mate counts too");
+    CHECK(lift > 0, "and hops");
+    CHECK_EQ(Anim_Score(&c, 0, &lift), 1, "the other side as before");
+    CHECK_EQ(lift, 0, "and stands");
+    c.mTeams = 0;
 
     Anim_OpenScreen();
     Anim_Tick(NULL, 1);
@@ -467,12 +524,178 @@ static void TestPodium(void)
              "without the big art");
 }
 
+/* The rules store a flame's shape; drawing uses it as the art's column. */
+static void TestFlameShapes(void)
+{
+    CHECK_EQ(FLAME_CENTRE, ART_FLAME_CENTRE, "centre");
+    CHECK_EQ(FLAME_ACROSS, ART_FLAME_H, "across");
+    CHECK_EQ(FLAME_UPDOWN, ART_FLAME_V, "up and down");
+    CHECK_EQ(FLAME_END_UP, ART_FLAME_END_U, "end up");
+    CHECK_EQ(FLAME_END_DOWN, ART_FLAME_END_D, "end down");
+    CHECK_EQ(FLAME_END_LEFT, ART_FLAME_END_L, "end left");
+    CHECK_EQ(FLAME_END_RIGHT, ART_FLAME_END_R, "end right");
+}
+
+/* The flame's tiles, as the round keeps them: fire (col, row) or put it out. */
+static void Fire(int col, int row, int ticks)
+{
+    c.flameT[row][col] = (unsigned char)ticks;
+    c.lit |= (unsigned short)(1 << row);
+    c.bombSeq++;                        /* the bomb that lit it is gone */
+}
+
+static void Stand(int slot, int col, int row)
+{
+    c.a[slot].x = (short)(col * UNIT);
+    c.a[slot].y = (short)(row * UNIT);
+}
+
+static void Ticks(int n)
+{
+    while (n-- > 0) Anim_Tick(&c, 1);
+}
+
+/* Robot 0 stands on (5, 1) for a while, leaves it for (col, 1) and only
+ * `after` ticks later does the fire take (5, 1). */
+static void Escape(int col, int after)
+{
+    Setup(ANIM_TIER_FULL);
+    Stand(0, 5, 1);
+    Ticks(30);
+    Stand(0, col, 1);
+    Ticks(after);
+    Fire(5, 1, 20);
+    Ticks(1);
+}
+
+static void TestNearMiss(void)
+{
+    short x, y;
+
+    Escape(6, 3);
+    CHECK(Anim_NearMiss(), "a blast just missed is told");
+    CHECK(!Anim_NearMiss(), "and told once");
+    CHECK(Anim_Puff(&x, &y), "with a puff");
+    Ticks(5);
+    CHECK(Anim_Hop(0) > 0 && Anim_Hop(0) <= UNIT / 4, "and a hop");
+    CHECK_EQ(Anim_Hop(1), 0, "of that robot alone");
+    Ticks(40);
+    CHECK_EQ(Anim_Hop(0), 0, "the hop ends");
+    CHECK(!Anim_Puff(&x, &y), "and the puff");
+
+    Escape(9, 3);
+    CHECK(!Anim_NearMiss(), "far from the fire is no near miss");
+    Escape(6, 40);
+    CHECK(!Anim_NearMiss(), "nor having left long ago");
+}
+
+/* The looks a bomb can have: three reaches, and each again with spikes. */
+static void TestBombLook(void)
+{
+    static const unsigned char kRange[] = { 1, 2, 3, 4, 5, 8 };
+    CBomb b;
+    int i;
+
+    memset(&b, 0, sizeof(b));
+    for (i = 0; i < 6; i++) {
+        b.range = kRange[i];
+        b.pierce = 0;
+        CHECK_EQ(Anim_BombLook(&b), i / 2, "look by reach");
+        b.pierce = 1;
+        CHECK_EQ(Anim_BombLook(&b), i / 2 + ART_MARK_SIZES, "spikes: pierces");
+    }
+}
+
+/* The tiles of tools/art/mock.py's tile_for: the same place gives the same
+ * picture there and here. */
+static void TilesByPlace(void)
+{
+    static const char *const kMap[4] = {
+        "#######",
+        "#.#...#",
+        "#..*..#",
+        "#######"
+    };
+    static const unsigned char kWant[4][7] = {
+        { ART_TILE_CORNER_TL, ART_TILE_BORDER_B, ART_TILE_BORDER,
+          ART_TILE_BORDER_B, ART_TILE_BORDER, ART_TILE_BORDER_B,
+          ART_TILE_CORNER_TR },
+        { ART_TILE_SIDE_L_B, ART_TILE_FLOOR_SHADE, ART_TILE_PILLAR,
+          ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE, ART_TILE_FLOOR_SHADE,
+          ART_TILE_SIDE_R },
+        { ART_TILE_SIDE_L, ART_TILE_FLOOR_B, ART_TILE_SHADE_L,
+          ART_TILE_BLOCK, ART_TILE_FLOOR_A, ART_TILE_FLOOR_B,
+          ART_TILE_SIDE_R },
+        { ART_TILE_CORNER_BL, ART_TILE_BOTTOM, ART_TILE_BOTTOM_B,
+          ART_TILE_BOTTOM, ART_TILE_BOTTOM, ART_TILE_BOTTOM,
+          ART_TILE_CORNER_BR }
+    };
+    static TileMap map;
+    short c, r;
+
+    for (r = 0; r < 4; r++) {
+        for (c = 0; c < 7; c++) {
+            map.tiles[r][c] = (unsigned char)(kMap[r][c] == '#' ? TILE_WALL
+                : kMap[r][c] == '*' ? TILE_BLOCK : TILE_FLOOR);
+        }
+    }
+    for (r = 0; r < 4; r++) {
+        for (c = 0; c < 7; c++) {
+            CHECK(Renderer_TileColumn(&map, c, r, 7, 4, 0) == kWant[r][c],
+                  "a place shows its picture");
+        }
+    }
+    CHECK(Renderer_TileColumn(&map, 2, 2, 7, 4, 1) == ART_TILE_FLOOR_SHADE,
+          "plain: one shadow");
+}
+
+/* The border's life stands only on the tile it is drawn for, one at a time on
+ * a Mac SE, and in any ten seconds enough of it stirs. */
+static void TestLife(void)
+{
+    static const int kLeast[] = { 2, 4, 6 };
+    TileMap map;
+    LifeCell cell[LIFE_PLACES];
+    long at[LIFE_PLACES * 2 * 6];
+    int tier, theme, t, i, k, n, seen, right;
+
+    memset(map.tiles, TILE_WALL, sizeof(map.tiles));
+    for (tier = ANIM_TIER_SE; tier <= ANIM_TIER_FULL; tier++) {
+        for (theme = 0; theme < ART_THEMES; theme++) {
+            Setup(tier);
+            seen = 0;
+            right = 1;
+            for (t = 0; t < 3072; t++) {
+                Anim_Tick(&c, 1);
+                n = Anim_Life((short)theme, cell);
+                if (n > (tier == ANIM_TIER_SE ? 1 : LIFE_PLACES)) right = 0;
+                for (i = 0; i < n; i++) {
+                    if (cell[i].frame >= ART_LIFE_FRAMES ||
+                        Renderer_TileColumn(&map, cell[i].c, cell[i].r,
+                                            MAP_COLS, MAP_ROWS, 0)
+                            != ART_TILE_BORDER_B) right = 0;
+                    if (t >= 600) continue;     /* ten seconds */
+                    for (k = 0; k < seen; k++)
+                        if (at[k] == cell[i].c * 100L + cell[i].r) break;
+                    if (k == seen) at[seen++] = cell[i].c * 100L + cell[i].r;
+                }
+            }
+            CHECK(right, "life only where its picture belongs");
+            CHECK(seen >= kLeast[tier], "enough of the border stirs");
+        }
+    }
+}
+
 int main(void)
 {
     printf("test_anim\n");
+    TestFlameShapes();
+    TestNearMiss();
+    TestBombLook();
     TestCount();
     TestWalk();
     TestIdle();
+    TestWorried();
     TestEveryTick();
     TestPool();
     TestBurn();
@@ -482,5 +705,7 @@ int main(void)
     TestShield();
     TestShieldMark();
     TestPodium();
+    TilesByPlace();
+    TestLife();
     return TEST_RESULT();
 }

@@ -9,24 +9,24 @@
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
-#include "fullscreen.h"
 #include "tilemap.h"
 #include "input.h"
 #include "net.h"
 #include "sound.h"
 #include "artdefs.h"
-#include "bt_profile.h"
-#ifdef BT_PROFILE
-#include "core.h"
-#endif
-#include <clog.h>
-#ifndef BT_CARBON
+#include <Devices.h>
+#include <Events.h>
 #include <Gestalt.h>
-#ifdef BT_PROFILE
+#include <LowMem.h>
+#include <MixedMode.h>
 #include <Patches.h>
-#include <Timer.h>
-#endif
-#endif
+#include <Script.h>
+
+#include "bt_profile.h"
+#include "core.h"
+#include <gk_full.h>
+#include <gk_time.h>
+#include <clog.h>
 
 /* The single global game state */
 GameState gGame;
@@ -34,17 +34,13 @@ GameState gGame;
 /* ---- Local state ---- */
 static int      gQuitting = FALSE;
 static int      gSuspended = FALSE;     /* another application is in front */
-static int      gSoundBeforeSuspend = TRUE;
-#ifndef BT_CARBON
 static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
-#endif
 
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
  *
- * All quit paths MUST go through this instead of calling ExitToShell()
- * directly, so the shutdown sequence in main() runs (Net_Shutdown,
- * Renderer_Shutdown port redirection, DisposeWindow, clog_shutdown).
+ * The way to quit: ExitToShell() lets go of the Mac too (Leave), but keeps
+ * neither the choices nor the last lines of the log.
  * Source: Macintosh Game Programming Techniques (1996) Ch. 4 — global
  * quit flag pattern: while (!bQuitting) ... then CleanupDesertTrek().
  */
@@ -53,50 +49,32 @@ void Game_RequestQuit(void)
     gQuitting = TRUE;
 }
 
-static long     gLastFrameTick = 0;
-static short    gFPSFrameCount = 0;
-static long     gFPSLastTick = 0;
-
 #ifdef BT_PROFILE
-/* The timing build's clock (bt_profile.h): microseconds where the trap
- * exists, else ticks scaled to the same unit. */
-unsigned long Prof_Clock(void)
-{
-    UnsignedWide now;
-#ifndef BT_CARBON
-    static int checked = 0;
-
-    if (checked == 0) {
-        checked = NGetTrapAddress(0xA193, OSTrap)
-                  != NGetTrapAddress(0xA89F, ToolTrap) ? 1 : -1;
-    }
-    if (checked < 0) return (unsigned long)TickCount() * 16626UL;
-#endif
-    Microseconds(&now);
-    return now.lo;
-}
+unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 #endif /* BT_PROFILE */
 
 /*
  * InitToolbox -- Initialize all Mac Toolbox managers
  *
- * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha).
+ * MaxApplZone + MoreMasters MUST come first (CLAUDE.md gotcha), and only
+ * SetApplLimit may come before them. A Mac SE gives a program 8 K of stack;
+ * play uses 2.4 K and we take 8 K more where there is a megabyte of heap to
+ * take it from: on a 1 MB Mac those 8 K are the last of the art. On an update event QuickDraw's region
+ * code (BeginUpdate) fills the stack to about 1 K from its limit, whatever the
+ * size: its scratch follows what is free, so that depth is no need of ours and
+ * the bench leaves it out. The bench fails above three quarters in play.
  * Source: Tricks of the Mac Game Programming Gurus (1995) p.12,
  *         Black Art (1996) Ch. 2.
  */
+#define MORE_STACK  8192L
+#define BIG_HEAP    0x100000L
+
 static void InitToolbox(void)
 {
-#ifdef BT_CARBON
-    /* Carbon on OS X: the Toolbox is already initialized by the time main()
-     * runs — no InitGraf/InitWindows/qd globals. Just transform this plain
-     * Mach-O into a foreground UI process so it can own windows and the
-     * menu bar (011-macosx-sdl2). */
-    ProcessSerialNumber psn;
-    psn.highLongOfPSN = 0;
-    psn.lowLongOfPSN = kCurrentProcess;
-    TransformProcessType(&psn, kProcessTransformToForegroundApplication);
-    SetFrontProcess(&psn);
-#else
+#ifdef __m68k__
+    if (GetApplLimit() - (Ptr)ApplicationZone() >= BIG_HEAP)
+        SetApplLimit(GetApplLimit() - MORE_STACK);
+#endif
     MaxApplZone();
     MoreMasters();
     MoreMasters();
@@ -113,71 +91,29 @@ static void InitToolbox(void)
     InitCursor();
 
     qd.randSeed = TickCount();
-#endif
 }
 
-/*
- * BT_GetScreenBounds -- Main-screen bounds, portably.
- *
- * Classic: qd.screenBits.bounds. Carbon: qd globals are gone, so read the
- * screen BitMap via the accessor (011-macosx-sdl2).
- */
+#define rAlertMemory    128
+#define rAlertAbout     129
+
+#ifdef __m68k__
+/* A 1 MB Mac gives a heap of some 650 K: the program, and then neither the
+ * art nor the network.  Say so before anything else. */
+static int TooSmall(void)
+{
+    if (GetApplLimit() - (Ptr)ApplicationZone() >= BIG_HEAP) return 0;
+    StopAlert(rAlertMemory, NULL);
+    return 1;
+}
+#endif
+
+/* The main screen. */
 static void BT_GetScreenBounds(Rect *out)
 {
-#ifdef BT_CARBON
-    BitMap sb;
-    GetQDGlobalsScreenBits(&sb);
-    *out = sb.bounds;
-#else
     /* the device knows its size after a change of resolution */
     *out = gGame.isMacSE ? qd.screenBits.bounds
                          : (**GetMainDevice()).gdRect;
-#endif
 }
-
-#ifdef BT_CARBON
-/*
- * BT_OpenBundleResources -- Add the app bundle's PICT resources to the
- * Resource Manager chain (011-macosx-sdl2).
- *
- * A Mach-O app has no resource fork, so GetPicture() finds nothing and the
- * renderer falls back to colored shapes. We ship the classic PICTs (bomb
- * animation frames + colour splash) as a data-fork resource file at
- * Contents/Resources/FuseBots.rsrc (built by Rez in tools/build-macosx.sh)
- * and open it here, before Renderer_Init runs LoadPICTResources. Missing or
- * unopenable resources are non-fatal — the fallback path still works
- * (Constitution VI). Run either as the .app or as the inner binary; CFBundle
- * locates the enclosing bundle from the executable path.
- */
-static void BT_OpenBundleResources(void)
-{
-    CFBundleRef bundle;
-    CFURLRef    url;
-    FSRef       ref;
-
-    bundle = CFBundleGetMainBundle();
-    if (bundle == NULL) { CLOG_WARN("No main bundle; PICT resources skipped"); return; }
-
-    url = CFBundleCopyResourceURL(bundle, CFSTR("FuseBots"), CFSTR("rsrc"), NULL);
-    if (url == NULL) { CLOG_WARN("FuseBots.rsrc not in bundle; using fallback graphics"); return; }
-
-    if (CFURLGetFSRef(url, &ref)) {
-        HFSUniStr255    dataForkName;
-        ResFileRefNum   refNum;
-        OSErr           err;
-
-        FSGetDataForkName(&dataForkName);
-        err = FSOpenResourceFile(&ref, dataForkName.length, dataForkName.unicode,
-                                 fsRdPerm, &refNum);
-        if (err != noErr) {
-            CLOG_WARN("FSOpenResourceFile(FuseBots.rsrc) failed: %d", (int)err);
-        } else {
-            CLOG_INFO("Opened bundle PICT resources (refNum %d)", (int)refNum);
-        }
-    }
-    CFRelease(url);
-}
-#endif
 
 /*
  * SetupMenus -- Apple menu + File menu with Quit
@@ -189,6 +125,7 @@ static void SetupMenus(void)
     MenuHandle appleMenu, fileMenu;
 
     appleMenu = NewMenu(rMenuApple, (ConstStr255Param)"\p\x14");
+    AppendMenu(appleMenu, (ConstStr255Param)"\pAbout FuseBots\xC9;(-");
     AppendResMenu(appleMenu, 'DRVR');
     InsertMenu(appleMenu, 0);
 
@@ -197,6 +134,17 @@ static void SetupMenus(void)
     InsertMenu(fileMenu, 0);
 
     DrawMenuBar();
+}
+
+/* What Gestalt says of this, 0 if nothing. System 6 before 6.0.4 has no
+ * Gestalt, and to call it there is the end of the program. */
+long Mac_Version(OSType what)
+{
+    long version = 0;
+
+    if (NGetTrapAddress(0xA1AD, OSTrap) == NGetTrapAddress(0xA89F, ToolTrap)
+        || Gestalt(what, &version) != noErr) return 0;
+    return version;
 }
 
 /*
@@ -209,33 +157,39 @@ static void SetupMenus(void)
  */
 static void DetectMachine(void)
 {
-#ifdef BT_CARBON
-    gGame.isMacSE = FALSE;
-#else
-    long qdVersion = 0;
     Rect screenRect;
 
     gGame.isMacSE = TRUE;       /* until shown otherwise */
     BT_GetScreenBounds(&screenRect);
-    if (Gestalt(gestaltQuickdrawVersion, &qdVersion) == noErr
-        && qdVersion >= gestalt32BitQD
+    if (Mac_Version(gestaltQuickdrawVersion) >= gestalt32BitQD
         && screenRect.right - screenRect.left >= 640
         && screenRect.bottom - screenRect.top >= 480
         && (**(**GetMainDevice()).gdPMap).pixelSize > 1) {
         gGame.isMacSE = FALSE;
     }
-#endif
     gGame.tileSize = gGame.isMacSE ? TILE_SIZE_SMALL : TILE_SIZE_LARGE;
     /* playWidth/playHeight set after TileMap_Init (dynamic grid dims) */
 }
 
-#ifndef BT_CARBON
 /*
  * The game is a plain box with no title bar. Where the screen is bigger than
  * that, a black window behind it hides the desktop: all of it in colour, where
- * the menu bar is hidden (fullscreen.c), and what is below the menu bar on the
+ * the menu bar is hidden (GkFull), and what is below the menu bar on the
  * 1-bit tier, a few rows on a Mac SE.
  */
+static void PaintBackdrop(void)
+{
+    GrafPtr save;
+
+    GetPort(&save);
+    SetPort(gBackdrop);
+    ForeColor(blackColor);
+    PaintRect(&(((GrafPtr)gBackdrop)->portRect));
+    SetPort(save);
+}
+
+/* Painted at once: its update event is not looked at until the art is in, and
+ * the screen would be white till then. */
 static void CreateBackdrop(const Rect *screen)
 {
     Rect r;
@@ -245,27 +199,8 @@ static void CreateBackdrop(const Rect *screen)
             screen->right, screen->bottom);
     gBackdrop = NewWindow(0L, &r, (ConstStr255Param)"\p", TRUE, plainDBox,
                           (WindowPtr)-1L, FALSE, 0L);
+    if (gBackdrop != NULL) PaintBackdrop();
 }
-
-static void PaintBackdrop(void)
-{
-    GrafPtr save;
-
-    GetPort(&save);
-    BT_SetWindowPort(gBackdrop);
-    ForeColor(blackColor);
-    PaintRect(&(((GrafPtr)gBackdrop)->portRect));
-    SetPort(save);
-}
-
-#endif
-
-/* Full screen on the classic Mac OS, so no title bar; Carbon keeps one. */
-#ifdef BT_CARBON
-#define kWindowProc noGrowDocProc
-#else
-#define kWindowProc plainDBox
-#endif
 
 /*
  * CreateGameWindow -- Open the game window sized to play area
@@ -290,21 +225,12 @@ static void CreateGameWindow(void)
         winTop = 20 + (screenH - 20 - gGame.winHeight) / 2;
         if (winTop < 20) winTop = 20;
     } else {
-#ifndef BT_CARBON
         winTop = (screenH - gGame.winHeight) / 2;   /* the menu bar is away */
-#else
-        winTop = (screenH - gGame.winHeight) / 2 + 20; /* menu bar offset */
-        if (winTop < 39) winTop = 39;           /* menu bar and title bar */
-        if (winTop + gGame.winHeight > screenH) {
-            winTop = screenH - gGame.winHeight;
-        }
-#endif
     }
 
     SetRect(&bounds, winLeft, winTop,
             winLeft + gGame.winWidth, winTop + gGame.winHeight);
 
-#ifndef BT_CARBON
     if (screenW > gGame.winWidth || screenH - 20 > gGame.winHeight) {
         CreateBackdrop(&screenRect);
     }
@@ -313,22 +239,75 @@ static void CreateGameWindow(void)
         gGame.window = NewWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
             plainDBox, (WindowPtr)-1L, FALSE, 0L);
-    } else
-#endif
-    {
+    } else {
         gGame.window = (WindowPtr)NewCWindow(
             0L, &bounds, (ConstStr255Param)"\pFuseBots", TRUE,
-            kWindowProc, (WindowPtr)-1L, FALSE, 0L);
+            plainDBox, (WindowPtr)-1L, FALSE, 0L);
     }
 
     if (gGame.window == NULL) {
         CLOG_ERR("Failed to create game window");
-        Fullscreen_Leave();
         SysBeep(30);
         ExitToShell();
     }
 
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
+}
+
+static long gLastFrame;     /* when the time last went on */
+
+/* Is a frame due?  Then gGame.deltaTicks says for how long. */
+static int FrameDue(void)
+{
+    long now = TickCount();
+    long passed = (long)((unsigned long)now - (unsigned long)gLastFrame);
+
+    if (passed < FRAME_TICKS) return FALSE;
+    if (passed > 30) passed = 30;   /* half a second: the rules slice it */
+    gGame.deltaTicks = (short)passed;
+    gLastFrame = now;
+    return TRUE;
+}
+
+/* MenuSelect keeps the program for as long as the button is held, a box until
+ * it is answered, and after 8 s PeerTalk would drop the link: the Toolbox
+ * calls this meanwhile.  Nothing is drawn. */
+static pascal void WhileHeld(void)
+{
+    Net_Poll();
+    if (FrameDue()) Screens_Held();
+    Sound_Idle();
+}
+
+static void WatchMenus(void)
+{
+#ifdef __m68k__
+    LMSetMenuHook(WhileHeld);
+#else
+    LMSetMenuHook(NewMenuHookUPP(WhileHeld));
+#endif
+}
+
+/* A box with a filter of its own gets no Return from the Dialog Manager. */
+static pascal Boolean WhileAsked(DialogPtr box, EventRecord *event, short *item)
+{
+    char key = (char)(event->message & charCodeMask);
+
+    (void)box;
+    WhileHeld();
+    if (event->what != keyDown || (key != '\r' && key != 3)) return FALSE;
+    *item = ok;
+    return TRUE;
+}
+
+static void About(void)
+{
+    ModalFilterUPP filter = NewModalFilterUPP(WhileAsked);
+
+    NoteAlert(rAlertAbout, filter);
+    DisposeModalFilterUPP(filter);
+    Input_Poll();               /* the Return that closed it was for the box */
+    Input_ConsumeFrame();
 }
 
 /*
@@ -343,6 +322,13 @@ static void HandleMenuChoice(long menuChoice)
 
     if (menu == rMenuFile && item == 1) {
         gQuitting = TRUE;
+    } else if (menu == rMenuApple && item == 1) {
+        About();
+    } else if (menu == rMenuApple) {
+        Str255 name;
+
+        GetMenuItemText(GetMenuHandle(rMenuApple), item, name);
+        (void)OpenDeskAcc(name);
     }
 
     HiliteMenu(0);
@@ -354,8 +340,7 @@ static void HandleMenuChoice(long menuChoice)
 static void UpdateCursor(void)
 {
     static int hidden = FALSE;
-    int hide = !gQuitting && !gSuspended
-               && gGame.currentScreen == SCREEN_GAME;
+    int hide = !gQuitting && !gSuspended && !Screens_WantsPointer();
 
     if (hide == hidden) return;
     hidden = hide;
@@ -374,38 +359,67 @@ static void SetSuspended(int suspended)
 {
     if (suspended == gSuspended) return;
     gSuspended = suspended;
-    Fullscreen_ShowMenuBar(suspended);
+    GkFull_MenuBar(suspended);
     Input_Init();       /* forget held keys: their release will not be seen */
-    if (suspended) {
-        gSoundBeforeSuspend = Sound_IsEnabled();
-        Sound_SetEnabled(FALSE);
-    } else {
-        Sound_SetEnabled(gSoundBeforeSuspend);
-    }
+    Sound_Suspend(suspended);
+    if (suspended) Game_Away();
 }
 
-/* Zone size and use. Carbon has no application zone to measure. */
+/* Zone size and use. */
 static void LogHeapZone(long obtainable)
 {
-#ifndef BT_CARBON
     long size = (long)(GetApplLimit() - (Ptr)ApplicationZone());
 
     CLOG_WARN("Heap zone: %ld bytes, %ld in use", size, size - obtainable);
     (void)size;     /* unused when logging is off */
-#endif
     (void)obtainable;
 }
 
-#define STALE_KEY_TICKS 20    /* a tap older than this is let go */
+#define STALE_KEY_TICKS 20    /* in play, a tap older than this is let go */
+/* A menu or a card may take the Mac SE seconds to draw; a key pressed
+ * meanwhile is meant for it. */
+#define STALE_MENU_TICKS 240
+
+static long StaleTicks(void)
+{
+    return gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY
+        ? STALE_KEY_TICKS : STALE_MENU_TICKS;
+}
+
+/* A desk accessory in front, on a System that runs it inside us.  The game
+ * draws straight onto the screen, so it holds still until the window is gone
+ * or behind. */
+static int gDeskOpen;
+
+/* Asked after events, which alone can change it: the trap takes a Mac SE 1 % of
+ * a quiet picture when asked wherever it matters. */
+static void LookForDesk(void)
+{
+    WindowPeek front = (WindowPeek)FrontWindow();
+
+    gDeskOpen = front != NULL && front->windowKind < 0;
+}
 
 static void HandleKey(const EventRecord *event)
 {
     if (event->modifiers & cmdKey) {
         HandleMenuChoice(MenuKey((char)(event->message & charCodeMask)));
     } else if (event->what == keyDown &&
-               TickCount() - event->when < STALE_KEY_TICKS) {
+               (long)(TickCount() - event->when) < StaleTicks()) {
         Input_KeyDown((unsigned char)((event->message & keyCodeMask) >> 8));
     }
+}
+
+/* A click in the game's window, in its own pixels. */
+static void Click(Point where)
+{
+    GrafPtr old;
+
+    GetPort(&old);
+    SetPort(gGame.window);
+    GlobalToLocal(&where);
+    SetPort(old);
+    Screens_Click(where.h, where.v);
 }
 
 /*
@@ -427,20 +441,16 @@ static void HandleEvent(EventRecord *event)
         case inMenuBar:
             HandleMenuChoice(MenuSelect(event->where));
             break;
-        case inDrag:
-            {
-                Rect dragBounds;
-                BT_GetScreenBounds(&dragBounds);
-                DragWindow(whichWindow, event->where, &dragBounds);
-            }
+        case inSysWindow:
+            SystemClick(event, whichWindow);
             break;
         case inContent:
-#ifndef BT_CARBON
             /* a click on the black surround must not cover the game */
             if (whichWindow == gBackdrop) break;
-#endif
             if (whichWindow != FrontWindow())
                 SelectWindow(whichWindow);
+            else
+                Click(event->where);
             break;
         }
         break;
@@ -452,16 +462,15 @@ static void HandleEvent(EventRecord *event)
 
     case updateEvt:
         whichWindow = (WindowPtr)event->message;
+        PROF_SYSTEM_DRAW(1);
         BeginUpdate(whichWindow);
-#ifndef BT_CARBON
         if (whichWindow == gBackdrop) {
             PaintBackdrop();
-        } else
-#endif
-        {
+        } else {
             Renderer_BlitToWindow();    /* the whole window */
         }
         EndUpdate(whichWindow);
+        PROF_SYSTEM_DRAW(0);
         break;
 
     case osEvt:
@@ -474,7 +483,6 @@ static void HandleEvent(EventRecord *event)
 
 #define ROUND_EVENT_TICKS 30    /* WaitNextEvent during a round */
 
-#ifndef BT_CARBON
 /* Is a key press waiting? Only reads the system's queue: no time is given away. */
 static int KeyWaiting(void)
 {
@@ -487,23 +495,22 @@ static int KeyWaiting(void)
     }
     return FALSE;
 }
-#endif
 
 /*
  * Every WaitNextEvent hands time to other programs: some 20 ms a pass on a real
- * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from GetKeys(), so the
- * queue is only looked at twice a second, and then emptied, which is soon
- * enough for update and suspend events, or at once when a key press waits. Auto-key events are left out:
- * a held key would never let the queue run dry.
+ * SE under MultiFinder, 12 on a Performa 6200. In a round the keys come from
+ * GetKeys(), so the queue is only looked at twice a second, and then emptied,
+ * which is soon enough for update and suspend events, or at once when a key
+ * press waits. Auto-key events are left out: a held key would never let the
+ * queue run dry.
  */
 static void PumpEvents(long sleep)
 {
     EventRecord event;
-#ifndef BT_CARBON
     static long lastLook;
     short n;
 
-    if (gGame.currentScreen == SCREEN_GAME && !gSuspended) {
+    if (gGame.currentScreen == SCREEN_GAME && !gSuspended && !gDeskOpen) {
         if (TickCount() - lastLook < ROUND_EVENT_TICKS && !KeyWaiting()) {
             return;
         }
@@ -514,115 +521,138 @@ static void PumpEvents(long sleep)
             }
             HandleEvent(&event);
         }
+        LookForDesk();
         return;
     }
-#endif
     if (WaitNextEvent(everyEvent, &event, sleep, NULL)) HandleEvent(&event);
+    LookForDesk();
 }
 
-/*
- * MainLoop -- WaitNextEvent + fixed-rate game update
- *
- * Source: Black Art (1996) Ch. 8, Tricks of the Gurus (1995).
- * WaitNextEvent(sleep=0) so we never yield CPU.
- * GetKeys() for input, PT_Poll() for networking, every iteration.
- */
+/* On a colour Mac the menu bar is away.  It comes while the arrow is at the
+ * top edge of the screen, except in a round, and goes when that leaves it. */
+static void BarForArrow(void)
+{
+    static int shown = FALSE;
+    Rect screen;
+    Point at;
+    int want;
+
+    if (gGame.isMacSE) return;
+    if (gSuspended) {               /* SetSuspended has seen to it */
+        shown = FALSE;
+        return;
+    }
+    SetPort(gGame.window);
+    GetMouse(&at);
+    LocalToGlobal(&at);
+    BT_GetScreenBounds(&screen);
+    want = Screens_WantsPointer() &&
+           at.v < screen.top + (shown ? GetMBarHeight() : 1);
+    if (want == shown) return;
+    shown = want;
+    GkFull_MenuBar(shown);
+}
+
+/* What every pass does, whether a frame is due or not. */
+static void Poll(void)
+{
+    PROF_BEGIN(PROF_EVENTS);
+    PumpEvents(EVENT_TICKS);
+    PROF_END(PROF_EVENTS);
+
+    PROF_BEGIN(PROF_NET);
+    Net_Poll();
+    PROF_END(PROF_NET);
+    PROF_BEGIN(PROF_INPUT);
+    /* key edges here, and not just once a frame */
+    if (!gSuspended && !gDeskOpen) Input_Poll();
+    Sound_Idle();
+    PROF_END(PROF_INPUT);
+    UpdateCursor();
+}
+
+/* The picture, unless a desk accessory lies over it. */
+static void DrawAll(void)
+{
+    static int covered = FALSE;
+
+    if (gDeskOpen) {
+        SystemTask();
+        covered = TRUE;
+        return;
+    }
+    if (covered) Screens_Redraw();
+    covered = FALSE;
+    Screens_Draw();
+}
+
+/* Frames a second, for F in development builds. */
+static void CountFrames(long now)
+{
+    static short frames = 0;
+    static long since = 0;
+
+    frames++;
+    if ((unsigned long)now - (unsigned long)since >= 60) {
+        gGame.fpsValue = frames;
+        frames = 0;
+        since = now;
+    }
+    if (gGame.showFPS) Renderer_DrawFPS(gGame.fpsValue);
+}
+
+/* Memory that can be had, purgeable blocks included, now and then in play. */
+static void CheckHeap(void)
+{
+    long total, contig;
+
+    if (gGame.currentScreen != SCREEN_GAME) return;
+    gGame.heapCheckTimer += gGame.deltaTicks;
+    if (gGame.heapCheckTimer < HEAP_CHECK_INTERVAL_TICKS) return;
+    gGame.heapCheckTimer = 0;
+    PurgeSpace(&total, &contig);
+    LogHeapZone(total);
+    if (total < LOW_HEAP_WARNING_BYTES)
+        CLOG_WARN("Low heap during gameplay: %ld bytes obtainable "
+                  "(contig %ld)", total, contig);
+}
+
+/* One step of the game and its picture. */
+static void Frame(long now)
+{
+    static int shown = -1;      /* the screen GkFull_Keep last saw to */
+
+#ifndef CLOG_STRIP
+    /* development builds only: F is not a player's key */
+    if (Input_WasKeyPressed(KEY_F)) gGame.showFPS = !gGame.showFPS;
+#endif
+    BarForArrow();
+    Screens_SoundKeys();
+    PROF_BEGIN(PROF_UPDATE);
+    Screens_Update();
+    if ((int)gGame.currentScreen != shown) {
+        shown = gGame.currentScreen;
+        GkFull_Keep();
+    }
+    PROF_END(PROF_UPDATE);
+    PROF_BEGIN(PROF_DRAW);
+    DrawAll();
+    PROF_END(PROF_DRAW);
+    PROF_FRAME();
+    CountFrames(now);
+    CheckHeap();
+    Input_ConsumeFrame();
+}
+
+/* Everything is polled at every pass; a frame is due every FRAME_TICKS.
+ * Source: Black Art (1996) Ch. 8, Tricks of the Gurus (1995). */
 static void MainLoop(void)
 {
-    int shown = -1;     /* the screen Fullscreen_Keep last saw to */
-    long currentTick;
-    long elapsed;
-    /* WaitNextEvent sleep. KI-007: on OS X the loop runs on a preemptive
-     * kernel, so a sleep=0 WaitNextEvent pins a CPU core (the G5's fans
-     * spin up). Yield ~1 tick per iteration there: a frame is a tick at
-     * the least, deltaTicks absorbs the jitter, and Net_Poll still runs
-     * ~60x/sec, ample for this game. The Classic Macs keep
-     * sleep=0 (Constitution VII): those CPUs have nothing to yield to and
-     * need every cycle. */
-#ifdef BT_CARBON
-    const long kEventSleep = 1L;
-#else
-    const long kEventSleep = EVENT_TICKS;
-#endif
-
-    gLastFrameTick = TickCount();
-
+    gLastFrame = TickCount();
+    WatchMenus();
     while (!gQuitting) {
-        PROF_BEGIN(PROF_EVENTS);
-        PumpEvents(kEventSleep);
-        PROF_END(PROF_EVENTS);
-
-        PROF_BEGIN(PROF_NET);
-        Net_Poll();
-        PROF_END(PROF_NET);
-        PROF_BEGIN(PROF_INPUT);
-        if (!gSuspended) {
-            Input_Poll();  /* key edges every iteration, not just per frame */
-        }
-        Sound_Idle();
-        PROF_END(PROF_INPUT);
-        UpdateCursor();
-
-        currentTick = TickCount();
-        if (currentTick - gLastFrameTick >= FRAME_TICKS) {
-            elapsed = currentTick - gLastFrameTick;
-            if (elapsed > 30) elapsed = 30; /* half a second: the rules slice it */
-            gGame.deltaTicks = (short)elapsed;
-            gLastFrameTick = currentTick;
-
-            /* Toggle FPS display with F key */
-            if (Input_WasKeyPressed(KEY_F)) {
-                gGame.showFPS = !gGame.showFPS;
-            }
-
-            Screens_SoundKeys();
-
-            PROF_BEGIN(PROF_UPDATE);
-            Screens_Update();
-            if ((int)gGame.currentScreen != shown) {
-                shown = gGame.currentScreen;
-                Fullscreen_Keep();
-            }
-            PROF_END(PROF_UPDATE);
-            PROF_BEGIN(PROF_DRAW);
-            Screens_Draw();
-            PROF_END(PROF_DRAW);
-            PROF_FRAME();
-
-            /* FPS counting: update every second (60 ticks) */
-            gFPSFrameCount++;
-            if (currentTick - gFPSLastTick >= 60) {
-                gGame.fpsValue = gFPSFrameCount;
-                gFPSFrameCount = 0;
-                gFPSLastTick = currentTick;
-            }
-
-            /* Draw FPS overlay directly on window */
-            if (gGame.showFPS) {
-                Renderer_DrawFPS(gGame.fpsValue);
-            }
-
-            /* Periodic heap check during gameplay (005).
-             * Use PurgeSpace instead of FreeMem (008 FR-007): PurgeSpace
-             * reports obtainable memory including purgeable blocks, matching
-             * Inside Macintosh IV semantics. FreeMem under-counts. */
-            if (gGame.currentScreen == SCREEN_GAME) {
-                gGame.heapCheckTimer += gGame.deltaTicks;
-                if (gGame.heapCheckTimer >= HEAP_CHECK_INTERVAL_TICKS) {
-                    long total, contig;
-                    gGame.heapCheckTimer = 0;
-                    PurgeSpace(&total, &contig);
-        LogHeapZone(total);
-                    if (total < LOW_HEAP_WARNING_BYTES) {
-                        CLOG_WARN("Low heap during gameplay: %ld bytes "
-                                  "obtainable (contig %ld)",
-                                  total, contig);
-                    }
-                }
-            }
-
-            Input_ConsumeFrame();  /* clear accumulated edges after frame */
-        }
+        Poll();
+        if (FrameDue()) Frame(gLastFrame);
     }
     UpdateCursor();     /* quitting: the arrow comes back */
 }
@@ -639,9 +669,42 @@ static void InitGameState(void)
     gGame.heapCheckTimer = 0;
 }
 
+unsigned long App_Hour(void)
+{
+    unsigned long secs;
+
+    GetDateTime(&secs);
+    return secs / 3600;
+}
+
 long App_Ticks(void)
 {
     return (long)TickCount();
+}
+
+char App_KeyLetter(int code)
+{
+    static char letter[KEY_SIGNS];  /* 1: asked, and it said nothing of use */
+    static Handle layout;
+    unsigned long state = 0;
+    long said;
+    char c;
+
+    if (letter[code]) return (char)(letter[code] == 1 ? 0 : letter[code]);
+    letter[code] = 1;
+    if (layout == NULL)
+        layout = GetResource('KCHR', (short)GetScriptVariable(
+            (short)GetScriptManagerVariable(smKeyScript), smScriptKeys));
+    if (layout == NULL) return 0;
+    LoadResource(layout);
+    if (*layout == NULL) return 0;
+    HLock(layout);
+    said = KeyTranslate(*layout, (unsigned short)code, &state);
+    HUnlock(layout);
+    c = (char)(said & 0xFF);
+    if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+    if (c > ' ' && c != 127) letter[code] = c;  /* no accents: char has a sign */
+    return (char)(letter[code] == 1 ? 0 : letter[code]);
 }
 
 const char *App_Autoplay(void)
@@ -653,37 +716,131 @@ const char *App_Autoplay(void)
 #endif
 }
 
-/* ---- Entry Point ---- */
-int main(void)
-{
-    InitToolbox();
-    DetectMachine();
+#define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
 
+/* Beside the application, where the log goes. */
+int App_ReadOldChoices(unsigned char *bytes, int len)
+{
+    short ref;
+    long n = len;
+    OSErr err;
+
+    if (FSOpen(CHOICES_NAME, 0, &ref) != noErr) return 0;
+    err = FSRead(ref, &n, bytes);
+    FSClose(ref);
+    return err == noErr || err == eofErr ? (int)n : 0;
+}
+
+void App_DropOldChoices(void)
+{
+    (void)FSDelete(CHOICES_NAME, 0);
+}
+
+/* ---- Leaving ---- */
+
+/* What must not outlive the program, each safe to call twice. */
+static void LetGo(void)
+{
+    LMSetMenuHook(NULL);
+    /* The network first: no MacTCP or Open Transport completion may come for
+     * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
+     * the connections, so two machines quitting together cannot wait on each
+     * other. */
+    Net_Shutdown();
+    /* On a Mac SE the sound driver's interrupt reads our samples, with our
+     * code (sound_mac.c): the Finder loaded over them bombs. */
+    Sound_Shutdown();
+    /* turns QuickDraw to the window before the GWorlds go: Sex, Lies & Video
+     * Games (1996) p.104 */
+    Renderer_Shutdown();
+    if (gGame.window != NULL) DisposeWindow(gGame.window);
+    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
+    gGame.window = gBackdrop = NULL;
+    GkFull_Leave();
+}
+
+#define EXIT_TO_SHELL 0xA9F4
+
+static UniversalProcPtr gRealExit;
+
+/*
+ * ExitToShell is patched because everything ends there: Quit, a library that
+ * gives up, "Force Quit" and the button of a debugger. The patch lies in our
+ * memory too, so it goes first. Another program that quits does not come here:
+ * under MultiFinder and System 7 each has its own copy of the trap table
+ * (Operating System Utilities, Trap Manager, "Patch for One Application").
+ * Under the Finder alone a Mac starts anew after
+ * a bomb; under MultiFinder it goes on, and there too the game can be started
+ * again after one in the middle of a sound (tried on an emulated SE).
+ */
+static pascal void Leave(void)
+{
+    (void)SetCurrentA5();
+    NSetTrapAddress(gRealExit, EXIT_TO_SHELL, ToolTrap);
+    LetGo();
+    ExitToShell();
+}
+
+static void CatchExit(void)
+{
+    UniversalProcPtr ours = (UniversalProcPtr)NewRoutineDescriptor(
+        (ProcPtr)Leave, kPascalStackBased, GetCurrentArchitecture());
+
+    if (ours == NULL) return;
+    gRealExit = NGetTrapAddress(EXIT_TO_SHELL, ToolTrap);
+    NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
+}
+
+/* The art takes seconds to come in on a slow Mac: say so at once. */
+static void SayLoading(void)
+{
+    ConstStr255Param words = (ConstStr255Param)"\pFuseBots is loading\xC9";
+    const Rect *r = &((WindowPtr)gGame.window)->portRect;
+
+    SetCursor(*GetCursor(watchCursor));
+    SetPort((WindowPtr)gGame.window);
+    PaintRect(r);
+    TextFont(0);
+    TextSize(12);
+    TextMode(srcBic);       /* white on the black */
+    MoveTo((short)((r->right - StringWidth(words)) / 2),
+           (short)(r->bottom / 2));
+    DrawString(words);
+    TextMode(srcOr);
+}
+
+/* 640 x 480 if the monitor can, and no menu bar. Before the first window. */
+static void TakeScreen(void)
+{
+    switch (GkFull_Enter()) {
+    case GK_FULL_SWITCHED: CLOG_INFO("Screen: switched to 640 x 480"); break;
+    case GK_FULL_NONE: CLOG_INFO("Screen: no 640 x 480 to switch to"); break;
+    case GK_FULL_FAILED: CLOG_WARN("Screen: the switch to 640 x 480 failed");
+    }
+}
+
+/* The log beside the application. */
+static void OpenLog(void)
+{
 #ifndef CLOG_STRIP
-    clog_set_file("FuseBots Log");
+    clog_set_file(GAME_NAME " Log");
     /* Warnings and errors go to disk at once so they survive a crash.
      * The Mac SE logs nothing below a warning: one File Manager write per
      * line is far too slow there. */
     clog_set_flush(CLOG_FLUSH_ERRORS);
 #ifdef BT_AUTOPLAY_TEXT
-    clog_init("FuseBots", CLOG_LVL_INFO);   /* the log is the result */
+    clog_init(GAME_NAME, CLOG_LVL_INFO);    /* the log is the result */
 #else
-    clog_init("FuseBots", gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
+    clog_init(GAME_NAME, gGame.isMacSE ? CLOG_LVL_WARN : CLOG_LVL_DBG);
 #endif
 #endif
-
     CLOG_INFO("FuseBots starting");
+}
 
-#ifdef BT_CARBON
-    /* OS X: pull PICT resources out of the app bundle into the resource
-     * chain before anything loads pictures (011-macosx-sdl2). */
-    BT_OpenBundleResources();
-#endif
-
-    /* Load tilemap early so dimensions are known for window/buffer sizing */
+/* The field's size makes the window's, and the buffers'. */
+static void Measure(void)
+{
     TileMap_Init();
-
-    /* Update play dimensions from loaded tilemap (T027/T030) */
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
     gGame.playHeight = TileMap_GetRows() * gGame.tileSize;
     /* the 1-bit panel is narrower than five tiles: field + panel = 512 */
@@ -691,74 +848,64 @@ int main(void)
                      : (short)(gGame.playWidth
                                + ART_PANEL_TILES * gGame.tileSize);
     gGame.winHeight = gGame.playHeight;
+}
+
+static void StartSession(void)
+{
+#if defined(BT_PROFILE) && !defined(BT_MATCH_STATS)
+    /* the benchmark is offline, and the same on every machine */
+    Session_Init(0, GAME_NAME, 0, BENCH_SEED);
+#else
+    Net_Init(GAME_NAME);
+#endif
+}
+
+/* What is left once everything is in. */
+static void LogHeap(void)
+{
+    long total, contig;
+
+    PurgeSpace(&total, &contig);
+    LogHeapZone(total);
+    CLOG_WARN("Heap after init: %ld bytes obtainable (contig %ld)",
+              total, contig);
+    if (total < LOW_HEAP_WARNING_BYTES)
+        CLOG_WARN("Low heap warning: %ld bytes obtainable (threshold: %ld)",
+                  total, (long)LOW_HEAP_WARNING_BYTES);
+}
+
+/* ---- Entry Point ---- */
+int main(void)
+{
+    InitToolbox();
+#ifdef __m68k__
+    if (TooSmall()) return 0;
+#endif
+    DetectMachine();
+    CatchExit();
+    OpenLog();
+    Measure();
 
     SetupMenus();
-    Fullscreen_Enter(!gGame.isMacSE);
+    if (!gGame.isMacSE) TakeScreen();   /* the SE's picture fits below the bar */
     CreateGameWindow();
+    SayLoading();
     InitGameState();
 
     Input_Init();
     Renderer_Init(gGame.window);
     Sound_Init();
-#if defined(BT_PROFILE) && !defined(BT_MATCH_STATS)
-    /* the benchmark is offline, and the same on every machine */
-    Session_Init(0, "FuseBots", 0, BENCH_SEED);
-#else
-    Net_Init("FuseBots");
-#endif
-
+    StartSession();
     Screens_Init();
-
-    /* Memory budget check (T038; 008 FR-007: PurgeSpace over FreeMem) */
-    {
-        long total, contig;
-        PurgeSpace(&total, &contig);
-        LogHeapZone(total);
-        CLOG_WARN("Heap after init: %ld bytes obtainable (contig %ld)",
-                  total, contig);
-        if (total < LOW_HEAP_WARNING_BYTES) {
-            CLOG_WARN("Low heap warning: %ld bytes obtainable "
-                      "(threshold: %ld)",
-                      total, (long)LOW_HEAP_WARNING_BYTES);
-        }
-    }
+    InitCursor();
+    LogHeap();
 
     CLOG_INFO("Entering main loop");
     MainLoop();
 
     CLOG_INFO("Shutting down");
-
-    /* Shut down networking first: clears the clog UDP sink and tears
-     * down MacTCP/OT streams before we free GWorlds and the window.
-     * Prevents async MacTCP completions from referencing freed buffers
-     * after ExitToShell reclaims the app heap.
-     *
-     * NOTE: We intentionally do NOT call Net_DisconnectAllPeers() here.
-     * That sends goodbye frames via synchronous TCP, which requires the
-     * remote side to ACK — per MacTCP guide: "the connection may remain
-     * an arbitrary amount of time after TCPClose."  If two players quit
-     * simultaneously, both block waiting for the other's ACK (deadlock).
-     * PT_Shutdown uses TCPAbort/OTSndDisconnect (abortive disconnect)
-     * which tears down immediately.  The game-over flow in screen_game.c
-     * uses the graceful path because the game loop is still running. */
-    Net_Shutdown();
-
-    Sound_Shutdown();
-
-    /* Renderer_Shutdown redirects QuickDraw to the window before
-     * disposing GWorlds — required per Sex, Lies & Video Games (1996)
-     * p.104 to avoid leaving stale Font Manager references in the
-     * System heap (Bus Error in Finder's StdText after exit). */
-    Renderer_Shutdown();
-
-    if (gGame.window) {
-        DisposeWindow(gGame.window);
-        gGame.window = NULL;
-    }
-#ifndef BT_CARBON
-    if (gBackdrop != NULL) DisposeWindow(gBackdrop);
-#endif
-    Fullscreen_Leave();
+    Screens_KeepChoices();
+    LetGo();
 
 #ifndef CLOG_STRIP
     clog_shutdown();

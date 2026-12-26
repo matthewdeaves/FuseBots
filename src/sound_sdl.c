@@ -34,18 +34,13 @@ typedef struct {
     int         last;               /* last sample output, for stealing */
 } Voice;
 
-static const char *const kNames[SND_COUNT] = {
-    "place", "explode", "death", "pickup", "menu_move", "menu_ok",
-    "round_start", "round_win", "draw", "hurry", "count", "shield"
-};
-/* Indexed by SND_*: which effect may take another's voice. */
-static const short kPriority[SND_COUNT] = { 3, 6, 8, 4, 1, 2, 7, 9, 9, 7, 7, 8 };
-
 static SDL_AudioDeviceID gDevice;
-static Clip  gClip[SND_COUNT];
-static Clip  gMusicClip[3];         /* indexed by MUS_* */
+static Clip  gClip[SND_FILES];       /* every take */
+static short gFirst[SND_COUNT];      /* a sound's first in gClip */
+static Clip  gMusicClip[MUS_MATCH + 1];     /* indexed by MUS_* */
 static Voice gVoice[VOICES];
 static int   gEnabled = 1;
+static int   gAway;                  /* in the background: quiet, choice kept */
 static short gVolume = SND_VOLUME_DEFAULT;
 
 /* Owned by the callback; changed only with the device locked. */
@@ -70,50 +65,62 @@ static Sint16 Limit(int x)
     return (Sint16)x;
 }
 
+/* The next sample of every voice, ramped at both ends. */
+static int EffectsSample(void)
+{
+    int sum = 0, v;
+
+    for (v = 0; v < VOICES; v++) {
+        Voice *vc = &gVoice[v];
+        int s, left;
+        if (vc->clip == NULL) continue;
+        s = vc->clip->data[vc->pos] * SFX_GAIN / UNITY;
+        left = vc->clip->len - vc->pos;
+        if (vc->pos < RAMP_IN) s = s * vc->pos / RAMP_IN;
+        if (left <= RAMP_OUT) s = s * (left - 1) / RAMP_OUT;
+        vc->last = s;
+        sum += s;
+        if (++vc->pos >= vc->clip->len) vc->clip = NULL;
+    }
+    return sum;
+}
+
+/* The next sample of the music: it fades out, changes and fades in. */
+static int MusicSample(void)
+{
+    const Clip *m = &gMusicClip[gMusicTrack];
+    int s;
+
+    if (gMusicTrack != gMusicWanted) {
+        if (gMusicFade > 0 && m->data != NULL) {
+            gMusicFade--;
+        } else {
+            gMusicTrack = gMusicWanted;
+            gMusicPos = 0;
+            gMusicFade = 0;
+            m = &gMusicClip[gMusicTrack];
+        }
+    } else if (gMusicFade < RATE / 8) {
+        gMusicFade++;
+    }
+    /* MUS_NONE has no data; a tune played once stays at its end */
+    if (m->data == NULL || gMusicPos >= m->len) return 0;
+    s = m->data[gMusicPos] * MUSIC_GAIN / UNITY * gMusicFade / (RATE / 8);
+    if (++gMusicPos >= m->len && gMusicTrack != MUS_MATCH) gMusicPos = 0;
+    return s;
+}
+
 static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
 {
     Sint16 *out = (Sint16 *)stream;
     int n = bytes / 2;
-    int i, v;
-    int target = gEnabled ? UNITY * gVolume / SND_VOLUME_MAX : 0;
+    int i;
+    int target = gEnabled && !gAway ? UNITY * gVolume / SND_VOLUME_MAX : 0;
 
     (void)userdata;
     for (i = 0; i < n; i++) {
-        int sum = 0;
+        int sum = EffectsSample() + MusicSample() + gTail;
 
-        for (v = 0; v < VOICES; v++) {
-            Voice *vc = &gVoice[v];
-            int s, left;
-            if (vc->clip == NULL) continue;
-            s = vc->clip->data[vc->pos] * SFX_GAIN / UNITY;
-            left = vc->clip->len - vc->pos;
-            if (vc->pos < RAMP_IN) s = s * vc->pos / RAMP_IN;
-            if (left <= RAMP_OUT) s = s * (left - 1) / RAMP_OUT;
-            vc->last = s;
-            sum += s;
-            if (++vc->pos >= vc->clip->len) vc->clip = NULL;
-        }
-
-        /* music: fade out, switch, fade in */
-        if (gMusicTrack != gMusicWanted) {
-            if (gMusicFade > 0 && gMusicClip[gMusicTrack].data != NULL) {
-                gMusicFade--;
-            } else {
-                gMusicTrack = gMusicWanted;
-                gMusicPos = 0;
-                gMusicFade = 0;
-            }
-        } else if (gMusicFade < RATE / 8) {
-            gMusicFade++;
-        }
-        if (gMusicTrack != MUS_NONE && gMusicClip[gMusicTrack].data != NULL) {
-            const Clip *m = &gMusicClip[gMusicTrack];
-            int s = m->data[gMusicPos] * MUSIC_GAIN / UNITY;
-            sum += s * gMusicFade / (RATE / 8);
-            if (++gMusicPos >= m->len) gMusicPos = 0;
-        }
-
-        sum += gTail;
         gTail -= gTail / 32 + (gTail > 0) - (gTail < 0);
 
         if (gMaster < target) gMaster++;
@@ -123,6 +130,8 @@ static void SDLCALL Mix(void *userdata, Uint8 *stream, int bytes)
 }
 
 /* Load resources/sfx/sdl/<name>.wav as 22050 Hz mono in native byte order. */
+#define WAV_MOST 0x1000000U     /* bytes: 16 MB, minutes of music */
+
 static void LoadClip(const char *name, Clip *clip)
 {
     char rel[64], path[1200];
@@ -139,13 +148,19 @@ static void LoadClip(const char *name, Clip *clip)
         CLOG_WARN("Sound %s not loaded", rel);
         return;
     }
+    if (len > WAV_MOST) {       /* what it grows to is counted in an int */
+        CLOG_WARN("Sound %s is too long", rel);
+        SDL_FreeWAV(wav);
+        return;
+    }
     if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq,
                           AUDIO_S16SYS, 1, RATE) < 0) {
         CLOG_WARN("Sound %s: cannot convert", rel);
         SDL_FreeWAV(wav);
         return;
     }
-    buf = (Uint8 *)SDL_malloc(len * (cvt.needed ? cvt.len_mult : 1) + 2);
+    buf = (Uint8 *)SDL_malloc((size_t)len *
+                              (size_t)(cvt.needed ? cvt.len_mult : 1) + 2);
     if (buf != NULL) {
         SDL_memcpy(buf, wav, len);
         cvt.buf = buf;
@@ -163,18 +178,33 @@ static void LoadClip(const char *name, Clip *clip)
     SDL_FreeWAV(wav);
 }
 
+static void LoadTakes(void)
+{
+    char name[32];
+    int id, take, at = 0;
+
+    for (id = 0; id < SND_COUNT; id++) {
+        gFirst[id] = (short)at;
+        for (take = 1; take <= kSounds[id].takes; take++) {
+            SDL_snprintf(name, sizeof(name), "%s-%d", kSounds[id].name, take);
+            LoadClip(name, &gClip[at++]);
+        }
+    }
+}
+
 void Sound_Init(void)
 {
     SDL_AudioSpec want;
-    short i;
 
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         CLOG_WARN("No audio: %s", SDL_GetError());
         return;
     }
-    for (i = 0; i < SND_COUNT; i++) LoadClip(kNames[i], &gClip[i]);
+    LoadTakes();
     LoadClip("mus_title", &gMusicClip[MUS_TITLE]);
     LoadClip("mus_game", &gMusicClip[MUS_GAME]);
+    LoadClip("mus_sudden", &gMusicClip[MUS_SUDDEN]);
+    LoadClip("mus_match", &gMusicClip[MUS_MATCH]);
 
     SDL_zero(want);
     want.freq = RATE;
@@ -192,17 +222,17 @@ void Sound_Init(void)
 
 void Sound_Shutdown(void)
 {
-    short i;
+    int i;
 
     if (gDevice != 0) {
         SDL_CloseAudioDevice(gDevice);
         gDevice = 0;
     }
-    for (i = 0; i < SND_COUNT; i++) {
+    for (i = 0; i < SND_FILES; i++) {
         SDL_free(gClip[i].data);
         gClip[i].data = NULL;
     }
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i <= MUS_MATCH; i++) {
         SDL_free(gMusicClip[i].data);
         gMusicClip[i].data = NULL;
     }
@@ -213,48 +243,67 @@ void Sound_Shutdown(void)
 
 void Sound_Idle(void) { /* the audio thread does the work */ }
 
-void Sound_Post(short id)
+/* Whether this sound is only just starting: another is not put on top. */
+static int JustStarted(short id)
 {
-    Voice *pick = NULL;
     short v;
 
-    if (gDevice == 0 || !gEnabled || id < 0 || id >= SND_COUNT ||
-        gClip[id].data == NULL) return;
+    for (v = 0; v < VOICES; v++)
+        if (gVoice[v].clip != NULL && gVoice[v].id == id &&
+            gVoice[v].pos < REPEAT_GUARD) return 1;
+    return 0;
+}
 
+/* A free voice, else the least important and of those the furthest along. */
+static Voice *PickVoice(void)
+{
+    Voice *pick = &gVoice[0];
+    short v;
+
+    for (v = 0; v < VOICES; v++) {
+        Voice *vc = &gVoice[v];
+        if (vc->clip == NULL) return vc;
+        if (vc->priority < pick->priority ||
+            (vc->priority == pick->priority && vc->pos > pick->pos)) pick = vc;
+    }
+    return pick;
+}
+
+/* The device is locked: the callback uses the voices too. */
+static void Start(short id, const Clip *take)
+{
+    short rank = kSounds[id].rank;
+    Voice *pick;
+
+    if (JustStarted(id)) return;
+    pick = PickVoice();
+    if (pick->clip != NULL) {
+        if (rank < pick->priority) return;
+        gTail += pick->last;
+    }
+    pick->clip = take;
+    pick->pos = 0;
+    pick->last = 0;
+    pick->id = id;
+    pick->priority = rank;
+}
+
+void Sound_Post(short id)
+{
+    const Clip *take;
+
+    if (gDevice == 0 || !gEnabled || gAway || id < 0 || id >= SND_COUNT)
+        return;
+    take = &gClip[gFirst[id] + Sound_NextTake(id, kSounds[id].takes)];
+    if (take->data == NULL) return;
     SDL_LockAudioDevice(gDevice);
-    for (v = 0; v < VOICES; v++) {
-        Voice *vc = &gVoice[v];
-        if (vc->clip != NULL && vc->id == id && vc->pos < REPEAT_GUARD) {
-            SDL_UnlockAudioDevice(gDevice);
-            return;                 /* already starting: do not stack it */
-        }
-    }
-    for (v = 0; v < VOICES; v++) {
-        Voice *vc = &gVoice[v];
-        if (vc->clip == NULL) {
-            pick = vc;
-            break;
-        }
-        /* least important, then furthest along */
-        if (pick == NULL || vc->priority < pick->priority ||
-            (vc->priority == pick->priority && vc->pos > pick->pos)) {
-            pick = vc;
-        }
-    }
-    if (pick->clip == NULL || kPriority[id] >= pick->priority) {
-        if (pick->clip != NULL) gTail += pick->last;
-        pick->clip = &gClip[id];
-        pick->pos = 0;
-        pick->last = 0;
-        pick->id = id;
-        pick->priority = kPriority[id];
-    }
+    Start(id, take);
     SDL_UnlockAudioDevice(gDevice);
 }
 
 void Sound_Music(short track)
 {
-    if (track < MUS_NONE || track > MUS_GAME) track = MUS_NONE;
+    if (track < MUS_NONE || track > MUS_MATCH) track = MUS_NONE;
     if (gDevice == 0) return;
     SDL_LockAudioDevice(gDevice);
     gMusicWanted = track;
@@ -269,6 +318,13 @@ void Sound_SetEnabled(int on)
 }
 
 int Sound_IsEnabled(void) { return gEnabled; }
+
+void Sound_Suspend(int away)
+{
+    if (gDevice != 0) SDL_LockAudioDevice(gDevice);
+    gAway = away != 0;
+    if (gDevice != 0) SDL_UnlockAudioDevice(gDevice);
+}
 
 void Sound_SetVolume(short level)
 {

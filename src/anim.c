@@ -6,8 +6,8 @@
  * from the event bits (which say what happened, not where).
  */
 #include "anim.h"
-#include "renderer.h"
 #include "artdefs.h"
+#include "nearmiss.h"
 #include <string.h>
 
 #define STRIDE          320     /* units walked in one six frame cycle */
@@ -15,6 +15,10 @@
 #define IDLE_AFTER      180     /* three seconds */
 #define IDLE_STEP       12
 #define IDLE_LOOP       (8 * IDLE_STEP)
+#define MOOD_LOOP       (3 * IDLE_LOOP)     /* one fidget in each */
+#define FIDGET_STEP     8
+#define WORRY_STEP      10
+#define WORRY_TILES     2       /* a lit bomb so near, in his row or column */
 #define LOOP            3072    /* every shared loop's period divides this */
 #define SPAWN_STEP      6
 #define SPAWN_STAGGER   6
@@ -24,7 +28,7 @@
 #define BOMB_FLASH      10      /* three flashes a second at most */
 #define BOMB_SLOW_END   90
 #define FLAME_BURST     3       /* ticks per burst frame */
-#define FLAME_DIE       4       /* ticks per smoke frame */
+#define FLAME_DIE       4       /* ticks of the dying flame */
 #define FX_STEP         4
 #define FX_LIFE         (ART_FX_FRAMES * FX_STEP)
 #define LIFT_TICKS      24
@@ -38,6 +42,8 @@
 #define GO_TICKS        40
 #define COUNT_AT        40      /* card: the score ticks up */
 #define TROPHY_TICKS    48
+#define HOP_TICKS       18      /* a player who only just got away */
+#define PUFF_TICKS      16
 #define TICKS_MAX       16000   /* every one-shot clock stops here */
 
 typedef struct {
@@ -66,25 +72,23 @@ static struct {
     unsigned char  inRound, phase, card;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
     short          count, countT;       /* the start count and its age */
+    short          hopT, hopSlot;       /* who only just got away, and when */
+    short          puffX, puffY;        /* where, units */
+    unsigned char  missed;              /* not yet asked about */
     short          ix, iy;              /* iris centre */
     short          closeLeft;           /* ticks until the card */
     Fx             fx[ANIM_FX_MAX];
     Track          p[MAX_PLAYERS];
     short          seatT[ANIM_SEATS];
+    unsigned char  flame[MAP_ROWS][ROW_BYTES];      /* for ANY4: after a short */
+    unsigned char  crumble[MAP_ROWS][ROW_BYTES];
     unsigned char  seatOn[ANIM_SEATS];
-    unsigned char  flame[MAP_ROWS][MAP_COLS];
-    unsigned char  crumble[MAP_ROWS][MAP_COLS];
     unsigned char  bomb[MAX_BOMBS];
     unsigned char  taken[MASK_BYTES];
+    unsigned short takenSeq;
     unsigned short lit, tileSeq;    /* as in Core */
     short          power;           /* the power-ups' frame, before the tile */
 } g;
-
-/* Asked for every sprite in every frame: both sides fit 16 bits and are not
- * negative, so these are one hardware divide each on a 68000 and not a call
- * to the 32-bit routine. */
-#define DIV16(a, b) ((unsigned short)((unsigned short)(a) / (unsigned short)(b)))
-#define MOD16(a, b) ((unsigned short)((unsigned short)(a) % (unsigned short)(b)))
 
 /* ---- Easing ---- */
 
@@ -178,13 +182,14 @@ int Anim_Effect(int i, AnimFx *out)
     return 1;
 }
 
-/* The frame of a flame with so many ticks left. */
+/* The frame of a flame with so many ticks left.  A tile kills until the last
+ * of them, so it shows fire to the end; smoke is the harmless effect that
+ * follows (ART_FX_SMOKE). */
 static int FlameFrame(int left)
 {
     int age;
 
-    if (left <= (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE)
-        return ART_FLAME_FRAMES - 1 - (left - 1) / FLAME_DIE;
+    if (left <= FLAME_DIE) return ART_FLAME_DIE;
     age = Clamp(FLAME_TICKS - left, FLAME_TICKS);
     if (age < ART_FLAME_BURN * FLAME_BURST) return age / FLAME_BURST;
     return ART_FLAME_BURN +
@@ -193,17 +198,15 @@ static int FlameFrame(int left)
 }
 
 /* The Mac SE draws every new frame of every flame on the 68000, so there a
- * flame has three: the burst, the fire and the smoke. */
+ * flame has two: the burst and the fire. */
 static int FlameFrameSE(int left)
 {
-    if (left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST)
-        return ART_FLAME_BURN - 1;
-    return left > (ART_FLAME_FRAMES - ART_FLAME_DIE) * FLAME_DIE
-               ? ART_FLAME_BURN : ART_FLAME_DIE;
+    return left > FLAME_TICKS - ART_FLAME_BURN * FLAME_BURST
+               ? ART_FLAME_BURN - 1 : ART_FLAME_BURN;
 }
 
 /* The same, worked out once: a big blast asks for dozens every frame. */
-static unsigned char gFlameFrame[FLAME_TICKS + 1];
+static unsigned char gFlameFrame[FLAME_TICKS + 1];   /* [0] stays 0 */
 
 int Anim_EffectSlots(void)
 {
@@ -211,6 +214,11 @@ int Anim_EffectSlots(void)
 }
 
 /* ---- Following the state ---- */
+
+int Anim_Full(void)
+{
+    return g.tier == ANIM_TIER_FULL;
+}
 
 void Anim_Init(int tier)
 {
@@ -224,6 +232,8 @@ void Anim_Init(int tier)
     g.fxMax = (short)(tier == ANIM_TIER_SE ? 4 :
                       tier == ANIM_TIER_COLOUR ? 16 : ANIM_FX_MAX);
     g.irisT = g.openT = g.goT = g.shakeT = g.cardT = g.trophyT = TICKS_MAX;
+    g.hopT = TICKS_MAX;
+    Near_Reset();
 }
 
 void Anim_OpenScreen(void)
@@ -245,6 +255,7 @@ static void Snapshot(const Core *c)
     memcpy(g.flame, c->flameT, sizeof(g.flame));
     memcpy(g.crumble, c->crumbleT, sizeof(g.crumble));
     memcpy(g.taken, c->taken, sizeof(g.taken));
+    g.takenSeq = c->takenSeq;
     g.lit = c->lit;
     g.tileSeq = c->tileSeq;
     for (i = 0; i < MAX_BOMBS; i++) g.bomb[i] = BombCell(&c->bombs[i]);
@@ -275,6 +286,9 @@ static void NewRound(const Core *c)
     g.goT = TICKS_MAX;
     g.shakeT = TICKS_MAX;
     g.cardT = g.trophyT = TICKS_MAX;
+    g.hopT = TICKS_MAX;
+    g.missed = 0;
+    Near_Reset();
     g.card = 0;
     g.count = 0;
     g.ix = (short)(MAP_COLS * UNIT / 2);
@@ -335,7 +349,7 @@ static void TrackPlayer(const Core *c, int i, short dt)
         }
     } else {
         long s = (long)p->still + dt;
-        while (s >= IDLE_AFTER + IDLE_LOOP) s -= IDLE_LOOP;
+        while (s >= IDLE_AFTER + MOOD_LOOP) s -= MOOD_LOOP;
         p->still = (short)s;
         if (p->still >= STOP_TICKS) p->walked = 0;
     }
@@ -371,6 +385,12 @@ static int TrackFlames(const Core *c)
 
         if (!(rows & 1)) continue;
         for (col = 0; col < MAP_COLS; col++, flame++, was++) {
+            if (!(col & 3) && !ANY4(flame) && !ANY4(was)) {
+                col += 3;
+                flame += 3;
+                was += 3;
+                continue;
+            }
             if (*flame == *was) continue;
             if (*flame > *was) blast = 1;
             if (!*flame && !c->bombGrid[row][col])
@@ -381,6 +401,7 @@ static int TrackFlames(const Core *c)
     return blast;
 }
 
+/* jscpd:ignore-start  the walk is TrackFlames', what it looks for is not */
 /* Chips fly from a block as it starts to crumble, which is as its tile turns
  * to floor: nothing to look for until a tile changes. */
 static void TrackBlocks(const Core *c)
@@ -401,11 +422,14 @@ static void TrackBlocks(const Core *c)
         }
     }
 }
+/* jscpd:ignore-end */
 
 static void TrackPickups(const Core *c)
 {
     int i, bit, cell;
 
+    if (c->takenSeq == g.takenSeq) return;
+    g.takenSeq = c->takenSeq;
     for (i = 0; i < MASK_BYTES; i++) {
         unsigned char gone = (unsigned char)(c->taken[i] & ~g.taken[i]);
 
@@ -468,68 +492,101 @@ static void Clocks(short dt)
     for (i = 0; i < ANIM_SEATS; i++) Advance(&g.seatT[i], dt);
 }
 
-void Anim_Tick(const Core *c, short dt)
+static void AgeEffects(short dt)
 {
-    int i, playing, card;
+    int i;
 
-    if (dt < 0) dt = 0;
-    if (dt > TICKS_MAX) dt = TICKS_MAX;
-    Clocks(dt);
     for (i = 0; i < g.fxMax; i++) {
         if (!g.fx[i].on) continue;
         Advance(&g.fx[i].age, dt);
         if (g.fx[i].age >= FX_LIFE) g.fx[i].on = 0;
     }
+}
 
-    playing = c != NULL && c->phase >= PHASE_WAIT;
-    if (!playing) {
-        g.inRound = 0;
-        g.card = 0;
-        g.phase = c != NULL ? c->phase : PHASE_OFF;
-        g.goT = g.shakeT = g.irisT = TICKS_MAX;
-        memset(g.fx, 0, sizeof(g.fx));
-        return;
-    }
+/* No round is shown. */
+static void Rest(int phase)
+{
+    g.inRound = 0;
+    g.card = 0;
+    g.phase = (unsigned char)phase;
+    g.goT = g.shakeT = g.irisT = TICKS_MAX;
+    memset(g.fx, 0, sizeof(g.fx));
+}
 
-    if (!g.inRound || c->round != g.round) {
-        g.inRound = 1;
-        g.phase = c->phase;
-        NewRound(c);
-    } else {
-        Advance(&g.roundT, dt);
-        Advance(&g.irisT, dt);
-        Advance(&g.goT, dt);
-        Advance(&g.shakeT, dt);
-        Advance(&g.cardT, dt);
-        Advance(&g.trophyT, dt);
-        Advance(&g.countT, dt);
-    }
-    if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
-    if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
-    g.phase = c->phase;
-    g.closeLeft = TICKS_MAX;
+static void RoundClocks(short dt)
+{
+    Advance(&g.roundT, dt);
+    Advance(&g.irisT, dt);
+    Advance(&g.goT, dt);
+    Advance(&g.shakeT, dt);
+    Advance(&g.cardT, dt);
+    Advance(&g.trophyT, dt);
+    Advance(&g.countT, dt);
+}
 
-    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
-    TrackField(c);
+/* The iris closes on the winner, or the middle, and then the card opens. */
+static void CloseRound(const Core *c)
+{
+    long due = CardDue(c);
+    int card = c->phase == PHASE_MATCH || (c->phase == PHASE_SCORE && due <= 0);
 
-    card = c->phase == PHASE_MATCH ||
-           (c->phase == PHASE_SCORE && CardDue(c) <= 0);
     if (card && !g.card) {
         g.cardT = 0;
         g.openT = 0;
     }
     g.card = (unsigned char)card;
-
-    if (c->phase == PHASE_SCORE && !card && CardDue(c) <= CLOSE_TICKS_A) {
-        g.closeLeft = (short)CardDue(c);
-        if (c->winner < MAX_PLAYERS) {
-            g.ix = (short)(c->a[c->winner].x + UNIT / 2);
-            g.iy = (short)(c->a[c->winner].y + UNIT / 2);
-        } else {
-            g.ix = (short)(MAP_COLS * UNIT / 2);
-            g.iy = (short)(MAP_ROWS * UNIT / 2);
-        }
+    g.closeLeft = TICKS_MAX;
+    if (c->phase != PHASE_SCORE || card || due > CLOSE_TICKS_A) return;
+    g.closeLeft = (short)due;
+    if (c->winner < MAX_PLAYERS) {
+        g.ix = (short)(c->a[c->winner].x + UNIT / 2);
+        g.iy = (short)(c->a[c->winner].y + UNIT / 2);
+    } else {
+        g.ix = (short)(MAP_COLS * UNIT / 2);
+        g.iy = (short)(MAP_ROWS * UNIT / 2);
     }
+}
+
+static void TrackMiss(const Core *c, short dt)
+{
+    int slot = Near_Tick(c, dt);
+
+    if (g.hopT < TICKS_MAX) Advance(&g.hopT, dt);
+    if (slot < 0) return;
+    g.hopSlot = (short)slot;
+    g.hopT = 0;
+    g.missed = 1;
+    g.puffX = c->a[slot].x;
+    g.puffY = c->a[slot].y;
+}
+
+void Anim_Tick(const Core *c, short dt)
+{
+    int i;
+
+    if (dt < 0) dt = 0;
+    if (dt > TICKS_MAX) dt = TICKS_MAX;
+    Clocks(dt);
+    AgeEffects(dt);
+    if (c == NULL || c->phase < PHASE_WAIT) {
+        Rest(c != NULL ? c->phase : PHASE_OFF);
+        return;
+    }
+    if (!g.inRound || c->round != g.round) {
+        g.inRound = 1;
+        g.phase = c->phase;
+        NewRound(c);
+    } else {
+        RoundClocks(dt);
+    }
+    if (g.phase == PHASE_WAIT && c->phase == PHASE_PLAY) g.goT = 0;
+    if (g.phase != PHASE_MATCH && c->phase == PHASE_MATCH) g.trophyT = 0;
+    g.phase = c->phase;
+    for (i = 0; i < MAX_PLAYERS; i++) TrackPlayer(c, i, dt);
+    TrackField(c);
+    if (c->phase == PHASE_PLAY) TrackMiss(c, dt);
+    else g.hopT = TICKS_MAX;
+    CloseRound(c);
 }
 
 /* ---- Frames ---- */
@@ -543,36 +600,76 @@ static int Idle(int slot, int still)
                                   (slot >> 1)) & 7];
 }
 
+static int Dying(int ticks)
+{
+    return ART_POSE_DEATH + Clamp(ticks * ART_DEATH_FRAMES / DEATH_TICKS,
+                                  ART_DEATH_FRAMES - 1);
+}
+
+/* The moods are not for a Mac SE: a look round for bombs for each robot in
+ * every picture, and 14 K of sheets.
+ * Stands in reach of a lit bomb: walls between them do not calm him. */
+static int Worried(const Core *c, const Actor *a)
+{
+    int i, col = (a->x + UNIT / 2) / UNIT;
+    int row = (a->y + UNIT / 2) / UNIT, dc, dr;
+
+    for (i = 0; i < MAX_BOMBS; i++) {
+        if (!c->bombs[i].on) continue;
+        dc = c->bombs[i].col - col;
+        dr = c->bombs[i].row - row;
+        if ((dc == 0 && dr <= WORRY_TILES && dr >= -WORRY_TILES) ||
+            (dr == 0 && dc <= WORRY_TILES && dc >= -WORRY_TILES)) return 1;
+    }
+    return 0;
+}
+
+/* Standing a while: each robot's own habit once, then breathing. */
+static int Standing(int slot, int still)
+{
+    if (still < ART_MOOD_FIDGET_FRAMES * FIDGET_STEP &&
+        g.tier != ANIM_TIER_SE)
+        return ART_POSE_MOOD + ART_MOOD_FIDGET + still / FIDGET_STEP;
+    return Idle(slot, still);
+}
+
+/* On the spot, while he lives. */
+static int Still(const Core *c, int slot)
+{
+    const Track *p = &g.p[slot];
+
+    if (g.tier != ANIM_TIER_SE && c->phase == PHASE_PLAY &&
+        Worried(c, &c->a[slot]))
+        return ART_POSE_MOOD + ART_MOOD_WORRY +
+               (DIV16(g.loop, WORRY_STEP) & 1);
+    if (p->still >= IDLE_AFTER) return Standing(slot, p->still - IDLE_AFTER);
+    return ART_POSE_STAND(c->a[slot].facing);
+}
+
+/* The first that fits, in this order */
 int Anim_PlayerPose(const Core *c, int slot)
 {
     const Actor *a;
     const Track *p;
-    int t, f;
+    int t;
 
     if (slot < 0 || slot >= MAX_PLAYERS) return -1;
     a = &c->a[slot];
     p = &g.p[slot];
-    if (a->kind == KIND_NONE || a->left || (!a->alive && a->deathT <= 0))
-        return -1;
-    if (!a->alive) {
-        t = DEATH_TICKS - a->deathT;
-        f = Clamp(t * ART_DEATH_FRAMES / DEATH_TICKS, ART_DEATH_FRAMES - 1);
-        return ART_POSE_DEATH + f;
-    }
+    if (a->kind == KIND_NONE || a->left) return -1;
+    if (!a->alive) return a->deathT > 0 ? Dying(DEATH_TICKS - a->deathT) : -1;
     if (c->phase >= PHASE_SCORE && c->winner == slot)
         return ART_POSE_WIN + MOD16(DIV16(g.loop, 8), ART_WIN_FRAMES);
-    if (p->still < STOP_TICKS) {
-        f = DIV16(p->walked * ART_WALK_FRAMES, STRIDE);
-        return ART_POSE_WALK(a->facing, f);
-    }
+    if (p->still < STOP_TICKS)
+        return ART_POSE_WALK(a->facing,
+                             DIV16(p->walked * ART_WALK_FRAMES, STRIDE));
     /* pop in at the start, unless already off and walking */
     if (!p->moved && g.roundT < SPAWN_END) {
         t = g.roundT - slot * SPAWN_STAGGER;
         if (t < ART_SPAWN_FRAMES * SPAWN_STEP)
             return ART_POSE_SPAWN + (t < 0 ? 0 : t / SPAWN_STEP);
     }
-    if (p->still >= IDLE_AFTER) return Idle(slot, p->still - IDLE_AFTER);
-    return ART_POSE_STAND(a->facing);
+    return Still(c, slot);
 }
 
 int Anim_ShieldFrame(const Core *c, int slot)
@@ -600,6 +697,11 @@ int Anim_Blink(const Core *c, int slot)
            (DIV16(a->safeT - 1, BLINK_TICKS) & 1);
 }
 
+int Anim_BombDue(const CBomb *b)
+{
+    return ART_BOMB_HOT + (b->fuse > 0 ? DIV16(b->fuse, BOMB_FLASH) & 1 : 0);
+}
+
 int Anim_BombFrame(const CBomb *b)
 {
     int age;
@@ -615,10 +717,37 @@ int Anim_BombFrame(const CBomb *b)
     return ART_BOMB_TICK + MOD16(age, ART_BOMB_TICK_FRAMES);
 }
 
-int Anim_FlameFrame(int left)
+int Anim_BombLook(const CBomb *b)
 {
-    if (left <= 0) return -1;
-    return gFlameFrame[left < FLAME_TICKS ? left : FLAME_TICKS];
+    int size = b->range <= 2 ? 0 : b->range <= 4 ? 1 : 2;
+
+    return b->pierce ? size + ART_MARK_SIZES : size;
+}
+
+int Anim_NearMiss(void)
+{
+    int missed = g.missed;
+
+    g.missed = 0;
+    return missed;
+}
+
+int Anim_Hop(int slot)
+{
+    return slot == g.hopSlot ? Anim_Arc(g.hopT, HOP_TICKS, UNIT / 4) : 0;
+}
+
+int Anim_Puff(short *x, short *y)
+{
+    if (g.hopT >= PUFF_TICKS) return 0;
+    *x = g.puffX;
+    *y = g.puffY;
+    return 1;
+}
+
+const unsigned char *Anim_FlameFrames(void)
+{
+    return gFlameFrame;
 }
 
 int Anim_CrumbleFrame(const Core *c, int col, int row)
@@ -633,6 +762,30 @@ int Anim_CrumbleFrame(const Core *c, int col, int row)
 int Anim_PowerFrame(int col, int row)
 {
     return MOD16(g.power + col * 2 + row, ART_POWER_FRAMES);
+}
+
+int Anim_Life(short theme, LifeCell *out)
+{
+    /* ticks a picture, and for how many: the flowers nod once, the valve
+     * turns four times, a light runs over the crystals */
+    static const unsigned char kStep[ART_THEMES] = { 24, 9, 7 };
+    static const unsigned char kFor[ART_THEMES] = { 96, 144, 28 };
+    /* The places along the top have their turns so far apart, and none after
+     * one beside it. */
+    static const short kEighth[] = { 192, 64, 32 };
+    static const unsigned char kColumn[LIFE_PLACES] = { 1, 7, 3, 9, 5, 11 };
+    short eighth = kEighth[g.tier], turn = (short)DIV16(g.loop, eighth);
+    short t = (short)(g.loop - turn * eighth), frame;
+    int n = 0;
+
+    for (; t < kFor[theme]; t = (short)(t + eighth), turn--) {
+        frame = (short)(DIV16(t, kStep[theme]) & 3);
+        if (frame >= ART_LIFE_FRAMES) continue;
+        out[n].c = kColumn[MOD16(turn + LIFE_PLACES, LIFE_PLACES)];
+        out[n].r = 0;
+        out[n++].frame = (unsigned char)frame;
+    }
+    return n;
 }
 
 /* ---- Shake, HUD, banner ---- */
@@ -782,31 +935,13 @@ int Anim_Score(const Core *c, int slot, short *lift)
     int score = c->scores[slot];
 
     *lift = 0;
-    if (c->winner != slot || !score) return score;
+    /* two against two: both of a side count and hop together */
+    if (c->winner >= MAX_PLAYERS || !score
+        || (slot >> c->mTeams) != (c->winner >> c->mTeams))
+        return score;
     if (g.cardT < COUNT_AT) return score - 1;
     *lift = (short)Anim_Arc(g.cardT - COUNT_AT, LIFT_TICKS, UNIT / 4);
     return score;
-}
-
-short Renderer_BigColumn(short pose)
-{
-    /* the dance has six poses, the big jump four */
-    static const unsigned char kJump[ART_WIN_FRAMES] = { 0, 1, 2, 2, 3, 0 };
-    /* breathe, blink, and the two looks round, which are not seen face on */
-    static const unsigned char kIdle[ART_IDLE_FRAMES] = { 2, 1, 0, 0 };
-
-    if (pose >= ART_CARD_LOSE && pose < ART_CARD_LOSE + ART_BIG_LOSE_FRAMES)
-        return (short)(ART_BIG_LOSE + pose - ART_CARD_LOSE);
-    if (pose >= ART_POSE_IDLE && pose < ART_POSE_IDLE + ART_IDLE_FRAMES)
-        return (short)(ART_BIG_IDLE + kIdle[pose - ART_POSE_IDLE]);
-    if (pose >= ART_POSE_WIN && pose < ART_POSE_WIN + ART_WIN_FRAMES)
-        return (short)(ART_BIG_WIN + kJump[pose - ART_POSE_WIN]);
-    return (short)(pose == ART_POSE_STAND(DIR_DOWN) ? ART_BIG_IDLE : -1);
-}
-
-short Renderer_SmallPose(short pose)
-{
-    return (short)(pose >= ART_CARD_LOSE ? ART_POSE_DEATH + 1 : pose);
 }
 
 /* ---- Menu and lobby ---- */

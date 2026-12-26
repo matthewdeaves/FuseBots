@@ -17,10 +17,21 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "RetroPPC")
         set(PT_PLATFORM "OT")
     endif()
 else()
-    message(FATAL_ERROR "FuseBots targets Classic Mac only (Retro68 or RetroPPC)")
+    set(BT_PLATFORM "HOST")     # the SDL game and the tests: cmake/host.cmake
+    set(PT_PLATFORM "POSIX")
+endif()
+
+# GCC 16.1's -O2 has a pass that writes to wrong addresses on a 68000. Here, so
+# that the libraries are built without it too.
+if(BT_PLATFORM STREQUAL "68K")
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-fno-fold-mem-offsets>)
 endif()
 
 message(STATUS "FuseBots platform: ${BT_PLATFORM}, PT_PLATFORM: ${PT_PLATFORM}")
+
+if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
+    set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
+endif()
 
 # --- clog dependency ---
 # Use local dir if provided, otherwise fetch from GitHub
@@ -36,7 +47,7 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.5.1
+        GIT_TAG        v1.7.2
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -58,11 +69,34 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        GIT_TAG        v1.14.1
-        GIT_SHALLOW    TRUE
+        # 2.0's server needs PT_SetAppID: a release tag goes here
+        GIT_TAG        c10d26af339284d2902f67f0caed15bd4e0e49be
     )
     FetchContent_MakeAvailable(peertalk)
 endif()
+
+# --- GameKit ---
+# What our games share: cells and copies, the font, clock, files, whole screen.
+# its SDL part only where the SDL game is built: cmake/host.cmake
+find_package(PkgConfig)
+if(PKG_CONFIG_FOUND AND BT_PLATFORM STREQUAL "HOST")
+    pkg_check_modules(SDL2 IMPORTED_TARGET sdl2)
+endif()
+set(GAMEKIT_SDL "${SDL2_FOUND}" CACHE BOOL "" FORCE)
+
+if(DEFINED GAMEKIT_DIR)
+    message(STATUS "Using local gamekit: ${GAMEKIT_DIR}")
+    add_subdirectory(${GAMEKIT_DIR} ${CMAKE_BINARY_DIR}/gamekit)
+    set(gamekit_SOURCE_DIR ${GAMEKIT_DIR})
+else()
+    message(STATUS "Fetching gamekit from GitHub")
+    FetchContent_Declare(gamekit
+        GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
+        GIT_TAG        f3239459d26dae39e558931a976f896d78a01e38
+    )
+    FetchContent_MakeAvailable(gamekit)
+endif()
+include(cmake/sources.cmake)
 
 # Debug logging toggle (default ON; set -DFUSEBOTS_DEBUG=OFF for release)
 option(FUSEBOTS_DEBUG "Enable clog debug logging" ON)
@@ -81,53 +115,89 @@ endif()
 # BT_AUTOPLAY in screens.c), so machines without an environment can be tested
 set(FUSEBOTS_AUTOPLAY "" CACHE STRING "Unattended match, e.g. machines=3,bots=1,bestof=3")
 
-# Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -Wall -Wextra -O2")
-
-# Game sources
-set(GAME_SOURCES
-    src/main.c
-    src/screens.c
-    src/screen_loading.c
-    src/screen_menu.c
-    src/screen_lobby.c
-    src/screen_game.c
-    src/anim.c
-    src/tilemap.c
-    src/session.c
-    src/round.c
-    src/bot.c
-    src/raycast.c
-    src/renderer.c
-    src/blit1.c
-    src/blit8.c
-    src/fullscreen.c
-    src/frameplan.c
-    src/movement.c
-    src/input.c
-    src/net.c
-    src/net_wire.c
-    src/sound_mac.c
-    src/sndres.c
-)
-if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
-    list(APPEND GAME_SOURCES src/matchstat.c) # timing of a real match
-elseif(FUSEBOTS_PROFILE)
-    list(APPEND GAME_SOURCES src/bench.c)     # timing and the benchmark
+if(BT_PLATFORM STREQUAL "HOST")
+    include(cmake/host.cmake)
+    return()
 endif()
 
-# The rules run many times a frame: on a 68000 -O3 takes a further tenth off
-# them for 13K of code. session.c would double in size and gains nothing.
+# Compiler flags: C89 with warnings (no -pedantic due to clog variadic macros)
+# -fwrapv: the clock of a Mac on for 414 days runs over, and differences of it
+# must stay right (tests/test_sim.c, wrapped)
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c89 -fwrapv -Wall -Wextra -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -O2")
+
+set(BT_BUILDS both classic)
+if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
+    list(APPEND BT_BUILDS match)    # timing of a real match
+elseif(FUSEBOTS_PROFILE)
+    list(APPEND BT_BUILDS timing)   # timing and the benchmark
+endif()
+bt_sources(GAME_SOURCES BUILDS ${BT_BUILDS})
+# each file sees the headers of its layer only
+foreach(layer rules network screens backends main)
+    bt_sources(files LAYER ${layer} BUILDS ${BT_BUILDS})
+    set_source_files_properties(${files} PROPERTIES
+                                INCLUDE_DIRECTORIES ${BT_LAYER_${layer}})
+endforeach()
+
+# The rules, and what lists and draws a frame, run many times a second: on a
+# 68000 -O3 takes a further tenth off the rules for 13K of code, and 2% off a
+# busy frame for 19K more. session.c would double in size and gains nothing;
+# nor do frameplan.c and blit1.c, whose loops are written out already.
 set_source_files_properties(src/round.c src/bot.c src/raycast.c
+    src/screen_game.c src/anim.c src/nearmiss.c src/renderer.c
     PROPERTIES COMPILE_OPTIONS "-O3")
+# What waits for a key or runs once is made small: it stays in memory.
+set_source_files_properties(src/screen_lobby.c src/screen_menu.c src/page_help.c
+    src/page_keys.c src/ui.c src/layout.c src/keys.c src/evening.c src/choices.c
+    src/main.c src/session.c src/tally.c src/matchstat.c src/net.c src/sound_mac.c
+    src/text.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
 
 # Resource files. The art and sound files are generated (tools/art); the game
 # draws shapes and stays silent for whatever is not there. One application
 # serves both tiers: a Mac SE loads only the 1-bit art and the 11 kHz sounds.
 # FUSEBOTS_SE_ONLY leaves the colour art and 22 kHz sounds out of the file.
 option(FUSEBOTS_SE_ONLY "Build without the colour-tier resources" OFF)
+
+# The version is in one place, the file VERSION, like 2.0.0. 'vers' wants it
+# as binary-coded decimal, then "released", then two Pascal strings.
+file(STRINGS VERSION BT_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION)
+if(NOT BT_VERSION MATCHES "^([0-9])\\.([0-9])\\.([0-9])$")
+    message(FATAL_ERROR "VERSION must be like 2.0.0, not '${BT_VERSION}'")
+endif()
+set(BT_VERS_HEX "0${CMAKE_MATCH_1}${CMAKE_MATCH_2}${CMAKE_MATCH_3}80000000")
+function(bt_pascal_hex TEXT OUT)
+    string(LENGTH "${TEXT}" BT_N)
+    math(EXPR BT_N "${BT_N}" OUTPUT_FORMAT HEXADECIMAL)
+    string(REPLACE "0x" "0" BT_N "${BT_N}")
+    string(REGEX REPLACE "^0(..)$" "\\1" BT_N "${BT_N}")
+    string(HEX "${TEXT}" BT_H)
+    set(${OUT} "${BT_N}${BT_H}" PARENT_SCOPE)
+endfunction()
+bt_pascal_hex("${BT_VERSION}" BT_SHORT_HEX)
+# what Get Info shows, the 1-bit Finder from the signature resource
+bt_pascal_hex("FuseBots ${BT_VERSION}, needs 2 MB" BT_LONG_HEX)
+string(APPEND BT_VERS_HEX "${BT_SHORT_HEX}${BT_LONG_HEX}")
+configure_file(resources/fusebots_version.r.in fusebots_version.r @ONLY)
+
+# The README and the licence travel in every copy of the program, a MacBinary
+# file having no room beside it: as text a Mac can read, lines ending in CR.
+file(READ resources/README-CLASSIC.txt BT_TEXT)
+string(REPLACE "@VERSION@" "${BT_VERSION}" BT_TEXT "${BT_TEXT}")
+string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/README "${BT_TEXT}")
+file(READ LICENSE BT_TEXT)
+string(REPLACE "\n" "\r" BT_TEXT "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/LICENSE "${BT_TEXT}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fusebots_text.r
+    "data 'TEXT' (128, \"README\", purgeable) { $$read(\"${CMAKE_CURRENT_BINARY_DIR}/README\") };\n"
+    "data 'TEXT' (129, \"LICENSE\", purgeable) { $$read(\"${CMAKE_CURRENT_BINARY_DIR}/LICENSE\") };\n")
+
 set(GAME_RESOURCES
     resources/fusebots.r
+    ${CMAKE_CURRENT_BINARY_DIR}/fusebots_text.r
+    ${CMAKE_CURRENT_BINARY_DIR}/fusebots_version.r
     resources/fusebots_size.r
 )
 set(BT_ART fusebots_art_se fusebots_snd_se)
@@ -151,15 +221,14 @@ endif()
 # Build the application
 add_application(FuseBots ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR FUSB)
 
-# The Finder shows the icon only with the bundle bit set
+# The Finder shows the icon only with the bundle bit set, by a program for the
+# computer that builds
+find_program(BT_HOST_CC NAMES cc gcc clang REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 add_custom_target(FuseBots_bundle ALL
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/set-bundle-bit.sh FuseBots.bin
+    COMMAND ${BT_HOST_CC} -o macfile ${CMAKE_CURRENT_SOURCE_DIR}/tools/macfile.c
+    COMMAND ./macfile icon FuseBots.bin
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 add_dependencies(FuseBots_bundle FuseBots_APPL)
-
-target_include_directories(FuseBots PRIVATE
-    include
-)
 
 # When debug logging is OFF, strip all CLOG_* macros to ((void)0)
 if(NOT FUSEBOTS_DEBUG)
@@ -184,7 +253,16 @@ endif()
 # FuseBots's own CLOG_* macro calls, not PeerTalk's internal logging.
 # peertalk PUBLIC include dir propagates automatically; clog PUBLIC include
 # dir propagates automatically.
-target_link_libraries(FuseBots peertalk clog)
+target_link_libraries(FuseBots gk_core gk_platform peertalk clog)
+
+# sprintf brings 20 K of code and tables for numbers with a fraction, which
+# nothing here prints (the test no_fractions looks): newlib's own version for
+# whole numbers takes its place.  And what nothing calls stays out: 41 K of the
+# C library and the libraries here.
+if(BT_PLATFORM STREQUAL "68K")
+    target_link_options(FuseBots PRIVATE
+        -Wl,--defsym=_svfprintf_r=_svfiprintf_r -Wl,--gc-sections)
+endif()
 
 # OT needs Open Transport libraries (peertalk links them PRIVATE,
 # which doesn't propagate through static libs to consumers).
@@ -204,4 +282,10 @@ if(PT_PLATFORM STREQUAL "OT")
             target_link_libraries(FuseBots ${${LIB}})
         endif()
     endforeach()
+endif()
+
+option(FUSEBOTS_TESTS "The 68k build's tests, for ctest" OFF)
+if(FUSEBOTS_TESTS AND BT_PLATFORM STREQUAL "68K")
+    enable_testing()
+    include(cmake/on68000.cmake)
 endif()

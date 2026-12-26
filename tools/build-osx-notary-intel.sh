@@ -11,6 +11,7 @@
 #   SDK           path to MacOSX10.10.sdk (required)
 #   MIN           default 10.6
 #   PEERTALK_DIR  default ../peertalk        CLOG_DIR  default ../clog
+#   GAMEKIT_DIR   default ../gamekit
 #   OUT           default build-osx-intel    JOBS      default 2
 #   PROFILE=1     timing build (notes/performance.md)
 set -euo pipefail
@@ -20,6 +21,7 @@ cd "$ROOT"
 [ -d "$SDK/usr/include" ] || { echo "[x86_64] no SDK at $SDK" >&2; exit 1; }
 PEERTALK_DIR="${PEERTALK_DIR:-$ROOT/../peertalk}"
 CLOG_DIR="${CLOG_DIR:-$ROOT/../clog}"
+GAMEKIT_DIR="${GAMEKIT_DIR:-$ROOT/../gamekit}"
 OUT="${OUT:-$ROOT/build-osx-intel}"
 MIN="${MIN:-10.6}"
 JOBS="${JOBS:-2}"
@@ -35,8 +37,7 @@ SDL_SHA256=fe7cbf3127882e3fc7259a75a0cb585620272c51745d3852ab9dd87960697f2e
 
 DEFS="-DBT_POSIX -DPT_PLATFORM_POSIX -D_THREAD_SAFE"
 if [ "${PROFILE:-0}" = 1 ]; then DEFS="$DEFS -DBT_PROFILE"; fi
-# The game sources are the list in build-sdl.sh.
-SOURCES="$(sed -n '/^GAME_SOURCES="/,/^"/p' tools/build-sdl.sh | grep -o 'src/[a-z0-9_]*\.c')"
+SOURCES="$(tools/sources.sh sdl) $(PEERTALK_DIR="$PEERTALK_DIR" CLOG_DIR="$CLOG_DIR" GAMEKIT_DIR="$GAMEKIT_DIR" tools/sources.sh libs)"
 
 build_sdl() { # ARCH FLAGS SDL_PREFIX
   local arch="$1" flags="$2" sdl="$3" key="$SDL_VER $MIN $SDK"
@@ -70,9 +71,8 @@ build() { # ARCH
   build_sdl "$arch" "$flags" "$sdl"
   # shellcheck disable=SC2046,SC2086
   clang $flags -O2 -std=gnu89 -Wall -Wextra $DEFS -Iinclude -I"$PEERTALK_DIR/include" \
-    -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -isystem "$sdl/include" \
-    $SOURCES "$PEERTALK_DIR"/src/core/pt_{core,memory,discovery,messaging}.c \
-    "$PEERTALK_DIR/src/platform/posix/pt_posix.c" "$CLOG_DIR/src/clog_posix.c" \
+    -I"$PEERTALK_DIR/src/core" -isystem "$CLOG_DIR/include" -I"$GAMEKIT_DIR/src/core" -I"$GAMEKIT_DIR/src/platform" -isystem "$sdl/include" -isystem "$sdl/include/SDL2" \
+    $SOURCES \
     $("$sdl/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots-$arch"
   strip -S "$OUT/FuseBots-$arch"
   otool -L "$OUT/FuseBots-$arch"

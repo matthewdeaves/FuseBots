@@ -1,0 +1,6 @@
+# Functions allowed over the limits of the health target (cmake/host.cmake), as
+# file:function. Each needs a reason. Do not add a line to make it pass.
+
+# plain drawing functions with a rectangle and a colour: many parameters
+src/renderer_sdl.c:Fill
+src/renderer_sdl.c:Resample

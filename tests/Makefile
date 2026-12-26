@@ -1,97 +1,58 @@
-# Host unit tests for the FuseBots portable core.
+# The tests by their old names. CMake builds them (cmake/host.cmake) and ctest
+# runs them; the game's own folders are beside this one.
 #
-# Native gcc, no cross toolchain, no dependencies. Compiles the pure core
-# units with -DBT_HOST_TEST (which swaps the Toolbox types for host shims in
-# host_mac_types.h) and links each test_*.c into its own executable.
+#   make check   # the tests, then the health checks if their tools are here
+#   make check SAN="-fsanitize=address,undefined -g"   # under sanitizers
+#   make check JOBS=8   # with as many processes; 2 if not said
+#   make soak    # test_sim with 20000 seeds and 3000000 fuzzed messages
+#   make balance # how rounds between bots go, per level, map and player count
+#   make skill   # rounds between bots of different skill and habit
+#   make lag     # how late each machine shows the others' players
 #
-#   make check   # build + run all tests, non-zero exit on any failure
-#   make check SAN="-fsanitize=address,undefined -g"   # same, under sanitizers
-#   make clean
-#
-# test_png2pict.py is the odd one out: the asset pipeline's PICT writer is
-# Python, so its tests are too. They skip when python3 or Pillow is
-# missing rather than failing the suite.
+# CLOG_DIR, PEERTALK_DIR and GAMEKIT_DIR as in tools/build-sdl.sh.
 
-CC     ?= cc
-CFLAGS  = -std=c89 -Wall -Wextra -Wno-unused-function $(SAN) \
-          -DBT_HOST_TEST -I. -I../include
-
-# Each test and the core sources it exercises.
-BINS = test_movement test_raycast test_net_wire test_blit1 test_blit8 test_frameplan test_sim test_powerups test_anim
-RULES = ../src/session.c ../src/round.c ../src/bot.c ../src/tilemap.c \
-        ../src/raycast.c ../src/movement.c ../src/net_wire.c
+ROOT := $(abspath ..)
+BUILD ?= $(ROOT)/build-tests
+# beside this folder if they are there; CMake fetches them if not
+ifneq ($(wildcard $(ROOT)/../clog/CMakeLists.txt),)
+export CLOG_DIR ?= $(ROOT)/../clog
+endif
+ifneq ($(wildcard $(ROOT)/../peertalk/CMakeLists.txt),)
+export PEERTALK_DIR ?= $(ROOT)/../peertalk
+endif
+ifneq ($(wildcard $(ROOT)/../gamekit/CMakeLists.txt),)
+export GAMEKIT_DIR ?= $(ROOT)/../gamekit
+endif
+JOBS ?= 2
+TOOLS = lizard cppcheck jscpd shellcheck clang-tidy ruff
 
 all: check
 
-test_movement: test_movement.c ../src/movement.c
-	$(CC) $(CFLAGS) -o $@ test_movement.c ../src/movement.c
+$(BUILD)/built: FORCE
+	cmake -S $(ROOT) -B $(BUILD) -DCMAKE_C_FLAGS="$(SAN)" > /dev/null
 
-test_raycast: test_raycast.c ../src/raycast.c
-	$(CC) $(CFLAGS) -o $@ test_raycast.c ../src/raycast.c
-
-test_net_wire: test_net_wire.c ../src/net_wire.c
-	$(CC) $(CFLAGS) -o $@ test_net_wire.c ../src/net_wire.c
-
-test_sim: test_sim.c $(RULES) ../include/core.h
-	$(CC) $(CFLAGS) -O2 -o $@ test_sim.c $(RULES)
-
-test_powerups: test_powerups.c $(RULES) ../include/core.h
-	$(CC) $(CFLAGS) -o $@ test_powerups.c $(RULES)
-
-# Long run of the simulator (not part of check).
-soak: test_sim
-	SIM_SEEDS=20000 SIM_FUZZ=3000000 ./test_sim
-
-# How late each machine shows the others' players (not in check).
-lag: lag.c test_sim.c $(RULES) ../include/core.h
-	$(CC) $(CFLAGS) -O2 -o $@ lag.c $(RULES)
-
-# How rounds between bots go, per level, map and player count (not in check).
-balance: balance_sim
-	./balance_sim
-
-balance_sim: balance.c $(RULES) ../include/core.h
-	$(CC) $(CFLAGS) -O2 -o $@ balance.c $(RULES)
-
-test_frameplan: test_frameplan.c ../src/frameplan.c ../include/frameplan.h
-	$(CC) $(CFLAGS) -o $@ test_frameplan.c ../src/frameplan.c
-
-test_blit8: test_blit8.c ../src/blit8.c
-	$(CC) $(CFLAGS) -o $@ test_blit8.c ../src/blit8.c
-
-test_blit1: test_blit1.c ../src/blit1.c ../src/sndres.c
-	$(CC) $(CFLAGS) -o $@ test_blit1.c ../src/blit1.c ../src/sndres.c
-
-test_anim: test_anim.c ../src/anim.c
-	$(CC) $(CFLAGS) -o $@ test_anim.c ../src/anim.c
-
-check: $(BINS)
-	@fail=0; \
-	for t in $(BINS); do \
-	  ./$$t || fail=1; \
-	done; \
-	if command -v python3 >/dev/null 2>&1; then \
-	  python3 check_layers.py || fail=1; \
+# With CI or REQUIRE_ALL set, a missing tool is a failure.
+check: $(BUILD)/built
+	cmake --build $(BUILD) -j $(JOBS)
+	ctest --test-dir $(BUILD) --output-on-failure -j $(JOBS)
+	@missing=; for t in $(TOOLS); do \
+	  command -v $$t > /dev/null || missing="$$missing $$t"; done; \
+	if [ -z "$$missing" ] || [ -n "$$CI$(REQUIRE_ALL)" ]; then \
+	  cmake --build $(BUILD) --target health; \
 	else \
-	  echo "skipping check_layers.py (needs python3)"; \
-	fi; \
-	if python3 -c 'import lizard' >/dev/null 2>&1; then \
-	  python3 ../tools/code_health.py || fail=1; \
-	else \
-	  echo "skipping code_health.py (needs python3 with lizard)"; \
-	fi; \
-	if command -v python3 >/dev/null 2>&1; then \
-	  python3 test_png2pict.py || fail=1; python3 test_art_resources.py || fail=1; \
-	else \
-	  echo "skipping the art tests (needs python3)"; \
-	fi; \
-	if [ $$fail -eq 0 ]; then \
-	  echo "ALL HOST TESTS PASSED"; \
-	else \
-	  echo "HOST TESTS FAILED"; exit 1; \
+	  echo "HEALTH NOT CHECKED, not here:$$missing"; \
 	fi
 
-clean:
-	rm -f $(BINS) balance_sim lag
+soak: $(BUILD)/built
+	cmake --build $(BUILD) -j $(JOBS) --target test_sim
+	SIM_SEEDS=20000 SIM_FUZZ=3000000 $(BUILD)/test_sim
 
-.PHONY: all check soak balance clean
+balance skill lag: $(BUILD)/built
+	cmake --build $(BUILD) -j $(JOBS) --target $@
+	$(BUILD)/$@
+
+clean:
+	cmake -E rm -rf $(BUILD)
+
+FORCE:
+.PHONY: all check soak balance skill lag clean FORCE

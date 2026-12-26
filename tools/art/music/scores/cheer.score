@@ -1,0 +1,20 @@
+piece Last Robot Standing, its end, a sample
+; The last two bars of `match`: from B flat by P to its shadow, where all cards begin, and home by the leap.
+ticks 5 5
+sample
+part lead reed
+part bass bass
+part drum drums
+part alto tin
+part up   box
+part dn   box
+section a 2
+walk Bb.8 P=Bbm.8 H=D.16
+voices bb3 d4 f4
+lead d5.2 f5.2 bb5.4 bb5.4 f5.4 | a5.2 f#5.2 d6.8! r.4
+alto f5.2 bb5.2 d6.4 db6.4 bb5.4 | f#5.1 a5.1 d6.1 f#5.1 a5.1 d6.1 f#6.2 r.8
+up   (x3.4)x4 | x3.12 r.4
+dn   (x2.4)x4 | x2.12 r.4
+bass bb2.4 bb2.4 bb2.4 bb2.4 | d2.12 r.4
+drum kick.4 snare.4 snare.2 snare.2 (snare.1)x4 | boom.12 r.4
+order a
