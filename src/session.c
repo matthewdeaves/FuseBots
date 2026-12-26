@@ -1843,15 +1843,10 @@ static const unsigned char kMinLen[MSG_LAST - MSG_FIRST + 1] = {
     6, 5, 5
 };
 
-/* A message of the round in progress, from a machine in the match. */
-static void OnRound(unsigned long ip, unsigned char type,
-                    const unsigned char *m, long len)
+/* What a player or a bomb does. */
+static void OnDeed(unsigned long ip, unsigned char type,
+                   const unsigned char *m, long len)
 {
-    int fromRef = OrderIndex(ip) == gC->refIdx;
-
-    if (fromRef) gC->refHeard = gC->now;
-    if (len < kMinLen[type - MSG_FIRST]) return;
-
     switch (type) {
     case MSG_POS:    OnPos(ip, m, len);       break;
     case MSG_BOMB:   OnBomb(ip, m);           break;
@@ -1863,13 +1858,27 @@ static void OnRound(unsigned long ip, unsigned char type,
     case MSG_KICK:   OnKick(ip, m);           break;
     case MSG_SLIDE:  OnSlide(ip, m);          break;
     case MSG_SHOVE:  OnShove(ip, m);          break;
-    case MSG_END:    OnEnd(m, fromRef);       break;
-    case MSG_SYNC:
+    default:         break;
+    }
+}
+
+/* A message of the round in progress, from a machine in the match. */
+static void OnRound(unsigned long ip, unsigned char type,
+                    const unsigned char *m, long len)
+{
+    int fromRef = OrderIndex(ip) == gC->refIdx;
+
+    if (fromRef) gC->refHeard = gC->now;
+    if (len < kMinLen[type - MSG_FIRST]) return;
+
+    if (type == MSG_END) {
+        OnEnd(m, fromRef);
+    } else if (type == MSG_SYNC) {
         OnSync(m, len, fromRef);
         /* he follows me now, and may have refused the result before */
         if (!fromRef && Session_IsReferee() && gC->haveResult) SendEnd(ip);
-        break;
-    default:         break;
+    } else {
+        OnDeed(ip, type, m, len);
     }
 }
 

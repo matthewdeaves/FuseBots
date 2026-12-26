@@ -256,8 +256,10 @@ static void UnhookFill(void)
 /* A PowerPC never meets the Mac SE's driver. */
 #define gDriverFill     ((Ptr)NULL)
 #define FindDriverFill()    ((void)0)
+#ifndef HookFill                    /* the test counts them */
 #define HookFill()          ((void)0)
 #define UnhookFill()        ((void)0)
+#endif
 #endif
 
 /* The record at the hardware's rate, with a silent tick at the end. Without

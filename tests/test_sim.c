@@ -2178,8 +2178,8 @@ static void PutOut(int kind)
     for (i = 0; i < nm && s < MAX_PLAYERS; i++) cores[i].a[s].alive = 0;
 }
 
-/* A person out brings sudden death near for those still sitting, a second
- * nearer still, and its walls come faster; a bot out changes nothing. */
+/* A person out brings sudden death near for those still sitting; a bot out
+ * changes nothing. */
 static void TestOutBringsDeath(void)
 {
     long low, high;
@@ -2198,21 +2198,17 @@ static void TestOutBringsDeath(void)
     PutOut(KIND_HUMAN);
     Frames(t_now + 100, 0);
     Elapsed(&low, &high);
-    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_FIRST_TICKS - 30 &&
-          high < SUDDEN_DEATH_TICKS - OUT_MORE_TICKS,
+    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_TICKS - 30 &&
+          high < SUDDEN_DEATH_TICKS - OUT_TICKS / 2,
           "one out: sudden death is near, on every machine");
     PutOut(KIND_HUMAN);
-    Frames(t_now + 100, 0);
-    Elapsed(&low, &high);
-    CHECK(low >= SUDDEN_DEATH_TICKS - OUT_MORE_TICKS - 30 &&
-          high < SUDDEN_DEATH_TICKS, "two out: nearer");
     for (i = 0; i < nm * MAX_PLAYERS; i++) {    /* where nothing comes yet */
         Actor *a = &cores[i / MAX_PLAYERS].a[i % MAX_PLAYERS];
 
         a->x = a->tx = a->y = a->ty = 7 * UNIT;
         a->safeT = 30000;
     }
-    Frames(t_now + OUT_MORE_TICKS, 0);
+    Frames(t_now + OUT_TICKS, 0);
     closed = cores[0].closed;
     CHECK(closed > 0, "and then the walls close");
     Frames(t_now + 4 * CLOSE_TICKS, 0);

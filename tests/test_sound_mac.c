@@ -105,10 +105,44 @@ long Mac_Version(OSType what)
     return gManager == 3 ? 0x0755 : 0x0607;
 }
 
-/* The Sound Driver: here only that it is asked for no more than it was given */
-OSErr DriverWrite(ParmBlkPtr p) { (void)p; gWrites++; return noErr; }
+/* The Sound Driver: busy with what it was given until it is told to stop,
+ * which it does at the second time of asking. */
+static ParmBlkPtr gBusy;
+static int gKills, gHooks;          /* our routine stands in for the driver's */
+
+OSErr DriverWrite(ParmBlkPtr p)
+{
+    CHECK(gBusy == NULL, "one sound at a time");
+    CHECK(p->ioParam.ioBuffer != NULL && p->ioParam.ioReqCount > 0, "a sound");
+    gBusy = p;
+    p->ioParam.ioResult = 1;
+    gKills = 0;
+    gWrites++;
+    return noErr;
+}
+
+void HookFill(void)
+{
+    CHECK(gBusy != NULL, "after the driver has set its own");
+    gHooks = 1;
+}
+
+void UnhookFill(void)
+{
+    CHECK(gBusy == NULL, "while it plays nothing");
+    gHooks = 0;
+}
+
 OSErr PBControlImmed(ParmBlkPtr p) { (void)p; return noErr; }
-OSErr KillIO(short driver) { (void)driver; return noErr; }
+OSErr KillIO(short driver)
+{
+    CHECK_EQ(driver, -4, "the Sound Driver");
+    if (gBusy != NULL && ++gKills == 2) {
+        gBusy->ioParam.ioResult = -27;
+        gBusy = NULL;
+    }
+    return noErr;
+}
 UInt8 LMGetSdVolume(void) { return 5; }
 
 static void Start(int manager, int channels, long memory)
@@ -158,6 +192,8 @@ static void End(void)
     Sound_Shutdown();                   /* safe twice */
     CHECK_EQ(gChannels, 0, "every channel closed");
     CHECK_EQ(gHeld, 0, "every sound given back");
+    CHECK(gBusy == NULL, "the driver has let go of our memory");
+    CHECK(!gHooks, "and nothing of ours runs any more");
 }
 
 int main(void)
@@ -225,6 +261,14 @@ int main(void)
     Start(0, 0, 4000L * 1024);          /* System 6: the Sound Driver */
     Use();
     CHECK_EQ(gWrites, 0, "nothing for the driver");
+    End();
+
+    gHas11 = 1;                         /* and quit while one is heard */
+    Start(0, 0, 4000L * 1024);
+    Sound_Post(0);
+    Sound_Idle();
+    CHECK_EQ(gWrites, 1, "the driver plays it");
+    CHECK(gHooks, "with our filler");
     End();
     return TEST_RESULT();
 }

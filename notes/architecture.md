@@ -31,3 +31,8 @@ rules       session, rounds, movement, blasts, maps, bots, wire encoding
 
 The host build checks this: `src/SOURCES` gives each file its layer, and `cmake/sources.cmake` gives each layer only the headers it may include, so a
 wrong include does not compile, also through another header. A file without a layer stops CMake.
+
+## Accepted limits
+
+- **A changed program can look into the crates.** Every machine makes the field from the same seed, so it knows what each crate hides;
+  that is what keeps the machines alike with little traffic. FuseBots is a game among friends on one network, so this stays.

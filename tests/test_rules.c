@@ -834,8 +834,8 @@ static void TestCorner(void)
 
 static void TestClockCaps(void)
 {
-    static const long kLeft[4] = { SUDDEN_DEATH_TICKS, OUT_FIRST_TICKS,
-                                   OUT_MORE_TICKS, CLOSE_WARN };
+    static const long kLeft[4] = { SUDDEN_DEATH_TICKS, OUT_TICKS, OUT_TICKS,
+                                   CLOSE_WARN };
     int out, i;
 
     for (out = 0; out < 4; out++) {

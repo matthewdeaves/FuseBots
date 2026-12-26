@@ -185,7 +185,8 @@ NOTHING(Renderer_EndScreenDraw, (void))
 NOTHING(Renderer_KeepScreen, (void))
 NOTHING(Renderer_Prepare, (void))
 NOTHING(Renderer_PrepareMarks, (void))
-NOTHING(Renderer_RequestRebuildBackground, (void))
+static int rebuilds;
+void Renderer_RequestRebuildBackground(void) { rebuilds++; }
 NOTHING(Renderer_ShowSoFar, (void))
 NOTHING(Renderer_Wipe, (void))
 NOTHING(Renderer_DrawSplashBackground, (void))
@@ -212,8 +213,15 @@ NOTHING(Renderer_DrawBombOver, (short x, short y, short f, short l, short c))
 NOTHING(Renderer_DrawPaper, (short x, short y, short w, short h, short c))
 NOTHING(Renderer_DrawBox, (short k, short x, short y, short w, short h, short s))
 NOTHING(Renderer_UiRepeat, (short x, short y, short w, short h, short a, short b))
-NOTHING(Renderer_DrawFlames, (short r, const unsigned char *l,
-                              const unsigned char *p, const unsigned char *f))
+static int rowsLit, freshFire;
+void Renderer_DrawFlames(short r, const unsigned char *l,
+                         const unsigned char *p, const unsigned char *f,
+                         short fresh)
+{
+    (void)r; (void)l; (void)p; (void)f;
+    rowsLit++;
+    freshFire = fresh;
+}
 ALWAYS(int, Renderer_RecallScreen, (void), 0)
 ALWAYS(int, Renderer_StampScorches, (const TileBits *w), 1)
 ALWAYS(int, Renderer_StampTop, (const char *t), 0)
@@ -578,6 +586,44 @@ static void TestFlash(int se)
     Screens_ToggleBlastMarks();
 }
 
+/* A crate blows up.  A Mac SE shows the fire at once and the broken crate and
+ * the arms' ends one picture later, as all in one takes it too long. */
+static void TestBlastInTwo(int se)
+{
+    int i;
+
+    Together(se);
+    OthersReady();
+    Press(KEY_RETURN);
+    for (i = 0; i < 1000 && gC->phase != PHASE_PLAY; i++) Picture(2);
+    gC->lit = 0;
+    gC->map.tiles[5][5] = TILE_FLOOR;
+    gC->tileSeq++;
+    Game_Draw();
+    rebuilds = rowsLit = 0;
+    Game_Draw();
+    CHECK_EQ(rebuilds, 0, "nothing new");
+    gC->map.tiles[5][5] = TILE_BLOCK;
+    gC->tileSeq++;
+    Game_Draw();
+    CHECK_EQ(rebuilds, 1, "a wall that falls is there at once");
+    rebuilds = 0;
+    gC->flameT[5][4] = FLAME_TICKS;
+    gC->lit = 1 << 5;
+    gC->map.tiles[5][5] = TILE_FLOOR;
+    gC->tileSeq++;
+    Game_Draw();
+    CHECK_EQ(rowsLit, 1, "the fire is");
+    CHECK_EQ(freshFire, se ? FLAME_TICKS : 0, "its ends follow on a Mac SE");
+    CHECK_EQ(rebuilds, !se, "and the broken crate");
+    Game_Draw();
+    CHECK_EQ(rebuilds, 1, "in the next picture");
+    Game_Draw();
+    CHECK_EQ(rebuilds, 1, "once");
+    gC->lit = 0;
+    memset(gC->flameT, 0, sizeof(gC->flameT));
+}
+
 /* Two against two: both who have won have a trophy that drops in, so both
  * columns are drawn again from the top. */
 static void TestTrophies(int se)
@@ -758,6 +804,7 @@ static void Cards(void)
             gC->a[i].colour = 1;            /* Rusty, the longest */
             gC->a[i].kind = (unsigned char)(i < 2 || how >> 7 ? KIND_HUMAN
                                                               : KIND_BOT);
+            gC->a[i].left = (unsigned char)(i == 2 && how >> 7);
             gC->a[i].ip = i < 2 ? gC->myIp : IP(1);
             gC->a[i].localIdx = (unsigned char)(i & 1);
             gC->tally.knocks[i] = 3;
@@ -803,10 +850,10 @@ static void TestLongest(int se)
         "The walls closed in. Rusty beat Rusty on knockouts, 3 to 3.",
         "The walls closed in. Rusty beat Rusty on crates",
         "The walls closed in, all", "Round 10, first to 3",
-        "Play again", "Rusty (you 2)", "Normal", "2nd +",
+        "Play again", "Rusty (you 2)", "Normal", "2: +",
         "Caught by Rusty", "Rusty's chain", "Caught by a wall",
         "Caught by own bomb", "No free seat yet",
-        "Player 2: Control Delete Option", "WWWWWWWWWWW sets the",
+        "Left the match", "Player 2: Control Delete Option", "WWWWWWWWWWW sets the",
         "Another computer sets the", "1 Ready!   2 Again!   3 Well played!"
     };
     int i;
@@ -914,6 +961,7 @@ int main(void)
         TestCountdown(se);
         TestOldPlace(se);
         TestFlash(se);
+        TestBlastInTwo(se);
         TestTrophies(se);
         TestWords(se);
         TestNotes(se);

@@ -73,10 +73,10 @@ void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
                            short look, short colour);
 void Renderer_DrawFlame(short col, short row, short piece, short frame);  /* SDL */
 /* A row of the field at once: where left is not 0 the piece burns there, and
- * shows frames[left]. */
+ * shows frames[left].  An arm's end with `fresh` left is not drawn yet. */
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
-                         const unsigned char *frames);
+                         const unsigned char *frames, short fresh);
 void Renderer_DrawPowerup(short col, short row, short type, short frame);
 /* A cell of the floor with something to draw in it, x and y in pixels. */
 typedef struct {

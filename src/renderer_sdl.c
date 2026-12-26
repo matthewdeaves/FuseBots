@@ -1554,10 +1554,11 @@ static void PowerupAt(int x, int y, int size, short type, short frame)
 
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
-                         const unsigned char *frames)
+                         const unsigned char *frames, short fresh)
 {
     short c;
 
+    (void)fresh;            /* the Mac SE's */
     for (c = 0; c < MAP_COLS; c++)
         if (left[c]) Renderer_DrawFlame(c, row, piece[c], frames[left[c]]);
 }

@@ -1086,20 +1086,19 @@ static int NobodyPlaying(void)
     return 1;
 }
 
-/* The most that may still be left before sudden death.  Each person out of
- * the round brings it nearer, so that nobody sits long: a bot or one who has
+/* The most that may still be left before sudden death.  A person out of the
+ * round brings it nearer, so that nobody sits long: a bot or one who has
  * left is not waiting.  With no person left to play it comes at once. */
 static long ClockCap(void)
 {
-    int i, out = 0;
+    int i;
 
     if (NobodyPlaying()) return CLOSE_WARN;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
-        out += a->kind == KIND_HUMAN && !a->alive && !a->left;
+        if (a->kind == KIND_HUMAN && !a->alive && !a->left) return OUT_TICKS;
     }
-    if (!out) return SUDDEN_DEATH_TICKS;
-    return out == 1 ? OUT_FIRST_TICKS : OUT_MORE_TICKS;
+    return SUDDEN_DEATH_TICKS;
 }
 
 /* The middle field is left standing for a while, for those in it to settle the
@@ -1626,6 +1625,18 @@ static void CheckDeaths(const unsigned char *mine)
     }
 }
 
+/* Does a bomb go off in this tick?  Then a slow Mac has enough to do, and its
+ * robots think in the next. */
+#define LATER 1
+static int BlastDue(short dt)
+{
+    int k;
+
+    for (k = Round_LiveBombs() - 1; k >= 0; k--)
+        if (gC->bombs[gC->live[k]].fuse <= dt) return 1;
+    return 0;
+}
+
 void Round_Tick(short dt)
 {
     int i;
@@ -1648,7 +1659,7 @@ void Round_Tick(short dt)
     Session_SendPositions(mine);
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
-    if (playing) Bot_Plan();
+    if (playing && !(LATER && gC->myClass == 0 && BlastDue(dt))) Bot_Plan();
     PROF_END(PROF_BOTS);
     if (playing || gC->phase == PHASE_SCORE) BurnFuses(dt, playing);
     if (!playing) return;

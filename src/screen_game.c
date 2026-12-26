@@ -478,11 +478,14 @@ static short SecondsLeft(void)
     return gClock;
 }
 
+static short gSpread;       /* pictures of a blast to come, on a Mac SE */
+
 static void UpdateHud(void)
 {
     static HudState h;               /* keeps the names between frames */
     int i;
 
+    if (gSpread && !gFull) return;
     h.changed = 0;
     for (i = 0; i < MAX_PLAYERS; i++) {
         const Actor *a = &gC->a[i];
@@ -578,21 +581,36 @@ static void ThinFloor(void)
     gFloorKey.taken = gC->takenSeq;
 }
 
+/* Did the tiles change since the last picture?  What a blast breaks a Mac SE
+ * shows one picture after the fire, and the panel another later: all in one
+ * took too long. */
+static int NewTiles(void)
+{
+    if (gSpread) gSpread--;
+    if (gC->tileSeq == gTileSeq) return FALSE;
+    if (!gSpread && gC->lit && gGame.isMacSE && !gFull) {
+        gSpread = 2;
+        return FALSE;
+    }
+    gTileSeq = gC->tileSeq;
+    return TRUE;
+}
+
 /* Take the theme and map as they are now; restore what needs restoring. */
 static void SyncField(void)
 {
     short theme = Map_Theme(gC->mMap);
-    int tiles = gC->tileSeq != gTileSeq;
+    int tiles;
 
     if (theme != gTheme || gFull) {
         gTheme = theme;
         Renderer_SetTheme(theme);
         gFull = TRUE;
     }
-    gTileSeq = gC->tileSeq;
+    tiles = NewTiles() || gFull;
     /* the renderer finds the tiles that changed and marks them itself */
-    if (tiles || gFull) Renderer_RequestRebuildBackground();
-    if (tiles || gFull || gFloorKey.seed != gC->seed
+    if (tiles) Renderer_RequestRebuildBackground();
+    if (tiles || gFloorKey.seed != gC->seed
         || gFloorKey.round != (long)gC->round)
         ListFloor();
     else if (gFloorKey.taken != gC->takenSeq)
@@ -652,7 +670,8 @@ static void DrawScorches(void)
     const FloorCell *f = gFloor;
     int had = any;
 
-    if (shown != n || memcmp(&key, &was, sizeof(key)) != 0) {
+    /* on a Mac SE a mark stays until the arm's end burns there */
+    if (shown != n || (gSpread < 2 && memcmp(&key, &was, sizeof(key)) != 0)) {
         was = key;
         shown = n;
         memset(gEnds, 0, sizeof(gEnds));
@@ -841,9 +860,13 @@ static void DrawBombs(void)
     gBombCount = (short)(s - gBomb);
 }
 
-/* What stands on it: bombs, then the flames over them. */
+#define GROWS 1
+/* What stands on it: bombs, then the flames over them.  On the Mac SE a blast
+ * grows: its ends come one picture after the rest, or a chain that goes off
+ * would be one picture of 150 ms. */
 static void DrawThings(void)
 {
+    const short fresh = (short)(GROWS && gGame.isMacSE ? FLAME_TICKS : 0);
     unsigned short rows = gC->lit;
     short r;
 
@@ -851,7 +874,7 @@ static void DrawThings(void)
     for (r = 0; rows; r++, rows >>= 1) {
         if (rows & 1)
             Renderer_DrawFlames(r, gC->flameT[r], gC->flamePiece[r],
-                                Anim_FlameFrames());
+                                Anim_FlameFrames(), fresh);
     }
 }
 

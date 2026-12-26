@@ -72,8 +72,8 @@ Wants: to be playing in seconds and to learn by doing.
 | Wins often | Where to make the bots harder, or add more |
 
 Never: an error or an empty wait because there is no network.
-With nobody left alive but bots the walls come within 15 s, or 10 s with two people out; his spark pushes crates at them meanwhile. Nine waits in ten end within 52 s (1000 rounds, tests/skill.c).
-Open: the goal is 45 s: the walls' own pace, a wall in 15 ticks, takes 20 s of it, and a quicker one decides rounds by itself.
+With nobody left alive but bots the walls come within 10 s; his spark pushes crates at them meanwhile. Nine waits in ten end within 51 s on each map (3000 rounds each, tests/skill.c).
+Open: the goal is 45 s; one wait in eight is longer. Quicker walls would decide more rounds by themselves: they do under a third on every map.
 
 ## J3 "Two of us, one keyboard"
 Wants: to share one Mac. Sets "At this computer" to 2 players; both sets of keys are shown; each robot carries its number at the start.

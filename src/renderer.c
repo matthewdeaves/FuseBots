@@ -2044,7 +2044,7 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
 /* DrawSprite() written out for a row of one sheet: a big blast has dozens. */
 void Renderer_DrawFlames(short row, const unsigned char *left,
                          const unsigned char *piece,
-                         const unsigned char *frames)
+                         const unsigned char *frames, short fresh)
 {
     short first = (short)(gGame.isMacSE ? ART_SE_FLAME_FIRST : 0);
     short ts = gGame.tileSize, x, n, i, count = gPlan->count;
@@ -2064,6 +2064,7 @@ void Renderer_DrawFlames(short row, const unsigned char *left,
         if (!ANY4(left)) continue;
         for (i = 0; i < 4; i++, x = (short)(x + ts)) {
             if (!left[i] || count >= PLAN_SPRITES - 1) continue;
+            if (left[i] == fresh && piece[i] >= ART_FLAME_END_U) continue;
             *q = one;
             q->x = x;
             q->col = piece[i];

@@ -11,20 +11,21 @@ A Macintosh with 2 MB of memory or more and System 6 to Mac OS 9. The file
 with a 68020 or later, "PPC" for Power Macs.
 
 Copy the program to your hard disk and open it. You cannot start up a Mac from
-the floppy. A .bin file is MacBinary: if the Mac shows a
-document in place of the program, let StuffIt Expander unpack it there.
+the floppy. A .bin file is MacBinary: if the Mac shows a document in place of
+the program, let StuffIt Expander unpack it there.
 
 To play with others, MacTCP or Open Transport has to be set up in its control
 panel. Without a network you play against bots.
 
 PLAYING
 
-                One player           Two at one computer
-  Walk          arrow keys or WASD   first: arrow keys, second: WASD
-  Lay a bomb    Space                first: Space, second: Tab
-  Taunt         Period or T          first: Period, second: E
+                One player           Player 1      Player 2
+  Walk          arrow keys or WASD   arrow keys    W S A D
+  Lay a bomb    Space                Space         Tab
+  Dance         Period or T          Period        E
 
-Your robot teases the others when you press the taunt key. It is only for fun.
+Player 2 plays at the same computer. Dancing teases the others and is only for
+fun.
 
   Return    say that you are ready, or go on
   Esc       leave
@@ -38,18 +39,19 @@ Your robot teases the others when you press the taunt key. It is only for fun.
 You can also click everything on the menus. On a colour Mac, move the pointer
 to the top of the screen to see the menu bar.
 
-A blast sets off every bomb it reaches. Crates hide power-ups:
+Lay a bomb and get away. Crosses show how far it will blast, and a blast sets
+off every bomb it reaches. Crates hide power-ups:
 
   Flame     Your blasts reach farther.
   Bomb      You can lay one more bomb at a time.
   Speed     You walk faster.
   Shield    It saves you from one hit.
   Pierce    Your blasts go through crates, but not through walls.
-  Kick      Walk at a bomb to kick it. It slides away.
+  Kick      Walk into a bomb to kick it. It slides away.
 
 If you are knocked out, you become a spark at the edge of the map. Walk around
 the edge and press your bomb key to push crates at the others. Late in a round
-the walls close in.
+stones fall, first at the edge. Arrows show where.
 
 If the others are better than you, take a head start on the page before the
 match. You get longer blasts, or longer blasts and one more bomb. Everybody

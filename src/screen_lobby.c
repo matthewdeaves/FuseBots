@@ -522,8 +522,9 @@ static void Value(const View *v, int row, char *out, size_t size)
     case ROW_HEAD:
         if (!v->head) Text_Put(out, size, "None");
         else if (v->nlocal < 2) Text_Form(out, size, "+%d", v->head);
-        else Text_Form(out, size, "%s +%d", v->head > HEAD_MASK ? "2nd"
-                       : "1st", v->head > HEAD_MASK ? v->head >> 2 : v->head);
+        else if (v->head > HEAD_MASK)
+            Text_Form(out, size, "2: +%d", v->head >> 2);
+        else Text_Form(out, size, "1: +%d", v->head);
         break;
     case ROW_BOTS:
         if (v->teams) Text_Put(out, size, "2 v 2");
