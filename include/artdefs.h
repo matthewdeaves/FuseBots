@@ -270,6 +270,42 @@
 #define ART_TITLE_LIFE_SDL_X3  1102
 #define ART_TITLE_LIFE_SDL_Y3  516
 
+/* SDL's title alone: a wind in the grass, and stars that twinkle. One sheet,
+ * sdl/titlewind.bmp, copied plain to X, Y of the window; what lies there at rest
+ * is the title itself. First two rows of tufts, a column a place: leaning to
+ * the right, and further. Under them, from y = 2 * WIND_H, two rows of stars:
+ * bright and dim. */
+#define ART_TITLE_WIND_SDL_COUNT 6
+#define ART_TITLE_WIND_SDL_W   64
+#define ART_TITLE_WIND_SDL_H   48
+#define ART_TITLE_WIND_SDL_X0  2
+#define ART_TITLE_WIND_SDL_Y0  680
+#define ART_TITLE_WIND_SDL_X1  98
+#define ART_TITLE_WIND_SDL_Y1  680
+#define ART_TITLE_WIND_SDL_X2  372
+#define ART_TITLE_WIND_SDL_Y2  676
+#define ART_TITLE_WIND_SDL_X3  880
+#define ART_TITLE_WIND_SDL_Y3  682
+#define ART_TITLE_WIND_SDL_X4  1104
+#define ART_TITLE_WIND_SDL_Y4  690
+#define ART_TITLE_WIND_SDL_X5  1152
+#define ART_TITLE_WIND_SDL_Y5  636
+#define ART_TITLE_STAR_SDL_COUNT 6
+#define ART_TITLE_STAR_SDL_W   16
+#define ART_TITLE_STAR_SDL_H   16
+#define ART_TITLE_STAR_SDL_X0  168
+#define ART_TITLE_STAR_SDL_Y0  4
+#define ART_TITLE_STAR_SDL_X1  294
+#define ART_TITLE_STAR_SDL_Y1  28
+#define ART_TITLE_STAR_SDL_X2  547
+#define ART_TITLE_STAR_SDL_Y2  22
+#define ART_TITLE_STAR_SDL_X3  688
+#define ART_TITLE_STAR_SDL_Y3  66
+#define ART_TITLE_STAR_SDL_X4  914
+#define ART_TITLE_STAR_SDL_Y4  6
+#define ART_TITLE_STAR_SDL_X5  1116
+#define ART_TITLE_STAR_SDL_Y5  24
+
 /* On SDL they breathe too: sheet sdl/titlebreath, a cell a robot from left to
  * right, a row for each frame (half way, breathed out). Copied plain, as above;
  * the title itself is the breath held. The cells touch neither each other nor
