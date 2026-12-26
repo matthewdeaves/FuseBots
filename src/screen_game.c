@@ -1258,7 +1258,7 @@ static short CardMiddle(short k, short n)
     return Layout_Column(Ui_Size(), k, n);
 }
 
-/* One that was won: on the Mac SE dark, as the icon is white on white here. */
+/* One that was won, on a white card: on the Mac SE dark, as the icon is white. */
 static void Trophy(short x, short y)
 {
     if (!Ui_Cell(UIS_CUP, 0, 1, x, y, UI_INK_BLACK))
@@ -1410,7 +1410,9 @@ static void CardPlayer(int i, short mid, int won, const Card *now)
     CardPlate(i, mid, at.y, won, now);
     if (won && now->over) {     /* the match: a trophy drops in */
         Ui_Place(UI_MATCH_TROPHY, mid, 0, &cup);
-        Trophy(cup.x, (short)(cup.y - Pixels(now->trophy)));
+        /* half before the light, half before the dark wall: with its rim */
+        Renderer_DrawIcon(cup.x, (short)(cup.y - Pixels(now->trophy)),
+                          ART_ICON_TROPHY);
     }
 }
 
