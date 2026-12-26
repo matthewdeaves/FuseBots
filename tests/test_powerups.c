@@ -470,7 +470,8 @@ static void test_kick(void)
     Run((MAP_COLS - 5) * SLIDE_TICKS);
     CHECK_EQ(cores[1].bombs[0].slideT, 0, "and then it rests");
     /* it never gets further than its fuse lets it */
-    CHECK_EQ(PushBomb(1, 5 * SLIDE_TICKS + 3, 1), 3 + 5, "a short fuse");
+    CHECK_EQ(PushBomb(1, 8 * SLIDE_TICKS + 3, 1), 3 + 8, "a short fuse");
+    CHECK_EQ(PushBomb(1, KICK_FUSE_TICKS / 2, 1), 3, "too late to kick");
 }
 
 static void test_kick_stops(void)

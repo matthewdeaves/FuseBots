@@ -463,13 +463,14 @@ static void TestGhostBomb(void)
 static void TestKicked(void)
 {
     static const struct { int what, stops; } kWay[] = {
-        { 0, 13 }, { 1, 9 }, { 2, 9 }, { 3, 9 }, { 4, 9 }, { 5, 10 }, { 6, 8 }
+        { 0, 13 }, { 1, 9 }, { 2, 9 }, { 3, 9 }, { 4, 9 }, { 5, 10 }, { 6, 13 },
+        { 7, 6 }
     };
     const CBomb *b = &gC->bombs[8];
     const Sent *s;
     int i;
 
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < 8; i++) {
         Open(1);
         gC->a[SLOT_ME].kick = 1;
         Put(SLOT_ME, 5 * UNIT, 7 * UNIT);
@@ -480,13 +481,18 @@ static void TestKicked(void)
         case 3: Round_AddBomb(9, 10, 7, 1, 0); break;
         case 4: Put(SLOT_HER, 10 * UNIT + 223, 7 * UNIT); break;
         case 5: Put(SLOT_HER, 11 * UNIT, 7 * UNIT + 223); break;
-        case 6: gC->bombs[8].fuse = 3 * SLIDE_TICKS - 1; break;
+        case 6: gC->bombs[8].fuse = KICK_FUSE_TICKS; break;
+        case 7: gC->bombs[8].fuse = KICK_FUSE_TICKS - 1; break;
         default: break;
         }
         gC->events = 0;
         Go(DIR_RIGHT, 1, 1);
         CHECK_EQ(b->col, kWay[i].stops, "as far as it gets");
         CHECK_EQ(b->row, 7, "in line");
+        if (kWay[i].stops == 6) {
+            CHECK_EQ(b->slideT, 0, "too late: it stays");
+            continue;
+        }
         CHECK_EQ(gC->bombGrid[7][6], 0, "gone from there");
         CHECK_EQ(gC->bombGrid[7][b->col], 1, "and here at once");
         CHECK(b->slideC == 1 && b->slideR == 0, "that way");

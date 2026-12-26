@@ -90,6 +90,8 @@
 #define CLAIM_RETRY_TICKS   60
 #define KICK_RETRY_TICKS    20
 #define SLIDE_TICKS         4      /* a kicked bomb takes for each tile */
+#define KICK_FUSE_TICKS     30     /* with less left a bomb stays where it is:
+                                    * half a second to see where it will blast */
 #define GHOST_BOMB_TICKS    300
 
 /* The shape of the flame on a tile (flamePiece): the centre of a blast, a

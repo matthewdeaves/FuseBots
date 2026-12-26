@@ -543,6 +543,7 @@ void Round_RefKick(int slot, int col, int row, int dir)
     int id = BombAt(col, row), dc, dr, c = col, r = row, far;
 
     if (id < 0 || !MayKick(slot, dir)) return;
+    if (gC->bombs[id].fuse < KICK_FUSE_TICKS) return;
     dc = kDC[dir - DIR_UP];
     dr = kDR[dir - DIR_UP];
     for (far = gC->bombs[id].fuse / SLIDE_TICKS; far > 0; far--) {
