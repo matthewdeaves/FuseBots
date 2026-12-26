@@ -521,6 +521,34 @@ def check_lids():
         assert box and box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, (k, box)
 
 
+def check_wind():
+    """SDL's title: the grass and the stars change inside their cells and meet
+    the picture at the edges, clear of the robots that breathe."""
+    a = artdefs()
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'title.bmp')) as im:
+        title = im.convert('RGB')
+    with Image.open(os.path.join(RES, 'gfx', 'sdl', 'titlewind.bmp')) as im:
+        sheet = im.convert('RGB')
+    top = 0
+    for kind, seam in (('WIND', 2), ('STAR', 12)):
+        name = 'ART_TITLE_%s_SDL_' % kind
+        w, h, n = (a[name + k] for k in ('W', 'H', 'COUNT'))
+        for k in range(n):
+            x, y = a[name + 'X%d' % k], a[name + 'Y%d' % k]
+            for r in range(4):
+                # Rusty's begins left of the window
+                bx, by = (a.get('ART_TITLE_BREATH_SDL_%s%d' % (c, r), 0) for c in 'XY')
+                assert x + w <= bx or bx + a['ART_TITLE_BREATH_SDL_W'] <= x or \
+                    y + h <= by or by + a['ART_TITLE_BREATH_SDL_H'] <= y, (kind, k, 'over robot', r)
+            for f in range(2):
+                cell = sheet.crop((k * w, top + f * h, k * w + w, top + f * h + h))
+                diff = ImageChops.difference(cell, title.crop((x, y, x + w, y + h))).convert('L')
+                assert diff.getextrema()[1] > 20, (kind, k, f, 'does not move')
+                diff.paste(0, (1, 1, w - 1, h - 1))
+                assert diff.getextrema()[1] <= seam, (kind, k, f, 'has a seam')
+        top += 2 * h
+
+
 def check_shield_seen():
     """Who has a shield is seen on every map, on SDL too: along its rim the
     bubble is at least 25 of 255 lighter or darker than the floor."""
@@ -566,6 +594,7 @@ def main():
                          ('the outer wall goes on from cell to cell', check_ring),
                          ('the shut eyes of the SE title fall on whole words', check_lids),
                          ('the shield is seen on every map', check_shield_seen),
+                         ('the grass and stars of the SDL title fit into it', check_wind),
                          ('icons are well formed', check_icons)):
             try:
                 fn()

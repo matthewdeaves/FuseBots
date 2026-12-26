@@ -699,6 +699,54 @@ def breath():
     both.save(os.path.join(GFX, "sdl", "titlebreath.bmp"))
 
 
+# the tufts of ART_TITLE_WIND_SDL: the middle of each one's foot, in the window
+TUFTS = ((18, 690), (8, 703), (22, 701), (24, 709), (41, 701), (55, 692),
+         (142, 695), (110, 706), (104, 711), (155, 716), (403, 702), (392, 708), (399, 709),
+         (910, 696), (912, 708), (901, 721), (932, 725), (1137, 697), (1115, 708), (1126, 725), (1157, 727), (1125, 733),
+         (1177, 666), (1183, 674), (1208, 660))
+
+
+def wind():
+    """The grass and the stars of SDL's title, out of the title: blades lean
+    from the foot up, the ground behind them stays."""
+    title = np.asarray(Image.open(os.path.join(GFX, "sdl", "title.bmp")).convert("RGB")).astype(float)
+    n, w, h = (A["ART_TITLE_WIND_SDL_" + k] for k in ("COUNT", "W", "H"))
+    m, sw, sh = (A["ART_TITLE_STAR_SDL_" + k] for k in ("COUNT", "W", "H"))
+    out = Image.new("RGB", (max(n * w, m * sw), 2 * h + 2 * sh))
+    high, tall = title.shape[:2]
+    yy, xx = np.mgrid[0:high, 0:tall].astype(float)
+    for f, tip in enumerate((2.5, 5.0)):
+        lean = np.zeros((high, tall))
+        for x, y in TUFTS:
+            up = np.clip((y + 1 - yy) / 11.0, 0, None)
+            side = np.clip((11 - np.abs(xx - x - tip * up / 2)) / 4.0, 0, 1)
+            lean = np.maximum(lean, tip * np.minimum(up, 1) ** 1.3 * side * np.clip((1.7 - up) / 0.5, 0, 1))
+        for k in range(n):          # still at a cell's edge, so that no seam shows
+            x, y = A["ART_TITLE_WIND_SDL_X%d" % k], A["ART_TITLE_WIND_SDL_Y%d" % k]
+            cx, cy = np.mgrid[0:h, 0:w][::-1]
+            edge = np.minimum(np.minimum(cx, w - 1 - cx), np.minimum(cy, h - 1 - cy))
+            lean[y:y + h, x:x + w] *= np.clip(edge / 5.0, 0, 1)
+        x0 = np.clip(xx - lean, 0, tall - 1.001)
+        a, r = x0.astype(int), (x0 % 1)[..., None]
+        rows = yy.astype(int)
+        blown = Image.fromarray(np.clip(title[rows, a] * (1 - r) + title[rows, a + 1] * r + 0.5, 0, 255).astype(np.uint8))
+        for k in range(n):
+            x, y = A["ART_TITLE_WIND_SDL_X%d" % k], A["ART_TITLE_WIND_SDL_Y%d" % k]
+            out.paste(blown.crop((x, y, x + w, y + h)), (k * w, f * h))
+    for k in range(m):
+        x, y = A["ART_TITLE_STAR_SDL_X%d" % k], A["ART_TITLE_STAR_SDL_Y%d" % k]
+        cell = title[y:y + sh, x:x + sw]
+        sky = np.median(cell.reshape(-1, 3), axis=0)
+        dy, dx = np.abs(np.mgrid[0:sh, 0:sw] - np.array([sh // 2, sw // 2])[:, None, None])
+        far = np.maximum(dx, dy)
+        rays = np.where(np.minimum(dx, dy) == 0, np.clip(1 - far / 7.0, 0, 1), 0) + np.where((dx == 1) & (dy == 1), 0.5, 0)
+        glow = np.clip(rays + 0.22 * np.clip(1 - np.hypot(dx, dy) / 7, 0, 1), 0, 1)[..., None]
+        near = np.clip((7.5 - np.hypot(dx, dy)) / 2, 0, 1)[..., None]
+        for f, pic in enumerate((cell + (np.array([255, 250, 235.0]) - cell) * glow, cell + (sky - cell) * 0.65 * near)):
+            out.paste(Image.fromarray(np.clip(pic + 0.5, 0, 255).astype(np.uint8)), (k * sw, 2 * h + f * sh))
+    out.save(os.path.join(GFX, "sdl", "titlewind.bmp"))
+
+
 def titles(palette):
     """The title, and what its robots do on it."""
     def save(change, name, cut):
@@ -708,6 +756,7 @@ def titles(palette):
     save(None, "title", None)
     save("blink", "titlelife", "ART_TITLE_LIFE_SDL")
     breath()
+    wind()
     diffuse(small_title(), palette).save(os.path.join(GFX, "colour", "title.png"))
     cells(diffuse(small_title("blink"), palette), "ART_TITLE_LIFE_COLOUR").save(os.path.join(GFX, "colour", "titlelife.png"))
 
@@ -726,6 +775,9 @@ def some(names):
             continue
         if name == "titlebreath":
             breath()
+            continue
+        if name == "titlewind":     # out of the title there is
+            wind()
             continue
         soft, hard = os.path.join(GFX, "sdl", name + ".bmp"), os.path.join(GFX, "colour", name + ".png")
         sdl, col = MAKE[name](64), to_indexed(MAKE[name](32), palette, 10.0 if name in ("tiles", "life") else 0.0)
