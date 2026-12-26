@@ -538,6 +538,8 @@ def falling(w, h):
         for pts in ([(i + 1, 1), (i + 6, 1), (i + 9, 5), (i + 4, 5)], [(w - i - 1, h - 1), (w - i - 6, h - 1), (w - i - 9, h - 5), (w - i - 4, h - 5)],
                     [(1, h - i - 1), (1, h - i - 6), (5, h - i - 9), (5, h - i - 4)], [(w - 1, i + 1), (w - 1, i + 6), (w - 5, i + 9), (w - 5, i + 4)]):
             slab(pts, -1, 1, mat(YELLOW, "enamel"), .2)
+    for x0, y0, x1, y1, tone in ((0, 0, w, 1, "7c7698"), (0, 0, 1, h, "7c7698"), (1, h - 1, w, h, "000000"), (w - 1, 1, w, h, "000000")):
+        box(x0, y0, x1, y1, 1, 2.4, mat(tone, "flat"))         # an edge: a plate, not a hole
     c = w / 2
     for grow, z, m in ((1.8, 0, mat(INK)), (0, 2, mat("fff6dc", "flat"))):
         slab([(c - 3.4 - grow, 8 - grow), (c + 3.4 + grow, 8 - grow), (c + 3.4 + grow, 14 - grow * .4), (c + 8 + grow * 1.6, 14 - grow * .4),
