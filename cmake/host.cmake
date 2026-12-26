@@ -85,6 +85,21 @@ endif()
 # ---- Tests ----
 enable_testing()
 
+# What the SDL game paints over what, seen in its own pictures
+if(SDL2_FOUND)
+    add_executable(test_sdl_order tests/test_sdl_order.c src/choices.c
+                   ${objects})
+    target_include_directories(test_sdl_order PRIVATE include tests)
+    target_compile_options(test_sdl_order PRIVATE -std=gnu89 -Wall -Wextra)
+    target_compile_definitions(test_sdl_order PRIVATE BT_POSIX
+                               PT_PLATFORM_POSIX)
+    target_link_libraries(test_sdl_order PRIVATE gk_platform peertalk clog
+                          PkgConfig::SDL2 m)
+    add_test(NAME test_sdl_order COMMAND test_sdl_order)
+    set_tests_properties(test_sdl_order PROPERTIES TIMEOUT 120 ENVIRONMENT
+        "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;BT_WINDOW=off;BT_RESOURCES=${CMAKE_SOURCE_DIR}/resources")
+endif()
+
 # How the tests and what they test are compiled: Toolbox types come from
 # tests/host_mac_types.h.
 function(bt_test_options NAME)

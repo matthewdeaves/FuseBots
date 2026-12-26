@@ -1465,6 +1465,7 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     int ts = gGame.tileSize;
 
     if (gSDL == NULL || look < 0 || look >= ART_MARK_COLS) return;
+    FlushActors();      /* one drawn after the players lies over them */
     if (Blit(SHEET_MARKS, look, colour & 3, pixelX, pixelY, ts, ts)) return;
     if (look == ART_MARK_SCORCH) {
         PaintScorch(pixelX, pixelY, ts);
@@ -1483,10 +1484,30 @@ void Renderer_DrawMarks(short pixelX, short pixelY, short look, short colour)
     }
 }
 
+/* The lower half of a cell again, over what stands on it. */
+static void BlitLow(int sheet, int col, int row, int x, int y)
+{
+    const Sheet *sh = &gSheet[sheet];
+    int ts = gGame.tileSize;
+    SDL_Rect src, dst;
+
+    if (sh->tex == NULL) return;
+    src.x = col * sh->tw;
+    src.y = row * sh->th + sh->th / 2;
+    src.w = sh->tw;
+    src.h = sh->th - sh->th / 2;
+    dst = MapRect(x, y + ts / 2, ts, ts - ts / 2);
+    SDL_RenderCopy(gSDL, sh->tex, &src, &dst);
+}
+
 void Renderer_DrawBombOver(short pixelX, short pixelY, short frame,
                            short look, short colour)
 {
-    (void)pixelX; (void)pixelY; (void)frame; (void)look; (void)colour;
+    if (gSDL == NULL || frame < 0 || frame >= ART_BOMB_FRAMES || look < 0 ||
+        look >= ART_MARK_COLS) return;
+    FlushActors();
+    BlitLow(SHEET_BOMBS, frame, 0, pixelX, pixelY);
+    BlitLow(SHEET_MARKS, look, colour & 3, pixelX, pixelY);
 }
 
 static void PaintBomb(short pixelX, short pixelY, short frame)
