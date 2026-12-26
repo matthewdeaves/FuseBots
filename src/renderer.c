@@ -3220,6 +3220,21 @@ static void PictureMono(const BitMap *bm, const Rect *r)
     Blit1_Part(&out, r->left, r->top, &in, &cut, BLIT1_COPY);
 }
 
+/* A colour screen's own picture, 166 K in one block while it is drawn.  When
+ * there is no room, the last screen's pieces and big robots go: this screen
+ * reads in what it needs of them. */
+static PicHandle BackPicture(short pic)
+{
+    PicHandle p = GetPicture((short)(ID_COLOUR_PIC + pic));
+
+    if (p != NULL) return p;
+    FreeBig();
+    FreeScreenPieces();
+    p = GetPicture((short)(ID_COLOUR_PIC + pic));
+    if (p == NULL) CLOG_WARN("No picture %d: %ld free", (int)pic, FreeMem());
+    return p;
+}
+
 void Renderer_DrawPicture(short pic)
 {
     PortSave save;
@@ -3253,7 +3268,7 @@ void Renderer_DrawPicture(short pic)
         SaveCurrentPort(&save);
         SetGWorld(gPicWorld, NULL);
         NormalColours();
-        p = GetPicture((short)(ID_COLOUR_PIC + pic));
+        p = BackPicture(pic);
         if (p != NULL) {
             DrawPicture(p, &r);
             ReleaseResource((Handle)p);
@@ -3268,7 +3283,7 @@ void Renderer_DrawPicture(short pic)
         CopyBits(WorldBits(gPicWorld), WorldBits(gWorkWorld), &r, &r,
                  srcCopy, NULL);
     } else {                /* no memory for a copy: draw it every time */
-        p = GetPicture((short)(ID_COLOUR_PIC + pic));
+        p = BackPicture(pic);
         if (p != NULL) {
             DrawPicture(p, &r);
             ReleaseResource((Handle)p);     /* memory is short */
