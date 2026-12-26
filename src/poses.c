@@ -11,8 +11,8 @@ static int Solid(const TileMap *map, short c, short r)
     return map->tiles[r][c] == TILE_WALL || map->tiles[r][c] == TILE_BLOCK;
 }
 
-/* Floor under something solid: its shadow ends at a side where the next
- * floor has none. */
+/* Floor under something solid: its shadow goes on over a side only where the
+ * next cell is floor in the shade too, or it would end there in a hard edge. */
 static short Shade(const TileMap *map, short c, short r)
 {
     static const unsigned char kEnds[4] = {
@@ -21,10 +21,10 @@ static short Shade(const TileMap *map, short c, short r)
     };
     short ends = 0;
 
-    if (!Solid(map, (short)(c - 1), r)
-        && !Solid(map, (short)(c - 1), (short)(r - 1))) ends = 1;
-    if (!Solid(map, (short)(c + 1), r)
-        && !Solid(map, (short)(c + 1), (short)(r - 1))) ends |= 2;
+    if (Solid(map, (short)(c - 1), r)
+        || !Solid(map, (short)(c - 1), (short)(r - 1))) ends = 1;
+    if (Solid(map, (short)(c + 1), r)
+        || !Solid(map, (short)(c + 1), (short)(r - 1))) ends |= 2;
     return kEnds[ends];
 }
 
