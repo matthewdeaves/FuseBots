@@ -771,7 +771,7 @@ int Anim_Life(short theme, LifeCell *out)
     /* The places along the top have their turns so far apart, and none after
      * one beside it. */
     static const short kEighth[] = { 192, 64, 32 };
-    static const unsigned char kColumn[LIFE_PLACES] = { 1, 7, 3, 9, 5, 11 };
+    static const unsigned char kColumn[LIFE_PLACES] = { 1, 10, 4, 12, 6 };
     short eighth = kEighth[g.tier], turn = (short)DIV16(g.loop, eighth);
     short t = (short)(g.loop - turn * eighth), frame;
     int n = 0;

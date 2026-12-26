@@ -618,13 +618,13 @@ static void TilesByPlace(void)
     };
     static const unsigned char kWant[4][7] = {
         { ART_TILE_CORNER_TL, ART_TILE_BORDER_B, ART_TILE_BORDER,
-          ART_TILE_BORDER_B, ART_TILE_BORDER, ART_TILE_BORDER_B,
+          ART_TILE_BORDER, ART_TILE_BORDER_B, ART_TILE_BORDER,
           ART_TILE_CORNER_TR },
         { ART_TILE_SIDE_L_B, ART_TILE_SHADE_LR, ART_TILE_PILLAR,
           ART_TILE_SHADE_L, ART_TILE_FLOOR_SHADE, ART_TILE_SHADE_R,
           ART_TILE_SIDE_R },
-        { ART_TILE_SIDE_L, ART_TILE_FLOOR_B, ART_TILE_SHADE_LR,
-          ART_TILE_BLOCK, ART_TILE_FLOOR_A, ART_TILE_FLOOR_B,
+        { ART_TILE_SIDE_L, ART_TILE_FLOOR_A, ART_TILE_SHADE_LR,
+          ART_TILE_BLOCK, ART_TILE_FLOOR_A, ART_TILE_FLOOR_A,
           ART_TILE_SIDE_R },
         { ART_TILE_CORNER_BL, ART_TILE_BOTTOM, ART_TILE_BOTTOM_B,
           ART_TILE_BOTTOM, ART_TILE_BOTTOM, ART_TILE_BOTTOM,
@@ -653,7 +653,7 @@ static void TilesByPlace(void)
  * a Mac SE, and in any ten seconds enough of it stirs. */
 static void TestLife(void)
 {
-    static const int kLeast[] = { 2, 4, 6 };
+    static const int kLeast[] = { 2, 4, 5 };
     TileMap map;
     LifeCell cell[LIFE_PLACES];
     long at[LIFE_PLACES * 2 * 6];

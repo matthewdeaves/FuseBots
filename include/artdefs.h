@@ -36,8 +36,8 @@
  * left, top right, bottom left, bottom right) and along the bottom. A side's
  * cell goes on in the next one above and below, a corner in both its
  * neighbours. _B is a second of its kind, for about every fifth. BORDER and
- * BORDER_B are the top's alone; only BORDER_B stirs (life) and only BORDER has
- * flowers (below). */
+ * BORDER_B, at five places of its own (Renderer_TileColumn), are the top's
+ * alone; only BORDER_B stirs (life) and only BORDER has flowers (below). */
 #define ART_TILE_SIDE_L     20
 #define ART_TILE_SIDE_R     21
 #define ART_TILE_SIDE_L_B   22
@@ -48,8 +48,12 @@
 #define ART_TILE_CORNER_BR  27
 #define ART_TILE_BOTTOM     28
 #define ART_TILE_BOTTOM_B   29
-/* 1920 pixels wide at 64: no column more, old graphics cards end at 2048 */
-#define ART_TILE_COLS       30
+/* Two more floors, as quiet as FLOOR_A; FLOOR_B has the flowers, the tread or
+ * the bubbles and is the rare one. */
+#define ART_TILE_FLOOR_C    30
+#define ART_TILE_FLOOR_D    31
+/* 2048 pixels wide at 64: no column more, there old graphics cards end */
+#define ART_TILE_COLS       32
 
 /* A set at 128 pixels a cell for SDL (resources/gfx/sdl128): tiles0.bmp to tiles2.bmp a map each,
  * players0.bmp to players3.bmp a robot each. The columns above and the poses

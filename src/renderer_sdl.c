@@ -929,6 +929,7 @@ static void ShapeTile(int tile, int col, int row)
                                     gTheme : 0];
     int edge = SDL_max(1, gBgCell / 12);
 
+    if (tile >= ART_TILE_FLOOR_C) tile = ART_TILE_FLOOR_A;
     if (tile >= ART_TILE_SIDE_L) tile = ART_TILE_BORDER;
     switch (tile) {
     case ART_TILE_FLOOR_A:

@@ -25,7 +25,9 @@
  * how, on the SE: P plain, copied whole; M with a mask; D only its black dots
  * are drawn, black (srcOr) or on black ground white (srcBic). In colour all
  * have clear parts (magenta).
- * group: 0 in play and always, 1 the screens. */
+ * group: 0 in play and always, 1 the screens.
+ * PAPER, the confetti: a robot's colour a row; four turns of a wide slip, from
+ * its face to its edge, then four of a narrow one. The SE draws its own. */
 UI_SHEET(PANEL,   "ui-panel",   1,  3, 152, 68,  0, P, 160, 88,  0, 0)
 UI_SHEET(MARK,    "ui-mark",    1, 10,  14, 14,  0, D,  16, 16,  0, 0)
 UI_SHEET(SIGN,    "ui-sign",    2,  8,  16, 16,  0, D,  24, 24,  0, 0)
@@ -47,6 +49,7 @@ UI_SHEET(BUNTING, "ui-bunting", 1,  1, 512, 45,  0, P, 640, 64,  0, 1)
 UI_SHEET(CROSS,   "ui-cross",   1,  1,  24, 24,  0, M,  32, 32,  0, 0)
 UI_SHEET(GIFT,    "ui-gift",    6,  1,  24, 24,  0, M,  40, 40,  0, 1)
 UI_SHEET(TAG,     "ui-tag",     1,  2,  24, 18,  6, P,  32, 20,  7, 0)
+UI_SHEET(PAPER,   "ui-paper",   8,  4,   0,  0,  0, P,  12, 12,  0, 1)
 
 /* ==== the places ==== */
 
@@ -68,7 +71,7 @@ UI_TEXT(TITLE_HINT, C, S,     256,298,300,   320,387,256)       /* the caps' top
 UI_BOX(HELP,                   16,  6,480,300,    20,  8,600,400)   /* ui-steel */
 UI_TEXT(HELP_HEAD, C, U,      256, 14,440,   320, 22,540)
 UI_TEXT(HELP_GOAL, L, S,       32, 26,250,    40, 42,330)       /* over the scenes */
-UI_TEXT(HELP_FIND, L, S,      304, 24,150,   386, 42,170)       /* over the gifts */
+UI_TEXT(HELP_FIND, L, S,      304, 26,150,   386, 42,170)       /* over the gifts */
 UI_BOX(HELP_SCENE,             32, 44, 96, 48,    40, 62,128, 64)   /* four tiles by two: the first of four */
 UI_BOX(HELP_STEP,               0, 60, 14,  0,     0, 80, 18,  0)   /* step; w: of its words' lines */
 UI_TEXT(HELP_SAY, L, S,       140, 54,158,   182, 78,204)
@@ -108,11 +111,11 @@ UI_BOX(LOBBY_LEFT,          3,152,166, 26,    10,226,200, 38)
 UI_BOX(LOBBY_RIGHT,       343,152,166, 26,   430,226,200, 38)
 UI_BOX(LOBBY_DOWN,          0, 30,  0,  0,     0, 42,  0,  0)   /* step */
 UI_BOX(DRAWER_SIGN,         5,  5, 16, 16,     9,  7, 24, 24)   /* in a drawer */
-UI_TEXT(DRAWER_LABEL, L, U,    23,  5, 84,    38, 11, 90)
-UI_BOX(DRAWER_VALUE,      108,  4,  1, 18,   128,  8, 66, 22)   /* SE a line, colour ui-value */
-UI_TEXT(DRAWER_VALUE_T, C, U, 137,  5, 47,   161, 11, 50)
+UI_TEXT(DRAWER_LABEL, L, U,    23,  5, 72,    38, 11, 90)
+UI_BOX(DRAWER_VALUE,       97,  4,  1, 18,   128,  8, 66, 22)   /* SE a line, colour ui-value */
+UI_TEXT(DRAWER_VALUE_T, C, U, 130,  5, 47,   161, 11, 50)
 
-UI_BOX(DRAWER_ARROWS,     109,  6, 56, 14,   131, 12, 60, 14)   /* one at each end */
+UI_BOX(DRAWER_ARROWS,     101,  6, 58, 14,   131, 12, 60, 14)   /* one at each end */
 
 /* ---- lobby: map, ready, words ---- */
 UI_BOX(LOBBY_MAP,         174,150,164, 62,   218,226,204, 80)   /* ui-drawer */

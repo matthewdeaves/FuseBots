@@ -50,7 +50,7 @@ int Anim_PowerFrame(int col, int row);
 /* What stirs on the field's border now: flowers, valves, crystals, on the
  * tiles that are ART_TILE_BORDER_B. frame: 0 .. ART_LIFE_FRAMES - 1. Never
  * two at a time on the Mac SE. Returns how many. */
-#define LIFE_PLACES 6
+#define LIFE_PLACES 5
 typedef struct { unsigned char c, r, frame; } LifeCell;
 int Anim_Life(short theme, LifeCell *out);
 

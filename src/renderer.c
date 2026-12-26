@@ -361,6 +361,7 @@ static void ShapeTile(short col, short theme, short x, short y, short u,
         return;
     }
 
+    if (col >= ART_TILE_FLOOR_C) col = ART_TILE_FLOOR_A;
     if (col >= ART_TILE_SIDE_L) col = ART_TILE_BORDER;
     switch (col) {
     case ART_TILE_BORDER:
