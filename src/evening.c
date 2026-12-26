@@ -36,17 +36,19 @@ void Evening_Won(int colours, unsigned long now)
 void Evening_Say(char *out, long size)
 {
     char one[16];
-    int i, all = 0;
+    int i, all = 0, first = 1;
+    const int hour = (int)(gHour % 24);
 
     for (i = 0; i < MAX_PLAYERS; i++) all += gWon[i];
     out[0] = '\0';
     if (all < 2) return;
-    GkText_Copy(out, size, "Tonight:");
+    GkText_Copy(out, size, hour >= 17 || hour < 5 ? "Tonight:" : "Today:");
     for (i = 0; i < MAX_PLAYERS; i++) {
         if (!gWon[i]) continue;
-        GkText_Form(GK_FIELD(one), "%s %s %d", out[8] ? "," : "",
+        GkText_Form(GK_FIELD(one), "%s %s %d", first ? "" : ",",
                   Screens_RobotName((short)i), gWon[i]);
         GkText_Add(out, size, one);
+        first = 0;
     }
 }
 

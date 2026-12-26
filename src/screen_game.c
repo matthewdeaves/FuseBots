@@ -1437,10 +1437,8 @@ static void CardTable(short winner, const Card *now)
         else Ui_Piece(UI_MATCH_BUNTING, 0, 0, UIS_BUNTING, 0, 0, UI_INK_BLACK);
     }
     for (k = 0; k < n; k++)
-        if (slot[k] == winner) {
-            CardLight(CardMiddle(k, n));
-            CardConfetti();
-        }
+        if (Won(slot[k], winner)) CardLight(CardMiddle(k, n));  /* two, in teams */
+    if (winner < MAX_PLAYERS) CardConfetti();
     CardTitle(now->over, winner);
     for (k = 0; k < n; k++)
         CardPlayer(slot[k], CardMiddle(k, n), Won(slot[k], winner), now);

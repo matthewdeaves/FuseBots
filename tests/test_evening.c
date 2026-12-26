@@ -76,6 +76,14 @@ static void TestTally(void)
     Evening_Won(1, 1000008UL);
     Evening_Say(GK_FIELD(line));
     CHECK(strcmp(line, "Tonight: Pip 2, Zig 1") == 0, line);
+    for (i = 0; i < 24; i++) {
+        Evening_Get(won, &hour);
+        Evening_Set(won, hour - hour % 24 + (unsigned long)i);
+        Evening_Say(GK_FIELD(line));
+        CHECK(strcmp(line, i < 5 || i >= 17 ? "Tonight: Pip 2, Zig 1"
+                     : "Today: Pip 2, Zig 1") == 0, line);
+    }
+    Evening_Set(won, 1000008UL);
     Evening_Won(0, 1000015UL);
     Evening_Get(won, &hour);
     CHECK(won[0] == 2 && won[3] == 1 && hour == 1000015UL, "a draw, kept");

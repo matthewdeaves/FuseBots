@@ -61,7 +61,8 @@ long App_Ticks(void);               /* 60ths of a second */
  * code), a capital; 0: not known. */
 #define KEY_SIGNS 51            /* the key codes that have one are below */
 char App_KeyLetter(int code);
-unsigned long App_Hour(void);       /* by the computer's own calendar */
+unsigned long App_Hour(void);       /* by the computer's own calendar;
+                                     * % 24: what its clock says */
 long Game_Clock(void);              /* less those the game stood still: the
                                      * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */

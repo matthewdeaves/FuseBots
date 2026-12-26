@@ -217,7 +217,12 @@ unsigned long Prof_Clock(void) { return GkTime_Micros(); }
 
 unsigned long App_Hour(void)
 {
-    return (unsigned long)time(NULL) / 3600;
+    const time_t now = time(NULL);
+    const unsigned long hours = (unsigned long)now / 3600;
+    const struct tm *here = localtime(&now);
+
+    if (here == NULL) return hours;
+    return hours + (unsigned long)(here->tm_hour + 24 - (int)(hours % 24)) % 24;
 }
 
 long App_Ticks(void)
