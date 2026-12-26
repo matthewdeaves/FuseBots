@@ -14,11 +14,6 @@
 #include "net.h"
 #include "sound.h"
 #include "artdefs.h"
-#include "bt_profile.h"
-#include "core.h"
-#include <gk_full.h>
-#include <gk_time.h>
-#include <clog.h>
 #include <Devices.h>
 #include <Events.h>
 #include <Gestalt.h>
@@ -26,6 +21,12 @@
 #include <MixedMode.h>
 #include <Patches.h>
 #include <Script.h>
+
+#include "bt_profile.h"
+#include "core.h"
+#include <gk_full.h>
+#include <gk_time.h>
+#include <clog.h>
 
 /* The single global game state */
 GameState gGame;
