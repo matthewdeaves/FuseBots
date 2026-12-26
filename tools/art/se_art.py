@@ -49,7 +49,7 @@ def dots(img, points, v=K):
 def floor(theme, variant):
     img, d = new()
     if theme == GARDEN:
-        tufts = [(4, 7), (16, 17)] if variant == 0 else [(17, 5)]
+        tufts = ([(4, 7), (16, 17)], [(17, 5)], [(14, 9)], [(6, 18)])[variant]
         for x, y in tufts:            # a tuft of grass
             dots(img, [(x, y - 2), (x, y - 1), (x, y), (x - 2, y - 1), (x - 1, y), (x + 2, y - 1), (x + 1, y)])
         if variant == 1:              # a daisy
@@ -60,11 +60,18 @@ def floor(theme, variant):
         if variant == 1:              # tread marks
             for x, y in ((8, 9), (14, 13), (8, 17)):
                 d.line([x, y, x + 3, y - 3], fill=K)
+        elif variant == 3:            # a scratch
+            d.line([9, 14, 13, 12], fill=K)
     else:                             # ice: glints and hairline cracks
         if variant == 0:
             d.line([4, 17, 8, 13], fill=K)
             d.line([6, 19, 7, 18], fill=K)
             dots(img, [(18, 5), (17, 6), (19, 6), (18, 7)])
+        elif variant == 2:
+            d.line([14, 9, 17, 6], fill=K)
+            dots(img, [(6, 18)])
+        elif variant == 3:
+            dots(img, [(8, 7), (17, 16), (18, 15)])
         else:
             d.line([13, 3, 15, 8, 20, 10], fill=K)
             d.line([15, 8, 12, 12], fill=K)
@@ -509,6 +516,7 @@ def tiles():
     for th in range(A["ART_THEMES"]):
         a = floor(th, 0)
         cells = {A["ART_TILE_FLOOR_A"]: solid(a), A["ART_TILE_FLOOR_B"]: solid(floor(th, 1)),
+                 A["ART_TILE_FLOOR_C"]: solid(floor(th, 2)), A["ART_TILE_FLOOR_D"]: solid(floor(th, 3)),
                  A["ART_TILE_FLOOR_SHADE"]: solid(shade(a)), A["ART_TILE_BORDER"]: solid(border(th)),
                  A["ART_TILE_PILLAR"]: solid(pillar(th)), A["ART_TILE_BLOCK"]: solid(block(th)),
                  A["ART_TILE_SHADE_L"]: solid(shade(a, left=True)), A["ART_TILE_SHADE_R"]: solid(shade(a, right=True)),
@@ -736,10 +744,14 @@ def empty_cup():
 
 
 def gifts():
-    """The six pick-ups at rest, for the help page."""
+    """The six pick-ups at rest, for the help page: on white, as on the field,
+    for the page is black."""
     s = Image.new("RGBA", (T * A["ART_POWER_TYPES"], T), (0, 0, 0, 0))
+    d = ImageDraw.Draw(s)
     for k in range(A["ART_POWER_TYPES"]):
-        s.paste(power(k, 2), (k * T, 0))
+        d.rounded_rectangle([k * T, 0, k * T + T - 1, T - 1], 4, fill=WH)
+        sign = power(k, 0, False).crop((0, 2, T, T - 1))           # without its shadow
+        s.alpha_composite(sign, (k * T, 1))
     s.save(os.path.join(GFX, "se", "ui-gift.png"), optimize=True)
 
 
@@ -912,7 +924,7 @@ def emblem(kind, f, y):
     return body, black, white
 
 
-def power(kind, f):
+def power(kind, f, twinkle=True):
     y = [2, 1, 0, 0, 1, 2][f]
     body, black, white = emblem(kind, f, y)
     inner = _erode(body)
@@ -930,7 +942,7 @@ def power(kind, f):
     # a twinkle beside it: what every pickup has and no danger does
     for k, (sx, sy) in enumerate(((2, 3), (21, 2), (21, 17))):
         r = (0, 1, 2, 1, 0, 0)[(f + 2 * k) % 6]
-        if r and not ink[sy - 2:sy + 3, max(0, sx - 2):sx + 3].any():
+        if twinkle and r and not ink[sy - 2:sy + 3, max(0, sx - 2):sx + 3].any():
             for d in range(-r, r + 1):
                 a[sy, min(T - 1, max(0, sx + d))] = BK
                 a[min(T - 1, max(0, sy + d)), sx] = BK
@@ -1123,12 +1135,12 @@ PORTRAITS = [
      ".####o######", ".####o#ooo##", ".####o#ooo##", ".####o#ooo##", ".####o######",
      ".####oo#####", ".####ooooooo", "..###ooooooo", "....ooo##oo#", "....ooo##oo#",
      ".....ooooooo", "......oooooo", "............", "............"),
-    # Zig: tall striped cone with a brim, bare white face, tall black eyes
+    # Zig: tall striped cone with a brim, black visor, tall white eyes
     ("...........o", "..........oo", "..........oo", "..........oo", ".........#oo",
      ".........###", "........#ooo", ".......#oooo", ".......#####", "......#ooooo",
-     ".....#o##o##", "....#oo##o##", ".###########", "..#ooooooooo", "..#ooooooooo",
-     "..#ooo##oooo", "..#ooo##oooo", "..#ooo##oooo", "..#ooooooooo", "..#ooooooo##",
-     "...#oooooooo", "....########", "............", "............"),
+     ".....#o##o##", "....#oo##o##", ".###########", "..#ooooooooo", "..#oo#######",
+     "..#o###oo###", "..#o###oo###", "..#o###oo###", "..#oo#######", "..#ooooooooo",
+     "...#oooooo##", "....########", "............", "............"),
 ]
 
 TROPHY = (                            # a solid white cup, two handles, a base

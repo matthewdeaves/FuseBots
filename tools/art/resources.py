@@ -4,7 +4,7 @@ resources.py -- write the classic Mac resources and icons from the reduced art.
   resources/fusebots_art_colour.r   'clut' 300, PICT 300-311 and 320 on (8-bit, one palette)
   resources/fusebots_art_se.r       PICT 400-419, 420 on and masks 410-418, 440 on, 502 and 512
                                     (1-bit, version 1)
-  resources/fusebots_snd.r          'snd ' 1000 on (22 kHz, every take) and 1090 (title loop)
+  resources/fusebots_snd.r          'snd ' 1000 on (22 kHz, every take)
   resources/fusebots_snd_se.r       'snd ' 1100 on (11 kHz, the takes for one voice)
   resources/fusebots_icons.r        ICN#, icl4, icl8, ics#, ics4, ics8 128
   resources/gfx/icons/FuseBots.icns
@@ -124,14 +124,12 @@ def se_resources():
 # ---------------------------------------------------------------- sounds
 
 RATES = {22255: 0x56EE8BA3, 11127: 0x2B7745D1}     # Fixed: the hardware's own rate, and half of it
-TITLE_ID = 1090
 
 
-def snd(samples, rate, loop=False):
+def snd(samples, rate):
     """A format 1 'snd ' for the sampled synthesiser: one bufferCmd."""
     head = struct.pack(">HHHIHHhI", 1, 1, 5, 0x80, 1, 0x8051, 0, 20)
-    end = len(samples) if loop else 0
-    return head + struct.pack(">IIIIIBB", 0, len(samples), RATES[rate], 0, end, 0, 60) + samples
+    return head + struct.pack(">IIIIIBB", 0, len(samples), RATES[rate], 0, 0, 0, 60) + samples
 
 
 def wav_bytes(path):
@@ -149,9 +147,6 @@ def sound_resources():
                 data, rate = wav_bytes(os.path.join(SFX, "classic", sub, "%s-%d.wav" % (name, n)))
                 blocks.append(rez_data("snd ", at + n - 1, "%s %d" % (name, n), snd(data, rate)))
             at += takes
-        if sub == "22k":
-            data, rate = wav_bytes(os.path.join(SFX, "classic", "11k", "mus_title.wav"))
-            blocks.append(rez_data("snd ", TITLE_ID, "title loop", snd(data, rate, True)))
         write_r(filename, "sound effects, 8-bit mono", blocks)
 
 

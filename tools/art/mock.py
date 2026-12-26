@@ -56,22 +56,22 @@ class Tier:
 
 def tile_for(d, g, r, c):
     """Which picture a place shows: more of a kind by the place alone, and a
-    shadow that ends where the next one has none."""
+    shadow that goes on only into the next floor's own."""
     pick = (r * 7 + c * 5 + r * c) % 5
     if g[r, c] == "B":
         right, end = c == 14, c in (0, 14)
         if r in (0, 12) and end:
             return d["ART_TILE_CORNER_TL" if r == 0 else "ART_TILE_CORNER_BL"] + right
         if r == 0:
-            return d["ART_TILE_BORDER_B" if c % 2 else "ART_TILE_BORDER"]
+            return d["ART_TILE_BORDER_B" if c in (1, 4, 6, 10, 12) else "ART_TILE_BORDER"]
         return d["ART_TILE_BOTTOM"] + (pick == 2) if r == 12 else d["ART_TILE_SIDE_L"] + right + 2 * (pick == 2)
     if g[r, c] == "P":
         return d["ART_TILE_PILLAR_B"] if pick in (1, 3) else d["ART_TILE_PILLAR"]
     if g[r, c] == "X":
         return (d["ART_TILE_BLOCK"], d["ART_TILE_BLOCK_B"], d["ART_TILE_BLOCK"], d["ART_TILE_BLOCK_C"], d["ART_TILE_BLOCK_B"])[pick]
     if g[r - 1, c] not in "BPX":
-        return d["ART_TILE_FLOOR_A"] if (r + c) % 2 == 0 else d["ART_TILE_FLOOR_B"]
-    left, right = (g[r, c + k] == "." and g[r - 1, c + k] == "." for k in (-1, 1))
+        return d["ART_TILE_FLOOR_" + "ACDABCAD"[((c * 51 ^ r * 54) * 3841 >> 9) % 8]]
+    left, right = (g[r, c + k] in "BPX" or g[r - 1, c + k] not in "BPX" for k in (-1, 1))
     return d["ART_TILE_SHADE_LR" if left and right else "ART_TILE_SHADE_L" if left else
              "ART_TILE_SHADE_R" if right else "ART_TILE_FLOOR_SHADE"]
 

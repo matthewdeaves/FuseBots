@@ -52,10 +52,11 @@ then run `ui.sh pieces tools/art/out/ui`, `reduce.py --again` and
 | Tier | Where |
 |---|---|
 | SDL / OS X, 64 px | `resources/gfx/sdl/*.bmp` (32-bit with alpha; title and backdrop 24-bit), `resources/sfx/sdl/*.wav` |
-| 128 px, on trial | `tools/art/out/sdl128/*.bmp`, by `reduce.py --128 [MAP...]` from the same renders: tiles a map each, players a robot each, folded so that no side is over 2048 (`ART_128_*`), 6 bits a colour so that it packs to little more than half. Not in the game or the packages |
+| 128 px, for windows of more than 64 px a tile | `resources/gfx/sdl128/*.bmp`, by `reduce.py --128 [MAP...]` from the same renders (and `ui.sh render tools/art/out/ui128 falling 4`): tiles a map each, players a robot each, folded so that no side is over 2048 (`ART_128_*`); flame, moods, bombs, powerups, shield, fx, marks, life and icons laid out as at 64; 6 bits a colour so that it packs to little more than half. Title, podium robots and menus have none: they are enlarged. About 7 MB in git each time they are drawn anew, so commit them rarely |
 | Colour classic, 32 px | `resources/fusebots_art_colour.r`: `clut` 300, PICT 300-307, fx 308, shield 309, bigbots 310, marks 311, moods 312, titlelife 313, life 314 and the menus 320 on, magenta is transparent |
 | Mac SE, 24 px | `resources/fusebots_art_se.r`: PICT 400-407, fx 408, shield 409, bigbots 419, marks 502 and titlelife 504, life 505, masks 410-415, fx 416, shield 417, bigbots 418, marks 512, life 515 (black = draw); the menus 420 on, masks 440 on |
-| Classic sound | `resources/fusebots_snd.r` (1000 on, title loop 1090), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
+| Classic sound | `resources/fusebots_snd.r` (1000 on), `resources/fusebots_snd_se.r` (1100 on: fewer takes, for a Mac with one voice). `include/sounds.def` lists the sounds, their takes and rank; the numbers follow its order |
+| Classic music | `resources/music`: the notes and the short waves of each kind of Mac, which GameKit plays (`gk_music` in `CMakeLists.txt`, `src/sound_mac.c`). On colour Macs with Sound Manager 3 only |
 | Icons | `resources/gfx/icons/FuseBots.icns`, `resources/fusebots_icons.r` (`ICN#`, `icl8`, `ics#`, `ics8` 128) |
 
 Sheet layouts are those of `include/artdefs.h`. The fx and shield sheets are

@@ -2,7 +2,7 @@
  * format is described at the end of CONTRACT.md. */
 #ifndef SCORE_H
 #define SCORE_H
-#include "../studio/studio.h"
+#include "studio.h"
 #include "net.h"
 
 #define MOST_HARMONICS STUDIO_HARMONICS

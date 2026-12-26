@@ -152,10 +152,12 @@ def logo(img):
     img = glow(img, 466, 78, 62, 62, 0.75)
     a = np.asarray(img).copy()
     at = (214, 50)
+    stone = (yy >= 76) & (xx > 28) & (xx < 76)      # the one behind the F: there the shadow looks like a hole
+    a[mask(at, 6) & stone] = BK
     for dy in range(8, 0, -1):               # a solid block shadow, dotted
-        a[mask((at[0] + dy, at[1] + dy), 4)] = BK
+        a[mask((at[0] + dy, at[1] + dy), 4) & ~stone] = BK
         if dy == 8:
-            a[mask((at[0] + dy, at[1] + dy), 3) & ((xx + yy) % 2 == 0)] = WH
+            a[mask((at[0] + dy, at[1] + dy), 3) & ~stone & ((xx + yy) % 2 == 0)] = WH
     a[mask(at, 5)] = WH                      # white rim, black gap, white face
     a[mask(at, 3)] = BK
     face = mask(at)

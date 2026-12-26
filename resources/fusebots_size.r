@@ -1,10 +1,11 @@
 /*
  * fusebots_size.r -- SIZE resource (memory partition)
  *
- * The colour tier needs about 1.5 MB for its 8-bit buffers and sheets and
- * 0.35 for sounds, then what PeerTalk takes and the lobby's pictures: with 2.5
- * MB the last of these found no room.  Drawn shapes stand in for what does not
- * fit, so less will do.  The Mac SE tier needs far less, and
+ * The colour tier: 2.0 MB in use on a Mac II without network or sounds (its
+ * log, 26 Dec 2026), 0.35 for sounds, 0.3 for PeerTalk, 0.1 for music, then on
+ * the menus 0.45 while the big robots come in and 0.17 for a background.  With
+ * 3 MB the last two found no room (OS 9).  Drawn shapes stand in for what does
+ * not fit, so less will do.  The Mac SE tier needs far less, and
  * the minimum keeps it launchable on a 4 MB machine.
  *
  * Links on an emulated 4 MB Mac SE, System 6.0.7 with MultiFinder, 25 Dec 2026.
@@ -33,6 +34,6 @@ resource 'SIZE' (-1) {
     ignoreChildDiedEvents,
     not32BitCompatible,
     reserved, reserved, reserved, reserved, reserved, reserved, reserved,
-    3072 * 1024,    /* preferred size: 3 MB */
+    4096 * 1024,    /* preferred size: 4 MB */
     1296 * 1024     /* minimum size */
 };

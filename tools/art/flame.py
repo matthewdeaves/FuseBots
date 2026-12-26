@@ -32,20 +32,25 @@ def lumps(u, v, frame):
     return 0.5 + 0.3 * a + 0.2 * b
 
 
+def arm_width(x, y, frame):
+    return WIDTH[frame] * (1.0 + ripple(x, frame) + 0.5 * ripple(x + y * 0.5, frame + 2) * (np.abs(y - 0.5) > 0.12))
+
+
 def arm(x, y, frame):
     """Depth of a horizontal arm; above 0 is inside."""
-    w = WIDTH[frame] * (1.0 + ripple(x, frame) + 0.5 * ripple(x + y * 0.5, frame + 2) * (np.abs(y - 0.5) > 0.12))
-    return 1.0 - np.abs(y - 0.5) / w
+    return 1.0 - np.abs(y - 0.5) / arm_width(x, y, frame)
 
 
-def end_right(x, y, frame):
-    """An arm coming in from the left and ending in a rounded, licking tip."""
+def end_right(x, y, frame, along=None):
+    """An arm coming in from the left and ending in a rounded, licking tip.
+    along: where in the tile it is, if x is counted from the other side."""
+    along = x if along is None else along
     tip = [0.84, 0.88, 0.93, 0.89, 0.92, 0.87, 0.86][frame]
     start = 0.45
     k = np.clip((x - start) / (tip - start), 0, None)
     lick = 0.09 * np.sin((y - 0.5) * 28 + frame * 2.0) * k
     taper = np.sqrt(np.clip(1.0 - np.clip(k + lick, 0, None) ** 2, 0, 1))
-    w = WIDTH[frame] * (1.0 + ripple(x, frame)) * taper
+    w = arm_width(along, y, frame) * taper
     return np.where(w > 1e-3, 1.0 - np.abs(y - 0.5) / np.maximum(w, 1e-3), -1.0)
 
 
@@ -55,7 +60,8 @@ def centre(x, y, frame):
     ang = np.arctan2(y - 0.5, x - 0.5)
     rad = min(0.47, WIDTH[frame] * 1.22) * (1.0 + 0.08 * np.sin(ang * 8 + frame * 2.2))
     # the bulb fades out before the tile edge, so the edges stay those of an arm
-    fade = np.clip((0.5 - np.maximum(np.abs(x - 0.5), np.abs(y - 0.5))) / 0.06, 0, 1)
+    fade = np.clip((0.5 - np.maximum(np.abs(x - 0.5), np.abs(y - 0.5))) / 0.14, 0, 1)
+    fade = fade * fade * (3 - 2 * fade)         # and with no crease
     bulb = (1.0 - r / rad) * 1.35
     return np.where(fade > 0, np.maximum(d, bulb * fade + d * (1 - fade)), d)
 
@@ -70,10 +76,10 @@ def depth(piece, x, y, frame):
     if piece == A["ART_FLAME_END_R"]:
         return end_right(x, y, frame)
     if piece == A["ART_FLAME_END_L"]:
-        return end_right(1 - x, y, frame)
+        return end_right(1 - x, y, frame, x)
     if piece == A["ART_FLAME_END_D"]:
         return end_right(y, x, frame)
-    return end_right(1 - y, x, frame)
+    return end_right(1 - y, x, frame, y)
 
 
 def grid(n):
@@ -88,9 +94,22 @@ def cell_alpha(piece, frame, n, ss=4):
     return (d > 0).mean((1, 3)), d.mean((1, 3))
 
 
+def room(piece, n):
+    """1, and to 0 at the sides that no other piece goes on from: the glow is
+    gone before the cell ends."""
+    k = [np.clip((0.5 - np.abs(c - 0.5)) / 0.16, 0, 1) for c in grid(n)]
+    k = [c * c * (3 - 2 * c) for c in k]
+    if piece == A["ART_FLAME_CENTRE"]:
+        return np.maximum(*k)
+    return k[0] if piece in (A["ART_FLAME_V"], A["ART_FLAME_END_U"], A["ART_FLAME_END_D"]) else k[1]
+
+
 def finished(piece, frame, t, picture):
     """One cell: effects.py's picture, cut along the outline that kills."""
     k = picture.width // t
+    if picture.width % t:           # 128 from a render of 192
+        k += 1
+        picture = picture.resize((t * k, t * k), Image.LANCZOS)
     rgb = np.asarray(picture.convert("RGB")).astype(np.float32).reshape(t, k, t, k, 3)
     cover = cell_alpha(piece, frame, t * k, 2)[0].reshape(t, k, t, k)
     alpha = cover.mean((1, 3))
@@ -102,7 +121,7 @@ def finished(piece, frame, t, picture):
         return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGBA")
     # a faint glow outside, for the tier with real alpha
     d = cell_alpha(piece, frame, t)[1]
-    glow = np.clip((d + 0.35) / 0.35, 0, 1) * 110 / 255
+    glow = np.clip((d + 0.35) / 0.35, 0, 1) * 110 / 255 * room(piece, t)
     a = alpha + glow * (1 - alpha)
     out[..., :3] = (out[..., :3] * alpha[..., None] + np.array((255, 110, 20)) * (glow * (1 - alpha))[..., None]) / np.maximum(a, 1e-3)[..., None]
     out[..., 3] = a * 255

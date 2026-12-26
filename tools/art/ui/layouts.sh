@@ -171,7 +171,7 @@ lobby() { # leader|guest|two
     if [ $1 = two ]; then seat 3 0 2 Pip "Bot, hard" 7; else seat 3 -; fi
     [ $1 = guest ] && mine=0
     drawer LOBBY_LEFT 0 $([ $1 = two ] && echo 1 || echo 0) 0 Robot $([ $1 = guest ] && echo Zig || echo Rusty)
-    drawer LOBBY_LEFT 1 $mine 1 "Players here" $([ $1 = two ] && echo 2 || echo 1)
+    drawer LOBBY_LEFT 1 $mine 1 "Players" $([ $1 = two ] && echo 2 || echo 1)
     drawer LOBBY_LEFT 2 0 2 Volume 100%
     drawer LOBBY_RIGHT 0 $off 3 Bots $([ $1 = two ] && echo 2 || echo 1)
     drawer LOBBY_RIGHT 1 $off 4 "Bot skill" Normal

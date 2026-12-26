@@ -36,6 +36,9 @@ behind lobby and cards keeps its name, size and number: `ART_PIC_BACKDROP`.
   The SE's tip is as high as its cell, 18, words drawn at row 1: lower, its
   inner line runs through their tails.
   Its SE PICT is 440, the number a mask of the first sheet would have, which has none.
+- `ui-paper`: a piece of confetti, a robot's colour a row: four turns of a wide
+  slip from its face to its edge, then four of a narrow one. None on the SE,
+  which draws small white rectangles.
 - `ui-cross`: over the portrait of one who is out. `ui-gift`: the six pick-ups in
   the order of `ART_POWER_*`, for the help page.
 - `ui-cup`: the cards' trophies: first one still to be won, on the SE a dotted
@@ -85,7 +88,7 @@ Hint: [Arrows] choose, [Return] go on.
 **Lobby.** The sign, four seats a step apart, two columns of three drawers, the
 map, Ready, the plate with the words.
 
-- Left: Robot, Players here, Volume. Right: Bots, Bot skill, First to. Volume is
+- Left: Robot, Players, Volume. Right: Bots, Bot skill, First to. Volume is
   new here. "First to" shows the number of wins.
 - A seat: crate, robot (`Renderer_DrawActorBig` with 2 as the size: on SDL too),
   plate, name, who, mark. Who: "You", "You, player 2", the owner's name,
@@ -152,7 +155,7 @@ winner changes places with the player in place (n - 1) / 2.
 | Group | When needed | SE bytes | Colour bytes |
 |---|---|---|---|
 | 0: panel, marks, signs | always | 5,088 | 60,128 |
-| 1: all other sheets | title, lobby, cards | 13,464 | 199,712 |
+| 1: all other sheets | title, lobby, cards | 13,464 | 204,320 |
 | backdrop | lobby, cards | as today | as today |
 
 In memory, with masks, as `renderer.c` lays sheets out (rows of whole longs).

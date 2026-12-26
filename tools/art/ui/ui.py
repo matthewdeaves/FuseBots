@@ -548,6 +548,27 @@ def falling(w, h):
               (c, 24 + grow * 1.3), (c - 8 - grow * 1.6, 14 - grow * .4), (c - 3.4 - grow, 14 - grow * .4)], z, z + 1, m)
 
 
+PAPER = 12               # a cell
+
+
+def paper(w, h):
+    """Slips that tumble, a row for each robot's colour: a wide one from the
+    front to its edge in four turns, then a narrow one."""
+    for row, h0 in enumerate(("f4f6ff", "f0483c", "4886ff", "ffc61a")):
+        for col in range(8):
+            wide, tall = ((7.8, 8.6), (4.4, 9.6))[col // 4]
+            turn, cx, cy = math.radians((8, 38, 56, 70)[col % 4]), PAPER * (col + .5), PAPER * (row + .5)
+            tilt, verts, n = math.radians((-14, 9, 24, -20, 12, -8, -26, 16)[col]), [], 8
+            for j in range(n + 1):
+                v = j / n - .5
+                a = turn + .5 * v                           # it curls from one end to the other
+                for u in (-.5, 0, .5):
+                    x, y = u * wide * math.cos(a) + .7 * math.cos(v * 3), v * tall
+                    verts.append((cx + x * math.cos(tilt) - y * math.sin(tilt), cy + x * math.sin(tilt) + y * math.cos(tilt),
+                                  3 + u * wide * math.sin(a) + 2.2 * math.cos(v * 3)))
+            mesh(verts, [(j * 3 + k, j * 3 + k + 3, j * 3 + k + 4, j * 3 + k + 1) for j in range(n) for k in (0, 1)], mat(h0), smooth=True)
+
+
 # ---- the list ------------------------------------------------------------------------
 
 def main():
@@ -567,6 +588,7 @@ def main():
     jobs += [("mark-" + s, 16, 16, mark(s), {}) for s in MARKS]
     jobs += [("spark-%d" % k, 24, 24, spark(k), {}) for k in (0, 1)]
     jobs += [("panel", 160, 416, panel, {}), ("bunting", 640, 64, bunting, {}),
+             ("paper", 8 * PAPER, 4 * PAPER, paper, {}),
              ("shop", 640, 416, shop, dict(sun=1.5, fill=.42, samples=48, clear=False))]
     for name, w, h, build, more in jobs:
         if any(name.startswith(p) for p in want):

@@ -53,6 +53,16 @@ sheet() {
     finish "$name"
 }
 
+# maps: the three, small, from the game's own tiles, and those not chosen: only
+# darker, for one still wants to know them apart, in the Macs' palette too
+maps() {
+    sh tools/art/ui/maps.sh "$tmp/2" && half ui-map
+    for d in 1 2; do
+        magick "$tmp/$d/ui-map.png" \( +clone -color-matrix '.48 .06 .06 .06 .48 .06 .06 .06 .48' \) +append +repage "PNG32:$tmp/$d/ui-map.png"
+    done
+    finish ui-map
+}
+
 # cup: a trophy still to be won, its shape alone, and the won one
 cup() {
     magick "$sdl/icons.bmp" -crop 64x64+256+0 +repage \
@@ -78,11 +88,12 @@ mark() {
     cp "$tmp/tiles.bmp" "$sdl/tiles.bmp"
 }
 
-# only one: ui-cup, backdrop, falling, or a sheet: NAME PART...
+# only one: ui-cup, ui-map, backdrop, falling, or a sheet: NAME PART...
 if [ $# -gt 2 ]; then
     shift 2
     case $1 in
     ui-cup) cup ;;
+    ui-map) maps ;;
     backdrop) wall ;;
     falling) mark ;;
     *) sheet "$@" ;;
@@ -100,8 +111,7 @@ sheet ui-spark spark-0 spark-1
 sheet ui-sign sign-robot sign-players sign-volume sign-bots sign-skill sign-wins sign-chart sign-start
 sheet ui-mark mark-shield mark-arrow mark-boot mark-bang mark-crate mark-clock mark-lot mark-tick mark-wait mark-mute
 
-# the three maps, small, from the game's own tiles
-sh tools/art/ui/maps.sh "$tmp/2" && half ui-map && off ui-map && finish ui-map
+maps
 
 cup
 

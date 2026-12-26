@@ -8,7 +8,8 @@ STARTING IT
 
 A Macintosh with 2 MB of memory or more and System 6 to Mac OS 9. The file
 "SE" is for the Mac SE and other black and white Macs, "68K" for colour Macs
-with a 68020 or later, "PPC" for Power Macs.
+with a 68020 or later, "PPC" for Power Macs. For colour, "68K" needs 32-Bit
+QuickDraw, which is part of System 7 and a file of Apple's for System 6.
 
 Copy the program to your hard disk and open it. You cannot start up a Mac from
 the floppy. A .bin file is MacBinary: if the Mac shows a document in place of
@@ -28,7 +29,7 @@ Player 2 plays at the same computer. Dancing teases the others and is only for
 fun.
 
   Return    say that you are ready, or go on
-  Esc       leave
+  Esc       leave; if you play alone, it pauses first
   M         turn the sound on or off
   - and +   change the volume
   H         read how to play (on the title page)

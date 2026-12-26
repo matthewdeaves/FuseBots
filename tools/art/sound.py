@@ -21,6 +21,7 @@ import numpy as np
 from common import ROOT, SFX
 
 MUSIC = os.path.join(ROOT, "tools/art/out/music")
+NOTES = os.path.join(ROOT, "resources/music")
 # our folder: the tools' name for it, Hz, bits
 TIERS = {"sdl": ("modern", 22050, 16), "classic/22k": ("mac22", 22255, 8), "classic/11k": ("macse", 11127, 8)}
 # The game's sounds that are music. A modern computer has the whole tune. A
@@ -40,7 +41,6 @@ LOOPS = [
     ("sdl", "mus_title", "title", "modern", 7, 36),
     ("sdl", "mus_game", "play", "modern", 6, 40),
     ("sdl", "mus_sudden", "sudden", "modern", 5, 32),
-    ("classic/11k", "mus_title", "title", "mac11", 7, 4),
 ]
 ONCE = {"mus_match": "match"}   # sdl: played once, with what rings after it
 TICKS_A_SECOND = 60.1474        # the Mac's, by which the music counts
@@ -90,7 +90,16 @@ def heard(tune, recording):
     return os.path.join(MUSIC, "heard/fusebots-%s-%s.wav" % (tune, recording))
 
 
+def notes():
+    """What GameKit plays on a classic Mac, for its gk_music() in CMake."""
+    shutil.rmtree(NOTES, ignore_errors=True)
+    for kind in ("macse", "mac11", "mac22", "modern"):
+        shutil.copytree(os.path.join(MUSIC, "tunes", kind), os.path.join(NOTES, kind),
+                        ignore=shutil.ignore_patterns("*.wav"))
+
+
 def take_in():
+    notes()
     for tier, (made, _, _) in TIERS.items():
         out = os.path.join(SFX, tier)
         shutil.rmtree(out, ignore_errors=True)

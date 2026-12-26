@@ -7,8 +7,8 @@ reduce.py -- turn the supersampled renders into the three tiers.
 
 reduce.py makes them all, and a palette for the colour ones; reduce.py NAME...
 only these sheets ("title" is one), in the palette there is, and --again all
-of them so; reduce.py --se the Mac SE's; reduce.py --128 [MAP...] the players
-and these maps at 128 px.
+of them so; reduce.py --se the Mac SE's; reduce.py --128 [MAP...] what is in
+play, with these maps, at 128 px.
 """
 import math
 import os
@@ -75,8 +75,8 @@ def punch(img, contrast=1.12, colour=1.12, sharp=80):
 
 
 def shade_tile(floor, left=False, right=False):
-    """The floor below a wall: its shadow lies along the top, and ends softly
-    at a side where the next tile has none."""
+    """The floor below a wall: its shadow lies along the top, begins and ends
+    softly, at a side only where the next tile has none."""
     n = floor.width
     y, x = (np.mgrid[0:n, 0:n] + 0.5) / n
     edge = np.ones((n, n))
@@ -86,7 +86,8 @@ def shade_tile(floor, left=False, right=False):
         edge = np.minimum(edge, (1 - x) / 0.4)
     edge = np.clip(edge, 0, 1)
     edge = edge * edge * (3 - 2 * edge)
-    dark = np.interp(y, (0, 0.30, 0.55), (0.40, 0.30, 0)) * edge
+    down = np.clip((y - 0.10) / 0.52, 0, 1)
+    dark = 0.38 * (1 - down * down * (3 - 2 * down)) * np.interp(y, (0, 0.10), (0.35, 1)) * edge
     a = np.asarray(floor.convert("RGBA")).astype(np.float32)
     a[..., :3] = a[..., :3] * (1 - dark)[..., None] + np.array((14, 18, 44)) * (dark * 0.5)[..., None]
     return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), "RGBA")
@@ -149,7 +150,7 @@ def rendered_tiles(t):
         cells = {}
         for col in (0, 1, 3, 4, 5, *range(A["ART_TILE_BORDER_B"], A["ART_TILE_COLS"])):
             im = resize(load_render("tile_%d_%d" % (th, col)), (t, t))
-            floor = col < 2
+            floor = col < 2 or col >= A["ART_TILE_FLOOR_C"]
             im = punch(im, 1.0 if floor else 1.1, 1.05, 30 if floor else (60 if soft else 110))
             cells[col] = stand_on(cells[0], im) if col in CLEAR else im
             cells[col].putalpha(255)
@@ -816,13 +817,22 @@ def big_set(maps):
     """128 pixels a cell for large screens, from the same renders. No sheet is
     wider or higher than 2048: one a map, one a robot (artdefs.h, ART_128_*)."""
     t = 128
-    where = os.path.join(os.path.dirname(RENDERS), "sdl128")     # not in the game yet
+    where = os.path.join(GFX, "sdl128")
     os.makedirs(where, exist_ok=True)
 
     def save(name, img, cell, across):
         write_bmp(os.path.join(where, name + ".bmp"), fewer(folded(img, cell, across)))
 
+    # laid out as at 64 (the podium's robots, the title and the menus have no larger one)
+    for name in ("flame", "moods", "bombs", "powerups", "shield", "fx", "marks", "life", "icons"):
+        img = MAKE[name](t)
+        assert max(img.size) <= 2048, name
+        write_bmp(os.path.join(where, name + ".bmp"), fewer(img))
     tiles, bots = rendered_tiles(t), rendered_players(t)
+    # the mark on the next wall to fall: ui.sh render tools/art/out/ui128 falling 4
+    mark = Image.open(os.path.join(os.path.dirname(RENDERS), "ui128", "render", "falling.png")).convert("RGBA")
+    for m in range(THEMES):
+        tiles.paste(mark, (A["ART_TILE_FALLING"] * t, m * t))
     for m in maps:
         save("tiles%d" % m, tiles.crop((0, m * t, tiles.width, m * t + t)), (t, t), A["ART_128_TILES_ACROSS"])
     high = A["ART_POSE_ROWS"] * t * 3 // 2

@@ -378,7 +378,8 @@ def make_head(c, mood, parent, lag=(0.0, 0.0, 0.0)):
         cyl(0.34, 0.09, (0, 0, 0.50), trim, head, bevel=0.03)
         sphere(0.20, (0, 0, 0.52), shell, (1, 1, 0.55), head)
         cz = 0.30 + lz * 0.8
-        out = (0.43 if BOLD[0] else 0.45) + max(0.0, -lz) * 0.5
+        # in play they swing out as he sinks; seen near, they slide down along the head
+        out = 0.43 + max(0.0, -lz) * 0.5 if BOLD[0] else 0.45 - max(0.0, -lz) * 0.4
         for s in (-1, 1):
             cyl(0.21, 0.15, (s * out, lb * 0.4, cz), trim, head, rot=(0, math.pi / 2, 0), bevel=0.05)
             cyl(0.11, 0.05, (s * (out + 0.08), lb * 0.4, cz), accent, head, rot=(0, math.pi / 2, 0))
@@ -738,10 +739,9 @@ def floor(theme, variant):
     """Calm ground: detail stays low in contrast so actors stand out."""
     rnd = random.Random(theme * 10 + variant)
     if theme == 0:
-        base = "5f9e45" if variant == 0 else "579440"
-        plane(mat(base, 0.95, noise=0.16, noise_scale=7))
-        blade = mat("74b552" if variant == 0 else "6aaa4b", 0.9)
-        for _ in range(16):
+        plane(mat("5f9e45", 0.95, noise=0.16, noise_scale=7))
+        blade = mat("74b552", 0.9)
+        for _ in range((16, 16, 11, 7)[variant]):
             x, y = rnd.uniform(-0.4, 0.4), rnd.uniform(-0.4, 0.4)
             for j in (-1, 0, 1):
                 rod((x, y, 0), (x + j * 0.028 + rnd.uniform(-0.01, 0.01), y + 0.02, 0.06), 0.008, blade)
@@ -751,8 +751,13 @@ def floor(theme, variant):
                     a = k * 2 * math.pi / 5
                     sphere(0.022, (x + 0.028 * math.cos(a), y + 0.028 * math.sin(a), 0.02), mat("d9e8c0", 0.7), seg=10)
                 sphere(0.018, (x, y, 0.035), mat("f2c230", 0.7), seg=10)
+        if variant == 3:     # clover
+            for x, y in ((0.20, 0.17), (0.27, 0.10), (0.16, 0.07)):
+                for k in range(3):
+                    a = k * math.tau / 3 + x * 9
+                    sphere(0.024, (x + 0.024 * math.cos(a), y + 0.024 * math.sin(a), 0.01), mat("4f9440", 0.8), (1, 1, 0.5), seg=10)
     elif theme == 1:
-        base = "6c7486" if variant == 0 else "656d80"
+        base = "6c7486"
         plane(mat("3c4252", 0.6), -0.02)
         box((0.97, 0.97, 0.04), (0, 0, -0.02), mat(base, 0.5, 0.35, noise=0.07, noise_scale=3), 0.015)
         for sx in (-1, 1):
@@ -763,14 +768,25 @@ def floor(theme, variant):
                 for j in range(-1, 2):
                     box((0.17, 0.06, 0.012), (i * 0.23, j * 0.23, 0.004), mat("757e93", 0.45, 0.4),
                         rot=(0, 0, math.pi / 4 if (i + j) % 2 else -math.pi / 4))
+        if variant == 2:     # two plates, one beside the other
+            box((0.02, 0.97, 0.012), (-0.12, 0, 0), mat("4a5264", 0.6))
+            for y in (-0.40, 0.40):
+                for x in (-0.19, -0.05):
+                    sphere(0.026, (x, y, 0.0), mat("8992a6", 0.35, 0.6), (1, 1, 0.6), seg=12)
+        if variant == 3:     # scratched
+            for x, y, ln in ((-0.12, 0.10, 0.20), (-0.05, 0.05, 0.13), (0.10, -0.20, 0.11)):
+                rod((x, y, -0.001), (x + ln, y + ln * 0.35, -0.001), 0.005, mat("828b9f", 0.4, 0.5))
     else:
-        base = "a9cfe8" if variant == 0 else "9fc6e2"
+        base = "a9cfe8"
         plane(mat(base, 0.22, noise=0.09, noise_scale=3.2))
         streak = mat("d2ecfa", 0.2)
-        for _ in range(3 if variant == 0 else 4):
+        for _ in range((3, 4, 2, 1)[variant]):
             x, y = rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3)
             ln = rnd.uniform(0.08, 0.2)
             rod((x, y, 0.0), (x + ln, y + ln * 0.8, 0.0), 0.007, streak)
+        if variant == 3:     # a hair crack
+            for a, b in (((-0.30, -0.16), (-0.13, -0.04)), ((-0.13, -0.04), (0.05, 0.01)), ((0.05, 0.01), (0.20, 0.19)), ((0.05, 0.01), (0.10, -0.12))):
+                rod((*a, 0.0), (*b, 0.0), 0.005, mat("84b2d2", 0.3))
         if variant == 1:
             for _ in range(10):
                 sphere(rnd.uniform(0.008, 0.018), (rnd.uniform(-.4, .4), rnd.uniform(-.4, .4), 0), mat("eef8ff", 0.5), seg=8)
@@ -788,16 +804,20 @@ GREENS = ["2f6b31", "3a7d36", "48903c", "2b6030"]
 
 
 def hedge(seed):
-    """A clipped hedge from left to right."""
-    rnd = random.Random(seed)
-    box((1.02, 0.75, 0.36), (0, MID_Y, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
-    for i in range(110):
-        x = rnd.uniform(-0.5, 0.5)
-        if i % 3:
-            p = (x, rnd.uniform(FRONT_Y + 0.05, BACK_Y - 0.02), rnd.uniform(0.33, 0.39))
-        else:
-            p = (x, FRONT_Y + 0.04, rnd.uniform(0.05, 0.36))
-        rock(rnd.uniform(0.045, 0.085), p, mat(rnd.choice(GREENS), 0.85), 0.25, i, (1, 1, 0.75))
+    """A clipped hedge from left to right. The leaves that cross a cell's left
+    or right edge are the same in every hedge, so no seam shows there."""
+    box((2.0, 0.75, 0.36), (0, MID_Y, 0.18), mat("23512a", 0.9, noise=0.3, noise_scale=14), 0.09)
+    for own in (True, False):
+        rnd = random.Random(seed if own else 99)
+        for i in range(90 if own else 24):
+            x = rnd.uniform(-0.42, 0.42) if own else rnd.uniform(-0.09, 0.09)
+            if i % 3:
+                y, z = rnd.uniform(FRONT_Y + 0.05, BACK_Y - 0.02), rnd.uniform(0.33, 0.39)
+            else:
+                y, z = FRONT_Y + 0.04, rnd.uniform(0.05, 0.36)
+            size, green = rnd.uniform(0.045, 0.085), mat(rnd.choice(GREENS), 0.85)
+            for at in ((x,) if own else (x - 0.5, x + 0.5)):
+                rock(size, (at, y, z), green, 0.25, i, (1, 1, 0.75))
 
 
 BRICKS = ["9c4a34", "8a3f2e", "a8563a"]
@@ -1217,8 +1237,8 @@ def tile_job(theme, col):
         # Pillars and crates stand clear: a shadow cast here would end in a hard
         # line where the next tile begins. reduce.py lays them on their floor.
         tile_stage(clear=col in (4, 5, 17, 18, 19))
-        if col < 2:
-            floor(theme, col)
+        if col < 2 or col >= 30:
+            floor(theme, col if col < 2 else col - 28)
             return
         if col in (3, 16) or col >= 20:
             floor(theme, 0)
@@ -1783,7 +1803,7 @@ def logo():
 def main():
     os.makedirs(OUT, exist_ok=True)
     for t in range(3):
-        for col in (0, 1, 3, 4, 5, *range(16, 30)):
+        for col in (0, 1, 3, 4, 5, *range(16, 32)):
             job("tile_%d_%d" % (t, col), tile_job(t, col))
         for f in range(6):
             job("crumble_%d_%d" % (t, f), crumble_job(t, f))

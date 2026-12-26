@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include "../player/tune.h"
+#include "tune.h"
 #include "measure.h"
 #include "pack.h"
 #include "score.h"
@@ -219,7 +219,8 @@ static int Play(const TuneBank *b, const Bytes *t, int ticks, int mute, float *x
     Tune tune;
     int i, j, on = 1;
 
-    if (!Tune_Start(&tune, b, t->data, t->size)) return 0;
+    if (!Tune_Fits(b, t->data, t->size)) return 0;
+    Tune_Start(&tune, b, t->data);
     tune.mute = (unsigned char)mute;
     for (i = 0; i < ticks; i++) {
         /* where a section ends every part must have come to its end */
@@ -359,11 +360,10 @@ static void Preview_Events(const Score *s, const TuneBank *b, const Bytes *t)
     Tune tune;
     int i, j;
 
-    Tune_Start(&tune, b, t->data, t->size);
+    Tune_Start(&tune, b, t->data);
     Tune_Layers(&tune, 0);
     for (i = 0; i < ticks; i++) {
         if (i == ticks / 3) Tune_Layers(&tune, 2);
-        if (i % every == every / 2 && i / every != 5) Tune_Figure(&tune, (short)(i / every % sBand.figures));
         if (i == 5 * every + every / 2) Tune_Break(&tune, 48);
         Tune_Tick(&tune, out);
         for (j = 0; j < b->samples; j++) x[i * b->samples + j] = (float)((out[j] - 128) / 128.0);
