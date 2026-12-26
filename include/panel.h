@@ -26,8 +26,7 @@ typedef enum {
     PANEL_CELL,         /* row `look` of `sheet`, in `ink` */
     PANEL_ICON,         /* ART_ICON_* `look` */
     PANEL_POWER,        /* the still picture of the power-up `look` */
-    PANEL_GLOW,         /* light behind a mark; what is on it is dark */
-    PANEL_DOT           /* a mark not held; `ink` as for a cell */
+    PANEL_GLOW          /* light behind a mark; what is on it is dark */
 } PanelKind;
 
 /* Places are in the pixels of `size` (LAY_SE, LAY_COLOUR), from the panel's

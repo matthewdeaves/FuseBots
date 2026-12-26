@@ -274,6 +274,29 @@ static void TestCopyTiles(void)
     }
 }
 
+/* One tile, to an even byte and to an odd one. */
+static void TestCopyTile(void)
+{
+    enum { DST = 12, SRC = 4 };
+    static unsigned int to[DST * (SE_TILE + 2) / 4], from[SRC * SE_TILE / 4];
+    unsigned char *got = (unsigned char *)to, *src = (unsigned char *)from;
+    int at, i, x, y;
+
+    for (i = 0; i < SRC * SE_TILE; i++) src[i] = (unsigned char)(i * 7 % 251);
+    for (at = 0; at < 9; at += 3) {
+        memset(to, 0xFF, sizeof(to));
+        Copy_Tile(got + DST + at, DST, src, SRC);
+        for (y = 0; y < SE_TILE + 2; y++) {
+            for (x = 0; x < DST; x++) {
+                int on = y > 0 && y <= SE_TILE && x >= at && x < at + 3;
+
+                CHECK(got[y * DST + x]
+                      == (on ? src[(y - 1) * SRC + x - at] : 0xFF));
+            }
+        }
+    }
+}
+
 /* Two pictures that differ only in the tiles set are the same after it, and
  * nothing past the last column's extra byte is touched. */
 static void TestShowTiles(void)
@@ -560,6 +583,7 @@ int main(void)
     TestRepeat();
     TestPacked();
     TestCopyTiles();
+    TestCopyTile();
     TestShowTiles();
     TestIris();
     TestRuns();

@@ -1510,13 +1510,20 @@ static void DrawCell1(const CellPick *p, short x, short y)
     long offset = (long)(short)(p->row * s->cellH + p->skip) * s->rowWords
                   + p->col * (BLIT1_PITCH / 16);
 
+    if (opaque) {               /* a tile, whole, where tiles begin */
+        Copy_Tile((unsigned char *)bm->baseAddr + (long)y * bm->rowBytes
+                  + (x >> 3), bm->rowBytes,
+                  (const unsigned char *)(s->bits + offset),
+                  (short)(s->rowWords * 2));
+        return;
+    }
     to.bits = (unsigned char *)bm->baseAddr;
     to.rowBytes = bm->rowBytes;
     to.w = (p->into == INTO_WINDOW) ? gGame.winWidth : gGame.playWidth;
     to.h = (p->into == INTO_WINDOW) ? gGame.winHeight : gGame.playHeight;
     to.deep = 0;
     cell.bits = (const unsigned char *)(s->bits + offset);
-    cell.mask = opaque ? NULL : (const unsigned char *)(s->mask + offset);
+    cell.mask = (const unsigned char *)(s->mask + offset);
     cell.step = (short)(s->rowWords * 2);
     cell.w = s->cellW;
     cell.h = p->h;
@@ -3344,15 +3351,6 @@ static void DrawPanelItem(const PanelItem *item)
     case PANEL_POWER: DrawCell(SHEET_POWER, item->look, 0, x, y, INTO_WINDOW); break;
     case PANEL_GLOW:
         Ink(0x5566AAUL, 0);
-        PaintRect(&rc);
-        NormalColours();
-        break;
-    case PANEL_DOT:
-        Ink(0xAAB0CCUL, item->ink == UI_INK_BLACK);
-        rc.left = (short)(x + item->at.w / 2 - 1);      /* two by two */
-        rc.top = (short)(y + item->at.h / 2 - 1);
-        rc.right = (short)(rc.left + 2);
-        rc.bottom = (short)(rc.top + 2);
         PaintRect(&rc);
         NormalColours();
         break;

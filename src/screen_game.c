@@ -581,17 +581,17 @@ static void ThinFloor(void)
     gFloorKey.taken = gC->takenSeq;
 }
 
-/* Did the tiles change since the last picture?  What a blast breaks a Mac SE
- * shows one picture after the fire, and the panel another later: all in one
- * took too long. */
+/* Did the tiles change since the last picture?  A blast on a Mac SE takes four,
+ * as all in one took too long: the fire, its arms' ends, what it broke, and
+ * the panel (gSpread 3 to 0).  The next waits until that is through. */
 static int NewTiles(void)
 {
-    if (gSpread) gSpread--;
+    short was = gSpread;
+
+    if (was) gSpread--;
     if (gC->tileSeq == gTileSeq) return FALSE;
-    if (!gSpread && gC->lit && gGame.isMacSE && !gFull) {
-        gSpread = 2;
-        return FALSE;
-    }
+    if (!was && gC->lit && gGame.isMacSE && !gFull) gSpread = 3;
+    if (gSpread > 1) return FALSE;
     gTileSeq = gC->tileSeq;
     return TRUE;
 }
@@ -671,7 +671,7 @@ static void DrawScorches(void)
     int had = any;
 
     /* on a Mac SE a mark stays until the arm's end burns there */
-    if (shown != n || (gSpread < 2 && memcmp(&key, &was, sizeof(key)) != 0)) {
+    if (shown != n || (gSpread < 3 && memcmp(&key, &was, sizeof(key)) != 0)) {
         was = key;
         shown = n;
         memset(gEnds, 0, sizeof(gEnds));
@@ -860,13 +860,11 @@ static void DrawBombs(void)
     gBombCount = (short)(s - gBomb);
 }
 
-#define GROWS 1
 /* What stands on it: bombs, then the flames over them.  On the Mac SE a blast
- * grows: its ends come one picture after the rest, or a chain that goes off
- * would be one picture of 150 ms. */
+ * grows: its ends come one picture after the rest (NewTiles). */
 static void DrawThings(void)
 {
-    const short fresh = (short)(GROWS && gGame.isMacSE ? FLAME_TICKS : 0);
+    const short fresh = (short)(gGame.isMacSE ? FLAME_TICKS : 0);
     unsigned short rows = gC->lit;
     short r;
 

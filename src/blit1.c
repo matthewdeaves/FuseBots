@@ -338,6 +338,20 @@ static __inline__ TileBits NextTile(TileBits left, short *at)
 #endif
 }
 
+void Copy_Tile(unsigned char *dst, short dstRowBytes,
+               const unsigned char *src, short srcRowBytes)
+{
+    const long down = dstRowBytes - 3L, on = srcRowBytes - 3L;
+    short r;
+
+    for (r = SE_TILE / 4; r > 0; r--) {
+#define ROW *dst++ = *src++; *dst++ = *src++; *dst++ = *src++; \
+            dst += down; src += on
+        ROW; ROW; ROW; ROW;
+#undef ROW
+    }
+}
+
 void Copy_Tiles(unsigned char *dst, short dstRowBytes,
                 const unsigned char *src, short srcRowBytes,
                 const TileBits *grid, short rows)

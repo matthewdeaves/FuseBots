@@ -683,7 +683,7 @@ long App_Ticks(void)
 
 char App_KeyLetter(int code)
 {
-    static char letter[128];        /* 1: asked, and it said nothing of use */
+    static char letter[KEY_SIGNS];  /* 1: asked, and it said nothing of use */
     static Handle layout;
     unsigned long state = 0;
     long said;

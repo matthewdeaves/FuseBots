@@ -2389,14 +2389,14 @@ static void TestDigest(void)
 {
     static const struct { unsigned long seed, digest; } kKnown[] = {
         { 24, 0x5C6C435FUL },       /* nobody leaves */
-        { 12, 0x6CE80997UL },       /* the referee crashes */
-        { 33, 0xF650234EUL },       /* one joins late; sudden death */
-        { 46, 0xD5CCA566UL },       /* one walks out, a link is cut */
-        { 3, 0x0935B58CUL }         /* one crashes and comes back */
+        { 12, 0x95D1DADEUL },       /* the referee crashes */
+        { 33, 0xFCF16865UL },       /* one joins late; sudden death */
+        { 46, 0x57E632EFUL },       /* one walks out, a link is cut */
+        { 3, 0x9CBB3FFCUL }         /* one crashes and comes back */
     };
     static const unsigned long kRobots[6] = {
         0x9FADB6F0UL, 0x24469EFDUL, 0xAD5402E2UL,       /* easy to hard */
-        0x2777BABEUL, 0x424AC9CCUL, 0x304DD715UL        /* on an SE */
+        0x13B5D68DUL, 0xDD4DFCB2UL, 0xB986AC6CUL        /* on an SE */
     };
     int i;
 

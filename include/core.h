@@ -404,7 +404,7 @@ typedef struct {
     /* session.c: has a bomb's owner told of it, and when did the referee's
      * word that it blew up come before his (0: it did not) */
     unsigned char told[MAX_BOMBS];
-    long          blownAt[MAX_BOMBS];
+    unsigned short blownAt[MAX_BOMBS];
 } Core;
 
 /* The tests have one for each machine. In the game it is a fixed address: a

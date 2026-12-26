@@ -88,7 +88,7 @@ UI_TEXT(KEYS_KEY_T, C, S,      94, 78, 70,   126,107, 92)
 UI_TEXT(KEYS_SAY, C, N,       256,234,440,   320,324,540)
 UI_TEXT(KEYS_SAY2, C, S,      256,256,440,   320,352,540)
 UI_TEXT(KEYS_ROW, C, S,       256,280,440,   320,378,560)       /* the caps' top */
-UI_BOX(KEYS_ROBOT,            276,134, 24, 24,   362,190, 32, 32)   /* a tile: the player who shows his keys; his bomb beside him */
+UI_BOX(KEYS_ROBOT,            264, 46, 24, 24,   338, 62, 32, 32)   /* a tile beside the name: the player who shows his keys, and his bomb */
 UI_BOX(KEYS_BOMB,              30,174, 24, 24,    42,240, 32, 32)   /* a tile: a bomb that burns beside its row */
 
 /* ---- lobby: four seats ---- */

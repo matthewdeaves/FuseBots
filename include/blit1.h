@@ -100,6 +100,11 @@ void Blit1_Repeat(const Blit1Surf *dst, short x, short y,
 
 #define SE_TILE 24          /* pixels a side: three bytes a row */
 
+/* One tile of SE_TILE x SE_TILE dots, all of them, to a place that starts on a
+ * byte. */
+void Copy_Tile(unsigned char *dst, short dstRowBytes,
+               const unsigned char *src, short srcRowBytes);
+
 /* Copy the tiles set in a grid (bit c of each of so many rows of tiles) from
  * the same places in src, byte exact. Both sides start on even addresses. */
 void Copy_Tiles(unsigned char *dst, short dstRowBytes,

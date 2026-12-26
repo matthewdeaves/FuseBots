@@ -136,18 +136,16 @@ static short Across(short stepId, short i)
     return (short)(i * step.x);
 }
 
-/* Held is its mark, not held a dot; lit behind while it is won or lost. */
+/* Held is its mark, not held nothing; lit behind while it is won or lost. */
 static void Mark(const HudSlot *s, short i)
 {
     short dx = Across(UI_HUD_MARK_STEP, i);
     int lit = i == 0 && s->pop > 0;
-    short ink = (short)(lit ? UI_INK_BLACK : UI_INK_WHITE);
 
     if (lit) Item(PANEL_GLOW, UI_HUD_MARK, dx, 0, 0);
     if (s->marks & (HUD_MARK_SHIELD << i))
-        Cell(UI_HUD_MARK, dx, UIS_MARK, i, ink);
-    else
-        Item(PANEL_DOT, UI_HUD_MARK, dx, 0, ink);
+        Cell(UI_HUD_MARK, dx, UIS_MARK, i,
+             (short)(lit ? UI_INK_BLACK : UI_INK_WHITE));
 }
 
 /* The marks that changed alone, on a Mac SE: in a fight they do so far more

@@ -120,14 +120,13 @@ static void TestSlot(short size)
     CHECK(Says("4") && Says("5") && Says("1"), "what he has");
     CHECK(Says("4") && Says("4")->up == 6 && Says("5") && !Says("5")->up,
           "his new bomb's number jumps");
-    CHECK_EQ(Number(PANEL_DOT, 0), HUD_MARKS - 1, "a dot for each not held");
-    CHECK_EQ(Number(PANEL_CELL, UIS_MARK), 1, "and the one that is");
+    CHECK_EQ(Number(PANEL_CELL, UIS_MARK), 1, "the one mark he holds");
     CHECK(!Says("Out") && !Says("Left"), "he plays");
     CHECK_EQ(Panel_Due(size, 2, PANEL_ALL, &share), 1, "all: his share");
     for (i = 0; i < count; i++) CHECK(Inside(&list[i], &share), "in it");
     Slot(size, 2, PANEL_MARK(0) | PANEL_COUNT(ART_POWER_BOMB));
     CHECK_EQ(Number(PANEL_CLEAR, 0), 2, "only what changed");
-    CHECK(count == 4 && Says("4"), "a dot and a number");
+    CHECK(count == 3 && Says("4"), "a bare place and a number");
     CHECK_EQ(Panel_Due(size, 2, PANEL_MARK(0) | PANEL_COUNT(ART_POWER_BOMB),
                        due), 2, "two places to show");
     for (i = 0; i < count; i++)
@@ -140,7 +139,7 @@ static void TestSlot(short size)
     s->alive = 0;
     Slot(size, 2, PANEL_TOP);
     CHECK(Says("Out") && Number(PANEL_CELL, UIS_CROSS) == 1, "he is out");
-    CHECK_EQ(Number(PANEL_DOT, 0), 0, "and holds nothing");
+    CHECK_EQ(Number(PANEL_CELL, UIS_MARK), 0, "and holds nothing");
     s->left = 1;
     Slot(size, 2, PANEL_TOP);
     CHECK(Says("Left") && !Number(PANEL_CELL, UIS_CROSS), "gone is not dead");

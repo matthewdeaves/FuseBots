@@ -2202,9 +2202,6 @@ static void DrawPanelItem(const PanelItem *item)
     case PANEL_ICON: IconAt(x, y, w, item->look); break;
     case PANEL_POWER: PowerupAt(x, y, w, item->look, 0); break;
     case PANEL_GLOW: Fill(x, y, w, h, 85, 102, 170, 255); break;
-    case PANEL_DOT:
-        Fill(x + w / 2 - 2, y + h / 2 - 2, 4, 4, 170, 176, 204, 255);
-        break;
     }
 }
 

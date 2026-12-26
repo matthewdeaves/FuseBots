@@ -29,7 +29,7 @@ static const char kNames[] =
 
 const char *Keys_Name(int code)
 {
-    static char letter[128][2];     /* as the keyboard has them */
+    static char letter[KEY_SIGNS][2];   /* as the keyboard has them */
     const char *p = kNames;
     int i;
 
@@ -37,7 +37,7 @@ const char *Keys_Name(int code)
     for (i = code; i > 0; i--) p += strlen(p) + 1;
     if (!*p) return "?";
     /* figures stay: a French keyboard has them with Shift */
-    if (p[1] || (*p >= '0' && *p <= '9')) return p;
+    if (code >= KEY_SIGNS || p[1] || (*p >= '0' && *p <= '9')) return p;
     letter[code][0] = App_KeyLetter(code);
     return letter[code][0] ? letter[code] : p;
 }

@@ -130,8 +130,8 @@ static void Place(int slot, int col, int row)
     int i;
 
     for (i = 0; i < 2; i++) {
-        cores[i].a[slot].x = (short)(col * UNIT);
-        cores[i].a[slot].y = (short)(row * UNIT);
+        cores[i].a[slot].x = cores[i].a[slot].tx = (short)(col * UNIT);
+        cores[i].a[slot].y = cores[i].a[slot].ty = (short)(row * UNIT);
     }
 }
 
@@ -844,9 +844,8 @@ static void test_blast_burns(void)
 /* Slot 1 claims the pickup at column 5 from the far machine. */
 static void FarClaim(void)
 {
+    Place(1, 5, BURN_ROW);
     Use(1);
-    gC->a[1].x = (short)(5 * UNIT);
-    gC->a[1].y = (short)(BURN_ROW * UNIT);
     nq = 0;
     Step(1);
 }

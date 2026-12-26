@@ -586,8 +586,8 @@ static void TestFlash(int se)
     Screens_ToggleBlastMarks();
 }
 
-/* A crate blows up.  A Mac SE shows the fire at once and the broken crate and
- * the arms' ends one picture later, as all in one takes it too long. */
+/* A crate blows up.  A Mac SE shows the fire at once and the arms' ends and
+ * the broken crate in the two pictures after, as all in one takes it too long. */
 static void TestBlastInTwo(int se)
 {
     int i;
@@ -617,7 +617,9 @@ static void TestBlastInTwo(int se)
     CHECK_EQ(freshFire, se ? FLAME_TICKS : 0, "its ends follow on a Mac SE");
     CHECK_EQ(rebuilds, !se, "and the broken crate");
     Game_Draw();
-    CHECK_EQ(rebuilds, 1, "in the next picture");
+    CHECK_EQ(rebuilds, !se, "which stands there for one picture more");
+    Game_Draw();
+    CHECK_EQ(rebuilds, 1, "and is gone in the third");
     Game_Draw();
     CHECK_EQ(rebuilds, 1, "once");
     gC->lit = 0;

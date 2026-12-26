@@ -1627,7 +1627,6 @@ static void CheckDeaths(const unsigned char *mine)
 
 /* Does a bomb go off in this tick?  Then a slow Mac has enough to do, and its
  * robots think in the next. */
-#define LATER 1
 static int BlastDue(short dt)
 {
     int k;
@@ -1659,7 +1658,7 @@ void Round_Tick(short dt)
     Session_SendPositions(mine);
     if (longStep) FadeTimers(dt);
     PROF_BEGIN(PROF_BOTS);
-    if (playing && !(LATER && gC->myClass == 0 && BlastDue(dt))) Bot_Plan();
+    if (playing && !(gC->myClass == 0 && BlastDue(dt))) Bot_Plan();
     PROF_END(PROF_BOTS);
     if (playing || gC->phase == PHASE_SCORE) BurnFuses(dt, playing);
     if (!playing) return;

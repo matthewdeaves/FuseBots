@@ -342,7 +342,7 @@ static void About(View *v)
 static void Alone(View *v, int others)
 {
     /* two against two says who is with whom; a server says itself */
-    if (!others && !v->teams && !gC->serverHere)
+    if (!others && !v->teams && !gC->serverHere && v->row != ROW_READY)
         Text_Put(ROOM(v->note), gC->noNet
                  ? "There is no network. Check the network settings."
                  : "Start FuseBots on another computer to play together.");
@@ -457,8 +457,8 @@ static void Explain(View *v)
                   ? "dotted" : "dim");
 }
 
-/* If there is nothing else to say: the keys of a second player here, or what
- * may be said to the others. */
+/* If there is nothing else to say: the keys of the match, or what may be said
+ * to the others. */
 static void Keyboard(View *v)
 {
     char walk[KEYS_WALK_MAX];
@@ -469,6 +469,10 @@ static void Keyboard(View *v)
                   Keys_Name(gKeys[ACTS + ACT_BOMB]));
     } else if (!v->note[0] && v->say > 1) {
         Screens_SayWords(ROOM(v->note));
+    } else if (!v->note[0]) {
+        Keys_Walk(0, ROOM(walk));
+        Text_Form(ROOM(v->note), "In the match: %s to walk, %s for a bomb.",
+                  walk, Keys_Name(gKeys[ACT_BOMB]));
     }
 }
 
@@ -723,27 +727,21 @@ static void DrawRow(const View *v, int row)
     else DrawDrawer(v, row);
 }
 
-/* The keys on the table's last line: those of play, then the lobby's own.  Returns how many. */
+/* The keys on the table's last line.  Returns how many. */
 static short FooterKeys(const View *v, UiKey *keys)
 {
-    static char walk[KEYS_WALK_MAX];
     static const UiKey kAlways[] = {
-        { "Return", "ready", ROW_READY }, { "Esc", "Title", HIT_BACK }
+        { "Arrows", "choose", HIT_NONE },
+        { "Return", "ready", ROW_READY }, { "Esc", "title", HIT_BACK }
     };
     static const UiKey kSay = { "1-5", "say", HIT_NONE };
     static const UiKey kSayOff = { "0", "show words", HIT_NONE };
     short n = 0;
 
-    Keys_Walk(0, ROOM(walk));
-    keys[n].cap = walk;
-    keys[n].hit = HIT_NONE;
-    keys[n++].words = "walk";
-    keys[n].cap = Keys_Name(gKeys[ACT_BOMB]);
-    keys[n].hit = HIT_NONE;
-    keys[n++].words = "bomb";
-    if (v->say) keys[n++] = v->say > 1 ? kSay : kSayOff;
     keys[n++] = kAlways[0];
+    if (v->say) keys[n++] = v->say > 1 ? kSay : kSayOff;
     keys[n++] = kAlways[1];
+    keys[n++] = kAlways[2];
     return n;
 }
 

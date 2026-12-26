@@ -1714,10 +1714,10 @@ static int MayLay(int slot, int col, int row)
  * came first.  Only this once, and not long after. */
 static int Blown(int id)
 {
-    long at = gC->blownAt[id];
+    unsigned short at = gC->blownAt[id];
 
     gC->blownAt[id] = 0;
-    return at && gC->now - at < SYNC_BOMB_AGE;
+    return at && (unsigned short)(gC->now - at) < SYNC_BOMB_AGE;
 }
 
 static int ValidBomb(unsigned long ip, const unsigned char *m)
@@ -1761,8 +1761,10 @@ static void NoteBlown(unsigned long ip, int id)
     unsigned long owner = SlotOwner(id / BOMBS_PER_SLOT);
 
     if (!gC->told[id] && owner != ip && owner != gC->myIp &&
-        (!b->on || b->fuse > FUSE_TICKS - SYNC_BOMB_AGE))
-        gC->blownAt[id] = gC->now ? gC->now : 1;
+        (!b->on || b->fuse > FUSE_TICKS - SYNC_BOMB_AGE)) {
+        gC->blownAt[id] = (unsigned short)gC->now;
+        if (!gC->blownAt[id]) gC->blownAt[id]--;    /* 0: it did not */
+    }
     gC->told[id] = 0;
 }
 
