@@ -7,7 +7,7 @@
 
 GameState gGame;
 
-struct SndChannel { int open, plays; Ptr last; };
+struct SndChannel { int open, plays, sounds; long volume; };
 
 static struct SndChannel gChan[4];
 static int gChannels, gChannelsMost, gManager, gHeld, gWrites;
@@ -76,9 +76,11 @@ OSErr SndDoImmediate(SndChannelPtr c, const SndCommand *what)
     CHECK(c != NULL && c->open, "a channel that is open");
     if (what->cmd == bufferCmd) {
         c->plays++;
-        c->last = (Ptr)what->param2;
-        CHECK(c->last == gRes.b + 20, "the header of a sound that is here");
+        CHECK((Ptr)what->param2 == gRes.b + 20, "the header of a sound that is here");
+        c->sounds = 1;
     }
+    if (what->cmd == quietCmd) c->sounds = 0;
+    if (what->cmd == volumeCmd) c->volume = what->param2;
     return noErr;
 }
 
@@ -108,6 +110,7 @@ long Mac_Version(OSType what)
 /* The Sound Driver: busy with what it was given until it is told to stop,
  * which it does at the second time of asking. */
 static ParmBlkPtr gBusy;
+static short gLevel, gLevels;       /* the speaker's, for the whole Mac */
 static int gKills, gHooks;          /* our routine stands in for the driver's */
 
 OSErr DriverWrite(ParmBlkPtr p)
@@ -133,7 +136,14 @@ void UnhookFill(void)
     gHooks = 0;
 }
 
-OSErr PBControlImmed(ParmBlkPtr p) { (void)p; return noErr; }
+OSErr PBControlImmed(ParmBlkPtr p)
+{
+    CHECK_EQ(p->cntrlParam.ioCRefNum, -4, "the Sound Driver");
+    CHECK_EQ(p->cntrlParam.csCode, 2, "its level");
+    gLevel = p->cntrlParam.csParam[0];
+    gLevels++;
+    return noErr;
+}
 OSErr KillIO(short driver)
 {
     CHECK_EQ(driver, -4, "the Sound Driver");
@@ -143,7 +153,7 @@ OSErr KillIO(short driver)
     }
     return noErr;
 }
-UInt8 LMGetSdVolume(void) { return 5; }
+UInt8 LMGetSdVolume(void) { return (UInt8)gLevel; }
 
 static void Start(int manager, int channels, long memory)
 {
@@ -152,6 +162,7 @@ static void Start(int manager, int channels, long memory)
     gChannelsMost = channels;
     gFree = memory;
     gWrites = 0;
+    gLevel = 6;
     gNow += 1000;
     Sound_Init();
 }
@@ -194,6 +205,102 @@ static void End(void)
     CHECK_EQ(gHeld, 0, "every sound given back");
     CHECK(gBusy == NULL, "the driver has let go of our memory");
     CHECK(!gHooks, "and nothing of ours runs any more");
+    CHECK_EQ(gLevel, 6, "the speaker's level is the Mac's own again");
+}
+
+/* Is anything still heard? */
+static int Sounds(void)
+{
+    int i, any = 0;
+
+    for (i = 0; i < 4; i++) any += gChan[i].sounds;
+    return any;
+}
+
+/* Another program is in front, or the player wants no sound: silence at once,
+ * the title too, and it is there again afterwards. */
+static void Test_Away(void)
+{
+    Start(3, 4, 4000L * 1024);
+    Sound_Music(MUS_TITLE);
+    Sound_Post(SND_EXPLODE);
+    Sound_Post(SND_PICKUP);
+    CHECK_EQ(Sounds(), 3, "two effects over the title");
+    Sound_Suspend(1);
+    CHECK_EQ(Sounds(), 0, "all of it silent behind another program");
+    Sound_Suspend(0);
+    CHECK_EQ(Sounds(), 1, "the title goes on");
+    Sound_SetEnabled(0);
+    CHECK_EQ(Sounds(), 0, "and off is off");
+    Sound_SetEnabled(1);
+    End();
+}
+
+/* Three voices: a fourth sound takes the least important, never a higher one. */
+static void Test_Voices(void)
+{
+    const long half = 0x00800080L;
+
+    Start(3, 4, 4000L * 1024);
+    CHECK_EQ(gChan[0].volume, half, "5 of 10");
+    CHECK_EQ(gChan[2].volume, half, "on all three");
+    CHECK_EQ(gChan[3].volume, 0x00460046L, "the title lies under them");
+    Sound_SetVolume(SND_VOLUME_MAX + 5);
+    CHECK_EQ(Sound_Volume(), SND_VOLUME_MAX, "no more than all");
+    CHECK_EQ(gChan[1].volume, 0x01000100L, "full");
+    Sound_SetVolume(-1);
+    CHECK_EQ(Sound_Volume(), 0, "nor less than none");
+    Sound_SetVolume(SND_VOLUME_DEFAULT);
+
+    Sound_Post(SND_EXPLODE);            /* 5 */
+    Sound_Post(SND_EXPLODE);
+    CHECK_EQ(Plays(), 1, "twice at once is one");
+    Sound_Post(SND_DEATH);              /* 7 */
+    Sound_Post(SND_COUNTDOWN);          /* 6 */
+    CHECK(gChan[0].plays == 1 && gChan[1].plays == 1 && gChan[2].plays == 1, "a voice each");
+    Sound_Post(SND_MENU_MOVE);          /* 1 */
+    CHECK_EQ(Plays(), 3, "a click cuts nothing off");
+    Sound_Post(SND_COUNTDOWN);
+    CHECK_EQ(Plays(), 3, "nor does the same again");
+    Sound_Post(SND_ROUND_WIN);          /* 9 */
+    CHECK_EQ(gChan[0].plays, 2, "the win takes the bang's place");
+    Sound_Post(SND_SHIELD);             /* 7 */
+    CHECK_EQ(gChan[2].plays, 2, "a shield the count's");
+    gNow += 200;
+    Sound_Post(SND_MENU_MOVE);
+    CHECK_EQ(gChan[0].plays, 3, "all are free again");
+    CHECK_EQ(Sound_IsEnabled(), 1, "it is on");
+    End();
+}
+
+/* Without Sound Manager 3: the Sound Driver, and the volume is the speaker's. */
+static void Test_Driver(void)
+{
+    Start(2, 0, 4000L * 1024);
+    CHECK_EQ(gLevel, 3, "half of what the Mac was set to");
+    Sound_Post(SND_PLACE);
+    CHECK(gBusy != NULL, "it plays");
+    Sound_Suspend(1);
+    Sound_Suspend(1);
+    CHECK_EQ(gKills, 1, "told to stop when another program is in front");
+    CHECK_EQ(gLevel, 6, "which hears the Mac's own level");
+    Sound_Post(SND_PLACE);
+    CHECK_EQ(gWrites, 1, "nothing is begun there");
+    Sound_Suspend(0);
+    CHECK_EQ(gLevel, 3, "ours again");
+    Sound_SetVolume(0);
+    CHECK_EQ(gLevel, 0, "none");
+    Sound_SetVolume(SND_VOLUME_MAX);
+    CHECK_EQ(gLevel, 6, "all there is");
+    Sound_SetVolume(0);
+    gLevel = 2;                         /* by the control panel */
+    Sound_SetVolume(1);
+    CHECK_EQ(gLevel, 1, "a little is heard, not nothing");
+    Sound_SetVolume(SND_VOLUME_DEFAULT);
+    gLevel = 2;
+    gLevels = 0;
+    Sound_Shutdown();
+    CHECK_EQ(gLevels, 0, "what somebody else has set stays");
 }
 
 int main(void)
@@ -270,5 +377,9 @@ int main(void)
     CHECK_EQ(gWrites, 1, "the driver plays it");
     CHECK(gHooks, "with our filler");
     End();
+    gHas22 = 1;
+    Test_Voices();
+    Test_Away();
+    Test_Driver();
     return TEST_RESULT();
 }
