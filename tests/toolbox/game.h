@@ -34,6 +34,44 @@ OSErr PBControlImmed(ParmBlkPtr p);
 long Mac_Version(OSType what);
 UInt8 LMGetSdVolume(void);
 long FreeMem(void);
+#elif defined(TOOLBOX_MAIN)
+#include "toolbox.h"
+
+/* what main.c uses beyond it; its strings begin with a p for their length */
+#define windowKind portBits.rowBytes    /* the pretended window has none */
+#define randSeed   screenBits.rowBytes  /* nor QuickDraw a seed */
+#define rMenuApple 128
+#define rMenuFile  129
+#define LOW_HEAP_WARNING_BYTES 262144L
+#define HEAP_CHECK_INTERVAL_TICKS 1800
+enum { ok = 1, plainDBox = 2, srcOr = 1, srcBic = 3, watchCursor = 4 };
+enum { smScriptKeys = 1, smKeyScript = 2 };
+typedef WindowPtr DialogPtr;
+typedef Boolean (*ModalFilterUPP)(DialogPtr box, EventRecord *event, short *item);
+typedef const Cursor **CursHandle;
+ModalFilterUPP NewModalFilterUPP(ModalFilterUPP f);
+void DisposeModalFilterUPP(ModalFilterUPP f);
+short NoteAlert(short id, ModalFilterUPP f);
+Ptr  ApplicationZone(void);
+void PurgeSpace(long *total, long *contig);
+void SysBeep(short ticks);
+MenuHandle NewMenu(short id, ConstStr255Param title);
+void AppendMenu(MenuHandle m, ConstStr255Param items);
+CursHandle GetCursor(short id);
+void TextFont(short font);
+void TextSize(short size);
+void TextMode(short mode);
+short StringWidth(ConstStr255Param s);
+void MoveTo(short h, short v);
+void DrawString(ConstStr255Param s);
+void GetDateTime(unsigned long *secs);
+long GetScriptManagerVariable(short what);
+long GetScriptVariable(short script, short what);
+long KeyTranslate(const void *layout, unsigned short code, unsigned long *state);
+void LoadResource(Handle h);
+OSErr FSOpen(ConstStr255Param name, short volume, short *f);
+OSErr FSDelete(ConstStr255Param name, short volume);
+long Mac_Version(OSType what);
 #else
 typedef unsigned int KeyMap[4];     /* 128 bits */
 

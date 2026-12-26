@@ -18,13 +18,13 @@
 #include <Events.h>
 #include <Gestalt.h>
 #include <LowMem.h>
-#include <MixedMode.h>
 #include <Patches.h>
 #include <Script.h>
 
 #include "bt_profile.h"
 #include "core.h"
 #include <gk_full.h>
+#include <gk_leave.h>
 #include <gk_time.h>
 #include <clog.h>
 
@@ -39,7 +39,7 @@ static WindowPtr gBackdrop = NULL;      /* black surround of a plain window */
 /*
  * Game_RequestQuit -- Set the quit flag so the main loop exits cleanly.
  *
- * The way to quit: ExitToShell() lets go of the Mac too (Leave), but keeps
+ * The way to quit: ExitToShell() lets go of the Mac too (LetGo), but keeps
  * neither the choices nor the last lines of the log.
  * Source: Macintosh Game Programming Techniques (1996) Ch. 4 — global
  * quit flag pattern: while (!bQuitting) ... then CleanupDesertTrek().
@@ -155,18 +155,25 @@ long Mac_Version(OSType what)
  * else (Mac SE, a 512-wide screen, a screen set to 1-bit) gets the 24 px
  * 1-bit tier, which uses original QuickDraw only.
  */
+static int gLacksQuickDraw;     /* for colour, only 32-Bit QuickDraw is missing */
+
+/* Only with Color QuickDraw, or there is no main device to ask. */
+static int ColourScreen(void)
+{
+    const GDevice *d = *GetMainDevice();
+
+    return d->gdRect.right - d->gdRect.left >= 640
+        && d->gdRect.bottom - d->gdRect.top >= 480
+        && (**d->gdPMap).pixelSize > 1;
+}
+
 static void DetectMachine(void)
 {
-    Rect screenRect;
+    const long quickDraw = Mac_Version(gestaltQuickdrawVersion);
+    const int colour = quickDraw >= gestalt8BitQD && ColourScreen();
 
-    gGame.isMacSE = TRUE;       /* until shown otherwise */
-    BT_GetScreenBounds(&screenRect);
-    if (Mac_Version(gestaltQuickdrawVersion) >= gestalt32BitQD
-        && screenRect.right - screenRect.left >= 640
-        && screenRect.bottom - screenRect.top >= 480
-        && (**(**GetMainDevice()).gdPMap).pixelSize > 1) {
-        gGame.isMacSE = FALSE;
-    }
+    gGame.isMacSE = !colour || quickDraw < gestalt32BitQD;
+    gLacksQuickDraw = colour && gGame.isMacSE;
     gGame.tileSize = gGame.isMacSE ? TILE_SIZE_SMALL : TILE_SIZE_LARGE;
     /* playWidth/playHeight set after TileMap_Init (dynamic grid dims) */
 }
@@ -736,7 +743,10 @@ void App_DropOldChoices(void)
 
 /* ---- Leaving ---- */
 
-/* What must not outlive the program, each safe to call twice. */
+/* What must not outlive the program, each safe to call twice: at Quit, and by
+ * gk_leave.h whichever way it ends else. Under MultiFinder and System 7 the game
+ * can be started again after a bomb in the middle of a sound (tried on an
+ * emulated SE); under the Finder alone a Mac starts anew then. */
 static void LetGo(void)
 {
     LMSetMenuHook(NULL);
@@ -757,53 +767,28 @@ static void LetGo(void)
     GkFull_Leave();
 }
 
-#define EXIT_TO_SHELL 0xA9F4
-
-static UniversalProcPtr gRealExit;
-
-/*
- * ExitToShell is patched because everything ends there: Quit, a library that
- * gives up, "Force Quit" and the button of a debugger. The patch lies in our
- * memory too, so it goes first. Another program that quits does not come here:
- * under MultiFinder and System 7 each has its own copy of the trap table
- * (Operating System Utilities, Trap Manager, "Patch for One Application").
- * Under the Finder alone a Mac starts anew after
- * a bomb; under MultiFinder it goes on, and there too the game can be started
- * again after one in the middle of a sound (tried on an emulated SE).
- */
-static pascal void Leave(void)
+/* White, in the middle of the black window. */
+static void SayAt(short y, ConstStr255Param words)
 {
-    (void)SetCurrentA5();
-    NSetTrapAddress(gRealExit, EXIT_TO_SHELL, ToolTrap);
-    LetGo();
-    ExitToShell();
+    MoveTo((short)((gGame.winWidth - StringWidth(words)) / 2), y);
+    DrawString(words);
 }
 
-static void CatchExit(void)
-{
-    UniversalProcPtr ours = (UniversalProcPtr)NewRoutineDescriptor(
-        (ProcPtr)Leave, kPascalStackBased, GetCurrentArchitecture());
-
-    if (ours == NULL) return;
-    gRealExit = NGetTrapAddress(EXIT_TO_SHELL, ToolTrap);
-    NSetTrapAddress(ours, EXIT_TO_SHELL, ToolTrap);
-}
-
-/* The art takes seconds to come in on a slow Mac: say so at once. */
+/* The art takes seconds to come in on a slow Mac: say so at once, and why a
+ * colour Mac has the black and white game. */
 static void SayLoading(void)
 {
-    ConstStr255Param words = (ConstStr255Param)"\pFuseBots is loading\xC9";
-    const Rect *r = &((WindowPtr)gGame.window)->portRect;
-
     SetCursor(*GetCursor(watchCursor));
     SetPort((WindowPtr)gGame.window);
-    PaintRect(r);
+    PaintRect(&((WindowPtr)gGame.window)->portRect);
     TextFont(0);
     TextSize(12);
     TextMode(srcBic);       /* white on the black */
-    MoveTo((short)((r->right - StringWidth(words)) / 2),
-           (short)(r->bottom / 2));
-    DrawString(words);
+    SayAt((short)(gGame.winHeight / 2),
+          (ConstStr255Param)"\pFuseBots is loading\xC9");
+    if (gLacksQuickDraw)
+        SayAt((short)(gGame.winHeight / 2 + 24), (ConstStr255Param)
+              "\pFor colour, this Mac needs 32-Bit QuickDraw or System 7.");
     TextMode(srcOr);
 }
 
@@ -880,7 +865,7 @@ int main(void)
     if (TooSmall()) return 0;
 #endif
     DetectMachine();
-    CatchExit();
+    GkLeave_Do(LetGo);
     OpenLog();
     Measure();
 

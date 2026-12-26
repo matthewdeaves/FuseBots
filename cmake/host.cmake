@@ -228,6 +228,17 @@ target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox
                            ${gamekit_SOURCE_DIR}/src/platform ${BT_MUSIC_DIR})
 target_compile_definitions(test_sound_mac PRIVATE TOOLBOX_SOUND)
 target_compile_options(test_sound_mac PRIVATE -Wno-multichar)
+# main.c of the classic builds; its Pascal strings are no C, so without warnings
+set_source_files_properties(src/main.c PROPERTIES
+                            COMPILE_OPTIONS "-Dmain=Mac_Main;-DCLOG_STRIP;-w")
+bt_test(test_main_mac main.c)
+target_sources(test_main_mac PRIVATE ${gamekit_SOURCE_DIR}/src/platform/mac/gk_leave.c)
+target_include_directories(test_main_mac BEFORE PRIVATE tests/toolbox
+                           ${gamekit_SOURCE_DIR}/tests/fake_mac
+                           ${gamekit_SOURCE_DIR}/src/platform
+                           ${gamekit_SOURCE_DIR}/src/platform/mac)
+target_compile_definitions(test_main_mac PRIVATE TOOLBOX_MAIN)
+target_compile_options(test_main_mac PRIVATE -Wno-multichar -Wno-unused-parameter)
 
 # The art read back out of its resources; skipped where Pillow is missing
 foreach(name test_art_resources test_png2pict)
