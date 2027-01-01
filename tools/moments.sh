@@ -34,6 +34,7 @@ grep -E "^(${4:-[0-9a-z]}).* SCREEN=" "$root/tests/moments.txt" | while read -r 
         echo "wait for ${boot}s"
         double "$at"
         double "109 107"
+        echo "move 2000 2000"   # the arrow out of the picture
         case $name in
         strip-*)    # 12 a second for three seconds, from the launch on
             echo "wait for $((load + ${STRIP_AFTER:-4}))s"

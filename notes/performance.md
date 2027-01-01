@@ -507,10 +507,25 @@ for 200 pictures quiet / busy, limits 407 / 700:
 By counting cycles that is about 5,900 a tick against 3,560. Ours costs memory
 instead: the doubled copies of the effects.
 
+Then GameKit got `GkSound_Quick`, which doubles at loading as ours does. The
+bench was begun at four places within a tick, as which picture waits for the
+next tick depends on it. Ticks quiet / busy, and the slowest busy picture:
+
+| Begun after | Ours | `GkSound_Quick` |
+|---|---|---|
+| 0 | 404 / 696, 116 ms | 404 / 693, 116 ms |
+| 600 turns of a loop | 405 / 696, 116 ms | 404 / 694, 133 ms |
+| 1,200 | 405 / 696, 116 ms | 405 / 694, 116 ms |
+| 1,800 | 405 / 697, 116 ms | 405 / 694, 116 ms |
+
+It is quicker on the whole, but one picture in 200, the longest, may come a tick
+later. The longest picture is what is open on the SE, so ours stays. Tried twice, on 26 December 2026
+and on 1 January 2027 (GameKit a2cc307).
+
 Colour Macs play their music through GameKit. The SE has none yet: GameKit's
 player for it needs the sound buffer that our filler writes, and two cannot share
-it. It gets music when GameKit's driver copies as fast as ours; that wish is with
-GameKit.
+it. With `GkSound_Quick` it had music in a trial, so
+it gets both once the longest picture allows it.
 
 ## Open
 
