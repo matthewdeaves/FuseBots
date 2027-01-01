@@ -47,7 +47,7 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.7.3
+        GIT_TAG        v1.7.4
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
