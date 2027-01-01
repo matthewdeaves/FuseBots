@@ -34,7 +34,7 @@ clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 
 "Compiled" says nothing about whether it runs.
 
-| Build | On every push (CI) | Only by hand |
+| Build | By CI, when asked for: the label `run-ci` on a pull request, or by hand | Only by hand |
 |---|---|---|
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
