@@ -321,9 +321,10 @@ static void ShapeCrumble(short f, short x, short y, short u)
 
     Ink(0x996633UL, 1);
     for (i = 0; i < 4; i++) {
-        short cx = (short)(x + U((i & 1) ? 9 + f : 4 - f));
-        short cy = (short)(y + U((i & 2) ? 9 + f : 4 - f));
-        short s = U(4 - f);
+        short near = (short)(f < 4 ? 4 - f : 0);    /* never outside */
+        short cx = (short)(x + U((i & 1) ? 9 + f : near));
+        short cy = (short)(y + U((i & 2) ? 9 + f : near));
+        short s = U(near);
         if (s < 1) s = 1;
         FillBox(cx, cy, (short)(cx + s), (short)(cy + s));
     }
@@ -1391,7 +1392,10 @@ static void LoadSheetColour(short which)
 
     s->gw = NewColourWorld(w, h);
     s->maskBM.baseAddr = NewPtrClear((long)maskRow * h);
-    if (s->gw == NULL || s->maskBM.baseAddr == NULL) return;
+    if (s->gw == NULL || s->maskBM.baseAddr == NULL) {
+        FreeSheet(which);       /* not half of it */
+        return;
+    }
     s->maskBM.rowBytes = maskRow;
     SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
