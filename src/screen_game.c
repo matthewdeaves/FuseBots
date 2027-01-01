@@ -35,9 +35,14 @@ typedef struct {
     short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short watching, seatFree, asked;
     short beat, hang;           /* the spark's picture, the bunting in the wind */
-    const char *said[MAX_PLAYERS];      /* a word of whoever plays it */
-    short score[MAX_PLAYERS], lift[MAX_PLAYERS];
-    short pose[MAX_PLAYERS], left[MAX_PLAYERS];
+    short left[MAX_PLAYERS];
+    struct {
+        const char *said;       /* a word of whoever plays it */
+        long pose;              /* long: no gap after it */
+    } robot[MAX_PLAYERS];
+    struct {
+        short score, lift;
+    } cups[MAX_PLAYERS];
 } Card;
 
 /* What the floor list was made from: it is made again when this changes. */
@@ -58,6 +63,7 @@ static Card gCard;
 static int gCardShown;
 static short gClock;             /* on the panel; held once play is over */
 #define PIECES_MAX 30          /* confetti pieces tracked for redrawing */
+static UiRect gPieces[PIECES_MAX];     /* where they are, or the loose ones */
 
 #define ASK_TICKS 180           /* how long a second Esc will do */
 enum { HIT_GO_ON = 1, HIT_LEAVE, HIT_STAY };
@@ -1088,8 +1094,8 @@ static void CardNow(Card *now)
         if (gC->a[i].kind == KIND_NONE) continue;
         now->left[i] = (short)Session_SlotLeft(i);
         if (gC->a[i].kind == KIND_HUMAN && !gC->a[i].localIdx)
-            now->said[i] = Screens_Word(gC->a[i].ip);
-        now->pose[i] = (short)(Won(i, winner)
+            now->robot[i].said = Screens_Word(gC->a[i].ip);
+        now->robot[i].pose = (Won(i, winner)
             ? Anim_DancePose() : Anim_LoserPose(i, winner < MAX_PLAYERS));
     }
     now->trophy = over ? (short)Anim_TrophyLift() : 0;
@@ -1099,7 +1105,7 @@ static void CardNow(Card *now)
     if (now->asked || !Waiting()) now->beat = Ui_SparkBeat();
     if (over && Anim_Full()) now->hang = (short)(gC->now / 6 & 15);
     for (i = 0; i < MAX_PLAYERS; i++)
-        now->score[i] = (short)Anim_Score(gC, i, &now->lift[i]);
+        now->cups[i].score = (short)Anim_Score(gC, i, &now->cups[i].lift);
 }
 
 /* What the winner did to the match: how it was won is in the words. */
@@ -1230,14 +1236,18 @@ static void CardTitle(int over, short winner)
 }
 
 /* Paper strips and squares that tumble, behind the characters. */
+__attribute__((cold))           /* small, not quick */
 static void CardConfetti(void)
 {
+    static short loose;         /* slips shown outside the card's picture */
+    const short was = loose;
     short x, y, turn, i;
     short unit = (short)(gGame.tileSize / 8);
 
     for (i = 0; Anim_Confetti(i, &x, &y, &turn); i++) {
         short full = (short)(i % 3 ? unit : unit * 2);      /* strip, square */
         short w = (short)(full * turn / 4), colour = (short)((i + i / 4) % 4);
+        short h = (short)(unit * 2 + unit / 2 * (i % 2));
 
         x = (short)((long)x * gGame.winWidth / 1000);
         y = (short)((long)y * gGame.winHeight / 1000);
@@ -1246,10 +1256,19 @@ static void CardConfetti(void)
             Ui_Cell(UIS_PAPER, (short)((i % 3 ? 4 : 0) + 4 - turn), colour,
                     (short)(x - unit * 3 / 2), y, UI_INK_BLACK)) continue;
         if (w < 1) w = 1;
-        Renderer_DrawPaper((short)(x - w / 2), y, w,
-                           (short)(unit * 2 + unit / 2 * (i % 2)),
-                           (short)(UI_P0 + colour));
+        x = (short)(x - w / 2);
+        if (Renderer_SlipsLoose()) {
+            UiRect *to = &gPieces[was + i];
+
+            to->left = x;
+            to->top = y;
+            to->right = (short)(x + w);
+            to->bottom = (short)(y + h);
+        } else {
+            Renderer_DrawPaper(x, y, w, h, (short)(UI_P0 + colour));
+        }
     }
+    if (Renderer_SlipsLoose()) loose = Renderer_Slips(gPieces, was, i);
 }
 
 /* Where the players stand on the card: their slots from the left, the
@@ -1293,9 +1312,9 @@ static void CardCups(int i, short mid, short top, const Card *now)
     Ui_Place(UI_CARD_CUP, 0, top, &cup);
     x = (short)(Ui_Scaled(mid) - need * cup.w / 2 + Ui_Scaled(1));
     for (k = 0; k < need; k++, x = (short)(x + cup.w)) {
-        short won = (short)(k < now->score[i]), y = cup.y;
+        short won = (short)(k < now->cups[i].score), y = cup.y;
 
-        if (k == now->score[i] - 1) y = (short)(y - Pixels(now->lift[i]));
+        if (k == now->cups[i].score - 1) y = (short)(y - Pixels(now->cups[i].lift));
         if (won) Trophy(x, y);
         else (void)Ui_Cell(UIS_CUP, 0, 0, x, y, UI_INK_BLACK);
     }
@@ -1397,7 +1416,7 @@ static void CardPlate(int i, short mid, short top, int won, const Card *now)
                                 : " (you)");
         who = caught;
     }
-    if (now->said[i]) who = now->said[i];
+    if (now->robot[i].said) who = now->robot[i].said;
 
     Ui_Box(UI_CARD_PLATE, mid, top, UIS_PLATE, 0);
     Ui_Name(UI_CARD_NAME, mid, top, name, UI_INK);
@@ -1418,14 +1437,17 @@ static void CardPlayer(int i, short mid, int won, const Card *now)
     LayPlace crate, foot, cup;
     short id = won ? UI_CARD_WON : UI_CARD_LOST;
     short size = Ui_Size();
-    LayPlace at;
+    LayPlace at, step;
 
+    Ui_Place(UI_CARD_STEP, 0, 0, &step);
+    if (Renderer_Untouched((short)(Ui_Scaled(mid) - step.x / 2), 0, step.x,
+                           gGame.winHeight)) return;
     Layout_Get(size, id, &at);
     Ui_Box(id, mid, 0, UIS_CRATE, 0);
     Ui_Place(id, mid, 0, &crate);
     Ui_Place(UI_CARD_FOOT, 0, 0, &foot);
     Renderer_DrawActorBig(gC->a[i].colour, Ui_Scaled(mid),
-                          (short)(crate.y + foot.y), now->pose[i], 2);
+                          (short)(crate.y + foot.y), (short)now->robot[i].pose, 2);
     CardPlate(i, mid, at.y, won, now);
     if (won && now->over) {     /* the match: a trophy drops in */
         Ui_Place(UI_MATCH_TROPHY, mid, 0, &cup);
@@ -1454,7 +1476,7 @@ static void CardTable(short winner, const Card *now)
     }
     for (k = 0; k < n; k++)
         if (Won(slot[k], winner)) CardLight(CardMiddle(k, n));  /* two, in teams */
-    if (winner < MAX_PLAYERS) CardConfetti();
+    if (winner < MAX_PLAYERS && !Renderer_SlipsLoose()) CardConfetti();
     CardTitle(now->over, winner);
     for (k = 0; k < n; k++)
         CardPlayer(slot[k], CardMiddle(k, n), Won(slot[k], winner), now);
@@ -1533,20 +1555,6 @@ static short PieceRects(UiRect *out)
     return i;
 }
 
-/* The k-th player's column of the card, from the jumping winner's head
- * down. */
-static void ColumnRect(short k, short n, UiRect *out)
-{
-    LayPlace step;
-    short mid = Ui_Scaled(CardMiddle(k, n));
-
-    Ui_Place(UI_CARD_STEP, 0, 0, &step);
-    out->left = (short)(mid - step.x / 2);
-    out->right = (short)(mid + step.x / 2);
-    out->top = (short)(gGame.winHeight / 4);
-    out->bottom = gGame.winHeight;
-}
-
 /* What of player i's column a pose, or the cups, take. */
 static void RobotRect(short mid, int won, UiRect *out)
 {
@@ -1566,7 +1574,7 @@ static void CupsRect(short i, short mid, int won, const Card *now,
 {
     LayPlace at, cup;
     short need = (short)(Match_WinsNeeded(gC->mBestOf));
-    short lift = now->lift[i] > gCard.lift[i] ? now->lift[i] : gCard.lift[i];
+    short lift = now->cups[i].lift > gCard.cups[i].lift ? now->cups[i].lift : gCard.cups[i].lift;
 
     Layout_Get(Ui_Size(), won ? UI_CARD_WON : UI_CARD_LOST, &at);
     Ui_Place(UI_CARD_CUP, 0, at.y, &cup);
@@ -1590,6 +1598,20 @@ static void WordRect(short mid, int won, UiRect *out)
 }
 
 /* The players' columns that differ from the card shown, as rects. */
+/* The cup of a match, where it was and where it has dropped to. */
+static void TrophyRect(short mid, short lift, UiRect *out)
+{
+    LayPlace cup;
+    short high = lift > gCard.trophy ? lift : gCard.trophy;
+    short low = lift > gCard.trophy ? gCard.trophy : lift;
+
+    Ui_Place(UI_MATCH_TROPHY, mid, 0, &cup);
+    out->left = cup.x;
+    out->right = (short)(cup.x + gGame.tileSize);
+    out->top = (short)(cup.y - Pixels(high));
+    out->bottom = (short)(cup.y - Pixels(low) + gGame.tileSize);
+}
+
 static short ColumnChanges(const Card *now, short winner, UiRect *out)
 {
     short slot[MAX_PLAYERS];
@@ -1600,17 +1622,14 @@ static short ColumnChanges(const Card *now, short winner, UiRect *out)
         short mid = CardMiddle(k, players);
         int won = Won(i, winner);       /* two, with two against two */
 
-        if (won && now->trophy != gCard.trophy) {
-            ColumnRect(k, players, &out[n]);
-            out[n++].top = 0;           /* it drops from the very top */
-            continue;
-        }
-        if (now->pose[i] != gCard.pose[i])
+        if (won && now->trophy != gCard.trophy)
+            TrophyRect(mid, now->trophy, &out[n++]);
+        if (now->robot[i].pose != gCard.robot[i].pose)
             RobotRect(mid, won, &out[n++]);
-        if (now->said[i] != gCard.said[i])
+        if (now->robot[i].said != gCard.robot[i].said)
             WordRect(mid, won, &out[n++]);
-        if (now->score[i] != gCard.score[i] ||
-            now->lift[i] != gCard.lift[i])
+        if (now->cups[i].score != gCard.cups[i].score ||
+            now->cups[i].lift != gCard.cups[i].lift)
             CupsRect(i, mid, won, now, &out[n++]);
     }
     return n;
@@ -1622,19 +1641,17 @@ static short ColumnChanges(const Card *now, short winner, UiRect *out)
  */
 static short CardChanges(const Card *now, short winner, UiRect *out)
 {
-    static UiRect was[PIECES_MAX];
+    UiRect *const was = gPieces;
     static short wasCount = -1;
     Card same = *now;
     short i, n = 0, pieces;
     int confetti = !gCardShown || now->confetti != gCard.confetti;
 
-    memcpy((void *)same.said, (const void *)gCard.said, sizeof(same.said));
-    memcpy(same.pose, gCard.pose, sizeof(same.pose));
+    memcpy(same.robot, gCard.robot, sizeof(same.robot));
     same.trophy = gCard.trophy;
     same.beat = gCard.beat;
     same.confetti = gCard.confetti;
-    memcpy(same.score, gCard.score, sizeof(same.score));
-    memcpy(same.lift, gCard.lift, sizeof(same.lift));
+    memcpy(same.cups, gCard.cups, sizeof(same.cups));
     pieces = wasCount;
     if (confetti) {
         for (i = 0; i < pieces; i++) out[n++] = was[i];
@@ -1654,19 +1671,14 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
     return n;
 }
 
-static void DrawCard(void)
+static void PaintCard(const Card *now)
 {
     static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3 + 1];
     short count;
-    short players, winner;
-    Card now;
+    short players, winner = CardWinner(now->over, &players);
 
-    CardNow(&now);
-    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
-    if (gCardShown && memcmp(&now, &gCard, sizeof(now)) == 0) return;
-    winner = CardWinner(now.over, &players);
-    count = CardChanges(&now, winner, changed);
-    gCard = now;
+    count = CardChanges(now, winner, changed);
+    gCard = *now;
     gCardShown = 1;
 
     Renderer_SetShake(0, 0);
@@ -1674,15 +1686,73 @@ static void DrawCard(void)
         Renderer_BeginScreenDraw();
     Renderer_DrawPicture(ART_PIC_BACKDROP);
     Screens_ClearHits();
-    CardTable(winner, &now);
-    if (now.asked) CardAsk();
-    else CardButtons(now.over);
+    CardTable(winner, now);
+    if (now->asked) CardAsk();
+    else CardButtons(now->over);
     Screens_SoundOff();
     Screens_DrawIris();
     /* from the field to the card: only now that the card is drawn, so that
      * the black does not last as long as the drawing (a second on an SE) */
     if (!gFull) Renderer_Wipe();
     Renderer_EndScreenDraw();
+}
+
+/* What moves on a card: each robot, each one's cups, the button's spark. */
+#define TURNS   (2 * MAX_PLAYERS + 1)
+
+static void *Part(Card *c, short what, size_t *size)
+{
+    if (what == TURNS - 1) {
+        *size = sizeof(c->beat);
+        return &c->beat;
+    }
+    if (what < MAX_PLAYERS) {
+        *size = sizeof(c->robot[0]);
+        return &c->robot[what];
+    }
+    *size = sizeof(c->cups[0]);
+    return &c->cups[what - MAX_PLAYERS];
+}
+
+/* A Mac SE has the time for one of them a picture, a match's trophy first: the
+ * others take their turns in the next ones, and stay as they are till then. */
+static void OneATime(Card *now)
+{
+    static short turn;
+    short k, first = turn;
+    int done = now->trophy != gCard.trophy;
+
+    for (k = 0; k < TURNS; k++) {
+        short what = (short)((first + k) % TURNS);
+        size_t size;
+        void *is = Part(now, what, &size);
+        const void *was = Part(&gCard, what, &size);
+
+        if (memcmp(is, was, size) == 0) continue;
+        if (done) memcpy(is, was, size);    /* it waits */
+        else turn = (short)((what + 1) % TURNS);
+        done = 1;
+    }
+}
+
+static void DrawCard(void)
+{
+    static short slipped = -1;          /* the step its loose confetti is at */
+    const int loose = Renderer_SlipsLoose();
+    short players, step;
+    Card now;
+
+    CardNow(&now);
+    step = now.confetti;
+    if (loose) {
+        now.confetti = 0;
+        if (gCardShown) OneATime(&now);
+    }
+    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
+    if (!gCardShown || memcmp(&now, &gCard, sizeof(now)) != 0) PaintCard(&now);
+    else if (step == slipped) return;
+    slipped = step;
+    if (loose && CardWinner(now.over, &players) < MAX_PLAYERS) CardConfetti();
 }
 
 void Game_Draw(void)

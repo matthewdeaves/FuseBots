@@ -263,6 +263,17 @@ void Renderer_PrepareMarks(void);
  * been drawn. The next EndScreenDraw shows all of it. FALSE: there is none. */
 void Renderer_KeepScreen(void);
 int  Renderer_RecallScreen(void);
+/* While a part of a screen is drawn again: whether none of this box is in it, so
+ * that what stands there need not even be measured. */
+int  Renderer_Untouched(short x, short y, short w, short h);
+/* Slips of white paper that fall before the backdrop of the screen shown: `slips`
+ * has the `was` shown last, then the `count` that take their place.  One that
+ * would touch anything else is left out.  Those shown are moved to the front and
+ * counted.  The screen itself does not know of them, so nothing of it is drawn
+ * again.  Only where Renderer_SlipsLoose says so: a Mac SE, which has no time for
+ * more. */
+int  Renderer_SlipsLoose(void);
+short Renderer_Slips(UiRect *slips, short was, short count);
 /* Mac SE, during a whole screen: put what is drawn so far on the window, so
  * that a screen which takes a second shows at once that it is coming. */
 void Renderer_ShowSoFar(void);

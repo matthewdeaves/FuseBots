@@ -527,6 +527,32 @@ player for it needs the sound buffer that our filler writes, and two cannot shar
 it. With `GkSound_Quick` it had music in a trial, so
 it gets both once the longest picture allows it.
 
+## The cards after a round and a match, on an SE
+
+Until 1 January 2027 the bench stopped at play, and nobody had measured a card. At
+ten ticks to a picture by the game's clock, the emulated SE took 45 ticks a picture
+on average and 80 for the longest. Each step of the confetti drew some twenty small
+places again, and for each picture the whole card was worked through and mostly
+clipped away. Longest picture of a card that stands, in ticks:
+
+| Step | Average | Longest |
+|---|---|---|
+| Before | 45 | 80 |
+| Confetti laid over the finished card, before bare wall only (`Renderer_Slips`) | 27 | 54 |
+| One robot, its cups or the spark a picture, in turns (`OneATime`) | 21 | 28 |
+| Frames, words and columns outside the changed place skipped unmeasured | 6 | 14 |
+| A robot and its cups in different pictures | 6 | 10 |
+| The same in less code (the code limit stays at 323,000) | 6 | 11 |
+
+The bench now measures 16 pictures of each card, limit 12 ticks; the building of a
+card, four pictures, is not in it. Of the steps the first two rows were run over 28
+pictures a card, which took in the start of the next round as well. Confetti no
+longer falls in front of the signs and robots on an SE. Colour Macs are as they were.
+
+Play, begun at four places within a tick, before and after: 404 to 405 and 405 to
+406 ticks quiet, 695 to 697 and 696 to 697 busy; the longest quiet picture 66 or 83 ms
+with either, by the place, the longest busy one 116 and 116 to 117.
+
 ## Open
 
 The longest picture: 116 ms emulated, about 170 estimated for a real SE, goal

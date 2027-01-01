@@ -43,5 +43,6 @@ bench: ticks, quiet | 407
 bench: ticks, busy | 700
 bench: slowest frame, quiet, ms | 83
 bench: slowest frame, busy, ms | 117
+bench: slowest picture of a card, ticks | 12
 bench: stack used, bytes | 3000
 least bench: free memory, K | 2660

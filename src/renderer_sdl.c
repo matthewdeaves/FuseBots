@@ -2042,6 +2042,28 @@ void Renderer_KeepScreen(void)
 {
 }
 
+int Renderer_Untouched(short x, short y, short w, short h)
+{
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    return FALSE;
+}
+
+int Renderer_SlipsLoose(void)
+{
+    return FALSE;
+}
+
+short Renderer_Slips(UiRect *slips, short was, short count)
+{
+    (void)slips;
+    (void)was;
+    (void)count;
+    return 0;
+}
+
 int Renderer_RecallScreen(void)
 {
     return FALSE;

@@ -23,6 +23,7 @@ bench)
         /^normal:/ { print "bench: slowest frame, quiet, ms: " $(NF - 1) }
         /^busy:/ { print "bench: slowest frame, busy, ms: " $(NF - 1) }
         /^ticks for/ { print "bench: ticks, quiet: " $(NF - 2); print "bench: ticks, busy: " $NF }
+        /^cards:/ { print "bench: slowest picture of a card, ticks: " $8 }
         /^stack used/ { print "bench: stack used, bytes: " $3 }
         /^free memory/ { print "bench: free memory, K: " $3 }'
     ;;

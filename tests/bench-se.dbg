@@ -8,6 +8,6 @@ wait for 100ms
 click 109 108 hold 80ms
 wait for 25s
 samples
-wait for 75s
+wait for 110s
 screenshot "/out/report.png"
 exit 0

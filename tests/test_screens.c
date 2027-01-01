@@ -224,6 +224,9 @@ void Renderer_DrawFlames(short r, const unsigned char *l,
     freshFire = fresh;
 }
 ALWAYS(int, Renderer_RecallScreen, (void), 0)
+ALWAYS(int, Renderer_Untouched, (short x, short y, short w, short h), 0)
+ALWAYS(int, Renderer_SlipsLoose, (void), gGame.isMacSE)
+ALWAYS(short, Renderer_Slips, (UiRect *slips, short was, short n), n)
 ALWAYS(int, Renderer_StampScorches, (const TileBits *w), 1)
 ALWAYS(int, Renderer_StampTop, (const char *t), 0)
 ALWAYS(int, Renderer_UiRepeats, (short s), 0)
@@ -671,10 +674,12 @@ static void TestTrophies(int se)
         Anim_Tick(gC, 2);
         Screens_Draw();
         for (n = k = 0; k < patches; k++)
-            n += patch[k].top == 0 && patch[k].bottom - patch[k].top > 100;
+            n += patch[k].right - patch[k].left == gGame.tileSize;
         if (n > most) most = n;
+        /* the trophies, or one robot's pose and word */
+        if (gGame.isMacSE) CHECK(patches <= 2, "an SE has the time for so many");
     }
-    CHECK_EQ(most, 2, "a column for each of the two");
+    CHECK_EQ(most, 2, "a trophy for each of the two");
 }
 
 /* Ten seconds of a page of the title: its words stay, and as many places move

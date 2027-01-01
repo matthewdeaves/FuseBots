@@ -5,7 +5,8 @@
  * three robots from a fixed seed, every frame four ticks long by the game's
  * clock however long it really takes, so every machine draws the same
  * scenes. "normal" is the start of a round; "busy" is four shielded robots,
- * long piercing blasts and crumbling crates.
+ * long piercing blasts and crumbling crates. Then the cards after a round and
+ * after a match.
  */
 #include "bt_profile.h"
 #include "game.h"
@@ -28,6 +29,9 @@
 #define BENCH_WINDOW    16      /* frames in "the worst stretch" */
 #define SCENES          2
 #define BOMB_EVERY      6       /* busy: frames between bombs */
+#define CARD_DT         10      /* ticks a picture of a card stands for */
+#define CARD_BUILDS     4
+#define CARD_PICTURES   16      /* measured, per card: then a new round comes */
 #define SETTLE          45      /* busy: unmeasured frames to get going */
 #define REPORT_LINES    22
 #define LINE_STEP       14      /* 22 lines fit the SE's 342 */
@@ -36,7 +40,7 @@
 #define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
 #define QUIT_AFTER_SENT 300L    /* or 5 s, when it goes back to who sent it */
 
-enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_DONE };
+enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_CARD, ST_DONE };
 
 typedef struct {
     unsigned long us[PROF_PHASES];  /* per frame */
@@ -59,6 +63,7 @@ static unsigned long gPick = BENCH_SEED;
 static Scene gScene[SCENES];
 static long gWindow[BENCH_WINDOW];
 static long gBegan, gLast, gSum;
+static long gCardWorst, gCardTicks;     /* of both cards */
 static char gLine[REPORT_LINES][LINE_LEN];
 static short gLines = 0;
 
@@ -84,7 +89,7 @@ static void ResetTotals(void)
 long Prof_Ticks(long ticks)
 {
     if (gState == ST_MENU || gState == ST_DONE) return ticks;
-    gClock += BENCH_DT;
+    gClock += gGame.deltaTicks;
     return gClock;
 }
 
@@ -206,7 +211,7 @@ void Prof_Scene(void)
         return;
     }
     if (gState == ST_DONE) return;
-    gGame.deltaTicks = BENCH_DT;
+    gGame.deltaTicks = gState == ST_CARD ? CARD_DT : BENCH_DT;
     if (gState == ST_SETTLE || gState == ST_BUSY) KeepBusy(gFrame);
 }
 
@@ -261,6 +266,30 @@ static int Keep(Scene *s)
 
 static void Finish(void);
 
+/* Robot 1 has won the round, or with it the match: on to the card. */
+static void ShowCard(int match)
+{
+    gC->phase = PHASE_PLAY;
+    gC->mBestOf = (unsigned char)(match ? 1 : 5);
+    Session_EndRound(0);
+    gC->phaseStart = gC->now - (match ? SCORE_TICKS : ROUND_SETTLE_TICKS);
+    gFrame = 0;
+}
+
+/* A picture of a card. The first ones build it, whole. True after the last. */
+static int KeepCard(void)
+{
+    long now = (long)TickCount();
+    long took = now - gLast;
+
+    gLast = now;
+    if (++gFrame <= CARD_BUILDS) return 0;
+    if (took > gCardWorst) gCardWorst = took;
+    gCardTicks += took;
+    CLOG_DEBUG("card %ld: %ld ticks, phase %d", gFrame, took, (int)gC->phase);
+    return gFrame == CARD_BUILDS + CARD_PICTURES;
+}
+
 void Prof_Frame(void)
 {
     switch (gState) {
@@ -285,7 +314,19 @@ void Prof_Frame(void)
         StartScene();
         break;
     case ST_BUSY:
-        if (Keep(&gScene[1])) Finish();
+        if (!Keep(&gScene[1])) break;
+        gState = ST_CARD;
+        Prof_SystemDraw(1);     /* patching a screen is region work too */
+        ShowCard(0);
+        break;
+    case ST_CARD:
+        if (!KeepCard()) break;
+        if (gC->phase != PHASE_MATCH) {
+            ShowCard(1);
+            break;
+        }
+        Prof_SystemDraw(0);
+        Finish();
         break;
     default:
         break;
@@ -401,6 +442,9 @@ static int BuildReport(const Scene *s)
     Hex(hex[0], s[0].check);
     Hex(hex[1], s[1].check);
     GkText_Form(GK_FIELD(text), "the matches played: %s / %s", hex[0], hex[1]);
+    AddLine(text);
+    GkText_Form(GK_FIELD(text), "cards: %d pictures in %ld ticks, slowest %ld ticks",
+              2 * CARD_PICTURES, gCardTicks, gCardWorst);
     AddLine(text);
     AddLine("ms a frame, normal / busy");
     PhaseLine("events", PROF_EVENTS, s);

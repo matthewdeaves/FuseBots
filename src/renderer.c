@@ -2746,6 +2746,14 @@ static int Unseen(const Rect *to)
     return TRUE;
 }
 
+int Renderer_Untouched(short x, short y, short w, short h)
+{
+    Rect box;
+
+    SetRect(&box, x, y, (short)(x + w), (short)(y + h));
+    return Unseen(&box);
+}
+
 int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
                     short ink)
 {
@@ -3609,6 +3617,60 @@ static void EndScreenPatch(WindowPtr window)
     }
     gPatchCount = 0;
     gBandsValid = FALSE;        /* the sums are of the screen before */
+}
+
+int Renderer_SlipsLoose(void)
+{
+    return gReady && gGame.isMacSE && gPicHas[ART_PIC_BACKDROP];
+}
+
+/* Whether nothing but the backdrop is there, to the byte. */
+static int Bare(const Rect *r)
+{
+    const BitMap *pic = &gPicBits[ART_PIC_BACKDROP];
+    const short first = (short)(r->left >> 3);
+    const size_t n = (size_t)(((r->right + 7) >> 3) - first);
+    const char *p = gWorkBits.baseAddr + (long)r->top * gWorkBits.rowBytes + first;
+    const char *q = pic->baseAddr + (long)r->top * pic->rowBytes + first;
+    short rows = (short)(r->bottom - r->top);
+
+    for (; rows > 0 && memcmp(p, q, n) == 0; rows--) {
+        p += gWorkBits.rowBytes;
+        q += pic->rowBytes;
+    }
+    return rows <= 0;
+}
+
+/* In the work buffer only for as long as it takes to show them. */
+__attribute__((cold))           /* small: six times a second at most */
+short Renderer_Slips(UiRect *slips, short was, short count)
+{
+    Present p;
+    Rect r;
+    short i, n = was;
+
+    if (!Renderer_SlipsLoose() || gPatchCount
+        || !PresentBegin(&p, (WindowPtr)gGame.window)) return was;
+    SetPort(&gWorkPort);
+    for (i = was; i < was + count; i++) {
+        SetRect(&r, slips[i].left, slips[i].top, slips[i].right, slips[i].bottom);
+        if (r.left < 0 || r.top < 0 || r.right > gGame.winWidth
+            || r.bottom > gGame.winHeight || !Bare(&r)) continue;
+        EraseRect(&r);
+        slips[n++] = slips[i];
+    }
+    SetPort(p.window);
+    for (i = 0; i < n; i++)
+        PresentRect(&p, slips[i].left, slips[i].top, slips[i].right,
+                    slips[i].bottom);
+    PresentEnd(&p);
+    for (i = was; i < n; i++) {
+        SetRect(&r, slips[i].left, slips[i].top, slips[i].right, slips[i].bottom);
+        PictureMono(&gPicBits[ART_PIC_BACKDROP], &r);
+        slips[i - was] = slips[i];
+    }
+    gBandsValid = FALSE;        /* the sums know nothing of them */
+    return (short)(n - was);
 }
 
 /* Show only the horizontal bands that changed since the last screen. */

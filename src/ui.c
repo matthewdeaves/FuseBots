@@ -141,6 +141,7 @@ void Ui_Frame(short sheet, short row, short x, short y, short w, short h)
     LaySheet s;
     short c, mid, top, at, n;
 
+    if (Renderer_Untouched(x, y, w, h)) return;
     Sheet(sheet, &s);
     c = s.corner;
     mid = (short)(s.ch - 2 * c);
@@ -290,8 +291,12 @@ short Ui_HeadWidth(const char *text)
 
 void Ui_Head(short x, short y, const char *text)
 {
-    short w = Letters(0, 0, text, 0);
+    LaySheet s;
+    short w;
 
+    Sheet(UIS_LETTERS, &s);
+    if (Renderer_Untouched(0, y, gGame.winWidth, s.ch)) return;
+    w = Letters(0, 0, text, 0);
     /* their widths are known for good, the sheet may not have come back */
     if (!w || !Letters((short)(x - w / 2), y, text, 1))
         Renderer_DrawText(x, y, text, UI_NORMAL, UI_CENTRE, UI_WHITE);
@@ -307,6 +312,11 @@ static void Words(short id, short dx, short dy, const char *text, short colour,
     size_t n;
 
     Ui_Place(id, dx, dy, &p);
+    /* however it is aligned, and with its outline */
+    if (p.size != LAY_HEAD &&
+        Renderer_Untouched((short)(p.x - p.w - 2), (short)(p.y - 2),
+                           (short)(2 * p.w + 4),
+                           (short)(Renderer_LineHeight(p.size) + 4))) return;
     GkText_Copy(GK_FIELD(cut), text);
     n = strlen(cut);
     if (p.size == LAY_HEAD) {   /* all centred, on signs that fit them */
@@ -330,6 +340,7 @@ void Ui_Name(short id, short dx, short dy, const char *name, short colour)
 
 static void Cap(short x, short y, short w, short h, const char *word)
 {
+    if (Renderer_Untouched(x, y, w, h)) return;
     Ui_Frame(UIS_KEY, 0, x, y, w, h);
     Renderer_DrawText((short)(x + w / 2),
                       (short)(y + Ui_Scaled((short)(Ui_Size() == LAY_SE
