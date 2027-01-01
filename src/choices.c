@@ -1,7 +1,6 @@
 /*
  * choices.c -- The player's choices between two launches, where GameKit keeps
- * such things: on a Mac in the Preferences folder, from System 7 on. Version
- * 2.0.0 kept them elsewhere; from there they are moved once.
+ * such things: on a Mac in the Preferences folder, from System 7 on.
  */
 #include "app.h"
 #include "core.h"
@@ -13,14 +12,8 @@
 
 int App_ReadChoices(unsigned char *bytes, int len)
 {
-    long got;
-
     GkFile_Open("FuseBots", CREATOR);
-    got = GkFile_Read(FILE_NAME, bytes, len);
-    if (got > 0) return (int)got;
-    got = App_ReadOldChoices(bytes, len);
-    if (got > 0 && GkFile_Write(FILE_NAME, bytes, got)) App_DropOldChoices();
-    return (int)got;
+    return (int)GkFile_Read(FILE_NAME, bytes, len);
 }
 
 int App_WriteChoices(const unsigned char *bytes, int len)
@@ -28,7 +21,6 @@ int App_WriteChoices(const unsigned char *bytes, int len)
     return GkFile_Write(FILE_NAME, bytes, len);
 }
 
-#define CHOICES_OLD 11          /* as kept before there were blast marks */
 #define KEYS_AT     15
 #define WON_AT      (KEYS_AT + KEYS_LEN)
 #define HOUR_AT     (WON_AT + MAX_PLAYERS)
@@ -59,7 +51,7 @@ void Choices_Pack(const Choices *c, unsigned char *b)
 
 int Choices_Unpack(const unsigned char *b, int n, Choices *c)
 {
-    if (n < CHOICES_OLD || b[0] != 'F' || b[1] != 'B' || b[2] != 1)
+    if (n < CHOICES_LEN || b[0] != 'F' || b[1] != 'B' || b[2] != 1)
         return 0;
     c->sound = (unsigned char)(b[3] != 0);
     c->volume = b[4];
@@ -69,19 +61,15 @@ int Choices_Unpack(const unsigned char *b, int n, Choices *c)
     c->bestOf = (unsigned char)(b[8] == 1 || b[8] == 5 ? b[8] : 3);
     c->bots = (unsigned char)(b[9] & 3);
     c->level = (unsigned char)(b[10] > 2 ? 2 : b[10]);
-    if (n > 11) c->marks = (unsigned char)(b[11] != 0);
-    if (n > 12) c->teams = (unsigned char)(b[12] != 0);
-    if (n > 14) {
-        c->head = b[13];
-        c->words = (unsigned char)(b[14] != 0);
-    }
-    if (n >= CHOICES_LEN) {
-        memcpy(c->keys, b + KEYS_AT, KEYS_LEN);
-        memcpy(c->won, b + WON_AT, MAX_PLAYERS);
-        c->hour = b[HOUR_AT] | (unsigned long)b[HOUR_AT + 1] << 8 |
-                  (unsigned long)b[HOUR_AT + 2] << 16 |
-                  (unsigned long)b[HOUR_AT + 3] << 24;
-    }
+    c->marks = (unsigned char)(b[11] != 0);
+    c->teams = (unsigned char)(b[12] != 0);
+    c->head = b[13];
+    c->words = (unsigned char)(b[14] != 0);
+    memcpy(c->keys, b + KEYS_AT, KEYS_LEN);
+    memcpy(c->won, b + WON_AT, MAX_PLAYERS);
+    c->hour = b[HOUR_AT] | (unsigned long)b[HOUR_AT + 1] << 8 |
+              (unsigned long)b[HOUR_AT + 2] << 16 |
+              (unsigned long)b[HOUR_AT + 3] << 24;
     if (c->teams) c->bots = 3;      /* two against two fills the seats */
     return 1;
 }

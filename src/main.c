@@ -750,26 +750,6 @@ void App_LogRoom(const char *after)
 #endif
 }
 
-#define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
-
-/* Beside the application, where the log goes. */
-int App_ReadOldChoices(unsigned char *bytes, int len)
-{
-    short ref;
-    long n = len;
-    OSErr err;
-
-    if (FSOpen(CHOICES_NAME, 0, &ref) != noErr) return 0;
-    err = FSRead(ref, &n, bytes);
-    FSClose(ref);
-    return err == noErr || err == eofErr ? (int)n : 0;
-}
-
-void App_DropOldChoices(void)
-{
-    (void)FSDelete(CHOICES_NAME, 0);
-}
-
 /* ---- Leaving ---- */
 
 /* What must not outlive the program, each safe to call twice: at Quit, and by

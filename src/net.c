@@ -168,9 +168,7 @@ void Net_Init(const char *playerName)
     Session_Init(PT_GetLocalIP(gPTCtx, NULL), playerName,
                  SpeedClass(), (unsigned long)Game_Clock());
 
-    /* 1..8 were protocol 6: heard only so an old version can be named */
-    for (type = 1; type <= MSG_LAST; type++) {
-        if (type > 8 && type < MSG_FIRST) continue;
+    for (type = MSG_FIRST; type <= MSG_LAST; type++) {
         PT_RegisterMessage(gPTCtx, (unsigned char)type,
                            type == MSG_LOBBY || type == MSG_POS ? PT_FAST
                                                                 : PT_RELIABLE);

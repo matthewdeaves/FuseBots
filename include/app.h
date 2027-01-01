@@ -71,7 +71,7 @@ const char *App_Autoplay(void);
  * or a match takes, it must give back. */
 void App_LogRoom(const char *after);
 /* The choices kept from one launch to the next, and their bytes: a mark and a
- * version, then one byte each.  Old records are shorter. */
+ * version, then one byte each. */
 typedef struct {
     unsigned char sound, volume, marks;
     unsigned char colour, nlocal, map, bestOf, bots, level, teams;
@@ -84,15 +84,12 @@ typedef struct {
 
 #define CHOICES_LEN (15 + KEYS_LEN + MAX_PLAYERS + 4)
 void Choices_Pack(const Choices *c, unsigned char *b);
-/* What the n bytes at b hold laid over c, which keeps what they do not say; 0, c
- * untouched, where they are no record of ours. */
+/* What the n bytes at b hold, into c; 0, c untouched, where they are no record
+ * of ours. */
 int  Choices_Unpack(const unsigned char *b, int n, Choices *c);
 /* The choices kept between launches, as the game packs them.  Read returns
  * how much it got, 0 if there is nothing kept. */
 int  App_ReadChoices(unsigned char *bytes, int len);
 int  App_WriteChoices(const unsigned char *bytes, int len);
-/* Those of version 2.0.0, which had another place for them. */
-int  App_ReadOldChoices(unsigned char *bytes, int len);
-void App_DropOldChoices(void);
 
 #endif /* APP_H */

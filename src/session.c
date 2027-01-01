@@ -1923,15 +1923,6 @@ static void OnRound(unsigned long ip, unsigned char type,
     }
 }
 
-/* Types outside this protocol: 1..8 are protocol 6 and older. */
-static void OtherType(Peer *p, unsigned char type)
-{
-    if (p && type < MSG_FIRST) {
-        p->version = 0;
-        p->lobbyAt = gC->now;
-    }
-}
-
 /* The rest only counts from a machine that is in my match. */
 static void OnMember(unsigned long ip, unsigned char type,
                      const unsigned char *m, long len)
@@ -1968,9 +1959,7 @@ void Session_Message(unsigned long ip, unsigned char type, const void *data,
 
     if (type == MSG_LOBBY) {
         if (p && len >= LOBBY_LEN) OnLobby(p, m);
-    } else if (type < MSG_FIRST || type > MSG_LAST) {
-        OtherType(p, type);
-    } else if (len < 2) {
+    } else if (type < MSG_FIRST || type > MSG_LAST || len < 2) {
         return;
     } else if (type == MSG_START) {
         if (len >= START_LEN) StartCame(ip, m);
