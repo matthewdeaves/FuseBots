@@ -1,0 +1,85 @@
+; FuseBots' small sounds, all from nothing: a tin toy workshop. In play the tune wanders through every key, so nothing
+; that sounds in a round may sing. hurry, the start and the ends of a round, title and play are tunes (CONTRACT.md).
+game fusebots
+budget 50
+
+sound place 4 often se 3 rank 3 loud -19 spread 8 | a bomb is set down
+  hit tin 540 l=.07 a=1 out=.03
+  hit cork 420 l=.06 a=.7
+  blow 4200 t=.015 l=.055 a=.25 in=.01 out=.03 q=.9
+
+sound explode 4 se 2 cut .42 rank 5 loud -12 spread 9 | a blast; one take for all of one tick
+  blow 1500>420 l=.62 a=1 in=.002 d=7 out=.25 q=.7
+  hit skin 340 l=.30 a=1 out=.12
+  hit log 420 l=.14 a=.6
+  hit tin 830 t=.16 l=.09 a=.22 x=5 every=.07 fall=.75 out=.03
+
+sound death 3 se 1 cut .36 rank 7 loud -13 spread 7 | a robot is knocked out: his spring, and a screw that falls
+  tone 330>880 l=.36 a=1 in=.004 out=.10 h=1.6 trem=15
+  hit tin 640 l=.12 a=.6 out=.04
+  hit steel 1700 t=.27 l=.06 a=.35 x=3 every=.055 fall=.6 out=.03
+
+sound pickup 4 se 2 rank 4 loud -15 spread 8 | something is picked up
+  drop 480>1300 l=.10 a=1
+  hit tin 1150 t=.075 l=.10 a=.5 out=.05
+  hit cork 700 l=.05 a=.5
+
+sound shield 2 se 1 rank 7 loud -14 spread 6 | a shield breaks
+  hit glass 1300 l=.20 a=1 out=.08
+  hit glass 1900 t=.05 l=.07 a=.5 x=6 every=.035 fall=.82 out=.03
+  blow 3000 l=.09 a=.3 in=.002 d=25 q=.8
+
+sound kick 3 se 2 rank 3 loud -16 spread 8 | a bomb is kicked on its way
+  hit rubber 380 l=.05 a=.8
+  hit tin 520 t=.01 l=.09 a=1 out=.04
+  rub 60>110 tin 760 t=.05 l=.10 a=.4 in=.01 out=.05 rough=.08
+
+sound burnt 1 se 0 rank 4 loud -17 spread 7 | a blast burns a pick-up; with the bang, it waits by itself
+  blow 5200>2600 t=.20 l=.16 a=.5 in=.02 out=.08 q=.8
+  hit tin 900>600 t=.31 l=.09 a=.8 x=2 every=.075 fall=.55 out=.04
+
+; Each robot his own voice: things that squeeze, creak, wind and swing, no notes.
+sound pip 1 se 1 cut .22 rank 2 loud -17 spread 6 | Pip taunts
+  tone 760>1180 l=.09 a=1 in=.006 out=.03 h=1.4 breath=1
+  tone 820>1520 t=.13 l=.13 a=1 in=.006 out=.05 h=1.4 breath=1
+  hit rubber 420 t=.125 l=.04 a=.3
+
+sound rusty 1 se 1 cut .27 rank 2 loud -17 spread 6 | Rusty taunts
+  rub 42>95 blade 690>930 l=.20 a=1 in=.02 out=.04 rough=.12
+  hit tin 430 t=.225 l=.07 a=1.2 out=.03
+  hit log 380 t=.225 l=.06 a=.7
+
+sound bolt 1 se 1 cut .27 rank 2 loud -17 spread 6 | Bolt taunts
+  hit steel 1250 l=.03 a=.7 out=.01
+  hit steel 1300 t=.080 l=.03 a=.8 out=.01
+  hit steel 1360 t=.140 l=.03 a=.9 out=.01
+  hit steel 1430 t=.185 l=.03 a=1 out=.01
+  hit steel 1500 t=.217 l=.03 a=1 out=.01
+  hit steel 1600 t=.240 l=.06 a=1.2 out=.03
+  hit tin 620 t=.240 l=.07 a=.6 out=.03
+
+sound zig 1 se 1 cut .19 rank 2 loud -17 spread 6 | Zig taunts
+  tone 520>640 l=.32 a=1 in=.003 d=6 out=.08 h=1.3 trem=19
+  hit steel 1900 l=.05 a=.4 out=.02
+
+sound shove 1 se 1 cut .2 rank 3 loud -18 spread 6 | a spark pushes a crate in from the rim
+  rub 30>75 plank 420 l=.32 a=1 in=.03 out=.08 rough=.2 breath=.5
+
+sound land 2 se 1 cut .11 rank 4 loud -15 spread 6 | the crate stands
+  hit plank 390 l=.12 a=1 out=.04
+  hit log 330 l=.09 a=.8
+  hit plank 520 t=.115 l=.08 a=.4 out=.04
+
+key a4
+sound count 1 rank 6 loud -14 | 3, 2, 1
+  hit chime a5 l=.14 a=1 out=.05
+  hit wood 880 l=.04 a=.5
+
+key d5 a5 f#5
+sound menu_move 3 often se 2 rank 1 loud -24 spread 6 | a menu's next line
+  hit cork 900 l=.04 a=1
+
+sound menu_ok 1 cut .2 rank 2 loud -16 | chosen
+  hit wood 700 l=.05 a=.6
+  hit chime a5 l=.08 a=.7 out=.03
+  hit chime d6 t=.07 l=.24 a=1 out=.12

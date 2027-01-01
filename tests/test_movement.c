@@ -71,6 +71,8 @@ static void test_accumulator_invariants(void)
     move = Move_AccumStep(accum, 16, 12, 12, &accum);   /* 16*12 / 12 */
     CHECK_EQ(move, 16, "12-tick frame crosses a 16px tile in one step");
     CHECK_EQ(accum, 0, "no remainder for a whole-tile step");
+    move = Move_AccumStep(accum, 256, 240, 12, &accum);
+    CHECK_EQ(move, 5120, "four seconds in one frame: twenty tiles");
 }
 
 /* Defensive: a zero/negative speed must not divide by zero. */

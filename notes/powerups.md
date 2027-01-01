@@ -48,8 +48,9 @@ back away or stand, never go further in.
   from the round seed, so they are never missing and every machine, late
   joiners too, agrees where they are.
 - Drop rates for the rest, of 100 crates: flame 12, bomb 12, speed 8, pierce 3,
-  kick 4.  With 72 to 84 crates a map that is about 9 flame, 9 bomb, 6 speed,
-  2 pierce and 3 kick hidden per round; not all are uncovered.
+  kick 4.  The seed lays 22 to 84 crates (`test_tilemap` prints the
+  range of each map), so with 60 about 7 flame, 7 bomb, 5 speed, 2 pierce and
+  2 kick are hidden; not all are uncovered.
 - Tuned by simulation (`make -C tests balance`): at shield 5 per 100 crates the
   median 4-player round ran into sudden death.
 

@@ -24,6 +24,15 @@ static int Exists(const char *path)
     return 1;
 }
 
+/* Whether out can hold the path, and there is such a file. */
+static int Found(char *out, size_t size, const char *base, const char *root,
+                 const char *name)
+{
+    int n = snprintf(out, size, "%s%s%s", base, root, name);
+
+    return n >= 0 && (size_t)n < size && Exists(out);
+}
+
 int Assets_Find(const char *name, char *out, size_t size)
 {
     static char base[1024];
@@ -31,19 +40,18 @@ int Assets_Find(const char *name, char *out, size_t size)
     const char *override = getenv("BT_RESOURCES");
     size_t i;
 
-    if (override != NULL) {
-        snprintf(out, size, "%s/%s", override, name);
-        return Exists(out) ? 0 : -1;
-    }
+    if (override != NULL)
+        return Found(out, size, override, "/", name) ? 0 : -1;
     if (!haveBase) {
         char *p = SDL_GetBasePath();
-        snprintf(base, sizeof(base), "%s", p != NULL ? p : "./");
+        /* too deep a folder for it: the one we were started in */
+        if (p == NULL || SDL_strlcpy(base, p, sizeof(base)) >= sizeof(base))
+            SDL_strlcpy(base, "./", sizeof(base));
         SDL_free(p);
         haveBase = 1;
     }
     for (i = 0; i < sizeof(kRoots) / sizeof(kRoots[0]); i++) {
-        snprintf(out, size, "%s%s%s", base, kRoots[i], name);
-        if (Exists(out)) return 0;
+        if (Found(out, size, base, kRoots[i], name)) return 0;
     }
     return -1;
 }

@@ -4,9 +4,8 @@
  * median, 95th percentile and worst time of each phase over it. Run it with
  * no other FuseBots on the network.
  */
-#include "bt_profile.h"
-
 #ifdef BT_PROFILE
+#include "bt_profile.h"
 #include "app.h"
 #include "core.h"
 #include "screens.h"

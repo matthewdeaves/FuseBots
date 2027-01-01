@@ -11,20 +11,23 @@
 
 #include "coredefs.h"
 
-#define PLAN_SPRITES 512    /* two per tile, the bombs, effects and players */
+#define PLAN_SPRITES 448    /* two per tile, the bombs, effects and players */
 
 typedef struct {
     short x, y;                     /* field pixels, top left */
     unsigned char w, h;
-    unsigned char which, col, row;  /* sheet and cell: what it looks like */
-} PlanSprite;                       /* two longs and a byte: see Same */
+    unsigned char which, col;       /* sheet and cell: what it looks like */
+    unsigned short row;
+} PlanSprite;                       /* two longs and a word: see Same */
 
-/* The tiles a sprite touches: bit c of cols for each column, in `rows` rows
- * from r0. No rows when none. */
+/* The tiles a sprite touches: bit c of cols for each column, and bit 15 when
+ * it is in more rows than one: `more` below the first, which begins `at`
+ * bytes into dirty[]. No cols when none. For Plan_Resolve's assembler. */
 typedef struct {
     TileBits cols;
-    unsigned char r0, rows;
+    unsigned char more, at;
 } PlanSpan;
+#define PLAN_TALL   0x8000
 
 typedef struct {
     short cols, rows, tile;
@@ -54,7 +57,13 @@ void Plan_Cover(FramePlan *p);
 void Plan_Begin(FramePlan *p);
 /* To add a sprite, fill in *p->next (there is always room for one), then
  * call this. It is not copied: a frame has a hundred of them. */
-void Plan_Added(FramePlan *p);
+#define Plan_Added(p) \
+    do { \
+        if ((p)->count < PLAN_SPRITES - 1) { \
+            (p)->next++; \
+            (p)->count++; \
+        } \
+    } while (0)
 
 /* Sets dirty[] (tiles to restore, then show) and draw[] (sprites of this
  * frame to draw, in the order they were added). */

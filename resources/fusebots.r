@@ -7,6 +7,7 @@
 
 #include "Retro68APPL.r"
 #include "Menus.r"
+#include "Dialogs.r"
 
 resource 'MENU' (128, "Apple") {
     128,
@@ -30,14 +31,10 @@ resource 'MENU' (129, "File") {
     }
 };
 
-/* Signature, bundle and version. The icon family (id 128) is generated art:
+/* The bundle; its signature and the version are in fusebots_version.r.in. The icon family (id 128) is generated art:
  * resources/fusebots_icons.r. The Finder only reads the BNDL when the file's
- * "has bundle" bit is set, which tools/set-bundle-bit.sh does after the build.
+ * "has bundle" bit is set, which tools/macfile.c sets after the build.
  */
-data 'FUSB' (0, purgeable) {
-    $"0C46757365426F747320322E30"
-};
-
 data 'BNDL' (128, purgeable) {
     $"46555342000000014652454600000000"
     $"008049434E23000000000080"
@@ -47,13 +44,57 @@ data 'FREF' (128, purgeable) {
     $"4150504C000000"
 };
 
-data 'vers' (1, purgeable) {
-    $"02008000000003322E30"
-    $"0C46757365426F747320322E30"
+
+/* A Mac with less than 2 MB: all it is told, before it quits (main.c). */
+resource 'ALRT' (128, purgeable) {
+    { 60, 76, 186, 436 }, 128,
+    {
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1
+    },
+    alertPositionMainScreen
 };
 
-data 'vers' (2, purgeable) {
-    $"02008000000003322E30"
-    $"0C46757365426F747320322E30"
+resource 'DITL' (128, purgeable) {
+    {
+        { 90, 270, 110, 340 }, Button { enabled, "Quit" },
+        { 16, 76, 74, 340 }, StaticText {
+            disabled, "FuseBots needs 2 MB of memory."
+        }
+    }
 };
 
+/* About: its words, with the version, are in fusebots_version.r.in. */
+resource 'ALRT' (129, purgeable) {
+    { 60, 76, 206, 436 }, 129,
+    {
+        OK, visible, silent,
+        OK, visible, silent,
+        OK, visible, silent,
+        OK, visible, silent
+    },
+    alertPositionMainScreen
+};
+
+resource 'ALRT' (130, purgeable) {
+    { 60, 76, 186, 436 }, 130,
+    {
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1,
+        OK, visible, sound1
+    },
+    alertPositionMainScreen
+};
+
+resource 'DITL' (130, purgeable) {
+    {
+        { 90, 270, 110, 340 }, Button { enabled, "Quit" },
+        { 16, 76, 74, 340 }, StaticText {
+            disabled, "Not enough memory. Close other programs, or "
+                      "give FuseBots more in Get Info."
+        }
+    }
+};

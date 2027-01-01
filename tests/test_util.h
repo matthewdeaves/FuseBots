@@ -10,6 +10,19 @@
 
 #include <stdio.h>
 
+/* Every mutant (tools/mutants.cmake) runs the tests again: there a twentieth
+ * of what is repeated by chance has to do, and the first failure ends it. */
+#ifdef BT_MUTANTS
+#include <stdlib.h>
+#define TIMES(n) ((n) / 20)
+#define EACH(n) (n)     /* of many alike, one in n */
+#define FAILED() exit(1)
+#else
+#define TIMES(n) (n)
+#define EACH(n) 1
+#define FAILED() (void)g_fails++
+#endif
+
 static int g_checks = 0;
 static int g_fails = 0;
 
@@ -17,8 +30,8 @@ static int g_fails = 0;
     do { \
         g_checks++; \
         if (!(cond)) { \
-            g_fails++; \
             printf("  FAIL: %s  (%s:%d)\n", (msg), __FILE__, __LINE__); \
+            FAILED(); \
         } \
     } while (0)
 
@@ -28,9 +41,9 @@ static int g_fails = 0;
         long w_ = (long)(want); \
         g_checks++; \
         if (g_ != w_) { \
-            g_fails++; \
             printf("  FAIL: %s: got %ld (0x%lX) want %ld (0x%lX)  (%s:%d)\n", \
                    (msg), g_, g_, w_, w_, __FILE__, __LINE__); \
+            FAILED(); \
         } \
     } while (0)
 

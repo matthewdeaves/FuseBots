@@ -1,0 +1,43 @@
+[Unit]
+Description=FuseBots server
+Wants=peertalk-hub.service
+After=peertalk-hub.service
+
+[Service]
+ExecStart=/opt/fusebots-server/bin/fusebots-server -s /run/peertalk-hub/hub.sock -f /run/fusebots-server/status.json
+Restart=on-failure
+RestartSec=3s
+# the hub's user: its socket is for that user and group only
+User=peertalk
+Group=peertalk
+# the status file, which the games page reads
+RuntimeDirectory=fusebots-server
+RuntimeDirectoryMode=0755
+UMask=0022
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=64M
+TasksMax=8
+
+[Install]
+WantedBy=multi-user.target

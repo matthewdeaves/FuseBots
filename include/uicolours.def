@@ -1,0 +1,27 @@
+/*
+ * uicolours.def -- The colours of the menus and the panel, for both renderers.
+ * UI_COLOUR: words, in the order of UI_WHITE and on (renderer.h), every one at
+ * 4.5:1 or better on a panel box over any backdrop; the players' are lighter
+ * than what their robots wear.  BODY_COLOUR: that, for confetti and small marks.
+ */
+#ifndef UI_COLOUR
+#define UI_COLOUR(rgb)
+#endif
+#ifndef BODY_COLOUR
+#define BODY_COLOUR(rgb)
+#endif
+UI_COLOUR(0xFFF6DCUL)           /* UI_WHITE */
+UI_COLOUR(0xAAB0CCUL)           /* UI_DIM */
+UI_COLOUR(0xFFCC22UL)           /* UI_ACCENT */
+UI_COLOUR(0xFF7A66UL)           /* UI_WARN */
+UI_COLOUR(0xE9EBF2UL)           /* UI_P0 and on: Pip, Rusty, Bolt, Zig */
+UI_COLOUR(0xFF9080UL)
+UI_COLOUR(0x8CB8FFUL)
+UI_COLOUR(0xFFC61AUL)
+UI_COLOUR(0x000000UL)           /* UI_INK */
+BODY_COLOUR(0xF2F2F2UL)
+BODY_COLOUR(0xEC483CUL)
+BODY_COLOUR(0x548EFFUL)
+BODY_COLOUR(0xFAD430UL)
+#undef UI_COLOUR
+#undef BODY_COLOUR

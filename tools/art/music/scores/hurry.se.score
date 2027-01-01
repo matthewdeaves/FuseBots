@@ -1,0 +1,10 @@
+piece Hurry, for one small speaker
+ticks 3 3
+bar 13
+sample
+part lead wire
+part drum drums
+section a 1
+lead f5.2! e5.2 f5.2! e5.2 r.1 c#5.3! r.1
+drum snap.2 thud.2 snap.2 thud.2 r.1 snap.4
+order a

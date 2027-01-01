@@ -1,0 +1,37 @@
+# What cppcheck reports here that stays, and why. tools/static-analysis.sh
+# reads this file; whoever runs cppcheck without it finds each finding
+# explained. One that concerns a single line is excused at that line as well.
+
+# Functions the tests call by name (Anim_EaseIn, Anim_Arc, Anim_Settle,
+# Round_Reach, Round_Place, Round_HidePowerups, Spark_Nearest, Map_Row), and
+# Session_PutFull, which only server/server.c calls.
+staticFunction
+unusedFunction
+
+# C89 declares at the top of a function.
+variableScope
+
+# The Toolbox's and SDL's headers are not looked into.
+missingIncludeSystem
+
+# Pointers that inline assembler writes through, or moves along: cppcheck does
+# not read it. d in the sprite and tile copies and at in NextTile (blit1.c),
+# words in SndRes_Tick (sndres.c).
+constParameterPointer
+
+# Toolbox handles and SDL's surfaces: what they point at is changed by calls.
+constVariablePointer
+
+# PeerTalk settles the types of its callbacks.
+constParameterCallback
+
+# Conditions that a build settles: Unattended() is one without
+# FUSEBOTS_AUTOPLAY (screens.c), SameSlot() asks how long a HudSlot is, which
+# differs by compiler (renderer.c). NextRound's r is 0 once in 65536 rounds:
+# cppcheck does not see the unsigned short wrap (session.c).
+knownConditionTrueFalse:src/screens.c
+knownConditionTrueFalse:src/renderer.c
+knownConditionTrueFalse:src/session.c
+
+# The screens' names are for the log, which a release compiles out.
+unusedStructMember:src/screens.c

@@ -3,3 +3,4 @@ test_*
 !test_*.c
 !test_*.py
 !test_util.h
+!test_macfile.sh

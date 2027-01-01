@@ -5,46 +5,57 @@
  * three robots from a fixed seed, every frame four ticks long by the game's
  * clock however long it really takes, so every machine draws the same
  * scenes. "normal" is the start of a round; "busy" is four shielded robots,
- * long piercing blasts and crumbling crates.
+ * long piercing blasts and crumbling crates. Then the cards after a round and
+ * after a match.
  */
 #include "bt_profile.h"
 #include "game.h"
 #include "screens.h"
 #include "renderer.h"
 #include "input.h"
+#include "anim.h"
 #include "core.h"
 #include <clog.h>
 #include <stdio.h>
 #include <string.h>
-#ifndef BT_CARBON
 #include <Gestalt.h>
 #include <LowMem.h>
-#endif
+#include "gk_report.h"
+#include <gk_text.h>
 
 #define BENCH_DT        4       /* ticks a frame stands for */
+#define BENCH_START     100000L /* the scene's clock when the match is set up */
 #define BENCH_FRAMES    200     /* measured, per scene */
 #define BENCH_WINDOW    16      /* frames in "the worst stretch" */
 #define SCENES          2
 #define BOMB_EVERY      6       /* busy: frames between bombs */
+#define CARD_DT         10      /* ticks a picture of a card stands for */
+#define CARD_BUILDS     4
+#define CARD_PICTURES   16      /* measured, per card: then a new round comes */
 #define SETTLE          45      /* busy: unmeasured frames to get going */
 #define REPORT_LINES    22
 #define LINE_STEP       14      /* 22 lines fit the SE's 342 */
-#define LINE_LEN        80
+#define LINE_LEN        120
 #define STACK_FILL      0xA5A5A5A5UL
 #define QUIT_AFTER      36000L  /* the report closes itself after 10 min */
 #define QUIT_AFTER_SENT 300L    /* or 5 s, when it goes back to who sent it */
 
-enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_DONE };
+enum { ST_MENU, ST_COUNT, ST_NORMAL, ST_SETTLE, ST_BUSY, ST_CARD, ST_DONE };
 
 typedef struct {
     unsigned long us[PROF_PHASES];  /* per frame */
     long          ticks;            /* the whole scene */
     long          worstFrame;       /* ticks */
+    long          worstAt;          /* which frame that was */
+    unsigned long worstUs[PROF_PHASES];     /* and where its time went */
     long          worstWindow;      /* ticks, BENCH_WINDOW frames */
+    unsigned long check;            /* two runs that differ in it did not
+                                     * play the same match */
 } Scene;
 
 static unsigned long gStart[PROF_PHASES];
 static unsigned long gTotal[PROF_PHASES];
+static unsigned long gBefore[PROF_PHASES];  /* gTotal, a frame ago */
 static short gState = ST_MENU;
 static long gClock = 1000;
 static long gFrame = 0;             /* in the current state */
@@ -52,6 +63,7 @@ static unsigned long gPick = BENCH_SEED;
 static Scene gScene[SCENES];
 static long gWindow[BENCH_WINDOW];
 static long gBegan, gLast, gSum;
+static long gCardWorst, gCardTicks;     /* of both cards */
 static char gLine[REPORT_LINES][LINE_LEN];
 static short gLines = 0;
 
@@ -71,13 +83,13 @@ static void ResetTotals(void)
 {
     short i;
 
-    for (i = 0; i < PROF_PHASES; i++) gTotal[i] = 0;
+    for (i = 0; i < PROF_PHASES; i++) gTotal[i] = gBefore[i] = 0;
 }
 
 long Prof_Ticks(long ticks)
 {
     if (gState == ST_MENU || gState == ST_DONE) return ticks;
-    gClock += BENCH_DT;
+    gClock += gGame.deltaTicks;
     return gClock;
 }
 
@@ -85,18 +97,14 @@ long Prof_Ticks(long ticks)
 
 static unsigned long *StackFloor(void)
 {
-#ifndef BT_CARBON
     return (unsigned long *)(((unsigned long)GetApplLimit() + 19UL) & ~3UL);
-#else
-    return NULL;
-#endif
 }
 
 static void StackFill(void)
 {
     unsigned long *p = StackFloor();
     volatile char here = 0;
-    unsigned long *end = (unsigned long *)(((unsigned long)&here - 512UL) & ~3UL);
+    const unsigned long *end = (const unsigned long *)(((unsigned long)&here - 512UL) & ~3UL);
 
     if (!p) return;
     while (p < end) *p++ = STACK_FILL;
@@ -105,23 +113,36 @@ static void StackFill(void)
 /* Bytes of stack ever used since StackFill, and how many there are. */
 static void StackUsed(long *used, long *size)
 {
-#ifndef BT_CARBON
     unsigned long *p = StackFloor();
     unsigned long base = (unsigned long)LMGetCurStackBase();
 
     *size = (long)(base - (unsigned long)p);
     while ((unsigned long)p < base && *p == STACK_FILL) p++;
     *used = (long)(base - (unsigned long)p);
-#else
-    *used = *size = 0;
-#endif
+}
+
+/* The deepest the game itself went, around the system's update drawing. */
+static long gPlayUsed = 0;
+
+/* cppcheck-suppress unusedFunction ; a build that counts a match has none */
+void Prof_SystemDraw(short begin)
+{
+    long used, size;
+
+    if (gState == ST_MENU) return;      /* nothing filled yet */
+    if (begin) {
+        StackUsed(&used, &size);
+        if (used > gPlayUsed) gPlayUsed = used;
+    } else {
+        StackFill();
+    }
 }
 
 /* ---- The scenes ---- */
 
 static unsigned short Pick(unsigned short n)
 {
-    gPick = gPick * 1103515245UL + 12345UL;
+    gPick = RANDOM_STEP(gPick);
     return (unsigned short)((gPick >> 16) % n);
 }
 
@@ -153,11 +174,23 @@ static void KeepBusy(long frame)
     if (frame % BOMB_EVERY == 0) DropBomb();
 }
 
+/* The same match, and the same moment of every animation, however long the
+ * program took to get here: a few ticks more or less at launch used to change
+ * the map's items and the robots' choices, by 4% of the busy scene. */
+static void Pin(void)
+{
+    qd.randSeed = BENCH_SEED;
+    gClock = gC->now = BENCH_START;
+    gC->rng = BENCH_SEED;
+    gGame.deltaTicks = BENCH_DT;
+    Anim_Init(gGame.isMacSE ? ANIM_TIER_SE : ANIM_TIER_COLOUR);
+}
+
 /* Into the lobby with three robots, and ready. */
 static void Enter(void)
 {
     StackFill();
-    Renderer_ReleaseSplash();
+    Pin();
     gC->bots = MAX_PLAYERS - 1;
     gC->nlocal = 1;
     gC->bestOf = 5;
@@ -178,7 +211,7 @@ void Prof_Scene(void)
         return;
     }
     if (gState == ST_DONE) return;
-    gGame.deltaTicks = BENCH_DT;
+    gGame.deltaTicks = gState == ST_CARD ? CARD_DT : BENCH_DT;
     if (gState == ST_SETTLE || gState == ST_BUSY) KeepBusy(gFrame);
 }
 
@@ -191,6 +224,21 @@ static void StartScene(void)
     gBegan = gLast = (long)TickCount();
 }
 
+/* What the scene came to: everyone's place and the map. */
+static unsigned long Check(void)
+{
+    const unsigned char *t = &gC->map.tiles[0][0];
+    unsigned long sum = gC->seed;
+    unsigned short i;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        sum = sum * 31UL + (unsigned long)gC->a[i].x;
+        sum = sum * 31UL + (unsigned long)gC->a[i].y;
+    }
+    for (i = 0; i < sizeof(gC->map.tiles); i++) sum = sum * 31UL + t[i];
+    return sum & 0xFFFFFFFFUL;
+}
+
 /* One frame of a measured scene. True when the scene has them all. */
 static int Keep(Scene *s)
 {
@@ -199,18 +247,48 @@ static int Keep(Scene *s)
     short i;
 
     gLast = now;
-    if (took > s->worstFrame) s->worstFrame = took;
+    if (took > s->worstFrame) {
+        s->worstFrame = took;
+        s->worstAt = gFrame;
+        for (i = 0; i < PROF_PHASES; i++) s->worstUs[i] = gTotal[i] - gBefore[i];
+    }
+    memcpy(gBefore, gTotal, sizeof(gBefore));
     gSum += took - gWindow[gFrame % BENCH_WINDOW];
     gWindow[gFrame % BENCH_WINDOW] = took;
     if (gFrame >= BENCH_WINDOW - 1 && gSum > s->worstWindow)
         s->worstWindow = gSum;
     if (++gFrame < BENCH_FRAMES) return 0;
     s->ticks = now - gBegan;
+    s->check = Check();
     for (i = 0; i < PROF_PHASES; i++) s->us[i] = gTotal[i] / BENCH_FRAMES;
     return 1;
 }
 
 static void Finish(void);
+
+/* Robot 1 has won the round, or with it the match: on to the card. */
+static void ShowCard(int match)
+{
+    gC->phase = PHASE_PLAY;
+    gC->mBestOf = (unsigned char)(match ? 1 : 5);
+    Session_EndRound(0);
+    gC->phaseStart = gC->now - (match ? SCORE_TICKS : ROUND_SETTLE_TICKS);
+    gFrame = 0;
+}
+
+/* A picture of a card. The first ones build it, whole. True after the last. */
+static int KeepCard(void)
+{
+    long now = (long)TickCount();
+    long took = now - gLast;
+
+    gLast = now;
+    if (++gFrame <= CARD_BUILDS) return 0;
+    if (took > gCardWorst) gCardWorst = took;
+    gCardTicks += took;
+    CLOG_DEBUG("card %ld: %ld ticks, phase %d", gFrame, took, (int)gC->phase);
+    return gFrame == CARD_BUILDS + CARD_PICTURES;
+}
 
 void Prof_Frame(void)
 {
@@ -236,7 +314,19 @@ void Prof_Frame(void)
         StartScene();
         break;
     case ST_BUSY:
-        if (Keep(&gScene[1])) Finish();
+        if (!Keep(&gScene[1])) break;
+        gState = ST_CARD;
+        Prof_SystemDraw(1);     /* patching a screen is region work too */
+        ShowCard(0);
+        break;
+    case ST_CARD:
+        if (!KeepCard()) break;
+        if (gC->phase != PHASE_MATCH) {
+            ShowCard(1);
+            break;
+        }
+        Prof_SystemDraw(0);
+        Finish();
         break;
     default:
         break;
@@ -255,9 +345,10 @@ static short ScreenBits(void)
 static void AddLine(const char *text)
 {
     if (gLines < REPORT_LINES) {
-        sprintf(gLine[gLines], "%.*s", LINE_LEN - 1, text);
+        GkText_Copy(GK_FIELD(gLine[gLines]), text);
         gLines++;
     }
+    GkReport_Line(text);
     CLOG_WARN("bench: %s", text);
 }
 
@@ -273,9 +364,10 @@ static void SceneLine(const char *name, const Scene *s)
     long avg = Fps10(BENCH_FRAMES, s->ticks);
     long worst = Fps10(BENCH_WINDOW, s->worstWindow);
 
-    sprintf(text, "%s: %ld.%ld fps, worst %ld.%ld, slowest frame %ld ms",
-            name, avg / 10, avg % 10, worst / 10, worst % 10,
-            s->worstFrame * 50 / 3);
+    GkText_Form(GK_FIELD(text),
+              "%s: %ld.%ld fps, worst %ld.%ld, slowest frame %ld ms", name,
+              avg / 10, avg % 10, worst / 10, worst % 10,
+              s->worstFrame * 50 / 3);
     AddLine(text);
 }
 
@@ -283,85 +375,77 @@ static void PhaseLine(const char *name, short phase, const Scene *s)
 {
     char text[LINE_LEN];
 
-    sprintf(text, "  %s: %ld.%ld / %ld.%ld", name,
-            (long)(s[0].us[phase] / 1000), (long)(s[0].us[phase] / 100 % 10),
-            (long)(s[1].us[phase] / 1000), (long)(s[1].us[phase] / 100 % 10));
+    GkText_Form(GK_FIELD(text), "  %s: %ld.%ld / %ld.%ld", name,
+              (long)(s[0].us[phase] / 1000),
+              (long)(s[0].us[phase] / 100 % 10),
+              (long)(s[1].us[phase] / 1000), (long)(s[1].us[phase] / 100 % 10));
     AddLine(text);
 }
 
-#ifndef BT_CARBON
-/* Replaces what an open file holds with the report. */
-static int WriteReport(short ref)
+/* A digest, eight digits */
+static void Hex(char *to, unsigned long n)
 {
     short i;
-    long n, cr;
-    char ret = '\r';
-    OSErr err = SetEOF(ref, 0);
 
-    for (i = 0; i < gLines && err == noErr; i++) {
-        n = (long)strlen(gLine[i]);
-        err = FSWrite(ref, &n, gLine[i]);
-        cr = 1;
-        if (err == noErr) err = FSWrite(ref, &cr, &ret);
+    for (i = 7; i >= 0; i--, n >>= 4) to[i] = "0123456789abcdef"[n & 15];
+    to[8] = 0;
+}
+
+/* The slowest busy frame's phases, whole ms. */
+static void WorstLine(const Scene *s)
+{
+    static const struct { const char *name; short phase; } kPart[] = {
+        { "update", PROF_UPDATE }, { "(robots", PROF_BOTS },
+        { ") draw", PROF_DRAW }, { "(restore", PROF_RESTORE },
+        { ", sprites", PROF_SPRITES }, { ", panel", PROF_HUD },
+        { ", show", PROF_PRESENT }
+    };
+    char text[LINE_LEN], one[24];
+    short i;
+
+    GkText_Form(GK_FIELD(text), "busy frame %ld:", s->worstAt);
+    for (i = 0; i < (short)(sizeof(kPart) / sizeof(kPart[0])); i++) {
+        GkText_Form(GK_FIELD(one), " %s %ld", kPart[i].name,
+                  (long)(s->worstUs[kPart[i].phase] / 1000));
+        GkText_Add(GK_FIELD(text), one);
     }
-    FSClose(ref);
-    FlushVol(NULL, 0);
-    return err == noErr;
-}
-#endif
-
-/* The report as a text file beside the program, for reading later. */
-static int SaveReport(void)
-{
-#ifndef BT_CARBON
-    static const unsigned char kName[] = "\pFuseBots Bench";
-    short ref;
-    OSErr err;
-
-    err = Create(kName, 0, 'ttxt', 'TEXT');
-    if (err != noErr && err != dupFNErr) return 0;
-    if (FSOpen(kName, 0, &ref) != noErr) return 0;
-    return WriteReport(ref);
-#else
-    return 0;
-#endif
+    GkText_Add(GK_FIELD(text), ")");
+    AddLine(text);
 }
 
-/* LaunchAPPL's server leaves a file "out" beside the program it starts and
- * sends it back when that quits. It is written only if it is there. */
-static int SendReport(void)
+/* Returns whether it goes back to a program that sent this one here. */
+static int BuildReport(const Scene *s)
 {
-#ifndef BT_CARBON
-    short ref;
-
-    if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return 0;
-    return WriteReport(ref);
-#else
-    return 0;
-#endif
-}
-
-static void BuildReport(const Scene *s)
-{
-    char text[LINE_LEN];
+    int saved;
+    char text[LINE_LEN], hex[2][9];
     long total, contig, used, size, version = 0;
 
     gLines = 0;
 #if defined(__powerpc__) || defined(__ppc__)
-    sprintf(text, "FuseBots benchmark, PowerPC, %d-bit, %d x %d",
+    GkText_Form(GK_FIELD(text), "FuseBots benchmark, PowerPC, %d-bit, %d x %d",
 #else
-    sprintf(text, "FuseBots benchmark, 68K, %d-bit, %d x %d",
+    GkText_Form(GK_FIELD(text), "FuseBots benchmark, 68K, %d-bit, %d x %d",
 #endif
             (int)ScreenBits(),
             (int)gGame.winWidth, (int)gGame.winHeight);
     AddLine(text);
-    Gestalt(gestaltSystemVersion, &version);
-    sprintf(text, "System %lx.%lx.%lx, %d frames a scene",
-            (version >> 8) & 0xFF, (version >> 4) & 0xF, version & 0xF,
-            BENCH_FRAMES);
+    version = Mac_Version(gestaltSystemVersion);
+    GkText_Form(GK_FIELD(text), "System %ld.%ld.%ld, %d frames a scene",
+              ((version >> 12) & 15) * 10 + ((version >> 8) & 15), (version >> 4) & 0xF, version & 0xF,
+              BENCH_FRAMES);
     AddLine(text);
     SceneLine("normal", &s[0]);
     SceneLine("busy", &s[1]);
+    GkText_Form(GK_FIELD(text), "ticks for the %d frames: %ld / %ld", BENCH_FRAMES,
+              gScene[0].ticks, gScene[1].ticks);
+    AddLine(text);
+    Hex(hex[0], s[0].check);
+    Hex(hex[1], s[1].check);
+    GkText_Form(GK_FIELD(text), "the matches played: %s / %s", hex[0], hex[1]);
+    AddLine(text);
+    GkText_Form(GK_FIELD(text), "cards: %d pictures in %ld ticks, slowest %ld ticks",
+              2 * CARD_PICTURES, gCardTicks, gCardWorst);
+    AddLine(text);
     AddLine("ms a frame, normal / busy");
     PhaseLine("events", PROF_EVENTS, s);
     PhaseLine("net", PROF_NET, s);
@@ -373,21 +457,26 @@ static void BuildReport(const Scene *s)
     PhaseLine("  sprites", PROF_SPRITES, s);
     PhaseLine("  side panel", PROF_HUD, s);
     PhaseLine("  to screen", PROF_PRESENT, s);
+    WorstLine(&s[1]);
     PurgeSpace(&total, &contig);
-    sprintf(text, "free memory %ld K, largest block %ld K", total / 1024,
-            contig / 1024);
+    GkText_Form(GK_FIELD(text), "free memory %ld K, largest block %ld K",
+              total / 1024, contig / 1024);
     AddLine(text);
     StackUsed(&used, &size);
-    sprintf(text, "stack used %ld bytes of %ld", used, size);
+    if (gPlayUsed > used) used = gPlayUsed;
+    GkText_Form(GK_FIELD(text), "stack used %ld bytes of %ld%s", used, size,
+              used > size - size / 4 ? ": FAILED, over 3/4" : "");
     AddLine(text);
-    AddLine(SaveReport() ? "Saved as FuseBots Bench. Key or click quits."
-                         : "Could not save the file. Key or click quits.");
+    saved = GkReport_Save("FuseBots Bench");
+    AddLine(saved & GK_REPORT_SAVED
+                ? "Saved as FuseBots Bench. Key or click quits."
+                : "Could not save the file. Key or click quits.");
+    return saved & GK_REPORT_SENT;
 }
 
 /* The report is taller than the SE's game window. */
 static void ReportWindow(void)
 {
-#ifndef BT_CARBON
     Rect screen = qd.screenBits.bounds;
     short w = 400, h = (short)(REPORT_LINES * LINE_STEP + 8);
 
@@ -395,7 +484,6 @@ static void ReportWindow(void)
     if (h > screen.bottom - 30) h = (short)(screen.bottom - 30);
     MoveWindow(gGame.window, (short)((screen.right - w) / 2), 24, false);
     SizeWindow(gGame.window, w, h, false);
-#endif
 }
 
 static void ShowReport(void)
@@ -403,7 +491,7 @@ static void ShowReport(void)
     Rect all;
     short i;
 
-    BT_SetWindowPort(gGame.window);
+    SetPort(gGame.window);
     ForeColor(blackColor);
     BackColor(whiteColor);
     SetRect(&all, 0, 0, 1024, 1024);
@@ -441,8 +529,7 @@ static void Finish(void)
     int sent;
 
     gState = ST_DONE;
-    BuildReport(gScene);
-    sent = SendReport();
+    sent = BuildReport(gScene);
     ShowCursor();
     ReportWindow();
     WaitForKey(sent ? QUIT_AFTER_SENT : QUIT_AFTER);

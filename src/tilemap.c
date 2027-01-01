@@ -2,18 +2,49 @@
  * tilemap.c -- The three maps (compiled in, identical on every machine) and
  * the live tile grid.
  *
- * '#' wall, '+' block, '.' floor, 'S' spawn (slot order: the four corners).
+ * '#' wall, '+' place for a crate, '.' floor, 'S' spawn (slot order: the four
+ * corners).  Which places hold one is drawn from the round's seed, each map by
+ * a rule of its own, a quarter of it that the other three mirror: so no two
+ * rounds are alike and no corner is better than another.
  */
 #include "tilemap.h"
 #include "core.h"
+#include <string.h>
+
+/* Each map's rule: out of 16, how likely a place holds a crate.  draw: the round's own number.
+ * Column 7 and row 6 are the middle ones. */
+static int Garden(int c, int r, int draw)
+{
+    /* a clearing in the middle, now small, now wide */
+    return MAP_COLS / 2 - c + MAP_ROWS / 2 - r <= 1 + draw % 3 ? 0 : 13;
+}
+
+static int Factory(int c, int r, int draw)
+{
+    /* full, but for two of its three long halls */
+    int hall = r == 3 ? 0 : r == 5 ? 1 : c == 5 ? 2 : draw % 3;
+
+    return hall == draw % 3 ? 15 : 3;
+}
+
+static int Ice(int c, int r, int draw)
+{
+    /* islands of crates, three wide and two high, in open ice: eight of the
+     * twelve there is room for, in 48 ways */
+    static const unsigned char kStride[4] = { 1, 5, 7, 11 };
+    int lump = (c + 1) / 3 + 3 * (r / 2);
+
+    return (lump * kStride[draw & 3] + (draw >> 2) % 12) % 12 < 8 ? 16 : 4;
+}
 
 typedef struct {
     const char *name;
+    int (*crates)(int c, int r, int draw);
     const char *rows[MAP_ROWS];
 } MapDef;
 
 static const MapDef kMaps[MAP_COUNT] = {
-    { "Garden", {
+    { "Garden", Garden, {
         "###############",
         "#S..+++++++..S#",
         "#.#+#+#+#+#+#.#",
@@ -27,7 +58,7 @@ static const MapDef kMaps[MAP_COUNT] = {
         "#.#+#+#+#+#+#.#",
         "#S..+++++++..S#",
         "###############" } },
-    { "Factory", {
+    { "Factory", Factory, {
         "###############",
         "#S..++#+#++..S#",
         "#.##++#+#++##.#",
@@ -41,7 +72,7 @@ static const MapDef kMaps[MAP_COUNT] = {
         "#.##++#+#++##.#",
         "#S..++#+#++..S#",
         "###############" } },
-    { "Ice", {
+    { "Ice", Ice, {
         "###############",
         "#S..+++.+++..S#",
         "#.#+++#+#+++#.#",
@@ -62,34 +93,63 @@ static const MapDef kMaps[MAP_COUNT] = {
 static const short kSpawnCol[MAX_PLAYERS] = { 1, MAP_COLS - 2, MAP_COLS - 2, 1 };
 static const short kSpawnRow[MAX_PLAYERS] = { 1, MAP_ROWS - 2, 1, MAP_ROWS - 2 };
 
-void TileMap_Load(int mapId)
+static int Next(unsigned long *h)
+{
+    *h = RANDOM_STEP(*h);
+    return (int)(*h >> 16);
+}
+
+static int HoldsCrate(int mapId, int c, int r, int draw, int roll)
+{
+    const MapDef *map = &kMaps[mapId];
+
+    return map->rows[r][c] == MAP_CRATE &&
+           (roll & 15) < map->crates(c, r, draw);
+}
+
+/* Seed 0, which no round has, puts one in every place. */
+static void LayCrates(int mapId, unsigned long seed)
+{
+    unsigned long h = seed;
+    int c, r, draw;
+
+    memset(gC->laid, 0, sizeof(gC->laid));
+    draw = seed ? Next(&h) : 0;
+    for (r = 1; r <= MAP_ROWS / 2; r++) {
+        TileBits row = 0;
+
+        for (c = 1; c <= MAP_COLS / 2; c++) {
+            if (seed ? !HoldsCrate(mapId, c, r, draw, Next(&h))
+                     : kMaps[mapId].rows[r][c] != MAP_CRATE)
+                continue;
+            row |= (TileBits)(1 << c | 1 << (MAP_COLS - 1 - c));
+        }
+        gC->laid[r] = gC->laid[MAP_ROWS - 1 - r] = row;
+    }
+}
+
+void TileMap_Load(int mapId, unsigned long seed)
 {
     TileMap *m = &gC->map;
     short c, r;
-    char ch;
 
     if (mapId < 0 || mapId >= MAP_COUNT) mapId = 0;
+    LayCrates(mapId, seed);
     m->cols = MAP_COLS;
     m->rows = MAP_ROWS;
     for (r = 0; r < MAP_ROWS; r++) {
         for (c = 0; c < MAP_COLS; c++) {
-            ch = kMaps[mapId].rows[r][c];
-            m->tiles[r][c] = (unsigned char)(ch == '#' ? TILE_WALL :
-                                             ch == '+' ? TILE_BLOCK :
-                                                         TILE_FLOOR);
+            m->tiles[r][c] = (unsigned char)
+                (Map_Row(mapId, r)[c] == '#' ? TILE_WALL :
+                 Map_HasBlock(c, r) ? TILE_BLOCK : TILE_FLOOR);
         }
     }
-    for (c = 0; c < MAX_PLAYERS; c++) {
-        m->spawnCols[c] = kSpawnCol[c];
-        m->spawnRows[c] = kSpawnRow[c];
-    }
-    m->spawnCount = MAX_PLAYERS;
     gC->tileSeq++;
 }
 
 void TileMap_Init(void)
 {
-    TileMap_Load(0);
+    TileMap_Load(0, 0);
 }
 
 TileMap *TileMap_Get(void)
@@ -110,11 +170,10 @@ short TileMap_GetSpawnRow(short idx)
     return kSpawnRow[idx & (MAX_PLAYERS - 1)];
 }
 
-int Map_HasBlock(int mapId, int col, int row)
+int Map_HasBlock(int col, int row)
 {
-    if (mapId < 0 || mapId >= MAP_COUNT || col < 0 || col >= MAP_COLS ||
-        row < 0 || row >= MAP_ROWS) return 0;
-    return kMaps[mapId].rows[row][col] == MAP_CRATE;
+    if (col < 0 || col >= MAP_COLS || row < 0 || row >= MAP_ROWS) return 0;
+    return gC->laid[row] >> col & 1;
 }
 
 const char *Map_Row(int mapId, int row)
@@ -143,6 +202,7 @@ unsigned short Map_Crc(int mapId)
 
 const char *Map_Name(int mapId)
 {
+    if (mapId == MAP_ALL) return "All in turn";
     return kMaps[(mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0].name;
 }
 
@@ -151,40 +211,54 @@ int Map_Theme(int mapId)
     return (mapId >= 0 && mapId < MAP_COUNT) ? mapId : 0;
 }
 
-/* Interior cells in a clockwise spiral from the top left. */
 int Map_CloseCount(void)
 {
     return (MAP_COLS - 2) * (MAP_ROWS - 2);
 }
 
-void Map_CloseCell(int i, int *col, int *row)
-{
-    int x0 = 1, y0 = 1, w = MAP_COLS - 2, h = MAP_ROWS - 2;
-    int ring;
+/* The middle field: what the outer CLOSE_RINGS rings leave. */
 
-    while (w > 0 && h > 0) {
-        ring = (w == 1) ? h : (h == 1) ? w : 2 * (w + h) - 4;
-        if (i < ring) break;
-        i -= ring;
-        x0++;
-        y0++;
+int Map_CloseField(void)
+{
+    return Map_CloseCount() - (MAP_COLS - 2 - 2 * CLOSE_RINGS) *
+                              (MAP_ROWS - 2 - 2 * CLOSE_RINGS);
+}
+
+/* The i-th cell of a ring w by h, clockwise from its top left. */
+static void RingCell(int i, int w, int h, int *x, int *y)
+{
+    if (i < w) {
+        *x = i;
+        *y = 0;
+    } else if (i < w + h - 1) {
+        *x = w - 1;
+        *y = i - w + 1;
+    } else if (i < 2 * w + h - 2) {
+        *x = 2 * w + h - 3 - i;
+        *y = h - 1;
+    } else {
+        *x = 0;
+        *y = 2 * (w + h) - 4 - i;
+    }
+}
+
+void Map_CloseCell(int from, int i, int *col, int *row)
+{
+    int edge = 1, w = MAP_COLS - 2, h = MAP_ROWS - 2, x, y;
+
+    *col = MAP_COLS / 2;
+    *row = MAP_ROWS / 2;
+    if (i >= Map_CloseCount()) return;
+    while (h > 1 && i >= 2 * (w + h) - 4) {
+        i -= 2 * (w + h) - 4;
+        edge++;
         w -= 2;
         h -= 2;
     }
-    if (w <= 0 || h <= 0) {
-        *col = MAP_COLS / 2;
-        *row = MAP_ROWS / 2;
-    } else if (i < w) {
-        *col = x0 + i;
-        *row = y0;
-    } else if (i < w + h - 1) {
-        *col = x0 + w - 1;
-        *row = y0 + (i - w + 1);
-    } else if (i < 2 * w + h - 2) {
-        *col = x0 + w - 1 - (i - (w + h - 2));
-        *row = y0 + h - 1;
-    } else {
-        *col = x0;
-        *row = y0 + h - 1 - (i - (2 * w + h - 3));
-    }
+    if ((from & 4) && h > 1 && i > 0) i = 2 * (w + h) - 4 - i;
+    RingCell(i, w, h, &x, &y);
+    if (from & 1) x = w - 1 - x;
+    if (from & 2) y = h - 1 - y;
+    *col = edge + x;
+    *row = edge + y;
 }

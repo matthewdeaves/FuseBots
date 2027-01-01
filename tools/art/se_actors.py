@@ -213,9 +213,11 @@ class Pose(object):
         self.turn = 0               # face sideways (looking round)
         self.lag = (0, 0)           # loose part
         self.feet = ((0, 0), (0, 0))  # (dx, lift) for left and right
-        self.hands = "down"         # down, up, out; limp, apart, clap
+        self.hands = "down"         # down, up, out; limp, apart, clap; or two places,
+                                    # from the middle of the head, in front of all
         self.hdy = 0                # the head alone, down
         self.swing = 0              # hand swing
+        self.ears = (0, 0)          # Rusty's, left and right: how far a tip hangs
         self.mood = "open"
         self.invert = False
         self.flick = 0              # which way the fuse sparks
@@ -276,19 +278,23 @@ def visor(cv, c, cx, cy, p, head):
     """A large dark face with two big eyes."""
     inside = erode(head)
     if p.view == "back":                  # a vent, so the back reads as a back
+        if c == BOLT:                     # two thick vents
+            for k in (-1, 3):
+                cv.paint(rect(cx - 4, cy + k - 1, cx + 4, cy + k + 1, 0) & inside, True)
+            return
         for k in (-2, 1, 4):
             cv.paint(rect(cx - 4, cy + k - 1, cx + 4, cy + k, 0) & inside, c != RUSTY)
         return
     t = p.turn
     if p.view == "side":
         x0, x1 = cx - 2, cx + 9
-        eyes = [(cx, 4), (cx + 5, 3)]
+        eyes = [(cx - 1, 3), (cx + 4, 3)]
     else:
         x0, x1 = cx - 7 + t, cx + 7 + t
         eyes = [(cx - 5 + t, 4), (cx + 1 + t, 4)]
     y0, y1 = cy - 3, cy + 5
     glass = rect(x0, y0, x1, y1, 2)
-    if c in (RUSTY, BOLT):                # a white bezel against a busy fill
+    if c == RUSTY:                        # a white bezel against the black
         cv.paint(rect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 2) & inside, False)
     cv.paint(glass & inside, True)
     ey = cy - 2
@@ -307,7 +313,8 @@ def loose_behind(cv, c, cx, cy, a, b, p):
                 tip = (base - 2 + lx, top - 6 + ly)
             else:
                 base = cx + s * 5.5
-                tip = (cx + s * 8.5 + lx * 0.3, top - 6 + ly)
+                hang = p.ears[s > 0]
+                tip = (cx + s * (8.5 + hang * 0.35) + lx * 0.3, top - 6 + ly + hang)
             ear = polygon([(base - 4.5, top + 5), tip, (base + 4.5, top + 5)])
             cv.part(ear, "black", light=False)
     elif c == BOLT:                       # a heavy band over the top
@@ -318,12 +325,13 @@ def loose_behind(cv, c, cx, cy, a, b, p):
 
 def loose_front(cv, c, cx, cy, a, b, p):
     lx, ly = p.lag
-    top = cy - b
     if c == BOLT:                         # and two solid cups
         sides = (-1, 1) if p.view != "side" else (-1,)
         for s in sides:
-            px = cx + s * (a - 1.3) if p.view != "side" else cx - 5
-            cup = rect(px - 2.5, cy - 4 + ly, px + 2.5, cy + 5 + ly, 1)
+            px = cx + s * (a - 0.4) if p.view != "side" else cx - 5
+            half = 1.7 if p.view != "side" else 2.5
+            px = min(max(px, 4.0), 20.0)      # whole inside the cell, swaying too
+            cup = rect(px - half, cy - 4 + ly, px + half, cy + 5 + ly, 1)
             cv.paint(dilate(cup), False)
             cv.paint(cup, True)
 
@@ -332,7 +340,7 @@ def head(cv, c, cx, cy, p):
     a, b = min(9.8, 9.2 + p.sq * 0.4), 7.4 - p.sq * 0.5
     loose_behind(cv, c, cx, cy, a, b, p)
     m = head_mask(c, cx, cy, a, b)
-    cv.part(m, FILL[c] if c != ZIG else "white", (cx, cy), light=S > 1)
+    cv.part(m, FILL[c] if c in (PIP, RUSTY) else "white", (cx, cy), light=S > 1)
     visor(cv, c, cx, cy, p, m)
     loose_front(cv, c, cx, cy, a, b, p)
     topper(cv, c, cx, cy - b, p)
@@ -350,14 +358,16 @@ def topper(cv, c, cx, top, p):
         r = 3.2 if k else 2.7
         cv.paint(superellipse(x, y, r, r, 2.0), True)
         cv.paint(rect(x - 2, y - 2, x, y, 0), False)
-    elif c == RUSTY:                      # the ears are enough
-        pass
+        fuse(cv, cx + 4, top + 1, x - cx, k)
+    elif c == RUSTY:                      # the ears, and the fuse between them
+        fuse(cv, cx, top + 1, lx * 0.4, k, up=True)
     elif c == BOLT:                       # a small one on the band
         x = cx + lx * 0.4
-        spark(cv, x, max(4.0, top - 3 + ly * 0.5), k, small=True)
+        fuse(cv, x, top - 1, 0, k)
     elif c == ZIG:                        # a tall cone, banded, the spark its tip
-        tip = (cx + max(-2.0, min(2.0, lx * 0.8)), max(3.0, top - 8 + ly))
+        # one height in every pose, however high the head: it is felt, no spyglass
         base_y = top + 3.0
+        tip = (cx + max(-2.0, min(2.0, lx * 0.8)), base_y - 10.0)
         cone = polygon([(cx - 7, base_y), (tip[0] - 1.0, tip[1]), (tip[0] + 1.0, tip[1]),
                         (cx + 7, base_y)])
         cv.paint(dilate(cone), False)
@@ -365,29 +375,58 @@ def topper(cv, c, cx, top, p):
         mid = (tip[1] + base_y) / 2.0
         cv.paint(cone & (Y > mid - 1.5) & (Y < mid + 1.5), True)
         cv.paint(rect(cx - 9, base_y - 1, cx + 9, base_y + 1.5, 1), True)
-        spark(cv, tip[0], tip[1], k)
+        spark(cv, tip[0], tip[1], 0)     # a pom: the same ball in every pose
+        fuse(cv, tip[0] + 3, tip[1] + 4, 0, k)
 
 
 SPARKS = [                     # '#' black: a solid ball, then a star
     [".###.", "#####", "#####", "#####", ".###."],
     ["..#..", "#####", ".###.", "#####", "..#.."],
 ]
-SMALL_SPARKS = [[".#.", "###", ".#."], ["###", "###", "###"]]
+SMALL_SPARKS = [[".#.", "###", ".#."], ["#.#", ".#.", "#.#"]]
+
+
+def fuse(cv, x, y, lean, k, up=False):
+    """The cord from (x, y), a pixel wide, up to the right or straight up, and
+    what burns at its end."""
+    y = max(7.0, y)
+    x = np.floor(min(x + max(-1.5, min(1.5, lean)), W - 6.0))
+    for n in range(3):
+        at = x + (0 if up else n)
+        cv.paint(rect(at, np.floor(y) - n - 1, at + 1, np.floor(y) - n), True)
+    spark(cv, x + (0.5 if up else 3.5), np.floor(y) - 4.5, k, small=True)
 
 
 def spark(cv, x, y, k, small=False):
     """A small solid shape, never dithered."""
     art = (SMALL_SPARKS if small else SPARKS)[k]
     r = len(art) / 2.0
+    x0, y0 = np.floor(x - r + 0.5), np.floor(y - r + 0.5)     # whole pixels, or nothing shows
     ink = np.zeros((CH, CW), bool)
     for j, row in enumerate(art):
         for i, ch in enumerate(row):
             if ch == "#":
-                ink |= rect(x - r + i, y - r + j, x - r + 1 + i, y - r + 1 + j)
+                ink |= rect(x0 + i, y0 + j, x0 + 1 + i, y0 + 1 + j)
     cv.paint(ink, True)
 
 
+def too_high(cv):
+    """By how much, in design units, the ink pokes out of the cell's top."""
+    ys = np.nonzero((cv.p == 1).any(axis=1))[0]
+    return max(0, PAD + 1 - ys.min()) / float(S) if len(ys) else 0
+
+
 def figure(c, p):
+    """The robot in this pose. One too tall for the cell (Zig in his hat) rises
+    less, on feet that stay on the ground: moved down whole, he lost them."""
+    cv, low = standing(c, p), 0
+    while too_high(cv):
+        low += too_high(cv)
+        cv = standing(c, Pose(**dict(p.__dict__, dy=p.dy + low)))
+    return cv
+
+
+def standing(c, p):
     cv = Layers()
     ground = 35
     cx = 12
@@ -404,6 +443,8 @@ def figure(c, p):
         hands = [(3.6, cy - 5), (20.4, cy - 5)]
     elif p.hands == "out":
         hands = [(3.8, hy - 2), (20.2, hy - 2)]
+    elif not isinstance(p.hands, str):
+        hands = [(cx + p.hx + x, cy + p.hdy + y) for x, y in p.hands]
     elif p.hands == "limp":
         hands = [(5.0, hy + 1.0), (19.0, hy + 1.0)]
     elif p.hands == "apart":
@@ -418,18 +459,20 @@ def figure(c, p):
         for (x, y), s in zip(hands, (-1, 1)):
             cv.paint(line(12 + s * 5, bottom - 5, x, y, 3.0), True)
     head(cv, c, cx + p.hx, cy + p.hdy, p)
-    front = p.hands in ("apart", "clap")
+    front = p.hands in ("apart", "clap") or not isinstance(p.hands, str)
     for (x, y), s in zip(hands, (-1, 1)):
-        if front:                         # arms and a white rim, to part them from the body
+        if not isinstance(p.hands, str):  # on the head or beside it
+            cv.paint(superellipse(x, y, 3.0, 3.0, 2.0), False)
+        elif front:                       # arms and a white rim, to part them from the body
             cv.paint(line(12 + s * 6, bottom - 5, x, y, 3.4), False)
             cv.paint(line(12 + s * 6, bottom - 5, x, y, 2.0), True)
             cv.paint(superellipse(x, y, 3.8, 3.8, 2.0), False)
         hand(cv, x, y, c)
-    if p.hands == "clap":                 # the smack
-        for x0, y0, x1, y1 in ((12, hy - 6.0, 12, hy - 4.4), (8.2, hy - 5.6, 9.4, hy - 4.2),
-                               (15.8, hy - 5.6, 14.6, hy - 4.2)):
+    if p.hands == "clap":                 # the smack, beside the hands and off the face
+        for x0, y0, x1, y1 in ((2.4, hy - 2.6, 4.4, hy - 1.4), (2.4, hy + 2.4, 4.4, hy + 1.2),
+                               (21.6, hy - 2.6, 19.6, hy - 1.4), (21.6, hy + 2.4, 19.6, hy + 1.2)):
             mark = line(x0, y0, x1, y1, 1.1)
-            cv.paint(dilate(dilate(mark)), False)
+            cv.paint(dilate(mark), False)
             cv.paint(mark, True)
     if p.flip:
         # mirror the shape, then keep the lamp on the left by shifting nothing
@@ -466,8 +509,8 @@ def walk_pose(d, f):
 IDLE = [
     Pose(sq=2, dy=0, lag=(0, -1)),
     Pose(mood="blink"),
-    Pose(turn=-3, hx=-1, lag=(2, 0)),
-    Pose(turn=3, hx=1, lag=(-2, 0)),
+    Pose(turn=-2, hx=-1, lag=(2, 0)),
+    Pose(turn=2, hx=1, lag=(-2, 0)),
 ]
 
 WIN = [
@@ -484,11 +527,26 @@ def poof(cv, x, y, r):
     cv.part(superellipse(x, y, r, r, 2.0), "white", (x, y), light=(r > 2.5))
 
 
-def star(cv, x, y, r):
-    """A four-pointed sparkle with sharp arms."""
-    m = (np.sqrt(np.abs(X - x) / r) + np.sqrt(np.abs(Y - y) / r)) <= 1.12
-    cv.paint(dilate(m), True)
-    cv.paint(m, False)
+def tiny(cv, c):
+    """The bomber no bigger than its puff of smoke: a head, two eyes, and what
+    is on top."""
+    x, y = 12, 26
+    if c == PIP:
+        cv.paint(rect(x - 0.5, y - 9, x + 0.5, y - 4), True)
+        cv.paint(superellipse(x, y - 9, 2.2, 2.2, 2.0), True)
+    elif c == RUSTY:
+        for s in (-1, 1):
+            cv.paint(polygon([(x + s * 5, y - 9), (x + s * 5, y - 2), (x, y - 3)]), True)
+    elif c == ZIG:
+        cv.part(polygon([(x - 5, y - 3), (x, y - 11), (x + 5, y - 3)]), "white", light=False)
+        cv.paint(rect(x - 1, y - 12, x + 1, y - 9), True)
+    cv.part(superellipse(x, y, 5.5, 4.6, 3.0), "black" if c == RUSTY else "white", light=False)
+    if c == BOLT:
+        cv.paint(superellipse(x, y - 3, 6.5, 3.2, 2.0) & (Y < y - 2), True)
+        for s in (-1, 1):
+            cv.paint(rect(x + s * 5.5 - 1.5, y - 2, x + s * 5.5 + 1.5, y + 3), True)
+    for s in (-1, 1):
+        cv.paint(rect(x + s * 2 - 1, y - 1, x + s * 2 + 1, y + 2), c != RUSTY)
 
 
 def loose_part(cv, c, x, y):
@@ -508,38 +566,34 @@ def loose_part(cv, c, x, y):
 
 
 def heap(c, k):
-    """Death frames 3..7: the head tumbles down into a heap of parts."""
+    """Death frames 3..7, as in colour: the head flies off on its side, turns
+    over, falls on its neck and comes to rest among the parts."""
     cv = Layers()
     t = k - 3
     spread = [4, 6, 7, 8, 8][t]
-    fall = [-6, -1, 6, 7, 7][t]
-    pieces = [(12 - spread, 33 - [8, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [10, 7, 1, 0, 0][t], "hand"),
+    pieces = [(12 - spread, 33 - [2, 5, 0, 0, 0][t], "hand"), (12 + spread, 33 - [3, 7, 1, 0, 0][t], "hand"),
               (12 - spread + 2, 34 - [2, 1, 0, 0, 0][t], "foot"), (12 + spread - 2, 34 - [3, 1, 0, 0, 0][t], "foot")]
     for x, y, what in pieces[2:]:
         foot(cv, x, y)
-    torso_y = [23, 25, 27, 28, 28][t]
-    cv.part(polygon([(8, torso_y), (16, torso_y - [3, 1, 0, 0, 0][t]), (18, torso_y + 6), (6, torso_y + 6)]),
-            FILL[c], (12, torso_y))
-    p = Pose(flick=k, mood="dead", sq=[0, 0, 5, -1, 1][t], lag=(0, [1, 2, -3, 1, 0][t]))
+    p = Pose(flick=k, mood="dead", sq=[5, 0, 5, -1, 1][t], lag=(0, [3, 2, -3, 1, 0][t]))
     h = Layers()
     head(h, c, 12, 18.5, p)
     q = h.p
-    if t == 0:                            # still on its spring, lolling away
-        q = np.roll(np.roll(q, -5, 0), 2, 1)
-        zig = [(12, torso_y), (9, torso_y - 2), (16, torso_y - 4), (11, torso_y - 6), (14, torso_y - 8)]
-        for (x0, y0), (x1, y1) in zip(zig, zig[1:]):
-            cv.paint(line(x0, y0, x1, y1, 3.6), False)
-            cv.paint(line(x0, y0, x1, y1, 1.8), True)
-    elif t == 1:                          # off, and turning over
-        q = _unsquare(np.rot90(_square(q), 2))
-        q = np.roll(q, -2, 0)
+    if t < 2:                             # off, on its side, then turning over
+        q = _unsquare(np.rot90(_square(q), -1 - t))
+        aside = -3 if c == ZIG else -1        # his hat points out of the cell
+        q = np.roll(np.roll(q, [-2, 2][t], 0), [aside, 0][t], 1)
     else:
-        q = np.roll(q, fall + [0, 0, 1, 0, 0][t], 0)
+        q = np.roll(q, 7, 0)
+    h.p = q
+    foot_of_it = np.nonzero((q == 1).any(axis=1))[0].max() - (PAD + 34)
+    # into the cell, the head alone: the feet lie on the ground
+    q = np.roll(q, int(too_high(h) * S) - max(0, foot_of_it), 0)
     cv.p = np.where(q > 0, q, cv.p)
     for x, y, what in pieces[:2]:
         hand(cv, x, y - 1, c)
     if t < 4:
-        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))):
+        for i, (x, y) in enumerate(((6, 30), (18, 29), (7, 12), (17, 11))[:2 if t == 0 else 4]):
             r = [4.2, 4.0, 3.6, 3.0][t] - (i > 1) * 0.6
             poof(cv, x, y - t, r)
     return cv
@@ -583,13 +637,19 @@ PODIUM = [
 ]
 
 
-def podium_image(c, col):
-    """A column of the big sheet: twice as fine as the game's own poses."""
-    set_scale(2)
+def fine_image(c, pose, scale, flick=0, **change):
+    """A pose finer than the game's own: twice for the big sheet, three times for
+    the title, which so shows the very robots that are played."""
+    set_scale(scale)
     try:
-        return figure(c, flicked(PODIUM[col], col)).image()
+        return figure(c, flicked(Pose(**dict(pose.__dict__, **change)), flick)).image()
     finally:
         set_scale(1)
+
+
+def podium_image(c, col):
+    """A column of the big sheet."""
+    return fine_image(c, PODIUM[col], 2, col)
 
 
 def pose_image(c, pose):
@@ -607,7 +667,7 @@ def pose_image(c, pose):
             return figure(c, Pose(flick=pose, mood="dead", hands="out", sq=5, lag=(0, -3))).image(thick=False)
         if k == 2:
             cv = figure(c, Pose(flick=pose, mood="dead", hands="up", sq=-3, dy=-4, lag=(2, 2),
-                                feet=((-2, 1), (2, 1))))
+                                feet=((-2, 5), (2, 5))))
             return cv.image(thick=False)
         return heap(c, k).image(thick=False)
     if pose < A["ART_POSE_SPAWN"]:
@@ -615,12 +675,12 @@ def pose_image(c, pose):
     k = pose - A["ART_POSE_SPAWN"]
     if k == 0:
         cv = Layers()
-        star(cv, 12, 24, 9)
-        for x, y in ((5, 17), (19, 16), (4, 31), (20, 30)):
-            star(cv, x, y, 3)
+        tiny(cv, c)
+        for x, y, r in ((4.5, 31.4, 3.5), (19.5, 31.4, 3.5), (12, 32.5, 2.5)):
+            poof(cv, x, y, r)
         return cv.image(thick=False)
     if k == 1:
-        cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 1), (-1, 1))))
+        cv = figure(c, Pose(flick=pose, sq=-4, dy=-3, hands="up", lag=(0, 2), feet=((1, 4), (-1, 4))))
         for x, y in ((4.0, 32), (20.0, 32)):
             poof(cv, x, y, 2.8)
         return cv.image(thick=False)
@@ -631,7 +691,7 @@ def pose_image(c, pose):
 
 # The SE's draw time follows the bytes a sprite covers, a byte to each 8 pixels
 # of a row. These (colour, pose) cells have a ceiling; a sliver of halo goes.
-CEILING = {(PIP, 41): 96, (ZIG, 24): 93, (ZIG, 34): 87, (ZIG, 35): 95}
+CEILING = {(PIP, 41): 96, (ZIG, 35): 95}
 
 
 def trim(img, ceiling):
@@ -650,6 +710,15 @@ def trim(img, ceiling):
     return Image.fromarray(a, "RGBA")
 
 
+def floor_row(img):
+    """The last row of a cell is mostly white halo under the feet, on the SE's
+    white floor: nothing to see and a row to draw. Left out."""
+    a = np.array(img)
+    if not ((a[-1, :, 3] > 0) & (a[-1, :, 0] == 0)).any():
+        a[-1] = 0
+    return Image.fromarray(a, "RGBA")
+
+
 def players():
     s = blank_sheet("players", W)
     for c in range(A["ART_COLOURS"]):
@@ -657,6 +726,7 @@ def players():
             img = pose_image(c, p)
             if (c, p) in CEILING:
                 img = trim(img, CEILING[(c, p)])
+            img = floor_row(img)
             put(s, "players", W, p % A["ART_POSE_COLS"], c * A["ART_POSE_ROWS"] + p // A["ART_POSE_COLS"],
                 img)
     return s

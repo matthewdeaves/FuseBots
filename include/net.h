@@ -7,6 +7,8 @@
 #ifndef NET_H
 #define NET_H
 
+#define NET_APP_ID "FuseBots"           /* PeerTalk's, and the server's */
+
 void Net_Init(const char *playerName);   /* also starts the session */
 void Net_Shutdown(void);
 void Net_Poll(void);

@@ -1,0 +1,20 @@
+piece Round Won
+; The three cards start at one place, B flat minor, the far side of home.
+; Won: home in one leap, H; every voice moves half a tone and all is bright.
+ticks 5 5
+part lead reed
+part bass bass
+part drum drums
+part alto tin
+part up   box
+part dn   box
+section a 2
+walk Bbm.6 H=D.26
+voices bb3 db4 f4
+lead bb3.2p db4.1 e4.1 f4.1 r.1 d5.2! d5.2 f#5.2 e5.1 f#5.1 r.2 | a5.10! r.6
+alto r.6 f#5.2 f#5.2 a5.2 g5.1 a5.1 r.2 | f#5.1 a5.1 d6.1 f#5.1 a5.1 d6.1 f#6.2 r.8
+up   r.6 x3.2 x3.2 x3.2 x3.1 x3.1 r.2 | x3.10 r.6
+dn   r.6 x2.2 x2.2 x2.2 x2.1 x2.1 r.2 | x2.10 r.6
+bass bb2.5 r.1 d2.2 d3.2 a2.2 c3.1 d3.1 r.2 | d2.10 r.6
+drum tick.1 tick.1 tick.1 tick.1 snare.1 r.1 boom.4 snare.2 kick.1 kick.1 r.2 | boom.10 r.6
+order a

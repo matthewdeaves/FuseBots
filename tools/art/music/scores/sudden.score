@@ -1,0 +1,94 @@
+piece The Walls Come In
+; All six triads that touch one note, A, in a ring. The note stands, everything
+; turns round it: two bars a pair of chords, one bar, half a bar;
+; the minor ones last, the major ones only pass. Low and dense: fear is in the
+; register, not in the chords.
+ticks 5 5
+loops
+heard 40
+takes 3
+part bass bass
+part lead reed
+part drum drums
+part alto tin gives-way
+part up   box
+part dn   box
+part pad  pad modern
+
+let quick R3.2 T3.1 V3.1 Q3.1 r.1 B3.2!
+let quick8 R4.2 T4.1 V4.1 Q4.1 r.1 B4.2!
+let four  R2.1 R2.1 R3.1 R2.1
+let trot  (R2.2 R2.1 R3.1)x4
+let stab  r.4 x3.2 r.6 x3.2 r.2
+let stab2 r.4 x2.2 r.6 x2.2 r.2
+let fast  kick.2! hat.1p hat.1pp snare.2! hat.1p hat.1pp kick.1p kick.1 hat.1p hat.1pp snare.2! hat.2p
+let fast2 kick.2! hat.2p snare.1 hat.1pp kick.2p kick.2 hat.2p snare.2! hat.1p hat.1pp
+let run   (R2.2 R3.2' R2.2 Q2.2)x2
+let roll  kick.2 snare.1 snare.1 kick.2 snare.1 snare.1 (snare.1)x4 snare.2 boom.2
+
+section a 8
+walk Dm.48 R=F.16 L=Am.48 P=A.16
+voices a3 d4 f4
+lead $quick r.8 | $quick d4.2 c4.2 a3.4 | $quick r.8 | $quick f4.2 d4.2 c4.4
+lead $quick8 r.8 | $quick8 f5.2> e5.2 c5.4 | $quick8 r.8 | $quick8 a5.2 g5.2 e5.4
+up   ($stab)x8
+dn   ($stab2)x8
+bass ($run)x8
+drum ($fast)x7 $roll
+pad  hold1
+
+; a siren, always climbing
+section b 8
+walk F#m.24 L=D.8 P=Dm.24 R=F.8 L=Am.24 P=A.8 R=F#m.24 L=D.8
+voices a3 c#4 f#4
+lead f#4.6 r.2 c#4.6 r.2 | f#4.4 e4.4 d4.4 a3.4 | f4.6 r.2 d4.6 r.2 | f4.4 g4.4 a4.4 c5.4
+lead a4.6 r.2 e4.6 r.2 | a4.4 c5.4 c#5.4 a4.4 | c#5.6 r.2 a4.6 r.2 | a4.8 f#4.4 r.4
+up   ($stab)x8
+dn   ($stab2)x8
+bass ($run)x8
+drum ($fast2 $fast)x3 $fast2 $roll
+pad  hold1
+
+; the heart
+section c 4
+walk Dm.32 R=F.16 R=Dm.8 N=A.8
+voices a3 d4 f4
+drum (kick.2 kick.2p tick.4p tick.4p tick.4)x2 kick.2 kick.2p (tick.2)x6 (tick.1!)x12 r.4
+bass (R2.2 R2.2p r.12)x4
+alto r.8 $quick8 | r.8 $quick8 | $quick $quick | (a4.1p)x4 (a4.1)x4 (a4.1!)x4 r.4
+pad  hold1
+
+; half a bar each, one after the other
+section d 8
+walk Dm.12 R=F.4 L=Am.12 P=A.4 R=F#m.12 L=D.4 P=Dm.12 R=F.4 L=Am.12 P=A.4 R=F#m.12 L=D.4 P=Dm.12 R=F.4 L=Am.12 P=A.4
+voices a3 d4 f4
+lead ($quick r.8)x7 a3.2 c4.2 e4.2 r.2 a3.2 e4.2 c#4.2 r.2
+alto (r.8 $quick)x4 a4.8 c5.4 e5.4 | a4.8 f#5.8 | d5.8 f5.4 a5.4 | r.16
+up   (r.4 x3.2 r.2)x16
+dn   (r.4 x2.2 r.2)x16
+bass (($four)x2)x16
+drum ($fast2 $fast)x3 $fast2 $roll
+pad  hold1
+
+; a beat each: four times round, then it stands still
+section e 8
+walk Dm.4 R=F L=Am P=A R=F#m L=D P=Dm R=F L=Am P=A R=F#m L=D P=Dm R=F L=Am P=A R=F#m L=D P=Dm R=F L=Am P=A R=F#m L=D N=Gm.2 N=D.2 LR=A.28
+voices a3 d4 f4
+lead (x3.4p)x8 (x1^.4)x8 (x2^.4!)x8 | r.4 a3.4 r.4 a3.4 | (a3.2)x4 (a3.1)x4 r.4
+alto (r.2 x2.2p)x8 (r.2 x2.2)x16 | r.4 c#4.4 r.4 e4.4 | (e4.2)x4 (e4.1)x4 r.4
+bass ($four)x24 | r.4 a2.4 r.4 a2.4 | (a2.2)x4 (a2.1)x4 r.4
+drum ($fast2 $fast)x3 (kick.2 snare.2)x2 kick.2 snare.2 kick.2 snare.2 | (kick.2 snare.2)x2 (snare.1)x4 r.4
+
+; the ring the other way
+section f 8
+walk Dm.24 P=D.8 L=F#m.24 R=A.8 P=Am.24 L=F.8 R=Dm.24 N=A.8
+voices a3 d4 f4
+lead $quick r.8 | $quick r.8 | c#4.2 b3.2 a3.4 f#3.8 | $quick r.8 | $quick r.8 | c5.2 g4.2 a4.4 f4.8 | $quick $quick | a4.2 a4.2 g4.2 g4.2 e4.2 e4.2 c#4.2 r.2
+alto r.8 x3.1 x2.1 x1.1 x2.1 r.4 | r.8 x3.1 x2.1 x1.1 x2.1 r.4 | r.16 | r.8 x3.1 x2.1 x1.1 x2.1 r.4 | r.8 x3.1 x2.1 x1.1 x2.1 r.4 | r.16 | r.16 | r.16
+up   ($stab)x8
+dn   ($stab2)x8
+bass ($trot)x8
+drum ($fast)x7 $roll
+pad  hold1
+
+order a b c d a e   f b a c d e   d f c b a e

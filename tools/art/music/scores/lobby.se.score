@@ -1,0 +1,43 @@
+piece Who Has a Match?, for one small speaker
+; One robot, one voice: wire, the tapping, the string, the plucked one. Alone
+; each is thin and a little sad; that is the joke.
+ticks 9 7
+loops
+enter 8 1
+part lead wire layer 1
+part sec  pluck layer 4
+part bass string layer 3
+part drum drums layer 2
+
+let wait  Q4.4p T5.3 V5.2~ Q5.1 r.6
+let walk  R3.3 R4.1 r.2 S3.2 Q3.3 T3.1 r.2 Q3.2
+let road  R3.4 T3.4 Q3.4 T3.4
+let snap  thud.4 tick.3 tick.1p r.2 thud.2 tick.4p
+
+section a 8
+walk D.64 R=Bm.32 L=G.32
+voices d4 f#4 a4
+lead $wait | r.2 a4.1p r.1 f#4.4p r.8 | $wait | r.2 d5.1p r.1 a4.4p r.8 | $wait | r.2 b4.1p r.1 f#4.4p r.8 | $wait | b5.2 a5.2 g5.8 r.4
+sec  r.16 | r.8 d5.2 a4.2 f#4.4 | r.16 | r.8 a5.2 f#5.2 d5.4 | r.16 | r.8 f#5.2 d5.2 b4.4 | r.16 | r.12 g5.2 b5.2
+bass ($walk)x8
+drum ($snap)x8
+
+section b 8
+walk Cm.32 R=Eb.32 P=Ebm.32 S=D.32
+voices eb4 g4 c5
+lead r.8 c5.3 eb5.1 r.4 | d5.2> c5.6 r.8 | r.8 bb4.3 eb5.1 r.4 | g5.3 f5.1 eb5.4 r.8
+lead r.8 bb4.3 eb5.1 r.4 | f5.2> eb5.6 r.8 | $wait | r.8 a5.4 f#5.4
+sec  (x1.2 x2.2 x3.2 r.10 | r.16)x3 r.12 a5.2 f#5.2 | d5.4 r.12
+bass ($road)x6 ($walk)x2
+drum ($snap)x8
+
+section c 8
+walk D.32 P=Dm.32 L=Bb.32 R=Gm.32
+voices d4 f#4 a4
+sec  (x3.2 r.2 x1.2 r.2 x3.2 r.2 x1.2 r.2 | r.16)x4
+lead r.8 a4.1p r.3 a4.1p r.3 | d5.1 r.1 d5.1 r.5 f#5.1 r.1 a5.2 r.4 | r.8 a4.1p r.3 a4.1p r.3 | d5.1 r.1 d5.1 r.5 f5.1 r.1 a5.2 r.4
+lead r.8 bb4.1p r.3 bb4.1p r.3 | d5.1 r.1 d5.1 r.5 f5.1 r.1 bb5.2 r.4 | r.8 g4.1p r.3 g4.1p r.3 | $wait
+bass (R3.2' r.6)x16
+drum (tick.4 tick.3 tick.1p r.4 tick.4p)x7 (tick.2p)x4 (tick.1)x8
+
+order a b c a

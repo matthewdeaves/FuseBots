@@ -9,6 +9,7 @@
 #include "../src/main_posix.c"
 #undef main
 
+#include "artdefs.h"
 #include "core.h"
 #include <SDL2/SDL_syswm.h>
 #include <X11/Xlib.h>
@@ -41,6 +42,7 @@ static void Frame(void)
     Net_Poll();
     Input_Poll();
     gGame.deltaTicks = 2;
+    Screens_SoundKeys();
     Screens_Update();
     Screens_Draw();
     Input_ConsumeFrame();
@@ -51,7 +53,7 @@ static void Frames(int n)
     while (n-- > 0) Frame();
 }
 
-static void Key(KeySym sym, int down)
+static void SendKey(KeySym sym, int down)
 {
     XEvent e;
 
@@ -69,9 +71,9 @@ static void Key(KeySym sym, int down)
 
 static void Tap(KeySym sym)
 {
-    Key(sym, 1);
+    SendKey(sym, 1);
     Frames(2);
-    Key(sym, 0);
+    SendKey(sym, 0);
     Frames(2);
 }
 
@@ -127,6 +129,37 @@ static int Lit(const char *name, int x, int y)
     return lit;
 }
 
+/* Is the top of the side panel, where the clock is, the same in both? */
+static int SameClock(const char *one, const char *two)
+{
+    char path[512];
+    SDL_Surface *a, *b;
+    int x, y, width, same = 1;
+
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, one);
+    a = SDL_LoadBMP(path);
+    SDL_snprintf(path, sizeof(path), "%s/%s.bmp", gOut, two);
+    b = SDL_LoadBMP(path);
+    if (a == NULL || b == NULL || a->w != b->w || a->h != b->h) return 0;
+    /* the game is centred, its height filling the window or less */
+    width = a->h * gGame.winWidth / gGame.winHeight;
+    if (width > a->w) width = a->w;
+    x = (a->w - width) / 2 + width * gGame.playWidth / gGame.winWidth;
+    for (y = a->h * 5 / 100; y < a->h * 13 / 100; y++) {
+        const Uint8 *p = (const Uint8 *)a->pixels + y * a->pitch;
+        const Uint8 *q = (const Uint8 *)b->pixels + y * b->pitch;
+        int off = x * a->format->BytesPerPixel;
+
+        if (memcmp(p + off, q + off,
+                   (size_t)((a->w - x) * a->format->BytesPerPixel)) != 0) {
+            same = 0;
+        }
+    }
+    SDL_FreeSurface(a);
+    SDL_FreeSurface(b);
+    return same;
+}
+
 static void Windows(void)
 {
     int w, h, fw, fh;
@@ -138,6 +171,8 @@ static void Windows(void)
     /* a still menu draws nothing until something happens */
     CHECK(!Capture("still"), "a still menu is not redrawn");
     Renderer_SaveScreenshot("/dev/null");
+    for (w = 0; w < 4; w++) Screens_Update();   /* 8 ticks, no key */
+    CHECK(Capture("spark"), "the fuses on the title spark");
 
     SDL_SetWindowSize(gWin, 900, 700);
     XSync(gDpy, False);
@@ -179,15 +214,15 @@ static void Windows(void)
     CHECK(Capture("back") && !Lit("back", 3, 50) && Lit("back", 50, 95),
           "windowed picture after fullscreen");
 
-    Key(XK_Alt_L, 1);
+    SendKey(XK_Alt_L, 1);
     Tap(XK_Return);
-    Key(XK_Alt_L, 0);
+    SendKey(XK_Alt_L, 0);
     Frames(2);
     CHECK((SDL_GetWindowFlags(gWin) & full) == full, "Alt-Return fullscreen");
     CHECK(gGame.currentScreen == SCREEN_MENU, "Alt-Return is not Return");
-    Key(XK_Super_L, 1);
+    SendKey(XK_Super_L, 1);
     Tap(XK_Return);
-    Key(XK_Super_L, 0);
+    SendKey(XK_Super_L, 0);
     Frames(2);
     CHECK((SDL_GetWindowFlags(gWin) & full) == 0, "Cmd-Return comes back");
     CHECK(gGame.currentScreen == SCREEN_MENU, "Cmd-Return is not Return");
@@ -290,21 +325,22 @@ static void Keyboard(void)
 {
     InputIntent a, b;
     short x0, y0, x1, y1;
+    long now;
     int i;
 
     Input_SetLocalPlayers(2);
-    Key(XK_Right, 1);
-    Key(XK_a, 1);
+    SendKey(XK_Right, 1);
+    SendKey(XK_a, 1);
     Intents(&a, &b);
     CHECK(a.dx == 1 && b.dx == -1, "arrows and WASD at once, apart");
-    Key(XK_space, 1);
+    SendKey(XK_space, 1);
     Intents(&a, &b);
     CHECK(a.bomb && !b.bomb, "Space is player 1's bomb");
-    Key(XK_space, 0);
-    Key(XK_Tab, 1);
+    SendKey(XK_space, 0);
+    SendKey(XK_Tab, 1);
     Intents(&a, &b);
     CHECK(!a.bomb && b.bomb, "Tab is player 2's bomb");
-    Key(XK_Tab, 0);
+    SendKey(XK_Tab, 0);
 
     Focus(0);
     Intents(&a, &b);
@@ -312,19 +348,29 @@ static void Keyboard(void)
     Focus(1);
     Intents(&a, &b);
     CHECK(a.dx == 0 && b.dx == 0, "a key held across focus stays let go");
-    Key(XK_Right, 0);
-    Key(XK_a, 0);
+    SendKey(XK_Right, 0);
+    SendKey(XK_a, 0);
     Intents(&a, &b);
-    Key(XK_a, 1);
+    SendKey(XK_a, 1);
     Intents(&a, &b);
     CHECK(b.dx == -1, "pressed again, it works");
-    Key(XK_a, 0);
+    SendKey(XK_a, 0);
     Intents(&a, &b);
 
     /* a real round with both at this keyboard */
     Tap(XK_Return);
     Frames(20);
     CHECK(gGame.currentScreen == SCREEN_LOBBY, "Return chooses Play");
+
+    /* alone, one bot is seated whatever was chosen: the row says one, and
+     * steps from there */
+    gC->bots = 0;
+    Tap(XK_Down);
+    Tap(XK_Right);
+    CHECK(gC->bots == 2, "Right from the one seated bot gives two");
+    Tap(XK_Left); Tap(XK_Left);
+    CHECK(gC->bots == 3, "fewer than one goes round to three");
+    Tap(XK_Up);
     gC->nlocal = 2;
     gC->bots = 0;
     gC->ready = 1;
@@ -336,16 +382,101 @@ static void Keyboard(void)
     x0 = gC->a[0].x; y0 = gC->a[0].y;
     x1 = gC->a[1].x; y1 = gC->a[1].y;
     /* towards the middle, whichever corner each has */
-    Key(x0 < 7 * UNIT ? XK_Right : XK_Left, 1);
-    Key(x1 < 7 * UNIT ? XK_d : XK_a, 1);
+    SendKey(x0 < 7 * UNIT ? XK_Right : XK_Left, 1);
+    SendKey(x1 < 7 * UNIT ? XK_d : XK_a, 1);
     Frames(12);
     CHECK(gC->a[0].x != x0 && gC->a[0].y == y0, "player 1 walks");
     CHECK(gC->a[1].x != x1 && gC->a[1].y == y1, "player 2 walks too");
     CHECK((gC->a[0].x > x0) == (x0 < 7 * UNIT), "player 1 the right way");
     CHECK((gC->a[1].x > x1) == (x1 < 7 * UNIT), "player 2 the right way");
     CHECK(Capture("twoplayers"), "a picture of the two");
-    Key(XK_Right, 0); Key(XK_Left, 0); Key(XK_d, 0); Key(XK_a, 0);
+    SendKey(XK_Right, 0); SendKey(XK_Left, 0); SendKey(XK_d, 0); SendKey(XK_a, 0);
     Frames(2);
+
+    /* Esc asks in the panel's header; alone, the game waits for the answer */
+    Tap(XK_Escape);
+    CHECK(gGame.currentScreen == SCREEN_GAME && gC->phase == PHASE_PLAY,
+          "Esc in play asks first");
+    now = gC->now;
+    Screens_Redraw();
+    CHECK(Capture("asked"), "the panel while asked");
+    Frames(100);
+    CHECK(gC->now == now && gC->phase == PHASE_PLAY, "it stands still");
+    Tap(XK_Return);
+    CHECK(gC->now > now && gC->now - now < 180, "Return goes on from there");
+    Focus(0);
+    now = gC->now;
+    Frames(50);
+    CHECK(gC->now == now, "it waits behind another program");
+    Focus(1);
+    CHECK(gC->now == now, "and in front again, until told");
+    Tap(XK_Return);
+    CHECK(gC->now > now, "then it goes on");
+
+    /* with another machine play goes on, and the question closes by itself */
+    gC->peers[0].used = 1;
+    Tap(XK_Escape);
+    now = gC->now;
+    Frames(2);
+    CHECK(gC->now > now, "with others play goes on");
+    CHECK(Capture("asked-others"), "the panel says so");
+    Frames(100);
+    Tap(XK_Escape);
+    CHECK(gGame.currentScreen == SCREEN_GAME, "a late Esc only asks again");
+    Frames(100);
+    gC->peers[0].used = 0;
+
+    /* after a round the clock stays as it last read; before one it is full */
+    gC->playStart = gC->now - 40 * 60;
+    CHECK(Capture("clock-play"), "a picture in play");
+    gC->phase = PHASE_SCORE;
+    gC->phaseStart = gC->now;            /* the field still up, no card yet */
+    CHECK(Capture("clock-after"), "a picture after play");
+    CHECK(SameClock("clock-play", "clock-after"), "the clock holds after play");
+    gC->phase = PHASE_WAIT;
+    CHECK(Capture("clock-before"), "a picture before play");
+    CHECK(!SameClock("clock-play", "clock-before"), "full time before play");
+    Sound_SetEnabled(FALSE);             /* M, which main's loop reads */
+    gC->now += 30;                       /* the header is looked at again */
+    CHECK(Capture("muted-play"), "the panel with sound off");
+    Sound_SetEnabled(TRUE);
+    gC->now += 30;
+    CHECK(Capture("unmuted-play"), "the panel with sound back on");
+    CHECK(!SameClock("muted-play", "unmuted-play"),
+          "a sign beside the clock says sound is off");
+    Sound_Suspend(TRUE);                 /* behind another application */
+    CHECK(Sound_IsEnabled(), "what was chosen stays chosen in the background");
+    gC->now += 30;
+    CHECK(Capture("behind-play"), "the panel in the background");
+    CHECK(SameClock("behind-play", "unmuted-play"),
+          "in the background nothing says sound is off");
+    Sound_Suspend(FALSE);
+
+    /* sudden death: the tile the next wall takes is marked */
+    gC->phase = PHASE_PLAY;
+    gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
+    Round_SetClosed(4);
+    CHECK(Capture("closing"), "a picture of the next wall marked");
+
+    /* the last round's card can be gone past */
+    Session_EndRound(0);
+    gC->matchOver = 1;
+    gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
+    CHECK(Capture("lastcard"), "the last score card");
+    Tap(XK_Return);
+    CHECK(gC->phase == PHASE_MATCH, "Return goes on to the winner");
+
+    /* cut off from a match: the lobby says so until a key */
+    Session_LeaveMatch();
+    gC->dropped = 1;
+    Frames(40);
+    Screens_Redraw();
+    CHECK(Capture("cutoff"), "the lobby after a lost match");
+    Tap(XK_m);
+    Screens_Redraw();
+    CHECK(Capture("muted-lobby"), "the lobby with sound off");
+    CHECK(!gC->dropped, "any key clears it, M too");
+    Tap(XK_m);
 }
 
 int main(int argc, char *argv[])

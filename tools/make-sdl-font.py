@@ -3,7 +3,8 @@
 
 The glyphs are rasterised from Lato (SIL Open Font License 1.1, see
 resources/font/LICENSE.txt). The game ships only the atlas, so it needs no
-SDL_ttf. Needs Pillow. Usage: make-sdl-font.py LATO_DIR
+SDL_ttf. Needs Pillow. Usage: make-sdl-font.py LATO_DIR (tools/art/build.sh
+runs it on tools/art/sources/lato)
 """
 import os
 import struct

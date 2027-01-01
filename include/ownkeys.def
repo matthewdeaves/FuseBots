@@ -1,0 +1,23 @@
+/*
+ * ownkeys.def -- The keys the game keeps for itself, the one list of them:
+ * app.h makes the names the handlers ask for from it, so a handler can use no
+ * key that is not here; keys.c lets no player choose one; tests/test_keys.c
+ * reads it too.
+ *
+ *   OWN_KEY(name, the Mac's key code, what it does)
+ */
+OWN_KEY(KEY_ESCAPE, 0x35, "back, leave")
+OWN_KEY(KEY_RETURN, 0x24, "go on; in play: stay after all")
+OWN_KEY(KEY_M,      0x2E, "sound on or off")
+OWN_KEY(KEY_MINUS,  0x1B, "quieter")
+OWN_KEY(KEY_EQUAL,  0x18, "louder")
+OWN_KEY(KEY_PERIOD, 0x2F, "the first player taunts")
+OWN_KEY(KEY_T,      0x11, "the same, alone at the keyboard")
+OWN_KEY(KEY_E,      0x0E, "the second player taunts")
+OWN_KEY(KEY_1,      0x12, "a word to the others")
+OWN_KEY(KEY_2,      0x13, "another")
+OWN_KEY(KEY_3,      0x14, "another")
+OWN_KEY(KEY_4,      0x15, "another")
+OWN_KEY(KEY_5,      0x17, "another")
+OWN_KEY(KEY_0,      0x1D, "the others' words off or on")
+OWN_KEY(KEY_F,      0x03, "SDL: full screen; classic: pictures a second")

@@ -8,6 +8,7 @@
 #include "bt_profile.h"
 #include "game.h"
 #include "core.h"
+#include <gk_text.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -118,20 +119,23 @@ static void PutTimes(short ref)
     char text[LINE_LEN];
     short i;
 
-    sprintf(text, "play: %ld frames in %ld ticks, %ld.%ld fps, slowest %ld",
-            gFrames, gTicks, gFrames * 60 / gTicks,
-            gFrames * 600 / gTicks % 10, gWorstTicks);
+    GkText_Form(GK_FIELD(text),
+              "play: %ld frames in %ld ticks, %ld.%ld fps, slowest %ld",
+              gFrames, gTicks, gFrames * 60 / gTicks,
+              gFrames * 600 / gTicks % 10, gWorstTicks);
     Put(ref, text);
     for (i = 0; i < BANDS; i++) {
-        sprintf(text, "frames of up to %d ticks: %ld", kBand[i], gInBand[i]);
+        GkText_Form(GK_FIELD(text), "frames of up to %d ticks: %ld", kBand[i],
+                  gInBand[i]);
         Put(ref, text);
     }
     Put(ref, "ms a frame: average / worst");
     for (i = 0; i < PROF_PHASES; i++) {
-        unsigned long mean = gTotal[i] / (unsigned long)gFrames;
+        long mean = (long)(gTotal[i] / (unsigned long)gFrames);
+        long worst = (long)gWorst[i];
 
-        sprintf(text, "%s: %lu.%lu / %lu.%lu", kPhase[i], mean / 1000,
-                mean / 100 % 10, gWorst[i] / 1000, gWorst[i] / 100 % 10);
+        GkText_Form(GK_FIELD(text), "%s: %ld.%ld / %ld.%ld", kPhase[i], mean / 1000,
+                  mean / 100 % 10, worst / 1000, worst / 100 % 10);
         Put(ref, text);
     }
 }
@@ -143,11 +147,11 @@ static void PutNetwork(short ref)
 
     for (i = 0; i < MSG_TYPES; i++) {
         if (!gIn[i] && !gOut[i]) continue;
-        sprintf(text, "message 0x%02X: in %ld, out %ld", MSG_FIRST + i,
-                gIn[i], gOut[i]);
+        GkText_Form(GK_FIELD(text), "message %d: in %ld, out %ld",
+                  MSG_FIRST + i, gIn[i], gOut[i]);
         Put(ref, text);
     }
-    sprintf(text, "bytes in %ld, out %ld; most messages in a frame %ld; "
+    GkText_Form(GK_FIELD(text), "bytes in %ld, out %ld; most messages in a frame %ld; "
             "longest quiet %ld ticks", gBytesIn, gBytesOut, gMostInFrame,
             gQuiet);
     Put(ref, text);
@@ -182,8 +186,9 @@ void Prof_Finish(void)
     if (FSOpen((ConstStr255Param)"\pout", 0, &ref) != noErr) return;
     SetEOF(ref, 0);
     PurgeSpace(&total, &contig);
-    sprintf(text, "FuseBots match, %d x %d, %ld bytes free at the end",
-            (int)gGame.winWidth, (int)gGame.winHeight, total);
+    GkText_Form(GK_FIELD(text),
+              "FuseBots match, %d x %d, %ld bytes free at the end",
+              (int)gGame.winWidth, (int)gGame.winHeight, total);
     Put(ref, text);
     if (gFrames > 0 && gTicks > 0) PutTimes(ref);
     else Put(ref, "no play");

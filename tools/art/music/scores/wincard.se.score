@@ -1,0 +1,16 @@
+piece Round Won, a sample for one small speaker
+ticks 3 3
+bar 20
+sample
+part lead wire
+part sec  pluck
+part bass string
+part drum drums
+section a 1
+walk Bbm.4 H=D.16
+voices bb4 db5 f5
+lead bb4.2 db5.1 f5.1 d5.2! f#5.2 a5.8! r.4
+sec  r.4 a4.2 d5.2 f#5.1 a5.1 d6.1 a5.1 f#5.4 r.4
+bass bb3.4 d3.2 a3.2 d3.8 r.4
+drum tick.1 tick.1 tick.1 tick.1 snap.2 thud.1 thud.1 snap.8 r.4
+order a

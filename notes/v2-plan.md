@@ -14,7 +14,8 @@ rounds with scores, bots, and more than one player per machine.
 2. Host tests pass, including simulated multi-machine matches with loss and disconnects.
 3. A 68k guest, a PPC guest and an SDL client finish a best-of-3 together in VMs.
 4. The same on real hardware: Mac SE, 6200, 6400, a G4 on 10.4, a G5 on 10.3/10.4/10.5.
-5. The Mac SE holds 10 fps or better in a four-player round, measured.
+5. Target: the Mac SE holds 10 fps or better in a four-player round, measured.
+   Not met yet: 6.6 busy and 12.0 quiet on the real machine, 2026-12-22.
 6. Downloadable packages for each target.
 
 ## Decisions
@@ -25,7 +26,7 @@ rounds with scores, bots, and more than one player per machine.
 | Referee | One machine, named in GAME_START, owns blasts, blocks, pickups and results | One answer to every race. The fastest machine is chosen so the SE is not the bottleneck |
 | Referee lost | Next in roster order takes over; every machine holds the same order | No election traffic |
 | Deaths | The victim's machine decides | Its position is the only exact one |
-| OS X | SDL2 on every OS X version (10.3.9 and up); Carbon stays as a fallback build | One modern renderer and one sound path |
+| OS X | SDL2 on every OS X version (10.3.9 and up) | One modern renderer and one sound path |
 | Art | Blender renders, reduced by scripts to 64 px, 32 px 8-bit, 16 px 1-bit | Free, repeatable, runs in a container on Linux. Replaces the Mac-only pixeltrue step |
 | Principle VI | Amended: rendered, animated art. Rectangle fallback stays | Matt asked for excellent graphics |
 
@@ -102,7 +103,7 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 | Net library | peertalk, clog |
 | Core | game.h, coredefs.h, net*, session, bomb, player, power-ups, bots, maps, wincond, screen_*, tests/ |
 | Classic | renderer.c, main.c, input.c, sound_mac.c, *.r except generated ones, CMakeLists.txt |
-| SDL | renderer_sdl.c, main_posix.c, input_sdl.c, sound_sdl.c, mac_shim.*, build-sdl.sh, OS X packages |
+| SDL | renderer_sdl.c, main_posix.c, input_sdl.c, sound_sdl.c, build-sdl.sh, OS X packages |
 | Art and sound | tools/art/, resources/gfx, resources/sfx, generated .r files, png2pict.py |
 
 ## Order
@@ -120,6 +121,14 @@ calls in `include/input.h` are fixed first, with stubs, so the parts below can b
 
 - VM tests of classic Mac OS need a ROM and system disks, which are not in any repo.
 - Real-hardware tests need the Macs switched on.
+- Eight computers with a Mac among them, nine without: a Mac makes at most 7 links
+  (`PT_MAC_MAX_PEERS` in PeerTalk 1.x), so a ninth does not reach it. PeerTalk 2.0.0
+  joins them by one computer that passes messages on; until the game is on it, this stays.
+- The PowerPC part of the Mac app is built and started by hand only: docs/building.md.
+- The memory sizes in `resources/fusebots_size.r` are measured under System 6 with
+  MultiFinder. Under System 7.0 the game was started from an emulated SE's start-up
+  floppy, which has no partitions and no MacTCP: it plays, but that says nothing
+  about the sizes. A System 7 with its Finder on a hard disk is still to be tried.
 - `books/` is no longer in the public repo: a local folder that git ignores.
 
 Animation: see [animation.md](animation.md). Its frame counts replace any smaller ones above.
