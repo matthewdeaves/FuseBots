@@ -11,6 +11,7 @@
 #include "core.h"
 #include "evening.h"
 #include "spark.h"
+#include <gk_text.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -44,7 +45,7 @@ static void Pretend(int count, int ready)
         p->head = (unsigned char)i;
         gC->talk[i].word = (unsigned char)(3 + i);  /* and each says a word */
         gC->talk[i].at = p->lobbyAt;
-        strcpy(p->name, kName[i]);
+        GkText_Copy(GK_FIELD(p->name), kName[i]);
     }
 }
 
