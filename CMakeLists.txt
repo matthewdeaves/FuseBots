@@ -75,8 +75,8 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        # the commit that becomes v2.0.0: that tag goes here
-        GIT_TAG        4e785a2c8f6266b2fb791793a5fdd745edabe870
+        GIT_TAG        v2.0.0
+        GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(peertalk)
 endif()
