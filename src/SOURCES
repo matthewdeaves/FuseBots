@@ -3,7 +3,8 @@
 # for Macs that have no CMake (tools/sources.sh). The classic program is linked
 # in this order.
 #
-# builds: classic, sdl, or both; timing and match only with FUSEBOTS_PROFILE
+# builds: classic, sdl, or both; timing and match only with FUSEBOTS_PROFILE,
+# shots only with FUSEBOTS_SHOTS
 
 main      classic  main.c
 main      both     choices.c
@@ -48,6 +49,8 @@ backends  sdl      input_sdl.c
 backends  sdl      platform_posix.c
 backends  sdl      sound_sdl.c
 backends  sdl      assets_sdl.c
+backends  sdl      shot.c
 backends  sdl      shot_sdl.c
+backends  shots    shot_mac.c
 screens   sdl      profile.c
 main      sdl      main_posix.c

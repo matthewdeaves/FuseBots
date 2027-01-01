@@ -1,0 +1,26 @@
+# The moments shown for every look at the pictures: tools/moments.sh takes them
+# from the running program.  The same list each time, or two looks cannot be
+# compared.  NAME, then the line for "FuseBots Shot" (src/shot_sdl.c, src/shot.c).
+01-title        SCREEN=menu SHOT_FRAMES=40
+02-menu-keys    SCREEN=keys SHOT_FRAMES=40
+03-help         SCREEN=help SHOT_FRAMES=40
+04-lobby-empty  SCREEN=lobby BOTS=0 SHOT_FRAMES=40
+05-lobby-full   SCREEN=lobby PEERS=3 SHOT_FRAMES=40
+06-start        SCREEN=count SHOT_FRAMES=12
+07-normal       SCREEN=game SHOT_FRAMES=220
+08-busiest      SCREEN=busy SHOT_FRAMES=130
+09-arena-1      SCREEN=game MAP=0 SHOT_FRAMES=30
+10-arena-2      SCREEN=game MAP=1 SHOT_FRAMES=30
+11-arena-3      SCREEN=game MAP=2 SHOT_FRAMES=30
+12-loss         SCREEN=loss SHOT_FRAMES=90
+13-result       SCREEN=match SHOT_FRAMES=90
+14-lost-link    SCREEN=lost SHOT_FRAMES=40
+# strips: a film of each effect, EVERY ms between two pictures
+strip-blast     SCREEN=game SHOT_FRAMES=100 HOLD=0
+strip-busy      SCREEN=busy SHOT_FRAMES=100 HOLD=0
+strip-shields   SCREEN=shields SHOT_FRAMES=2 HOLD=0
+strip-burn      SCREEN=burn SHOT_FRAMES=2 HOLD=0
+strip-sudden    SCREEN=sudden SHOT_FRAMES=2 HOLD=0
+strip-rim       SCREEN=rim SHOT_FRAMES=2 HOLD=0
+strip-end       SCREEN=end SHOT_FRAMES=40 HOLD=0
+strip-match     SCREEN=match SHOT_FRAMES=2 HOLD=0

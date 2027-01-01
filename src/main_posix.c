@@ -21,6 +21,7 @@
 #include "net.h"
 #include "sound.h"
 #include "sdl_backend.h"
+#include "shot.h"
 #include "bt_profile.h"
 #include <gk_time.h>
 #include <clog.h>

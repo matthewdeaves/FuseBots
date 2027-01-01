@@ -21,7 +21,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/SOURCES)
 
 # A file that is in no layer is an error, so a new one has to be given a place.
 file(GLOB BT_ON_DISK RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS src/*.c)
-bt_sources(BT_LISTED BUILDS both classic sdl timing match)
+bt_sources(BT_LISTED BUILDS both classic sdl timing match shots)
 list(REMOVE_ITEM BT_ON_DISK ${BT_LISTED})
 if(BT_ON_DISK)
     message(FATAL_ERROR "${BT_ON_DISK}: give it a layer in src/SOURCES")

@@ -116,6 +116,9 @@ endif()
 # BT_AUTOPLAY in screens.c), so machines without an environment can be tested
 set(FUSEBOTS_AUTOPLAY "" CACHE STRING "Unattended match, e.g. machines=3,bots=1,bestof=3")
 
+# The build for pictures: goes to the moment that the file "FuseBots Shot" says
+option(FUSEBOTS_SHOTS "Show one moment and stand still (shot_mac.c)" OFF)
+
 if(BT_PLATFORM STREQUAL "HOST")
     include(cmake/host.cmake)
     return()
@@ -132,7 +135,15 @@ if(FUSEBOTS_PROFILE AND FUSEBOTS_AUTOPLAY)
 elseif(FUSEBOTS_PROFILE)
     list(APPEND BT_BUILDS timing)   # timing and the benchmark
 endif()
+if(FUSEBOTS_SHOTS)
+    list(APPEND BT_BUILDS shots)
+endif()
 bt_sources(GAME_SOURCES BUILDS ${BT_BUILDS})
+if(FUSEBOTS_SHOTS)
+    list(APPEND GAME_SOURCES src/shot.c)
+    set_source_files_properties(src/shot.c PROPERTIES
+                                INCLUDE_DIRECTORIES ${BT_LAYER_backends})
+endif()
 # each file sees the headers of its layer only
 foreach(layer rules network screens backends main)
     bt_sources(files LAYER ${layer} BUILDS ${BT_BUILDS})
@@ -244,6 +255,10 @@ endif()
 
 if(FUSEBOTS_PROFILE)
     target_compile_definitions(FuseBots PRIVATE BT_PROFILE)
+endif()
+
+if(FUSEBOTS_SHOTS)
+    target_compile_definitions(FuseBots PRIVATE BT_SHOTS)
 endif()
 
 if(FUSEBOTS_AUTOPLAY)

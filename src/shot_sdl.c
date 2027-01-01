@@ -11,7 +11,9 @@
  *                   game: an unattended match against bots; sudden: the same
  *                   with sudden death well under way;
  *                   score, draw, match: the card after a round won, a round
- *                   drawn and the match won;
+ *                   drawn and the match won; loss: a round another won;
+ *                   lost: the lobby after contact with a match was lost;
+ *                   busy: as game, shields for all and blasts everywhere;
  *                   end: as game, but player 1 wins after BT_SHOT_FRAMES,
  *                   so that the dance, iris and card can be followed;
  *                   shields: as game, all four shielded, pierce
@@ -26,6 +28,7 @@
  *   BT_LOCAL        2 for two players at this machine
  *   BT_TEAMS        1 for two against two
  *   BT_THEME        0..2, for stage
+ *   BT_MAP          0..2 or 3, all in turn, for the lobby and the match
  *   BT_TILE         32 or 24: the window and layout of the classic builds;
  *                   only the field is right, the menus' pieces do not shrink
  *   BT_SHOT_FRAMES  frames to run before the capture (default 60)
@@ -36,6 +39,7 @@
  *
  * Inactive unless BT_SCREENSHOT is set.
  */
+#include "shot.h"
 #include "screens.h"
 #include "renderer.h"
 #include "tilemap.h"
@@ -170,6 +174,14 @@ static void DrawUi(void)
     Renderer_EndScreenDraw();
 }
 
+const char *Shot_Word(const char *name)
+{
+    char word[32];
+
+    SDL_snprintf(word, sizeof(word), "BT_%s", name);
+    return getenv(word);
+}
+
 /* The next of the numbered captures, if one is due. */
 static int Series(const char *path, int frame)
 {
@@ -190,168 +202,6 @@ static int Series(const char *path, int frame)
     return shot >= n;
 }
 
-static int Number(const char *name, int fallback)
-{
-    const char *v = getenv(name);
-
-    return v != NULL ? (int)strtol(v, NULL, 10) : fallback;
-}
-
-/* Machines that are not there, for the lobby and a match against them. */
-static void Pretend(int count, int ready)
-{
-    static const char *const kName[3] = {
-        "Bartholomew", "WWWWWWWWWWW", "FuseBots"
-    };
-    int i;
-
-    for (i = 0; i < count && i < 3; i++) {
-        Peer *p = &gC->peers[i];
-
-        p->used = 1;
-        gC->peerEnd = MAX_PEERS;
-        p->ip = 0xC0000215UL + (unsigned long)i;   /* documentation range */
-        p->lastHeard = p->lobbyAt = gC->now ? gC->now : 1;
-        p->version = BT_PROTOCOL_VERSION;
-        p->colour = (unsigned char)((gC->colour + 1 + i) & 3);
-        p->nlocal = 1;
-        p->ready = (unsigned char)ready;
-        p->phase = PHASE_LOBBY;
-        p->head = (unsigned char)i;
-        gC->talk[i].word = (unsigned char)(3 + i);  /* and each says a word */
-        gC->talk[i].at = p->lobbyAt;
-        SDL_strlcpy(p->name, kName[i], sizeof(p->name));
-    }
-}
-
-static int Is(const char *screen, const char *list)
-{
-    char word[32];
-
-    SDL_snprintf(word, sizeof(word), " %s ", screen);
-    return strstr(list, word) != NULL;
-}
-
-/* Choose what the lobby shows, or start the match behind it. */
-static void SetUp(const char *screen)
-{
-    gC->nlocal = (unsigned char)(Number("BT_LOCAL", 1) == 2 ? 2 : 1);
-    Session_EnterLobby();
-    gC->teams = (unsigned char)(Number("BT_TEAMS", 0) == 1);
-    Screens_TransitionTo(SCREEN_LOBBY);
-    if (strcmp(screen, "lobby") == 0) {
-        if (Number("BT_PEERS", 0) == 0) gC->bots = (unsigned char)
-            (Number("BT_BOTS", 3));
-        return;
-    }
-    if (Is(screen, " starting ready ")) {
-        gC->ready = 1;
-    } else {
-        gC->bots = 3;
-        gC->bestOf = (unsigned char)(strcmp(screen, "match") == 0 ? 1 : 3);
-        gC->ready = 1;
-        gC->autopilot = 1;
-    }
-    Session_Changed();
-}
-
-/* Push the match on to the moment to be shown. */
-static void Stage(const char *screen, int frame, int frames)
-{
-    static int done = 0;
-
-    if (done || gC->phase != PHASE_PLAY) return;
-    if (strcmp(screen, "end") == 0) {
-        if (frame < frames) return;
-        Session_EndRound(0);
-    } else if (strcmp(screen, "rim") == 0) {
-        if (frame < 2) return;
-        gC->a[2].kind = gC->a[3].kind = KIND_HUMAN;    /* bots have none */
-        Round_Kill(2);
-        Round_Kill(3);
-        Spark_Begin(2);
-        Spark_Begin(3);
-        gC->shove[2].cell = 5 * MAP_COLS + 3;
-        gC->shove[2].mark = SCORE_TICKS;
-    } else if (Is(screen, " score match draw ")) {
-        /* how the others went, for the card's lines */
-        static const unsigned char kWon[MAX_PLAYERS] = { 1, 3, 0, 2 };
-
-        Evening_Set(kWon, App_Hour());
-        gC->by[1] = gC->chain[1] = 0;
-        gC->by[2] = gC->chain[2] = CAUGHT_WALL;
-        gC->by[3] = gC->chain[3] = 3;
-        Session_EndRound(strcmp(screen, "draw") == 0 ? WINNER_DRAW : 0);
-        gC->phaseStart = gC->now - (strcmp(screen, "match") == 0
-                                        ? SCORE_TICKS : ROUND_SETTLE_TICKS);
-    } else if (strcmp(screen, "sudden") == 0) {
-        static const unsigned char kAt[MAX_PLAYERS][2] = {
-            { 5, 5 }, { 9, 5 }, { 5, 7 }, { 9, 7 }
-        };
-        int i;
-
-        /* out of the way of the ring that has already closed */
-        for (i = 0; i < MAX_PLAYERS; i++) {
-            gC->map.tiles[kAt[i][1]][kAt[i][0]] = TILE_FLOOR;
-            gC->tileSeq++;
-            gC->a[i].x = gC->a[i].tx = (short)(kAt[i][0] * UNIT);
-            gC->a[i].y = gC->a[i].ty = (short)(kAt[i][1] * UNIT);
-        }
-        gC->playStart = gC->now - SUDDEN_DEATH_TICKS;
-        Round_SetClosed(40);
-    }
-    done = 1;
-}
-
-/* Hand out the newer power-ups once the round is on, and break a shield. */
-static void StageShield(const char *screen, int frame)
-{
-    static int given = 0;
-    int i;
-
-    if (strcmp(screen, "shields") != 0 || gC->phase != PHASE_PLAY) return;
-    if (!given) {
-        given = 1;
-        for (i = 0; i < MAX_PLAYERS; i++)
-            gC->a[i].shields = (unsigned char)(gC->a[i].broken + 1);
-        gC->a[0].pierce = 1;
-    }
-    if (frame == 4) Round_ShieldBroke(3, gC->a[3].broken + 1, 1);
-    if (frame == 20) Round_ShieldBroke(0, gC->a[0].broken + 1, 1);
-}
-
-/* Whether a crate was here with something in it, now open. */
-static int OpenCrate(int col, int row)
-{
-    if (!Round_Destroy(col, row)) return 0;
-    gC->crumbleT[row][col] = 0;
-    if (Round_Powerup(col, row) == PW_NONE) return 0;
-    Renderer_RequestRebuildBackground();
-    return 1;
-}
-
-static int BurnPickup(int col, int row)
-{
-    if (gC->map.tiles[row][col] == TILE_WALL ||
-        Round_Powerup(col, row) == PW_NONE) return 0;
-    gC->flameT[row][col] = FLAME_TICKS;
-    gC->lit |= (unsigned short)(1 << row);
-    Round_Burn(col, row);
-    return 1;
-}
-
-/* Four pickups a blast destroys: opened up, then burnt with flame on them. */
-static void StageBurn(const char *screen, int frame)
-{
-    int col, row, n = 0;
-
-    if (strcmp(screen, "burn") != 0 || gC->phase != PHASE_PLAY) return;
-    if (frame != 2 && frame != 10) return;
-    for (row = 5; row < MAP_ROWS - 1; row++)
-        for (col = 3; col < MAP_COLS - 1 && n < 4; col += 2)
-            n += frame == 2 ? OpenCrate(col, row) : BurnPickup(col, row);
-}
-
 /* The set pieces, drawn straight: no session behind them. */
 static int Still(const char *path, const char *screen, int frames, int *done)
 {
@@ -363,14 +213,6 @@ static int Still(const char *path, const char *screen, int frames, int *done)
     else DrawUi();
     *done = last;
     return TRUE;
-}
-
-/* A match that has yet to start: draw it, but do not count the frame. */
-static int Waiting(const char *screen)
-{
-    return gC->ready && gC->phase < PHASE_PLAY &&
-           !Is(screen, " starting ready lobby ") &&
-           !(strcmp(screen, "count") == 0 && Session_Countdown());
 }
 
 /* Ask for this frame's capture if one is due; TRUE after the last one. */
@@ -391,37 +233,16 @@ static int Due(const char *path, const char *screen, int frame, int frames)
 /* One frame of a screen as the game runs it. */
 static int Live(const char *path, const char *screen, int frames, int *done)
 {
-    static int frame = 0;
-    static int entered = 0;
-    int last = 0;
+    int frame = Shot_Step(screen, frames);
 
-    if (entered)
-        Pretend(Number("BT_PEERS", strcmp(screen, "ready") == 0 ? 1 : 0),
-                Is(screen, " starting ready "));
-    Screens_Update();
-    if (!entered && gGame.currentScreen == SCREEN_MENU) {
-        entered = 1;
-        if (Is(screen, " help keys "))
-            Menu_OpenPage(strcmp(screen, "keys") == 0);
-        else if (strcmp(screen, "menu") != 0) SetUp(screen);
-    }
-    /* wait for the round to start before counting frames */
-    if (Waiting(screen)) {
-        Screens_Draw();
-        return TRUE;
-    }
-    Stage(screen, frame, frames);
-    StageShield(screen, frame);
-    StageBurn(screen, frame);
-    if (entered) last = Due(path, screen, ++frame, frames);
+    *done = frame > 0 && Due(path, screen, frame, frames);
     Screens_Draw();
-    *done = last;
     return TRUE;
 }
 
 void Shot_Sizes(void)
 {
-    int tile = getenv("BT_SCREENSHOT") != NULL ? Number("BT_TILE", 64) : 64;
+    int tile = getenv("BT_SCREENSHOT") != NULL ? Shot_Number("TILE", 64) : 64;
 
     gGame.tileSize = (short)(tile == 24 || tile == 32 ? tile : 64);
     gGame.playWidth = TileMap_GetCols() * gGame.tileSize;
@@ -449,7 +270,7 @@ int Shot_Frame(int *done)
     static int resized = FALSE;
     const char *path = getenv("BT_SCREENSHOT");
     const char *screen = getenv("BT_SCREEN");
-    int frames = Number("BT_SHOT_FRAMES", 60);
+    int frames = Shot_Number("SHOT_FRAMES", 60);
 
     if (path == NULL) return FALSE;
     if (screen == NULL) screen = "menu";
@@ -457,7 +278,7 @@ int Shot_Frame(int *done)
         resized = TRUE;
         Resize();
     }
-    if (Is(screen, " stage ui ")) return Still(path, screen, frames, done);
+    if (strcmp(screen, "stage") == 0 || strcmp(screen, "ui") == 0) return Still(path, screen, frames, done);
     if (strcmp(screen, "loading") == 0) {
         Renderer_SaveScreenshot(path);
         Screens_Draw();

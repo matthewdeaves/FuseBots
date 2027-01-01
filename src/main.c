@@ -23,6 +23,9 @@
 
 #include "bt_profile.h"
 #include "core.h"
+#ifdef BT_SHOTS
+#include "shot.h"
+#endif
 #include <gk_full.h>
 #include <gk_leave.h>
 #include <gk_time.h>
@@ -626,6 +629,14 @@ static void CheckHeap(void)
 static void Frame(long now)
 {
     static int shown = -1;      /* the screen GkFull_Keep last saw to */
+#ifdef BT_SHOTS
+    int done;
+
+    if (Shot_Frame(&done)) {
+        Input_ConsumeFrame();
+        return;
+    }
+#endif
 
 #ifndef CLOG_STRIP
     /* development builds only: F is not a player's key */
