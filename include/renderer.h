@@ -85,7 +85,7 @@ typedef struct {
     short x, y;
 } FloorCell;
 /* The power-ups of n cells, where tile 0, 0 would show picture `first`. */
-void Renderer_DrawPowerups(const FloorCell *cells, short n, short first);
+void Renderer_DrawPowerups(const FloorCell *f, short n, short first);
 void Renderer_DrawCrumble(short col, short row, short frame);
 /* On a screen, anywhere: a tile of the Garden (ART_TILE_*), or a piece of
  * flame. */

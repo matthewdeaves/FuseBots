@@ -83,10 +83,10 @@ typedef struct {
 } Choices;
 
 #define CHOICES_LEN (15 + KEYS_LEN + MAX_PLAYERS + 4)
-void Choices_Pack(const Choices *c, unsigned char *bytes);
-/* What the n bytes hold laid over c, which keeps what they do not say; 0, c
+void Choices_Pack(const Choices *c, unsigned char *b);
+/* What the n bytes at b hold laid over c, which keeps what they do not say; 0, c
  * untouched, where they are no record of ours. */
-int  Choices_Unpack(const unsigned char *bytes, int n, Choices *c);
+int  Choices_Unpack(const unsigned char *b, int n, Choices *c);
 /* The choices kept between launches, as the game packs them.  Read returns
  * how much it got, 0 if there is nothing kept. */
 int  App_ReadChoices(unsigned char *bytes, int len);

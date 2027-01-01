@@ -8,11 +8,12 @@
 # MACS      has MacSE.ROM and se.hfs, MacII.ROM and ii608.hfs: Apple's, so they
 #           are not here
 # NAMES     an extended regular expression: only these
+# FILM      how many pictures of a strip (240), EVERY so many ms (83)
 # MAC_IMAGE the image with hfsutils and what the emulator needs
 # Fails when a moment did not say READY in the game's log.
 set -euo pipefail
 if [ $# -lt 3 ] || [ -z "${MACS:-}" ] || [ -z "${EMULATOR:-}" ]; then
-    sed -n '6,14s/^# \{0,1\}//p' "$0" >&2
+    sed -n '6,15s/^# \{0,1\}//p' "$0" >&2
     exit 2
 fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,9 +37,9 @@ grep -E "^(${4:-[0-9a-z]}).* SCREEN=" "$root/tests/moments.txt" | while read -r 
         double "109 107"
         echo "move 2000 2000"   # the arrow out of the picture
         case $name in
-        strip-*)    # 12 a second for three seconds, from the launch on
-            echo "wait for $((load + ${STRIP_AFTER:-4}))s"
-            for i in $(seq -w "${STRIP:-36}"); do
+        strip-* | film-*)    # 12 a second, from about the first page on
+            echo "wait for ${load}s"
+            for i in $(seq -w "${FILM:-240}"); do
                 printf 'screenshot "/work/%s-%s.png"\nwait for %sms\n' "$name" "$i" "${EVERY:-83}"
             done ;;
         *) printf 'wait for %ss\nscreenshot "/work/%s.png"\n' "$((load + 35))" "$name" ;;
