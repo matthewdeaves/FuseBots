@@ -34,8 +34,10 @@ lag: ticks from a key on a busy SE to its bomb elsewhere, mean | 6
 lag: ticks from a key on a busy SE to its bomb elsewhere, most | 11
 # Bytes, the 68k build as it is by default
 bytes: the program file | 1850000
-bytes: code | 323000
-bytes: data and zeros at the start | 47000
+# The code came down by 8500 when PeerTalk and clog were optimised at last
+# (1 Jan 2027). 470 of the data are PeerTalk 2.0.0's, over the 47000 of before.
+bytes: code | 320000
+bytes: data and zeros at the start | 47600
 # The build for an SE only: on an 800 K floppy, with its Read Me
 floppy: the SE program file | 700000
 # The bench on an emulated Mac SE (tools/bench-se.sh), 200 frames a scene
@@ -46,3 +48,8 @@ bench: slowest frame, busy, ms | 117
 bench: slowest picture of a card, ticks | 12
 bench: stack used, bytes | 3000
 least bench: free memory, K | 2660
+# ... and on an emulated Mac II, 16 MHz, 256 colours (tools/bench-colour.sh): as
+# it is, not as it should be.  A card costs so much that src/session.c waits.
+colour: ticks, quiet | 1750
+colour: ticks, busy | 4440
+colour: slowest picture of a card, ticks | 113

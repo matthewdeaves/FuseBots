@@ -19,22 +19,22 @@ static PT_Context *gPTCtx = NULL;
 static void OnUp(PT_Peer *peer, void *user)
 {
     (void)user;
-    CLOG_INFO("Connected: %s", PT_PeerAddress(peer));
-    Session_PeerUp(PT_PeerIP(peer), PT_PeerName(peer), Game_Clock());
+    CLOG_INFO("Connected: %s", PT_GetPeerAddress(peer));
+    Session_PeerUp(PT_GetPeerIP(peer), PT_GetPeerName(peer), Game_Clock());
 }
 
 static void OnDown(PT_Peer *peer, PT_DisconnectReason reason, void *user)
 {
     (void)user;
     (void)reason;   /* only logged */
-    CLOG_INFO("Disconnected: %s (%d)", PT_PeerAddress(peer), (int)reason);
-    Session_PeerDown(PT_PeerIP(peer));
+    CLOG_INFO("Disconnected: %s (%d)", PT_GetPeerAddress(peer), (int)reason);
+    Session_PeerDown(PT_GetPeerIP(peer));
 }
 
 static void OnLost(PT_Peer *peer, void *user)
 {
     (void)user;
-    Session_PeerDown(PT_PeerIP(peer));
+    Session_PeerDown(PT_GetPeerIP(peer));
 }
 
 /* On MacTCP this can fail for a moment, leaving us seen but not joinable:
@@ -53,8 +53,13 @@ static void OnMessage(PT_Peer *peer, unsigned char type, const void *data,
 {
     (void)user;
     PROF_MESSAGE(0, type, (long)len);
-    Session_Message(PT_PeerIP(peer), type, data, (long)len, Game_Clock());
+    Session_Message(PT_GetPeerIP(peer), type, data, (long)len, Game_Clock());
 }
+
+/* The rules count on every reliable message: a machine whose queue had no room
+ * for one is marked here, and Net_Poll ends its link. It comes back as one that
+ * was away, and is told the round anew. */
+static int gBehind;
 
 void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
 {
@@ -66,9 +71,29 @@ void Net_Out(unsigned long ip, unsigned char type, const void *data, int len)
     for (i = 0; i < count; i++) {
         peer = PT_GetPeer(gPTCtx, i);
         if (!peer || PT_GetPeerState(peer) != PT_PEER_CONNECTED) continue;
-        if (ip && PT_PeerIP(peer) != ip) continue;
+        if (ip && PT_GetPeerIP(peer) != ip) continue;
         PROF_MESSAGE(1, type, len);
-        PT_Send(gPTCtx, peer, type, data, (size_t)len);
+        if (PT_Send(gPTCtx, peer, type, data, (size_t)len) ==
+            PT_ERR_QUEUE_FULL && type != MSG_LOBBY && type != MSG_POS) {
+            PT_SetPeerData(peer, &gBehind);
+            gBehind = 1;
+        }
+    }
+}
+
+static void DropBehind(void)
+{
+    PT_Peer *peer;
+    int i, count = PT_GetPeerCount(gPTCtx);
+
+    gBehind = 0;
+    for (i = 0; i < count; i++) {
+        peer = PT_GetPeer(gPTCtx, i);
+        if (!peer || !PT_GetPeerData(peer)) continue;
+        PT_SetPeerData(peer, NULL);
+        CLOG_WARN("Not keeping up: %s", PT_GetPeerAddress(peer));
+        PT_Disconnect(gPTCtx, peer);
+        PT_Connect(gPTCtx, peer);   /* auto-mesh would leave it alone now */
     }
 }
 
@@ -140,12 +165,10 @@ void Net_Init(const char *playerName)
     clog_set_network_sink(log_to_debug, gPTCtx);
 #endif
 
-    Session_Init(PT_LocalIP(gPTCtx, NULL), playerName,
+    Session_Init(PT_GetLocalIP(gPTCtx, NULL), playerName,
                  SpeedClass(), (unsigned long)Game_Clock());
 
-    /* 1..8 were protocol 6: heard only so an old version can be named */
-    for (type = 1; type <= MSG_LAST; type++) {
-        if (type > 8 && type < MSG_FIRST) continue;
+    for (type = MSG_FIRST; type <= MSG_LAST; type++) {
         PT_RegisterMessage(gPTCtx, (unsigned char)type,
                            type == MSG_LOBBY || type == MSG_POS ? PT_FAST
                                                                 : PT_RELIABLE);
@@ -157,7 +180,7 @@ void Net_Init(const char *playerName)
     PT_EnableAutoMesh(gPTCtx, 1);
     StartDiscovery();
 
-    CLOG_INFO("Net initialized: %s", PT_LocalAddress(gPTCtx));
+    CLOG_INFO("Net initialized: %s", PT_GetLocalAddress(gPTCtx));
 }
 
 void Net_Shutdown(void)
@@ -170,7 +193,7 @@ void Net_Shutdown(void)
      * driver (Finder crash after ExitToShell). */
     clog_set_network_sink(NULL, NULL);
 #endif
-    PT_StopDiscovery(gPTCtx);
+    PT_StopAnnouncing(gPTCtx);
     PT_Shutdown(gPTCtx);
     gPTCtx = NULL;
 }
@@ -178,6 +201,7 @@ void Net_Shutdown(void)
 void Net_Poll(void)
 {
     if (!gPTCtx) return;
+    if (gBehind) DropBehind();
     PT_Poll(gPTCtx);
 #ifdef NETLOG
     Stamp();

@@ -188,7 +188,6 @@ static void LoadChoices(void)
 
     /* cppcheck-suppress knownConditionTrueFalse; so in some builds */
     if (Unattended()) return;
-    NowChosen(&c);
     n = App_ReadChoices(b, CHOICES_LEN);
     if (!Choices_Unpack(b, n, &c)) {
         gC->botLevel = 0;       /* a first evening: Easy robots */

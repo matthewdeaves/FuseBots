@@ -27,5 +27,6 @@ cmake -S "$ROOT" -B "$OUT" \
   -DBT_NEED_SDL=ON -DSDL203_INCLUDE="${SDL203_INCLUDE:-$ROOT/../panther-sdl2/include}"
 targets=("${TARGET:-FuseBots}")
 [ ! -d "$OUT/sdl203" ] || targets+=(sdl203_api)
+"$ROOT/tools/optimised.sh" "$OUT"
 cmake --build "$OUT" -j "${JOBS:-2}" --target "${targets[@]}"
 echo "[sdl] $OUT/${targets[0]}"

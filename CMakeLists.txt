@@ -33,6 +33,12 @@ if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
     set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
 endif()
 
+# Before the libraries are added, for them too
+if(BT_PLATFORM STREQUAL "HOST" AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
+    set(CMAKE_C_FLAGS_DEBUG "")
+    add_compile_options(-O2)
+endif()
+
 # --- clog dependency ---
 # Use local dir if provided, otherwise fetch from GitHub
 if(NOT DEFINED CLOG_DIR AND DEFINED ENV{CLOG_DIR})
@@ -47,7 +53,7 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.7.2
+        GIT_TAG        v1.7.4
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -69,8 +75,8 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        # 2.0's server needs PT_SetAppID: a release tag goes here
-        GIT_TAG        c10d26af339284d2902f67f0caed15bd4e0e49be
+        GIT_TAG        v2.0.0
+        GIT_SHALLOW    TRUE
     )
     FetchContent_MakeAvailable(peertalk)
 endif()

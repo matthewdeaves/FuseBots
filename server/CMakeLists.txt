@@ -1,10 +1,13 @@
 cmake_minimum_required(VERSION 3.15)
 project(FuseBotsServer C)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
+    add_compile_options(-O2)    # the test player's libraries too
+endif()
 
 # The Linux server.  It needs peertalk-hub's library: -DHUB_DIR=, else fetched.
 if(NOT DEFINED HUB_DIR)
     include(FetchContent)
-    FetchContent_Declare(peertalk_hub GIT_TAG 852a077ddf5ad5be82606bb0fd8eef740e69dd67
+    FetchContent_Declare(peertalk_hub GIT_TAG be811c7a52467cc49891856d9f63a19cbece01d5
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk-hub.git
         SOURCE_SUBDIR lib)
     FetchContent_MakeAvailable(peertalk_hub)
@@ -25,18 +28,15 @@ add_executable(fusebots-server server.c ${RULES} ${HUB_DIR}/lib/pts.c)
 target_include_directories(fusebots-server PRIVATE ${G}/include ${HUB_DIR}/lib)
 target_compile_definitions(fusebots-server PRIVATE GAME_VERSION="${GAME_VERSION}")
 set_property(TARGET fusebots-server PROPERTY C_STANDARD 99)
-target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror -O2)
+target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror)
 
 # Test players (the game's own net.c and rules on the real PeerTalk library),
 # the hub, and the test of the server with them (test.sh):
 # -DSERVER_TESTS=ON -DPEERTALK_DIR= -DCLOG_DIR=
 option(SERVER_TESTS "Build the test player" OFF)
 if(SERVER_TESTS)
-    add_executable(player player.c ${G}/src/net.c ${RULES}
-        ${PEERTALK_DIR}/src/core/pt_core.c
-        ${PEERTALK_DIR}/src/core/pt_discovery.c
-        ${PEERTALK_DIR}/src/core/pt_memory.c
-        ${PEERTALK_DIR}/src/core/pt_messaging.c
+    file(GLOB PT_CORE ${PEERTALK_DIR}/src/core/*.c)
+    add_executable(player player.c ${G}/src/net.c ${RULES} ${PT_CORE}
         ${PEERTALK_DIR}/src/platform/posix/pt_posix.c
         ${CLOG_DIR}/src/clog_posix.c)
     target_include_directories(player PRIVATE ${G}/include

@@ -686,6 +686,26 @@ static void TestLife(void)
     }
 }
 
+/* The circle is for who can draw it: a picture of four ticks is too slow, and
+ * three are not yet quick again, two are; one long wait is soon forgotten. */
+static void TestCircle(void)
+{
+    static const struct { short dt, n, step; } kPace[] = {
+        { 1, 40, 0 }, { 30, 1, 1 }, { 1, 9, 0 }, { 3, 60, 0 }, { 4, 60, 1 },
+        { 3, 60, 1 }, { 2, 60, 0 }
+    };
+    short x, y, step;
+    int i, n;
+
+    Anim_Init(ANIM_TIER_COLOUR);
+    for (i = 0; i < (int)(sizeof(kPace) / sizeof(kPace[0])); i++) {
+        for (n = 0; n < kPace[i].n; n++) Anim_Tick(0, kPace[i].dt);
+        Anim_OpenScreen();
+        CHECK_EQ(Anim_Iris(&x, &y, &step) == ANIM_IRIS_NONE, kPace[i].step,
+                 "a circle or none");
+    }
+}
+
 int main(void)
 {
     printf("test_anim\n");
@@ -701,6 +721,7 @@ int main(void)
     TestBurn();
     TestFlame();
     TestMoments();
+    TestCircle();
     TestEasing();
     TestShield();
     TestShieldMark();

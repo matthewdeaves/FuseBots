@@ -321,9 +321,10 @@ static void ShapeCrumble(short f, short x, short y, short u)
 
     Ink(0x996633UL, 1);
     for (i = 0; i < 4; i++) {
-        short cx = (short)(x + U((i & 1) ? 9 + f : 4 - f));
-        short cy = (short)(y + U((i & 2) ? 9 + f : 4 - f));
-        short s = U(4 - f);
+        short near = (short)(f < 4 ? 4 - f : 0);    /* never outside */
+        short cx = (short)(x + U((i & 1) ? 9 + f : near));
+        short cy = (short)(y + U((i & 2) ? 9 + f : near));
+        short s = U(near);
         if (s < 1) s = 1;
         FillBox(cx, cy, (short)(cx + s), (short)(cy + s));
     }
@@ -1391,7 +1392,10 @@ static void LoadSheetColour(short which)
 
     s->gw = NewColourWorld(w, h);
     s->maskBM.baseAddr = NewPtrClear((long)maskRow * h);
-    if (s->gw == NULL || s->maskBM.baseAddr == NULL) return;
+    if (s->gw == NULL || s->maskBM.baseAddr == NULL) {
+        FreeSheet(which);       /* not half of it */
+        return;
+    }
     s->maskBM.rowBytes = maskRow;
     SetRect(&s->maskBM.bounds, 0, 0, w, h);
 
@@ -1839,17 +1843,10 @@ static void RestoreTiles(void)
 /* ==== Big bombers ==== */
 
 #define BIG_SPARE   (96L * 1024)    /* left free once they are in */
+#define KEEP_SPARE  (1024L * 1024)  /* ... for them to stay in for a round */
 
 static int gBigTried;               /* and failed, on this screen */
-static void FreeScreenPieces(void);
-
-static void FreeBig(void)
-{
-    /* the Mac SE's is 34 K: kept, for loading it takes two seconds */
-    if (gGame.isMacSE) return;
-    FreeSheet(SHEET_BIG);
-    gBigTried = FALSE;
-}
+static void FreeScreenArt(void);
 
 /*
  * For the lobby and the score card: in while they are up, out before a round.
@@ -1900,8 +1897,8 @@ static void EnterGameFrame(void)
     PortSave save;
 
     if (!gScreenInWork) return;
-    FreeBig();
-    FreeScreenPieces();
+    /* a Mac II is ten seconds loading it again, and a card stands for five */
+    if (FreeMem() < KEEP_SPARE) FreeScreenArt();
     gScreenShown = FALSE;
     gScreenInWork = FALSE;
     gBandsValid = FALSE;
@@ -2658,13 +2655,15 @@ static Piece *UiSheet(short i)
     return (p->bits.baseAddr != NULL || p->gw != NULL) ? p : NULL;
 }
 
-/* For a round: the colour tier's memory is wanted back.  The Mac SE's are a
- * few thousand bytes and stay. */
-static void FreeScreenPieces(void)
+/* For a round, where memory is short: the big robots and the screens' pieces
+ * in colour.  The Mac SE's are few bytes, take two seconds, and stay. */
+static void FreeScreenArt(void)
 {
     short i;
 
     if (gGame.isMacSE) return;
+    FreeSheet(SHEET_BIG);
+    gBigTried = FALSE;
     for (i = 0; i < UIS_SHEETS; i++)
         if (kPiece[i].screens) FreePiece(i);
 }
@@ -2775,6 +2774,7 @@ int Renderer_UiPart(short sheet, const UiRect *part, short x, short y,
     return TRUE;
 }
 
+__attribute__((cold))           /* small, not quick */
 void Renderer_Prepare(void)
 {
     short i;
@@ -3242,8 +3242,7 @@ static PicHandle BackPicture(short pic)
     PicHandle p = GetPicture((short)(ID_COLOUR_PIC + pic));
 
     if (p != NULL) return p;
-    FreeBig();
-    FreeScreenPieces();
+    FreeScreenArt();
     p = GetPicture((short)(ID_COLOUR_PIC + pic));
     if (p == NULL) CLOG_WARN("No picture %d: %ld free", (int)pic, FreeMem());
     return p;

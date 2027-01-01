@@ -8,17 +8,18 @@
  * not fit, so less will do.  The Mac SE tier needs far less, and
  * the minimum keeps it launchable on a 4 MB machine.
  *
- * Links on an emulated 4 MB Mac SE, System 6.0.7 with MultiFinder, 25 Dec 2026.
- * PeerTalk makes 7 at most, a match of eight, in 187,186 bytes:
+ * An emulated 4 MB Mac SE, System 6.0.7 with MultiFinder, 1 Jan 2027, with
+ * PeerTalk 2.0.0, which takes 178,980 bytes for its 8 links:
  *
- *   partition   free for it   links
- *   1312 K        206,949     7
- *   1296 K        194,661     7
- *   1280 K        182,373     6
- *   1264 K        170,085     6
+ *   partition   free for it   links   free after it
+ *   1312 K        222,003     8       140,544
+ *   1296 K        209,715     8       124,160
+ *   1280 K        197,427     8       107,776
  *
- * So the minimum is 1296 K: the smallest with a link to each of the other
- * seven. The menus' pieces are drawn shapes there.
+ * With 1296 K a match of seven rounds ran to its end and the game quit by
+ * itself: 99,056 bytes free after every round, the same each time.  So that
+ * stays the minimum; 1280 K would do for the links but was not played.  The
+ * menus' pieces are drawn shapes there.
  */
 
 #include "Retro68APPL.r"

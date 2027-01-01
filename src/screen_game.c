@@ -411,8 +411,8 @@ static void HeaderText(HudState *h)
     long key;
 
     /* looked at four times a second: an SE has no time to do it each frame */
-    if (gC->phase == wasPhase && asked == wasAsked && gC->now - next < 0)
-        return;
+    if (gC->phase == wasPhase && asked == wasAsked && gC->now - next < 0 &&
+        h->muted == !Sound_IsEnabled()) return;     /* now: also when paused */
     wasAsked = asked;
     wasPhase = gC->phase;
     next = gC->now + 15;
@@ -454,7 +454,8 @@ static int SameSeen(const Actor *a, const Actor *b)
 #define SameSeen(a, b) (memcmp((a), (b), offsetof(Actor, cls)) == 0)
 #endif
 
-/* Is slot i as the panel had it a frame ago? */
+/* Is slot i as the panel had it a frame ago?  Not on a new page: the teams may
+ * be others there. */
 static int SlotStays(int i)
 {
     static Actor was[MAX_PLAYERS];
@@ -462,7 +463,7 @@ static int SlotStays(int i)
     const Actor *a = &gC->a[i];
     int moves = Anim_HudMoves(i);
 
-    if (!(moves | moved[i]) && score[i] == gC->scores[i] &&
+    if (!(gFull | moves | moved[i]) && score[i] == gC->scores[i] &&
         SameSeen(a, &was[i])) return 1;
     was[i] = *a;
     score[i] = gC->scores[i];
@@ -1673,7 +1674,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
 
 static void PaintCard(const Card *now)
 {
-    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 3 + 1];
+    static UiRect changed[PIECES_MAX * 2 + MAX_PLAYERS * 4];
     short count;
     short players, winner = CardWinner(now->over, &players);
 
@@ -1749,8 +1750,10 @@ static void DrawCard(void)
         if (gCardShown) OneATime(&now);
     }
     /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
-    if (!gCardShown || memcmp(&now, &gCard, sizeof(now)) != 0) PaintCard(&now);
-    else if (step == slipped) return;
+    if (!gCardShown || memcmp(&now, &gCard, sizeof(now)) != 0) {
+        PaintCard(&now);
+        if (now.iris >= RENDERER_IRIS_STEPS) Session_CardSeen(Game_Clock());
+    } else if (step == slipped) return;
     slipped = step;
     if (loose && CardWinner(now.over, &players) < MAX_PLAYERS) CardConfetti();
 }
@@ -1767,6 +1770,9 @@ void Game_Draw(void)
         if (gC->phase == PHASE_WAIT) Renderer_PrepareMarks();
         /* the card's art comes in under the winner's pose, not in the black
          * before the card (a colour Mac lets it go for a round) */
-        if (gC->phase > PHASE_PLAY) Renderer_Prepare();
+        if (gC->phase > PHASE_PLAY) {
+            Session_CardSeen(gC->now + STALL_TICKS);    /* some time */
+            Renderer_Prepare();
+        }
     }
 }

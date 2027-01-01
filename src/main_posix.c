@@ -241,36 +241,6 @@ void App_LogRoom(const char *after)
     (void)after;
 }
 
-static int OldChoicesPath(char *path, size_t room)
-{
-    char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");
-
-    if (dir == NULL) return 0;
-    SDL_snprintf(path, room, "%schoices", dir);
-    SDL_free(dir);
-    return 1;
-}
-
-int App_ReadOldChoices(unsigned char *bytes, int len)
-{
-    char path[1024];
-    SDL_RWops *f = NULL;
-    int got;
-
-    if (OldChoicesPath(path, sizeof(path))) f = SDL_RWFromFile(path, "rb");
-    if (f == NULL) return 0;
-    got = (int)SDL_RWread(f, bytes, 1, (size_t)len);
-    SDL_RWclose(f);
-    return got;
-}
-
-void App_DropOldChoices(void)
-{
-    char path[1024];
-
-    if (OldChoicesPath(path, sizeof(path))) (void)remove(path);
-}
-
 int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;

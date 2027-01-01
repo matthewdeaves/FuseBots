@@ -360,6 +360,14 @@ static void UpdateCursor(void)
     }
 }
 
+/* Somebody else has the keys, or we have them again. */
+static void Away(int away)
+{
+    Input_Init();       /* forget held keys: their release will not be seen */
+    Sound_Suspend(away);
+    if (away) Game_Away();
+}
+
 /*
  * SetSuspended -- another application came to the front, or went away.
  * The network keeps running; keys are not read and sound stops.
@@ -369,9 +377,7 @@ static void SetSuspended(int suspended)
     if (suspended == gSuspended) return;
     gSuspended = suspended;
     GkFull_MenuBar(suspended);
-    Input_Init();       /* forget held keys: their release will not be seen */
-    Sound_Suspend(suspended);
-    if (suspended) Game_Away();
+    Away(suspended);
 }
 
 /* Zone size and use. */
@@ -405,8 +411,11 @@ static int gDeskOpen;
 static void LookForDesk(void)
 {
     WindowPeek front = (WindowPeek)FrontWindow();
+    int open = front != NULL && front->windowKind < 0;
 
-    gDeskOpen = front != NULL && front->windowKind < 0;
+    if (open == gDeskOpen) return;
+    gDeskOpen = open;
+    Away(open);
 }
 
 static void HandleKey(const EventRecord *event)
@@ -741,26 +750,6 @@ void App_LogRoom(const char *after)
 #endif
 }
 
-#define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
-
-/* Beside the application, where the log goes. */
-int App_ReadOldChoices(unsigned char *bytes, int len)
-{
-    short ref;
-    long n = len;
-    OSErr err;
-
-    if (FSOpen(CHOICES_NAME, 0, &ref) != noErr) return 0;
-    err = FSRead(ref, &n, bytes);
-    FSClose(ref);
-    return err == noErr || err == eofErr ? (int)n : 0;
-}
-
-void App_DropOldChoices(void)
-{
-    (void)FSDelete(CHOICES_NAME, 0);
-}
-
 /* ---- Leaving ---- */
 
 /* What must not outlive the program, each safe to call twice: at Quit, and by
@@ -771,9 +760,9 @@ static void LetGo(void)
 {
     LMSetMenuHook(NULL);
     /* The network first: no MacTCP or Open Transport completion may come for
-     * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
-     * the connections, so two machines quitting together cannot wait on each
-     * other. */
+     * the buffers freed below. PT_Shutdown tells each linked machine that we
+     * leave and waits for none to answer, so two machines quitting together
+     * cannot wait on each other. */
     Net_Shutdown();
     /* On a Mac SE the sound driver's interrupt reads our samples, with our
      * code (sound_mac.c): the Finder loaded over them bombs. */
