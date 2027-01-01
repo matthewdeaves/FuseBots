@@ -36,12 +36,12 @@ MacBook, and it's a fair fight.
 | Mac SE, System 6 | Power Mac, Mac OS 9 |
 |:---:|:---:|
 | <img src="docs/images/mac-se-match.png" alt="A match in black and white on a Mac SE"> | <img src="docs/images/mac-os-9-match.webp" alt="A match in colour on Mac OS 9"> |
-| **Mac mini G4, Mac OS X 10.4** | **iMac G5, Mac OS X 10.5** |
-| <img src="docs/images/mac-mini-g4-match.webp" alt="The garden map on a Mac mini G4"> | <img src="docs/images/imac-g5-match.webp" alt="A huge explosion on the ice map on an iMac G5"> |
+| **Mac mini G4, Mac OS X 10.4** | **Intel Mac mini, Mac OS X 10.6** |
+| <img src="docs/images/mac-mini-g4-match.webp" alt="The garden map on a Mac mini G4"> | <img src="docs/images/intel-mac-ice-match.webp" alt="Two long blasts on the ice map on an Intel Mac mini"> |
 | **Intel Mac mini, Mac OS X 10.7** | **Apple Silicon, macOS** |
 | <img src="docs/images/intel-mac-match.webp" alt="The factory map on an Intel Mac mini"> | <img src="docs/images/apple-silicon-menu.webp" alt="The title screen on an Apple Silicon Mac"> |
 
-The G4, G5 and Intel pictures were taken on the real machines. The Mac SE and
+The G4, Intel and Apple Silicon pictures were taken on the real machines. The Mac SE and
 Mac OS 9 ones are from emulators.
 
 ## Which download?
@@ -119,32 +119,8 @@ only for fun.
 On your own? You get a bot to play against, and the **Bots** row adds more.
 Classic Macs need MacTCP or Open Transport set up to play over the network.
 
-## Running the server
-
-A server is not needed: the Macs play by themselves. When one is there it runs the match, takes no
-seat of its own, fills the empty seats with robots and lets one player start with others joining
-for the next round. When it stops, a Mac takes over. It needs
-[peertalk-hub](https://github.com/matthewdeaves/peertalk-hub) running on the same Linux computer,
-as the same user or group. Build it with `cmake -S server -B out/server -DHUB_DIR=DIR` and
-`cmake --build out/server`; without `HUB_DIR` the hub's sources are fetched.
-
-    fusebots-server [-s SOCKET] [-f FILE] [-n NAME] [-v] [-V] [-b ROBOTS] [-m MACS]
-
-    -s  where the hub is (default /run/peertalk-hub/hub.sock)
-    -f  write the status for a games page there
-    -n  the server's name on the network (default Server)
-    -v  say more in the log
-    -V  print the version
-    -b  robots fill the seats up to this many, 0 to 4 (default 4)
-    -m  Macs it takes at most, 1 to 8 (default 8)
-
-Players open the game on a Mac on the same network; the lobby says that a server runs the match.
-It starts when everybody is ready, or 20 seconds after somebody is.
-Four play at a time; the others watch, and who has waited longest sits down first.
-
-To run it as a service, `server/fusebots-server.service` is its unit file; `cmake --install` puts the
-program in `bin/` and the unit in `systemd/`. The unit expects the program in
-`/opt/fusebots-server/bin` and the hub's user, `peertalk`.
+You need no server. If you want one, for instance so that a game is always there
+to join, see [docs/server.md](docs/server.md).
 
 ## Controls
 
