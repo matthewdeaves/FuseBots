@@ -13,4 +13,5 @@ docker run --rm --cpus 2 --cpu-shares 64 --network none -u 0 \
     'cmake -S /game/server -B /tmp/b -DHUB_DIR=/hub -DSERVER_TESTS=ON \
          -DPEERTALK_DIR=/pt -DCLOG_DIR=/clog >/dev/null &&
      { cmake --build /tmp/b -j2 >/tmp/build.log || { cat /tmp/build.log; false; }; } &&
+     /game/tools/optimised.sh /tmp/b &&
      ctest --test-dir /tmp/b --output-on-failure'

@@ -1,10 +1,13 @@
 cmake_minimum_required(VERSION 3.15)
 project(FuseBotsServer C)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
+    add_compile_options(-O2)    # the test player's libraries too
+endif()
 
 # The Linux server.  It needs peertalk-hub's library: -DHUB_DIR=, else fetched.
 if(NOT DEFINED HUB_DIR)
     include(FetchContent)
-    FetchContent_Declare(peertalk_hub GIT_TAG 54bd7fc67b721d6de07ee25411f54f3f374a5359
+    FetchContent_Declare(peertalk_hub GIT_TAG ae42ce2c3e588090930d93445a0122a931b06098
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk-hub.git
         SOURCE_SUBDIR lib)
     FetchContent_MakeAvailable(peertalk_hub)
@@ -25,7 +28,7 @@ add_executable(fusebots-server server.c ${RULES} ${HUB_DIR}/lib/pts.c)
 target_include_directories(fusebots-server PRIVATE ${G}/include ${HUB_DIR}/lib)
 target_compile_definitions(fusebots-server PRIVATE GAME_VERSION="${GAME_VERSION}")
 set_property(TARGET fusebots-server PROPERTY C_STANDARD 99)
-target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror -O2)
+target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror)
 
 # Test players (the game's own net.c and rules on the real PeerTalk library),
 # the hub, and the test of the server with them (test.sh):

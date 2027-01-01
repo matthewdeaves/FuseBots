@@ -119,6 +119,7 @@ make -j"$jobs" >make.log 2>&1 &&
         head -40 || true
     [ $rc -eq 0 ] && ls -l "$build"/FuseBots.bin "$build"/FuseBots.dsk
     if [ -s "$build/ctest.log" ]; then tail -40 "$build/ctest.log"; fi
+    [ $rc -ne 0 ] || "$SRC/tools/optimised.sh" "$build" || rc=1
     if [ $rc -eq 0 ] && [ "$target" = 68k-se ] && [ -n "${CHECK:-}" ]; then
         "$SRC/tools/budget.sh" floppy "$build/FuseBots.bin" || rc=1
     fi

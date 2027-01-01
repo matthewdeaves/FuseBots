@@ -33,6 +33,12 @@ if(NOT DEFINED GAMEKIT_DIR AND DEFINED ENV{GAMEKIT_DIR})
     set(GAMEKIT_DIR "$ENV{GAMEKIT_DIR}" CACHE PATH "a local GameKit")
 endif()
 
+# Before the libraries are added, for them too
+if(BT_PLATFORM STREQUAL "HOST" AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
+    set(CMAKE_C_FLAGS_DEBUG "")
+    add_compile_options(-O2)
+endif()
+
 # --- clog dependency ---
 # Use local dir if provided, otherwise fetch from GitHub
 if(NOT DEFINED CLOG_DIR AND DEFINED ENV{CLOG_DIR})
@@ -70,7 +76,7 @@ else()
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
         # the commit that becomes v2.0.0: that tag goes here
-        GIT_TAG        c4f50eeee66e52162fdde3fb398a5257341c3f7d
+        GIT_TAG        4e785a2c8f6266b2fb791793a5fdd745edabe870
     )
     FetchContent_MakeAvailable(peertalk)
 endif()

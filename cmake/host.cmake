@@ -7,10 +7,6 @@
 # Without SDL2 the game is left out and the tests still run.
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_C_FLAGS MATCHES "-O")
-    set(CMAKE_C_FLAGS_DEBUG "")
-    add_compile_options(-O2)
-endif()
 
 option(BT_NEED_SDL "Fail without SDL2 in place of building the tests only" OFF)
 if(SDL2_FOUND)
