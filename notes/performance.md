@@ -490,8 +490,8 @@ two. Each step alone, ticks for 200 pictures quiet / busy, and the longest busy 
 | A background tile copied straight (`Copy_Tile`) | 405 / 702 | 133 ms |
 | The crates two pictures later, the panel three | 405 / 696 | 116 ms |
 
-116 ms here would be about 170 ms on a real SE, which is 1.45 times slower: over the
-goal of 150 still. What is left in such a picture is spread wide: the sprites' rows
+A real SE takes 150 ms where the emulator says 116 ("A real Mac SE" below): the
+goal is 150. What is left in such a picture is spread wide: the sprites' rows
 some 20 ms, the plan 16, tiles restored and shown 12, the rules 10 to 15.
 
 ## Sound on the SE: our own filler stays, and there is no music yet
@@ -586,7 +586,19 @@ colour drawing yet: each picture is the whole card again. Play on a Mac II: 1,73
 ticks for 200 quiet pictures (6.9 a second), 4,395 for 200 busy ones (2.7 a second).
 `tools/bench-colour.sh` measures all this in some seven minutes.
 
+## A real Mac SE, 1 January 2027
+
+The bench, 200 pictures a scene, at 5309dc8:
+
+| | quiet | busy |
+|---|---|---|
+| ticks | 478 | 829 |
+| pictures a second | 25.1 | 14.4 |
+| longest picture, ms | 100 | 150 |
+
+The emulator says 405 and 697 ticks for the same, so a real SE takes 1.2 times as
+long now, not the 1.45 of the older code. On 22 December it made 12.0 and 6.6.
+
 ## Open
 
-The longest picture: 116 ms emulated, about 170 estimated for a real SE, goal
-150. Not to be hunted now.
+The longest picture: 150 ms on a real SE, at the goal and not under it.
