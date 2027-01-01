@@ -34,10 +34,9 @@ lag: ticks from a key on a busy SE to its bomb elsewhere, mean | 6
 lag: ticks from a key on a busy SE to its bomb elsewhere, most | 11
 # Bytes, the 68k build as it is by default
 bytes: the program file | 1850000
-# 1 Jan 2027, 3300 and 600 up for PeerTalk 2.0.0 and clog 1.7.3, not for the game:
-# code grew by 2700 and 680 bytes there and fell by 100 here; data by 800, all
-# PeerTalk's.  The next round has to win 2.8 KB of code back.
-bytes: code | 326300
+# The code came down by 8500 when PeerTalk and clog were optimised at last
+# (1 Jan 2027). 470 of the data are PeerTalk 2.0.0's, over the 47000 of before.
+bytes: code | 320000
 bytes: data and zeros at the start | 47600
 # The build for an SE only: on an 800 K floppy, with its Read Me
 floppy: the SE program file | 700000
