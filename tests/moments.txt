@@ -1,6 +1,7 @@
 # The moments shown for every look at the pictures: tools/moments.sh takes them
 # from the running program.  The same list each time, or two looks cannot be
-# compared.  NAME, then the line for "FuseBots Shot" (src/shot_sdl.c, src/shot.c).
+# compared.  A card draws about one picture a second there, so it has few frames.
+# NAME, then the line for "FuseBots Shot" (src/shot_sdl.c, src/shot.c).
 01-title        SCREEN=menu SHOT_FRAMES=40
 02-menu-keys    SCREEN=keys SHOT_FRAMES=40
 03-help         SCREEN=help SHOT_FRAMES=40
@@ -12,8 +13,8 @@
 09-arena-1      SCREEN=game MAP=0 SHOT_FRAMES=30
 10-arena-2      SCREEN=game MAP=1 SHOT_FRAMES=30
 11-arena-3      SCREEN=game MAP=2 SHOT_FRAMES=30
-12-loss         SCREEN=loss SHOT_FRAMES=30
-13-result       SCREEN=match SHOT_FRAMES=90
+12-loss         SCREEN=loss SHOT_FRAMES=3
+13-result       SCREEN=match SHOT_FRAMES=3
 14-lost-link    SCREEN=lost SHOT_FRAMES=40
 # films: 12 pictures a second from the program's start on, to be cut to the effect
 film-round      SCREEN=game SHOT_FRAMES=2 HOLD=0
