@@ -360,6 +360,14 @@ static void UpdateCursor(void)
     }
 }
 
+/* Somebody else has the keys, or we have them again. */
+static void Away(int away)
+{
+    Input_Init();       /* forget held keys: their release will not be seen */
+    Sound_Suspend(away);
+    if (away) Game_Away();
+}
+
 /*
  * SetSuspended -- another application came to the front, or went away.
  * The network keeps running; keys are not read and sound stops.
@@ -369,9 +377,7 @@ static void SetSuspended(int suspended)
     if (suspended == gSuspended) return;
     gSuspended = suspended;
     GkFull_MenuBar(suspended);
-    Input_Init();       /* forget held keys: their release will not be seen */
-    Sound_Suspend(suspended);
-    if (suspended) Game_Away();
+    Away(suspended);
 }
 
 /* Zone size and use. */
@@ -405,8 +411,11 @@ static int gDeskOpen;
 static void LookForDesk(void)
 {
     WindowPeek front = (WindowPeek)FrontWindow();
+    int open = front != NULL && front->windowKind < 0;
 
-    gDeskOpen = front != NULL && front->windowKind < 0;
+    if (open == gDeskOpen) return;
+    gDeskOpen = open;
+    Away(open);
 }
 
 static void HandleKey(const EventRecord *event)

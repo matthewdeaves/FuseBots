@@ -484,14 +484,19 @@ static void Scene_Bar(void)
 /* A desk accessory on an SE: the game holds still, and draws all afterwards. */
 static void Desk(int step, EventRecord *e)
 {
-    static int drawn;
+    static int drawn, input;
 
     switch (step) {
     case 2:
+        input = sDid.input;
         sChoice = (long)rMenuApple << 16 | 3;
         e->what = mouseDown;
         break;
-    case 4: drawn = sDid.drawn; break;
+    case 4:
+        drawn = sDid.drawn;
+        CHECK(sDid.sound == 1 && sDid.away == 1);       /* as for a program */
+        CHECK(sDid.input == input + 1);
+        break;
     case 4 + SECOND:
         CHECK_EQ(sDid.drawn, drawn, "nothing is drawn over it");
         CHECK(sDid.systemTasks > 0 && sDid.redrawn == 0);
@@ -499,6 +504,7 @@ static void Desk(int step, EventRecord *e)
         break;
     case 6 + SECOND:
         CHECK(sDid.redrawn == 1 && sDid.drawn > drawn);
+        CHECK(sDid.sound == 0 && sDid.away == 1);
         CommandKey(e, 'q');
         break;
     default: break;
