@@ -6,13 +6,12 @@
 set -eu
 [ $# -ge 1 ] || { echo "usage: $0 classic|sdl [LAYER] | libs" >&2; exit 2; }
 if [ "$1" = libs ]; then
-    for f in core/pt_core core/pt_memory core/pt_discovery core/pt_messaging \
-             platform/posix/pt_posix; do
-        echo "${PEERTALK_DIR:?}/src/$f.c"
+    # all of their portable parts: a list here fell behind twice
+    for f in "${PEERTALK_DIR:?}"/src/core/*.c "${GAMEKIT_DIR:?}"/src/core/*.c; do
+        echo "$f"
     done
+    echo "$PEERTALK_DIR/src/platform/posix/pt_posix.c"
     echo "${CLOG_DIR:?}/src/clog_posix.c"
-    # all of its portable part: a list here fell behind once
-    for f in "${GAMEKIT_DIR:?}"/src/core/*.c; do echo "$f"; done
     echo "$GAMEKIT_DIR/src/platform/sdl/gk_time.c"
     echo "$GAMEKIT_DIR/src/platform/sdl/gk_file.c"
     exit 0

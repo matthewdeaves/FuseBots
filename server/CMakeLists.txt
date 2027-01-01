@@ -32,11 +32,8 @@ target_compile_options(fusebots-server PRIVATE -Wall -Wextra -Werror -O2)
 # -DSERVER_TESTS=ON -DPEERTALK_DIR= -DCLOG_DIR=
 option(SERVER_TESTS "Build the test player" OFF)
 if(SERVER_TESTS)
-    add_executable(player player.c ${G}/src/net.c ${RULES}
-        ${PEERTALK_DIR}/src/core/pt_core.c
-        ${PEERTALK_DIR}/src/core/pt_discovery.c
-        ${PEERTALK_DIR}/src/core/pt_memory.c
-        ${PEERTALK_DIR}/src/core/pt_messaging.c
+    file(GLOB PT_CORE ${PEERTALK_DIR}/src/core/*.c)
+    add_executable(player player.c ${G}/src/net.c ${RULES} ${PT_CORE}
         ${PEERTALK_DIR}/src/platform/posix/pt_posix.c
         ${CLOG_DIR}/src/clog_posix.c)
     target_include_directories(player PRIVATE ${G}/include

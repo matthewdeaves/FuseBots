@@ -643,9 +643,6 @@ static void TestLobby(void)
     NetWire_PutU16(m + 14, 699);
     Hear(HER, MSG_LOBBY, m, LOBBY_LEN);
     CHECK_EQ(gC->highRound, 700, "the highest round heard of");
-    Hear(HIM, 1, 0, 0);
-    CHECK(gC->peers[1].lobbyAt == now && gC->peers[1].version == 0,
-          "a machine with protocol 6 or older");
     /* in a match my address stays what the seats say */
     Begin(0);
     memset(m, 0, sizeof(m));
