@@ -4,7 +4,7 @@ project(FuseBotsServer C)
 # The Linux server.  It needs peertalk-hub's library: -DHUB_DIR=, else fetched.
 if(NOT DEFINED HUB_DIR)
     include(FetchContent)
-    FetchContent_Declare(peertalk_hub GIT_TAG 852a077ddf5ad5be82606bb0fd8eef740e69dd67
+    FetchContent_Declare(peertalk_hub GIT_TAG 54bd7fc67b721d6de07ee25411f54f3f374a5359
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk-hub.git
         SOURCE_SUBDIR lib)
     FetchContent_MakeAvailable(peertalk_hub)
