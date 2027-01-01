@@ -224,6 +224,10 @@ endforeach()
 # a classic file as it is, over the Toolbox stand-ins in toolbox/
 bt_test(test_ticks platform_posix.c)
 target_include_directories(test_ticks BEFORE PRIVATE tests/sdl)
+bt_test(test_net net.c)
+target_include_directories(test_net PRIVATE
+    $<TARGET_PROPERTY:peertalk,INTERFACE_INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:clog,INTERFACE_INCLUDE_DIRECTORIES>)
 bt_test(test_choices choices.c keys.c)
 target_include_directories(test_choices PRIVATE
                            ${gamekit_SOURCE_DIR}/src/platform)

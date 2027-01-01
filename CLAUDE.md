@@ -173,10 +173,11 @@ the window.
 
 ### Network Layer (`net.c`)
 
-PeerTalk wrapper: discovery, auto-mesh (`PT_EnableAutoMesh`; the app never dials), and the bytes in
+PeerTalk wrapper: discovery, auto-mesh (`PT_EnableAutoMesh`; the app dials only a
+machine whose link it ended because its queue was full), and the bytes in
 and out of `Session_Message` / `Net_Out`. `LOBBY` and `POS` go `PT_FAST`, everything else `PT_RELIABLE`.
 `BT_PROTOCOL_VERSION` is in `core.h`; layouts are in the header comment of `session.c`. All multi-byte
-fields are big-endian through `net_wire.c`. An older version is shown in the lobby as "other version".
+fields are big-endian through `net_wire.c`. A machine with another protocol version is shown in the lobby as "other version".
 
 ### Global State
 

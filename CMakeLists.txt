@@ -47,7 +47,7 @@ else()
     message(STATUS "Fetching clog from GitHub")
     FetchContent_Declare(clog
         GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-        GIT_TAG        v1.7.2
+        GIT_TAG        v1.7.3
         GIT_SHALLOW    TRUE
     )
     set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -69,8 +69,8 @@ else()
     message(STATUS "Fetching peertalk from GitHub")
     FetchContent_Declare(peertalk
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk.git
-        # 2.0's server needs PT_SetAppID: a release tag goes here
-        GIT_TAG        c10d26af339284d2902f67f0caed15bd4e0e49be
+        # the commit that becomes v2.0.0: that tag goes here
+        GIT_TAG        c4f50eeee66e52162fdde3fb398a5257341c3f7d
     )
     FetchContent_MakeAvailable(peertalk)
 endif()

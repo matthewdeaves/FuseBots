@@ -780,9 +780,9 @@ static void LetGo(void)
 {
     LMSetMenuHook(NULL);
     /* The network first: no MacTCP or Open Transport completion may come for
-     * the buffers freed below. No goodbye is sent before it: PT_Shutdown drops
-     * the connections, so two machines quitting together cannot wait on each
-     * other. */
+     * the buffers freed below. PT_Shutdown tells each linked machine that we
+     * leave and waits for none to answer, so two machines quitting together
+     * cannot wait on each other. */
     Net_Shutdown();
     /* On a Mac SE the sound driver's interrupt reads our samples, with our
      * code (sound_mac.c): the Finder loaded over them bombs. */
