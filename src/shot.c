@@ -117,9 +117,9 @@ static void Stage(const char *screen, int frame, int frames)
         Session_EndRound(strcmp(screen, "draw") == 0 ? WINNER_DRAW
                          : strcmp(screen, "loss") == 0 ? 1 : 0);
         gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
-        if (strcmp(screen, "match") == 0) {     /* past the round's card */
-            gC->phase = PHASE_MATCH;
-            gC->phaseStart = gC->now;
+        if (strcmp(screen, "match") == 0) {     /* the round's card is read */
+            gC->phaseStart = gC->now - SCORE_TICKS;
+            gC->seenAt = gC->now - READ_TICKS;
         }
     } else if (strcmp(screen, "sudden") == 0) {
         static const unsigned char kAt[MAX_PLAYERS][2] = {
@@ -223,7 +223,7 @@ static void StageBusy(const char *screen, int frame)
 static void StayOnCard(const char *screen, int frame, int frames)
 {
     if (frame >= frames || !Is(screen, " score match draw loss ")) return;
-    if (gC->phase == PHASE_SCORE && Game_CardUp())
+    if (gC->phase == PHASE_SCORE && !gC->matchOver && Game_CardUp())
         gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
     else if (gC->phase == PHASE_MATCH)
         gC->phaseStart = gC->now;
