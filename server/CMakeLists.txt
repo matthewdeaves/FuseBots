@@ -7,7 +7,7 @@ endif()
 # The Linux server.  It needs peertalk-hub's library: -DHUB_DIR=, else fetched.
 if(NOT DEFINED HUB_DIR)
     include(FetchContent)
-    FetchContent_Declare(peertalk_hub GIT_TAG ae42ce2c3e588090930d93445a0122a931b06098
+    FetchContent_Declare(peertalk_hub GIT_TAG be811c7a52467cc49891856d9f63a19cbece01d5
         GIT_REPOSITORY https://github.com/matthewdeaves/peertalk-hub.git
         SOURCE_SUBDIR lib)
     FetchContent_MakeAvailable(peertalk_hub)
