@@ -708,6 +708,76 @@ static void TestNextRound(void)
     }
 }
 
+/* At my card, from its first whole picture at `seen` on, with her START for
+ * the next round come at `at`, both in ticks after the round. */
+static void AtMyCard(int seen, int at)
+{
+    unsigned char m[START_BYTES];
+
+    Begin(0);
+    memset(m, 0, sizeof(m));
+    NetWire_PutU16(m, ROUND);
+    m[3] = SLOT_HER;
+    Hear(HER, MSG_END, m, END_BYTES);
+    CHECK_EQ(gC->phase, PHASE_SCORE, "the result");
+    while (now - gC->phaseStart < at) {
+        Tick(1);
+        if (now - gC->phaseStart == seen) Session_CardSeen(now);
+    }
+    PutStartOf(m, ROUND + 1, 0);
+    nSent = 0;
+    Hear(HER, MSG_START, m, START_BYTES);
+}
+
+/* A slow machine had its card up late.  The START by the clock waits until it
+ * is read, one by Return does not; anything more of a round ends the waiting,
+ * and so do Return here and leaving. */
+static void TestCardRead(void)
+{
+    unsigned char m[2], pos[8];
+    int i;
+
+    AtMyCard(100, 300);
+    CHECK_EQ(gC->round, ROUND + 1, "a quick machine goes on by the clock");
+    AtMyCard(200, 230);
+    CHECK_EQ(gC->round, ROUND + 1, "at her Return");
+
+    AtMyCard(200, 300);
+    CHECK_EQ(Count(MSG_READY, 0), 0, "nobody begins without me");
+    for (i = 0; i < 69; i++) Tick(1);
+    CHECK(gC->round == ROUND && gC->phase == PHASE_SCORE, "it is read");
+    Tick(1);
+    CHECK(gC->round == ROUND + 1 && gC->phase == PHASE_WAIT, "for nearly three seconds");
+    CHECK_EQ(Count(MSG_READY, 0), 1, "and I am ready");
+
+    AtMyCard(500, 520);
+    for (i = 0; i < 20; i++) Tick(1);
+    CHECK_EQ(gC->round, ROUND + 1, "the others do not wait for ever");
+
+    AtMyCard(200, 300);
+    memset(pos, 0, sizeof(pos));
+    NetWire_PutU16(pos, ROUND + 1);
+    Hear(HER, MSG_POS, pos, sizeof(pos));
+    CHECK_EQ(gC->round, ROUND, "where she stands can wait");
+    Session_Continue();
+    CHECK_EQ(gC->round, ROUND + 1, "my own Return");
+
+    AtMyCard(200, 300);
+    NetWire_PutU16(m, ROUND + 1);
+    Hear(HIM, MSG_LEAVE, m, 2);
+    CHECK_EQ(gC->round, ROUND + 1, "he has left the next round");
+    CHECK(gC->a[SLOT_HIM].left, "and that is not lost on me");
+
+    AtMyCard(200, 300);
+    Session_PeerDown(HER);
+    CHECK_EQ(gC->round, ROUND + 1, "she is gone: the round is there for who is next");
+
+    AtMyCard(200, 300);
+    Session_LeaveMatch();
+    CHECK(gC->phase == PHASE_LOBBY && NetWire_GetU16(Last(MSG_LEAVE)->data) ==
+          ROUND + 1, "I leave the round they are in");
+}
+
 /* All maps in turn, and the counts of the rounds added up for the cards. */
 static void TestThroughMatch(void)
 {
@@ -1259,6 +1329,7 @@ int main(void)
     TestStalled();
     TestMatchOver();
     TestNextRound();
+    TestCardRead();
     TestThroughMatch();
     TestNextSeats();
     TestPositions();

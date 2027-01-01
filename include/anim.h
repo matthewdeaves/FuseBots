@@ -21,7 +21,11 @@
 /* What the machine can afford. */
 enum { ANIM_TIER_SE = 0, ANIM_TIER_COLOUR, ANIM_TIER_FULL };
 
+#ifdef __m68k__
+#define ANIM_FX_MAX     16
+#else
 #define ANIM_FX_MAX     48      /* the full tier's effects; less below */
+#endif
 #define ANIM_SEATS      MAX_PLAYERS
 
 void Anim_Init(int tier);

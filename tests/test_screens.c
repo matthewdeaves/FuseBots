@@ -21,6 +21,7 @@
 #include "test_util.h"
 #include "tilemap.h"
 #include "ui.h"
+#include <stdlib.h>
 #include <string.h>
 
 /* I, she and he: three machines on one network */
@@ -182,9 +183,17 @@ NOTHING(Renderer_BeginFrame, (void))
 NOTHING(Renderer_EndFrame, (void))
 NOTHING(Renderer_BeginSpriteDraw, (void))
 NOTHING(Renderer_EndSpriteDraw, (void))
-NOTHING(Renderer_EndScreenDraw, (void))
+static int drawing;             /* so many ticks still, until it is shown */
+static void Meanwhile(void);
+void Renderer_EndScreenDraw(void) { Meanwhile(); }
 NOTHING(Renderer_KeepScreen, (void))
-NOTHING(Renderer_Prepare, (void))
+static int loading;             /* ... and so many, once, to read in the art */
+void Renderer_Prepare(void)
+{
+    drawing += loading;
+    loading = 0;
+    Meanwhile();
+}
 NOTHING(Renderer_PrepareMarks, (void))
 static int rebuilds;
 void Renderer_RequestRebuildBackground(void) { rebuilds++; }
@@ -202,7 +211,8 @@ NOTHING(Renderer_DrawTile, (short x, short y, short l))
 NOTHING(Renderer_DrawFire, (short x, short y, short p, short f))
 NOTHING(Renderer_DrawLife, (short c, short r, short f))
 NOTHING(Renderer_DrawCrumble, (short c, short r, short f))
-NOTHING(Renderer_DrawIris, (short x, short y, short s))
+static int circles;
+void Renderer_DrawIris(short x, short y, short s) { circles++; }
 NOTHING(Renderer_DrawIcon, (short x, short y, short i))
 NOTHING(Renderer_DrawShield, (short x, short y, short f))
 NOTHING(Renderer_DrawActorBlink, (short c, short x, short y, short p))
@@ -324,6 +334,22 @@ static void Picture(int dt)
     Screens_Update();
     Screens_Draw();
     key = -1;
+}
+
+/* They go on while I draw. */
+static void Meanwhile(void)
+{
+    Core *was = gC;
+    int i;
+
+    for (; drawing > 0; drawing -= 2) {
+        now += 2;
+        for (i = 1; i < MACHINES; i++) {
+            gC = &cores[i];
+            Session_Tick(now, 2);
+        }
+    }
+    gC = was;
 }
 
 static void Press(int k)
@@ -680,6 +706,63 @@ static void TestTrophies(int se)
         if (gGame.isMacSE) CHECK(patches <= 2, "an SE has the time for so many");
     }
     CHECK_EQ(most, 2, "a trophy for each of the two");
+}
+
+/* My machine takes so many ticks for a picture; theirs are quick. */
+static void SlowPicture(int ticks)
+{
+    now += 2;
+    gC = &cores[0];
+    gGame.deltaTicks = (short)(ticks > 30 ? 30 : ticks);
+    Screens_Update();
+    drawing = ticks - 2;
+    Screens_Draw();
+    Meanwhile();
+}
+
+/* A Mac II takes 60 to 111 ticks for a picture of a card.  The card is there
+ * long enough to be read all the same, no circle opens on it, and the next
+ * round begins for everyone within one of my pictures. */
+static void TestSlowCard(int lead, int play, int ticks, int load)
+{
+    long seen = 0, gone = 0, began[MACHINES] = { 0 };
+    int i, n;
+
+    leading = lead;
+    Together(COLOUR);
+    leading = 0;
+    for (i = 0; i < MACHINES; i++) cores[i].bestOf = 5;
+    gC->ready = 1;
+    Session_Changed();
+    OthersReady();
+    for (n = 0; n < 900 && gC->phase != PHASE_PLAY; n++) Picture(2);
+    CHECK_EQ(gC->phase, PHASE_PLAY, "a round");
+    for (n = 0; n < 40; n++) SlowPicture(play);
+    for (i = 0; i < MACHINES; i++) {
+        gC = &cores[i];
+        if (Session_IsReferee()) break;
+    }
+    Session_EndRound(0);
+    gC = &cores[0];
+    CHECK_EQ(gC->phase, PHASE_SCORE, "the round is over here too");
+    circles = 0;
+    loading = load;
+    for (n = 0; n < 400 && !began[0]; n++) {
+        int before = circles;
+
+        SlowPicture(Game_CardUp() ? ticks : play);
+        if (!seen && Game_CardUp() && circles == before) seen = now;
+        if (seen && !gone && gC->phase != PHASE_SCORE) gone = now;
+        for (i = 0; i < MACHINES; i++)
+            if (!began[i] && gone && cores[i].phase == PHASE_PLAY)
+                began[i] = cores[i].playStart;
+    }
+    CHECK(seen && gone, "the card comes and goes");
+    CHECK(gone - seen >= 170, "it stands there whole, nearly three seconds");
+    CHECK_EQ(circles > 0, play < 4, "no circle on a slow machine");
+    for (i = 1; i < MACHINES; i++)
+        CHECK(began[i] && labs(began[i] - began[0]) <= ticks + 10,
+              "the others begin with me, but for one picture");
 }
 
 /* Ten seconds of a page of the title: its words stay, and as many places move
@@ -1081,6 +1164,12 @@ int main(void)
 {
     int se;
 
+    for (se = 0; se < 2; se++) {
+        TestSlowCard(se, 9, 60, 0);
+        TestSlowCard(se, 4, 111, 0);
+        TestSlowCard(se, 2, 111, 0);
+        TestSlowCard(se, 9, 111, se ? 280 : 100);
+    }
     for (se = 0; se < 2; se++) {
         TestCountdown(se);
         TestOldPlace(se);

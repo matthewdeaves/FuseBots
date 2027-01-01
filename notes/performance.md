@@ -547,11 +547,44 @@ clipped away. Longest picture of a card that stands, in ticks:
 The bench now measures 16 pictures of each card, limit 12 ticks; the building of a
 card, four pictures, is not in it. Of the steps the first two rows were run over 28
 pictures a card, which took in the start of the next round as well. Confetti no
-longer falls in front of the signs and robots on an SE. Colour Macs are as they were.
+longer falls in front of the signs and robots on an SE. Colour Macs are as they were: see below.
 
 Play, begun at four places within a tick, before and after: 404 to 405 and 405 to
 406 ticks quiet, 695 to 697 and 696 to 697 busy; the longest quiet picture 66 or 83 ms
 with either, by the place, the longest busy one 116 and 116 to 117.
+
+## The card after a round, on a Mac II
+
+On an emulated Mac II (68020, 16 MHz, 256 colours) nobody ever saw this card: the
+field stood still, the screen went black, the next round was there. The card was due
+90 ticks after the round, the next round at 300, whatever had been drawn. Of that time
+
+- reading in the card's art took all, and more: about ten seconds, seven of them for
+  the big robots. It was let go for each round, however much memory was free;
+- a picture of a card takes 60 to 111 ticks, 69 on average;
+- the first ones had the opening circle on them, small or still shut.
+
+Now:
+
+- The art stays in during a round when 1 MB is free besides (`KEEP_SPARE`). This Mac II
+  has some five.
+- No opening or closing circle when a picture takes four ticks or more on average,
+  until it is under three again (`slow` in `src/anim.c`): measured, whatever the
+  processor is.
+- A card is up for at least 170 ticks from its first picture without a circle
+  (`Session_CardSeen`). A referee begins the next round no sooner. On any other
+  machine the START waits until then, 540 ticks after the round at the latest. The
+  others count down only when all are READY, or after 300 ticks, so they wait too:
+  no new message. Play begins for all within one picture of the slowest. Somebody's
+  Return (a START well before the 300 ticks) is taken at once, as before.
+
+A slow colour Mac without that 1 MB still reads the art in after each round. Nothing
+is heard or sent meanwhile, and after 300 ticks of silence the others go on without it.
+
+The patch saving the SE has (`Renderer_Slips`, one part a picture) is not in the
+colour drawing yet: each picture is the whole card again. Play on a Mac II: 1,731
+ticks for 200 quiet pictures (6.9 a second), 4,395 for 200 busy ones (2.7 a second).
+`tools/bench-colour.sh` measures all this in some seven minutes.
 
 ## Open
 

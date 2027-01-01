@@ -70,6 +70,8 @@ static struct {
     unsigned short confetti;        /* ticks, for the pieces on a card */
     unsigned short round;
     unsigned char  inRound, phase, card;
+    short          pace;            /* ticks a picture, on average, times 8 */
+    unsigned char  slow;
     short          roundT, goT, shakeT, cardT, irisT, openT, trophyT;
     short          count, countT;       /* the start count and its age */
     short          hopT, hopSlot;       /* who only just got away, and when */
@@ -560,12 +562,22 @@ static void TrackMiss(const Core *c, short dt)
     g.puffY = c->a[slot].y;
 }
 
+/* Slow: under fifteen pictures a second, until it is over twenty.  The
+ * winner's pose does not count: it is quick, and the circle after it is not. */
+static void Pace(short dt)
+{
+    g.pace = (short)(g.pace - (g.pace >> 3) + dt);      /* dt: 30 at most */
+    if (g.pace >= 4 * 8) g.slow = 1;
+    else if (g.pace < 3 * 8 && g.phase != PHASE_SCORE) g.slow = 0;
+}
+
 void Anim_Tick(const Core *c, short dt)
 {
     int i;
 
     if (dt < 0) dt = 0;
     if (dt > TICKS_MAX) dt = TICKS_MAX;
+    Pace(dt);
     Clocks(dt);
     AgeEffects(dt);
     if (c == NULL || c->phase < PHASE_WAIT) {
@@ -862,6 +874,7 @@ int Anim_Iris(short *x, short *y, short *step)
     *x = g.ix;
     *y = g.iy;
     *step = 16;
+    if (g.slow) return ANIM_IRIS_NONE;
     if (g.inRound && g.irisT < IRIS_TICKS && !g.card) {
         *step = Step(g.irisT * 16 / IRIS_TICKS);
         return ANIM_IRIS_AT;

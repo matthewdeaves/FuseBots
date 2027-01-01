@@ -48,7 +48,6 @@
 #include <string.h>
 
 #define POS_ENTRY   6
-#define START_LEN   52
 #define END_BASE    35              /* then the tally (tally.h) */
 #define END_LEN     (END_BASE + TALLY_LEN)
 #define SYNC_ACTOR  6
@@ -770,6 +769,8 @@ static void SendEnd(unsigned long ip)
 static void EnterResult(void)
 {
     gC->haveResult = 1;
+    gC->seenAt = 0;
+    gC->heldBy = 0;
     gC->phase = PHASE_SCORE;
     gC->phaseStart = gC->now;
     EVENT(gC->winner == WINNER_DRAW ? EV_DRAW : EV_ROUND_WIN);
@@ -1483,6 +1484,43 @@ static void OnStart(unsigned long ip, const unsigned char *m)
     ApplyStart(m, ip);
 }
 
+void Session_CardSeen(long at)
+{
+    if (!gC->seenAt || gC->seenAt - at > 0) gC->seenAt = at ? at : 1;
+}
+
+/* A slow machine had the card up late, or not yet: is it still to be read, so
+ * many ticks after the round at most? */
+static int Reading(long most)
+{
+    return gC->seenAt && gC->now - gC->seenAt < READ_TICKS &&
+           gC->now - gC->phaseStart < most;
+}
+
+/* The next round, which waited for the card to be read. */
+static void TakeStart(void)
+{
+    unsigned long ip = gC->heldBy;
+
+    gC->heldBy = 0;
+    if (ip && gC->phase == PHASE_SCORE) OnStart(ip, gC->held);
+}
+
+/* The next round comes by the referee's clock.  While my card is being read
+ * its START waits here: nobody plays before my READY, so all begin together.
+ * One that comes early is somebody's Return, and is taken at once. */
+static void StartCame(unsigned long ip, const unsigned char *m)
+{
+    TakeStart();
+    if (gC->phase == PHASE_SCORE && Reading(READ_BY_TICKS) &&
+        gC->now - gC->phaseStart >= SCORE_TICKS - 60) {
+        gC->heldBy = ip;
+        memcpy(gC->held, m, START_LEN);
+    } else {
+        OnStart(ip, m);
+    }
+}
+
 static int ValidSync(const unsigned char *m, long len)
 {
     int n;
@@ -1934,10 +1972,12 @@ void Session_Message(unsigned long ip, unsigned char type, const void *data,
     } else if (len < 2) {
         return;
     } else if (type == MSG_START) {
-        if (len >= START_LEN) OnStart(ip, m);
+        if (len >= START_LEN) StartCame(ip, m);
     } else if (type == MSG_READY) {
         if (p) p->readyRound = NetWire_GetU16(m);
     } else {
+        /* it may be of that round: where somebody is can wait */
+        if (type != MSG_POS) TakeStart();
         OnMember(ip, type, m, len);
     }
 }
@@ -1959,6 +1999,7 @@ void Session_PeerDown(unsigned long ip)
     Peer *p = FindPeer(ip);
     int idx;
 
+    TakeStart();
     if (InMatch()) {
         idx = OrderIndex(ip);
         if (idx >= 0 && MayDrop(idx)) MemberGone(idx);
@@ -2230,6 +2271,7 @@ void Session_EnterLobby(void)
 
 void Session_LeaveMatch(void)
 {
+    TakeStart();
     if (!InMatch()) return;
     if (!gC->watching) {
         SendRound(MSG_LEAVE, gC->round);
@@ -2256,6 +2298,7 @@ static void ShowMatch(void)
 
 void Session_Continue(void)
 {
+    TakeStart();
     if (gC->phase == PHASE_SCORE && gC->matchOver &&
         gC->now - gC->phaseStart >= ROUND_SETTLE_TICKS)
         ShowMatch();
@@ -2366,7 +2409,10 @@ static int AllReady(void)
 /* The results stay up a while, then the next round or the winner. */
 static void ScoreTick(void)
 {
-    if (gC->now - gC->phaseStart < SCORE_TICKS) return;
+    if (Reading(gC->heldBy ? READ_BY_TICKS : STALL_TICKS) ||
+        gC->now - gC->phaseStart < SCORE_TICKS) return;
+    TakeStart();
+    if (gC->phase != PHASE_SCORE) return;
     if (gC->matchOver) {
         ShowMatch();
     } else if (Session_IsReferee()) {

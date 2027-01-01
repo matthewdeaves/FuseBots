@@ -38,6 +38,8 @@
 #define DEATH_TICKS         60
 #define ROUND_SETTLE_TICKS  90
 #define SCORE_TICKS         300
+#define READ_TICKS          170  /* a card is seen whole at least so long */
+#define READ_BY_TICKS       540  /* ... but the others wait no longer */
 #define MATCH_TICKS         900
 #define READY_TIMEOUT_TICKS 300
 #define COUNT_STEP_FIRST    45   /* per number, first round of a match */
@@ -112,6 +114,7 @@ enum { PW_NONE = 0, PW_FLAME, PW_BOMB, PW_SPEED, PW_SHIELD, PW_PIERCE,
 /* START, beside the referee's index: the sender referees with no seat */
 #define START_NOSEAT 0x80
 #define LOBBY_LEN    18
+#define START_LEN    52
 /* LOBBY's ready byte: 0 or 1; LOBBY_FULL from a server to one Mac more than
  * it has room for; and above those the seconds until it starts all the same */
 #define LOBBY_FULL   2
@@ -360,6 +363,10 @@ typedef struct {
 
     long          now;
     long          phaseStart, playStart, lastSync, refSince, settleAt;
+    long          seenAt;        /* the card's first whole picture, later
+                                  * than now: it is to come, 0: none drawn */
+    unsigned long heldBy;        /* whose START waits for the card, 0 = none */
+    unsigned char held[START_LEN];
     long          startAt;       /* lobby: everyone ready since, 0 = not */
     long          idleAt;        /* ... enough, but not everyone, since */
     unsigned long startedBy;     /* whose START the round in progress is */
@@ -448,6 +455,7 @@ void Session_PeerDown(unsigned long ip);
 void Session_EnterLobby(void);
 void Session_LeaveMatch(void);   /* in a match: leave it, back to lobby */
 void Session_Quit(void);         /* to the menu */
+void Session_CardSeen(long at); /* the card after a round is there whole */
 void Session_Continue(void);     /* Enter on the score / match screens */
 void Session_Changed(void);      /* my lobby choices changed: resend soon */
 int  Session_IsReferee(void);

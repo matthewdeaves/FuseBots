@@ -215,6 +215,17 @@ static void StageBusy(const char *screen, int frame)
     }
 }
 
+/* A card stays until its picture is taken: an SE draws it in a fifth of the
+ * time a Mac II needs, and both are to show the same moment of it. */
+static void StayOnCard(const char *screen, int frame, int frames)
+{
+    if (frame >= frames || !Is(screen, " score match draw loss ")) return;
+    if (gC->phase == PHASE_SCORE && !gC->matchOver && Game_CardUp())
+        gC->phaseStart = gC->now - ROUND_SETTLE_TICKS;
+    else if (gC->phase == PHASE_MATCH)
+        gC->phaseStart = gC->now;
+}
+
 /* A step of the game towards the moment: the frame it is in, from 1; 0 while
  * the round has yet to start. */
 int Shot_Step(const char *screen, int frames)
@@ -237,5 +248,6 @@ int Shot_Step(const char *screen, int frames)
     StageShield(screen, frame);
     StageBurn(screen, frame);
     StageBusy(screen, frame);
+    StayOnCard(screen, frame, frames);
     return ++frame;
 }

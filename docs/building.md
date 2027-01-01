@@ -74,6 +74,7 @@ at an odd address: a real 68000 stops there, an emulator does not. Before every 
 `MACS=folder tools/bench-se.sh` plays the timing build on the emulated Mac SE and
 compares it with `tests/budget.txt`, which also has the most cycles and bytes the
 68k build's `ctest` allows.
+`tools/bench-colour.sh` then plays the same program on an emulated Mac II.
 
 A PowerPC version runs in QEMU, with your own Mac OS 9 disk:
 

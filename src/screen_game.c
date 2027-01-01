@@ -1749,8 +1749,10 @@ static void DrawCard(void)
         if (gCardShown) OneATime(&now);
     }
     /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
-    if (!gCardShown || memcmp(&now, &gCard, sizeof(now)) != 0) PaintCard(&now);
-    else if (step == slipped) return;
+    if (!gCardShown || memcmp(&now, &gCard, sizeof(now)) != 0) {
+        PaintCard(&now);
+        if (now.iris >= RENDERER_IRIS_STEPS) Session_CardSeen(Game_Clock());
+    } else if (step == slipped) return;
     slipped = step;
     if (loose && CardWinner(now.over, &players) < MAX_PLAYERS) CardConfetti();
 }
@@ -1767,6 +1769,9 @@ void Game_Draw(void)
         if (gC->phase == PHASE_WAIT) Renderer_PrepareMarks();
         /* the card's art comes in under the winner's pose, not in the black
          * before the card (a colour Mac lets it go for a round) */
-        if (gC->phase > PHASE_PLAY) Renderer_Prepare();
+        if (gC->phase > PHASE_PLAY) {
+            Session_CardSeen(gC->now + STALL_TICKS);    /* some time */
+            Renderer_Prepare();
+        }
     }
 }
