@@ -43,10 +43,10 @@ typedef struct {
     short        files, across; /* at twice the size: files, cells in a row */
     SDL_Surface *src;           /* as loaded */
     SDL_Surface *big[BIG_FILES];    /* twice the size, for large windows */
-    char         bigTried;
     SDL_Surface *scaled;        /* resampled to the current tile size */
     SDL_Texture *tex;
     short        tw, th;        /* cell size in scaled/tex */
+    char         bigTried;
 } Sheet;
 
 static void DropTexture(SDL_Texture **tex)
@@ -61,7 +61,7 @@ static void DropSurface(SDL_Surface **surface)
     *surface = NULL;
 }
 
-#define NOT_YET NULL, { NULL }, 0, NULL, NULL, 0, 0
+#define NOT_YET NULL, { NULL }, NULL, NULL, 0, 0, 0
 static Sheet gSheet[SHEET_COUNT] = {
     { "gfx/sdl/tiles.bmp",    ART_TILE_COLS,    ART_THEMES,  64, 64, ART_THEMES, ART_128_TILES_ACROSS, NOT_YET },
     { "gfx/sdl/players.bmp",  ART_POSE_COLS,    ART_COLOURS * ART_POSE_ROWS,
@@ -987,7 +987,7 @@ static void ComposeBackground(void)
 
     for (r = 0; r < rows; r++) {
         for (c = 0; c < cols; c++) {
-            int tile = Renderer_TileColumn(map, (short)c, (short)r, cols,
+            int tile = Renderer_TileColumn(map, c, r, cols,
                                            rows, 0);
             if (gSheet[SHEET_TILES].scaled != NULL) BgTile(tile, c, r);
             else ShapeTile(tile, c, r);
@@ -1399,7 +1399,7 @@ static void Stud(int x, int y, int size)
 
 static void PaintBombMarks(int x, int y, int look, int colour)
 {
-    static const signed char kBand[ART_MARK_SIZES][2] = {
+    static const short kBand[ART_MARK_SIZES][2] = {
         { -1, -1 }, { 9, -1 }, { 8, 11 }
     };
     /* sixteenths of a tile */

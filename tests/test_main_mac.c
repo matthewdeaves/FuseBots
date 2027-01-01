@@ -34,6 +34,7 @@ static struct Window sWindow[2];        /* the black one behind, and the game */
 static Rect sPlace[2];                  /* where they stand */
 static int sWindows;
 static GrafPtr sPort;
+static jmp_buf sGone;                   /* to the end of a scene */
 static char sMenus[100];
 static struct Window sDesk;             /* a desk accessory's */
 static WindowPtr sFront;
@@ -152,7 +153,11 @@ NONE(MoveTo(short h, short v)) NONE(GlobalToLocal(Point *p)) NONE(LocalToGlobal(
 NONE(SystemClick(const EventRecord *e, WindowPtr w))
 NONE(GetDateTime(unsigned long *secs)) NONE(LoadResource(Handle h)) NONE(HLock(Handle h))
 NONE(HUnlock(Handle h)) NONE(GetMenuItemText(MenuHandle m, short item, Str255 name))
-void SetPort(GrafPtr w) { sPort = w; }
+void SetPort(GrafPtr w)
+{
+    if (!w && sExits) longjmp(sGone, 1);    /* as in Renderer_Init */
+    sPort = w;
+}
 void GetPort(GrafPtr *w) { *w = sPort; }
 void PaintRect(const Rect *r) { if (r == &sWindow[0].portRect) sDid.black++; }
 void HiliteMenu(short id) { sDid.dark += id == 0; }
@@ -174,7 +179,6 @@ OSErr FSClose(short f) { (void)f; return noErr; }
 static Core sCore;
 Core *gC = &sCore;
 static int sFailing;            /* the art's loading gives up */
-static jmp_buf sGone;
 
 int  GkFull_Enter(void) { sFull = 1; sBar = 0; return GK_FULL_SWITCHED; }
 void GkFull_Leave(void) { sFull = 0; sBar = 1; }

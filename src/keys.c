@@ -35,7 +35,7 @@ const char *Keys_Name(int code)
 
     if (code < 0 || code > 127) return "?";
     for (i = code; i > 0; i--) p += strlen(p) + 1;
-    if (!*p) return "?";
+    if (p >= kNames + sizeof(kNames) || !*p) return "?";
     /* figures stay: a French keyboard has them with Shift */
     if (code >= KEY_SIGNS || p[1] || (*p >= '0' && *p <= '9')) return p;
     letter[code][0] = App_KeyLetter(code);

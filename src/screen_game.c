@@ -29,7 +29,8 @@ typedef struct {
     short on, colour, pose, px, py;
 } Sprite;
 
-/* what the card on screen shows, to redraw it only when that changes */
+/* what the card on screen shows, to redraw it only when that changes: compared
+ * as a whole, for CardNow clears it all first, gaps too */
 typedef struct {
     short round, over, matchOver, referee, trophy, iris, confetti, muted;
     short watching, seatFree, asked;
@@ -347,26 +348,31 @@ static const char *BombKey(int player)
     return Keys_Name(gKeys[(player == 2 ? ACTS : 0) + ACT_BOMB]);
 }
 
+/* Out and on the rim, 1 or 2, or both of this keyboard. */
+static void OutNote(HudState *h, int who)
+{
+    LayPlace room;
+
+    if (who != 3) {
+        GkText_Form(GK_FIELD(h->note), "%s: push a crate", BombKey(who));
+        return;
+    }
+    GkText_Form(GK_FIELD(h->note), "%s / %s: push a crate", BombKey(1), BombKey(2));
+    Ui_Place(UI_HUD_NOTE, 0, 0, &room);
+    if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
+        GkText_Form(GK_FIELD(h->note), "%s / %s: crate", BombKey(1), BombKey(2));
+}
+
 static void NoteText(HudState *h, int state, int who)
 {
-    const char *key = BombKey(who);
-
     GkText_Copy(GK_FIELD(h->note), state == NOTE_ASK ? "Esc again: leave"
              : state == NOTE_ALONE ? "Esc: pause" : "Esc: leave");
-    if (state == NOTE_OUT && who == 3) {
-        LayPlace room;
-
-        GkText_Form(GK_FIELD(h->note), "%s / %s: push a crate", BombKey(1), BombKey(2));
-        Ui_Place(UI_HUD_NOTE, 0, 0, &room);
-        if (Renderer_TextWidth(h->note, UI_SMALL) > room.w)
-            GkText_Form(GK_FIELD(h->note), "%s / %s: crate", BombKey(1), BombKey(2));
-    } else if (state == NOTE_OUT)
-        GkText_Form(GK_FIELD(h->note), "%s: push a crate", key);
+    if (state == NOTE_OUT) OutNote(h, who);
     if (state == NOTE_WAIT)
         GkText_Form(GK_FIELD(h->note), "Waiting for %s",
                   Screens_RobotName(gC->a[who].colour));
     if (state == NOTE_KEY)
-        GkText_Form(GK_FIELD(h->note), "%s: lay a bomb", key);
+        GkText_Form(GK_FIELD(h->note), "%s: lay a bomb", BombKey(who));
     if (state == NOTE_WATCH) {
         GkText_Copy(GK_FIELD(h->title), "Watching, Esc: leave");
         GkText_Copy(GK_FIELD(h->note), Session_SeatFree() ? "You play next round"
@@ -1187,24 +1193,29 @@ static void CardReason(short winner)
     Ui_Words(UI_CARD_REASON_T, shift, 0, text, UI_WHITE | UI_PLAIN);
 }
 
-static void CardTitle(int over, short winner)
+/* Who won, in capitals. */
+static void WonWords(int over, short winner, char *out, int size)
 {
-    char text[UI_WORDS_MAX], name[24];
+    char name[24], mate[24];
 
-    if (winner < MAX_PLAYERS && gC->mTeams) {
-        char mate[24];
-
+    if (winner >= MAX_PLAYERS) {
+        GkText_Copy(out, size, over ? "THE MATCH IS DRAWN" : "THE ROUND IS DRAWN");
+    } else if (gC->mTeams) {
         Shout((short)(winner & ~1), GK_FIELD(name));
         Shout((short)(winner | 1), GK_FIELD(mate));
-        GkText_Form(GK_FIELD(text), "%s AND %s WIN THE %s", name, mate,
+        GkText_Form(out, size, "%s AND %s WIN THE %s", name, mate,
                   over ? "MATCH!" : "ROUND");
-    } else if (winner < MAX_PLAYERS) {
-        Shout(winner, GK_FIELD(name));
-        GkText_Form(GK_FIELD(text), "%s %s", name, over ? Feat() : "WINS THE ROUND");
     } else {
-        GkText_Copy(GK_FIELD(text), over ? "THE MATCH IS DRAWN"
-                 : "THE ROUND IS DRAWN");
+        Shout(winner, GK_FIELD(name));
+        GkText_Form(out, size, "%s %s", name, over ? Feat() : "WINS THE ROUND");
     }
+}
+
+static void CardTitle(int over, short winner)
+{
+    char text[UI_WORDS_MAX];
+
+    WonWords(over, winner, GK_FIELD(text));
     if (over) {
         CardSign(UI_MATCH_SIGN, UI_MATCH_SIGN_T, text);
         Evening_Say(GK_FIELD(text));
@@ -1617,7 +1628,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
     short i, n = 0, pieces;
     int confetti = !gCardShown || now->confetti != gCard.confetti;
 
-    memcpy(same.said, gCard.said, sizeof(same.said));
+    memcpy((void *)same.said, (const void *)gCard.said, sizeof(same.said));
     memcpy(same.pose, gCard.pose, sizeof(same.pose));
     same.trophy = gCard.trophy;
     same.beat = gCard.beat;
@@ -1631,6 +1642,7 @@ static short CardChanges(const Card *now, short winner, UiRect *out)
         for (i = 0; i < wasCount; i++) out[n++] = was[i];
     }
     if (!gCardShown || pieces < 0 || wasCount < 0 ||
+        /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
         memcmp(&same, &gCard, sizeof(same)) != 0) return 0;
     n = (short)(n + ColumnChanges(now, winner, &out[n]));
     if (now->beat != gCard.beat) {
@@ -1650,6 +1662,7 @@ static void DrawCard(void)
     Card now;
 
     CardNow(&now);
+    /* NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) */
     if (gCardShown && memcmp(&now, &gCard, sizeof(now)) == 0) return;
     winner = CardWinner(now.over, &players);
     count = CardChanges(&now, winner, changed);

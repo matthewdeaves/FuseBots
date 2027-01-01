@@ -264,8 +264,18 @@ static void SeatName(const View *v, int i, char *out, long size)
     }
 }
 
-/* One seat: the robot's name, and who it is: me, another by their name, or
- * the computer. */
+/* A person on a seat: what they say, me, or another by their name. */
+static const char *PersonAt(const Seat *s)
+{
+    const char *said = s->localIdx ? NULL : Screens_Word(s->ip);
+
+    if (said) return said;
+    if (s->ip == gC->myIp) return s->localIdx ? "You, player 2" : "You";
+    said = Peer_NameAt(s->ip);
+    return said ? said : "Another player";
+}
+
+/* One seat: the robot's name, and who it is: a person or the computer. */
 static void Sit(View *v, int i, const Seat *s)
 {
     char *who = v->seatWho[i];
@@ -276,18 +286,11 @@ static void Sit(View *v, int i, const Seat *s)
         who[5] = (char)tolower((unsigned char)who[5]);
     } else {
         v->seatReady[i] = (unsigned char)MachineReady(s->ip);
-        if (s->ip == gC->myIp)
-            GkText_Copy(GK_FIELD(v->seatWho[i]), s->localIdx ? "You, player 2"
-                     : "You");
-        else
-            GkText_Copy(GK_FIELD(v->seatWho[i]), Peer_NameAt(s->ip)
-                     ? Peer_NameAt(s->ip) : "Another player");
+        GkText_Copy(GK_FIELD(v->seatWho[i]), PersonAt(s));
         if (s->ip == gC->myIp && !s->localIdx) v->given = s->colour;
     }
     v->seatUsed[i] = 1;
     v->seatColour[i] = s->colour;
-    if (s->kind == KIND_HUMAN && !s->localIdx && Screens_Word(s->ip))
-        GkText_Copy(GK_FIELD(v->seatWho[i]), Screens_Word(s->ip));
     v->seatHead[i] = (unsigned char)s->head;
 }
 
@@ -436,6 +439,25 @@ static const char *Status(int others, int left)
                         : "Press Return to play against a bot.";
 }
 
+/* Two against two: the seats pair off, left and right. */
+static void Pairs(View *v)
+{
+    char name[SEATS][NAME_ROOM];
+    int i, full = 1;
+
+    for (i = 0; i < SEATS; i++) {
+        full = full && v->seatUsed[i];
+        SeatName(v, i, GK_FIELD(name[i]));
+        name[i][9] = 0;         /* four and the words fill the line */
+    }
+    if (full)
+        GkText_Form(GK_FIELD(v->note), "%s and %s against %s and %s.",
+                  name[0], name[1], name[2], name[3]);
+    else
+        GkText_Copy(GK_FIELD(v->note),
+                 "The left pair plays against the right pair.");
+}
+
 /* Why the robot is not the one asked for, or why settings are dim. */
 static void Explain(View *v)
 {
@@ -446,21 +468,8 @@ static void Explain(View *v)
         GkText_Form(GK_FIELD(v->note), "%s runs the match.", ServerName());
         return;
     }
-    if (v->teams) {             /* the seats pair off, left and right */
-        if (v->seatUsed[0] && v->seatUsed[1] && v->seatUsed[2] &&
-            v->seatUsed[3]) {
-            char name[SEATS][NAME_ROOM];
-            int i;
-
-            for (i = 0; i < SEATS; i++) {
-                SeatName(v, i, GK_FIELD(name[i]));
-                name[i][9] = 0;         /* four and the words fill the line */
-            }
-            GkText_Form(GK_FIELD(v->note), "%s and %s against %s and %s.",
-                      name[0], name[1], name[2], name[3]);
-        } else
-            GkText_Copy(GK_FIELD(v->note),
-                     "The left pair plays against the right pair.");
+    if (v->teams) {
+        Pairs(v);
         return;
     }
     if (v->given != v->colour)  /* someone else sat there first */
@@ -472,6 +481,20 @@ static void Explain(View *v)
                   ? "dotted" : "dim");
 }
 
+static void BothKeys(View *v)
+{
+    char walk[KEYS_WALK_MAX];
+
+    Keys_Walk(0, GK_FIELD(walk));
+    GkText_Form(GK_FIELD(v->note), "1: %s, %s.  2: ", walk,
+                Keys_Name(gKeys[ACT_BOMB]));
+    Keys_Walk(1, GK_FIELD(walk));
+    GkText_Add(GK_FIELD(v->note), walk);
+    GkText_Add(GK_FIELD(v->note), ", ");
+    GkText_Add(GK_FIELD(v->note), Keys_Name(gKeys[ACTS + ACT_BOMB]));
+    GkText_Add(GK_FIELD(v->note), ".");
+}
+
 /* If there is nothing else to say: the keys of the match, or what may be said
  * to the others. */
 static void Keyboard(View *v)
@@ -479,14 +502,7 @@ static void Keyboard(View *v)
     char walk[KEYS_WALK_MAX];
 
     if (v->nlocal == 2 && (!v->note[0] || v->row == ROW_PLAYERS)) {
-        Keys_Walk(0, GK_FIELD(walk));
-        GkText_Form(GK_FIELD(v->note), "1: %s, %s.  2: ", walk,
-                    Keys_Name(gKeys[ACT_BOMB]));
-        Keys_Walk(1, GK_FIELD(walk));
-        GkText_Add(GK_FIELD(v->note), walk);
-        GkText_Add(GK_FIELD(v->note), ", ");
-        GkText_Add(GK_FIELD(v->note), Keys_Name(gKeys[ACTS + ACT_BOMB]));
-        GkText_Add(GK_FIELD(v->note), ".");
+        BothKeys(v);
     } else if (!v->note[0] && v->say > 1) {
         Screens_SayWords(GK_FIELD(v->note));
     } else if (!v->note[0]) {

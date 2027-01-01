@@ -16,7 +16,7 @@ long TickCount(void)
     static Uint32 was;
     Uint32 now = SDL_GetTicks();
 
-    sum += (Uint32)(now - was);
+    sum += now - was;
     was = now;
     return (long)(sum * 60ULL / 1000ULL);
 }

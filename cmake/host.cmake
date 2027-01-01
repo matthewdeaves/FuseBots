@@ -228,7 +228,8 @@ target_include_directories(test_sound_mac BEFORE PRIVATE tests/toolbox
                            ${gamekit_SOURCE_DIR}/tests/fake_mac
                            ${gamekit_SOURCE_DIR}/src/platform ${BT_MUSIC_DIR})
 target_compile_definitions(test_sound_mac PRIVATE TOOLBOX_SOUND)
-target_compile_options(test_sound_mac PRIVATE -Wno-multichar)
+# a long at any even address, as on a 68000
+target_compile_options(test_sound_mac PRIVATE -Wno-multichar -fno-sanitize=alignment)
 # main.c of the classic builds; its Pascal strings are no C, so without warnings
 set_source_files_properties(src/main.c PROPERTIES
                             COMPILE_OPTIONS "-Dmain=Mac_Main;-DCLOG_STRIP;-w")
@@ -284,6 +285,9 @@ target_compile_options(macfile PRIVATE -std=c89 -pedantic -Wall -Wextra)
 if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME test_macfile COMMAND
         sh ${PROJECT_SOURCE_DIR}/tests/test_macfile.sh $<TARGET_FILE:macfile>)
+    # one file and it ends: what it read goes with it
+    set_tests_properties(test_macfile PROPERTIES
+                         ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
 endif()
 
 # A test that hangs fails: the longest takes three minutes on a busy computer.
