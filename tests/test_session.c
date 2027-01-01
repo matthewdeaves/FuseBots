@@ -730,7 +730,7 @@ static void TestNextRound(void)
  * the next round come at `at`, both in ticks after the round. */
 static void AtMyCard(int seen, int at)
 {
-    unsigned char m[START_BYTES];
+    unsigned char m[MSG_MAXLEN];
 
     Begin(0);
     memset(m, 0, sizeof(m));
