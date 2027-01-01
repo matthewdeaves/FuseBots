@@ -246,14 +246,6 @@ list(REMOVE_ITEM others bot.c)
 bt_program(skill ${others})
 set_target_properties(balance lag skill PROPERTIES EXCLUDE_FROM_ALL ON)
 
-# The Mac file formats our packages need, and a test of it
-add_executable(macfile tools/macfile.c)
-target_compile_options(macfile PRIVATE -std=c89 -pedantic -Wall -Wextra)
-if(NOT CMAKE_CROSSCOMPILING)
-    add_test(NAME test_macfile COMMAND
-        sh ${PROJECT_SOURCE_DIR}/tests/test_macfile.sh $<TARGET_FILE:macfile>)
-endif()
-
 # A test that hangs fails: the longest takes three minutes on a busy computer.
 # Mutants have a limit of their own.
 if(NOT CMAKE_TEST_LAUNCHER)

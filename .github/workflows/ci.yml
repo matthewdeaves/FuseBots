@@ -44,7 +44,7 @@ jobs:
           mkdir -p dist/68k dist/68k-se dist/ppc-mactcp dist/ppc-ot
           cp build-68k/FuseBots.bin dist/68k/
           for d in 68k-se ppc-mactcp ppc-ot; do cp build-68k-se/FuseBots.bin dist/$d/; done
-          bash tools/make-classic-disks.sh dist out
+          build-68k/_deps/gamekit-src/tools/release/classic.sh release.conf "$(cat VERSION)" dist out
 
   build-ppc-ot:
     runs-on: ubuntu-24.04

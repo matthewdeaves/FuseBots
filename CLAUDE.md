@@ -209,7 +209,7 @@ finding is mended, or excused with its reason where it stands.
 
 ### Tooling
 
-CMake builds, ctest tests, small jobs on Mac file formats are C (`tools/macfile.c`), shell only calls
+CMake builds, ctest tests, small jobs on Mac file formats are C (GameKit's `tools/release/macfile.c`), shell only calls
 other programs. What is Python, and why it stays:
 - `tools/art/scene.py`: Blender has no other script language.
 - `tools/art/*.py` and `tools/png2pict.py`: numpy and Pillow programs that draw and reduce the art, run only

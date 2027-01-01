@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-osx-ppc.sh -- FuseBots.app and its disk image for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
+# build-osx-ppc.sh -- FuseBots.app for Mac OS X 10.3.9 - 10.5 on PowerPC (G3+),
 # cross-built on Linux in a container with a powerpc-apple-darwin toolchain
 # (it holds Apple's SDK, so no such image is public: PPC_DARWIN_IMG names yours).
 #
@@ -72,7 +72,7 @@ if [ "${1:-}" != --inside ]; then
     -v "$CLOG_DIR:/clog:ro" -v "$GAMEKIT_DIR:/gamekit:ro" -v "$OUT:/out" \
     "${PPC_DARWIN_IMG:-home-server/ppc-darwin-cross:1}" \
     bash /bt/tools/build-osx-ppc.sh --inside
-  bash "$ROOT/tools/make-dmg.sh" "$OUT/FuseBots.app" "$OUT/FuseBots-$(cat "$ROOT/VERSION")-osx-ppc.dmg"
+  PART=1 "$GAMEKIT_DIR/tools/release/app.sh" "$ROOT/release.conf" "$(cat "$ROOT/VERSION")" "$OUT" "$OUT/FuseBots"
   exit 0
 fi
 
@@ -112,6 +112,5 @@ $CC $FLAGS -static-libgcc $OBJS /out/sdl2/lib/libSDL2.a -liconv -lobjc -lm \
   -Wl,-framework,CoreAudio -Wl,-framework,AudioUnit -Wl,-framework,AudioToolbox \
   -Wl,-framework,OpenGL -o /out/FuseBots
 powerpc-apple-darwin8-strip -S /out/FuseBots
-bash /bt/tools/make-app.sh /out/FuseBots /out
 powerpc-apple-darwin8-otool -hv /out/FuseBots
 powerpc-apple-darwin8-otool -L /out/FuseBots

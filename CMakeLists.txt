@@ -225,8 +225,8 @@ add_application(FuseBots ${GAME_SOURCES} ${GAME_RESOURCES} CREATOR FUSB)
 # computer that builds
 find_program(BT_HOST_CC NAMES cc gcc clang REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 add_custom_target(FuseBots_bundle ALL
-    COMMAND ${BT_HOST_CC} -o macfile ${CMAKE_CURRENT_SOURCE_DIR}/tools/macfile.c
-    COMMAND ./macfile icon FuseBots.bin
+    COMMAND ${BT_HOST_CC} -o macfile ${gamekit_SOURCE_DIR}/tools/release/macfile.c
+    COMMAND ./macfile icon FuseBots.bin FuseBots.bin
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 add_dependencies(FuseBots_bundle FuseBots_APPL)
 

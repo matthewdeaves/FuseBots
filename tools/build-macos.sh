@@ -3,7 +3,7 @@
 # build-macos.sh -- FuseBots.app for modern Macs, run on a Mac with Xcode or
 # its command line tools. SDL2 is built from a pinned commit and linked in, so
 # the app needs nothing installed. The slices for older Macs come from
-# build-osx-ppc.sh and build-osx-notary-intel.sh; tools/release-mac.sh joins them.
+# build-osx-ppc.sh and build-osx-notary-intel.sh; GameKit's tools/release joins them.
 #
 # env:
 #   ARCHS         default "arm64"; "arm64 x86_64" for both
@@ -67,7 +67,7 @@ xcrun --sdk macosx clang $ARCHFLAGS -mmacosx-version-min="$MIN" -O2 -std=gnu89 -
   $("$SDL/bin/sdl2-config" --static-libs) -o "$OUT/FuseBots"
 strip -S "$OUT/FuseBots"
 
-MIN="$MIN" bash tools/make-app.sh "$OUT/FuseBots" "$OUT"
+MIN="$MIN" PART=1 "$GAMEKIT_DIR/tools/release/app.sh" release.conf "$(cat VERSION)" "$OUT" "$OUT/FuseBots"
 codesign --force --sign - "$OUT/FuseBots.app"      # arm64 will not run unsigned
 if otool -L "$OUT/FuseBots" | grep -E '^[[:space:]]' | grep -vE '[[:space:]](/usr/lib|/System)/'; then
   echo "[mac] the program needs a library outside the system (above)" >&2

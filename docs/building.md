@@ -92,14 +92,14 @@ the top.
 1. Set the version in the file `VERSION`: every package and the Finder's "Get
    Info" take it from there.
 2. Build the four Mac parts and the four classic versions from the same commit.
-3. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
-   it and makes the disk image.
-4. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
-   runs on Linux.
+3. GameKit's `tools/release/mac.sh` joins the Mac parts, signs the app, has Apple
+   notarise it and makes the disk image. It runs on a current Mac.
+4. GameKit's `tools/release/classic.sh` makes the classic programs and the floppy.
 5. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
    classic files; add the disk image and its `.sha256`.
-6. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
-   draft, publish, then run it again: it also tries each download link.
+6. GameKit's `tools/release/check.sh release.conf TAG` downloads and checks every
+   file. Run it on the draft, publish, then run it again: it also tries each
+   download link.
 
 ## Watching a game's log
 

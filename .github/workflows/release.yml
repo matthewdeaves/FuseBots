@@ -1,6 +1,6 @@
 name: Release
 # A tag builds the classic Mac downloads into a DRAFT release. The Mac OS X disk
-# image is signed and notarised on a Mac (tools/release-mac.sh), added by hand,
+# image is signed and notarised on a Mac (GameKit's tools/release), added by hand,
 # and then the draft is published.
 on:
   push:
@@ -55,11 +55,12 @@ jobs:
           sudo apt-get install -y -qq hfsutils
 
       - name: Make the programs and the floppy
-        run: bash tools/make-classic-disks.sh dist release
+        run: |
+          sh tools/fetch-deps.sh /tmp
+          /tmp/gamekit/tools/release/classic.sh release.conf "$(cat VERSION)" dist release
 
       - name: Draft the release
         run: |
-          (cd release && sha256sum -- * > SHA256SUMS-classic.txt)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "FuseBots ${GITHUB_REF_NAME#v}" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md" release/*
