@@ -599,6 +599,13 @@ The bench, 200 pictures a scene, at 5309dc8:
 The emulator says 405 and 697 ticks for the same, so a real SE takes 1.2 times as
 long now, not the 1.45 of the older code. On 22 December it made 12.0 and 6.6.
 
+## The smallest partition, 1 January 2027
+
+An emulated 4 MB Mac SE under MultiFinder with the minimum of 1296 K: 124,160 bytes
+free after PeerTalk's 8 links, and 99,056 after each of a match's seven rounds, the
+same each time. The match ended and the game quit. Other sizes, which were started
+but not played, are in `resources/fusebots_size.r`.
+
 ## Open
 
 The longest picture: 150 ms on a real SE, at the goal and not under it.
