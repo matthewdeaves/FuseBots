@@ -721,6 +721,15 @@ const char *App_Autoplay(void)
 #endif
 }
 
+void App_LogRoom(const char *after)
+{
+#ifdef BT_AUTOPLAY_TEXT
+    CLOG_INFO("ROOM after=%s free=%ld block=%ld", after, FreeMem(), MaxBlock());
+#else
+    (void)after;
+#endif
+}
+
 #define CHOICES_NAME ((ConstStr255Param)"\pFuseBots Prefs")
 
 /* Beside the application, where the log goes. */
@@ -886,7 +895,7 @@ int main(void)
     CLOG_INFO("Entering main loop");
     MainLoop();
 
-    CLOG_INFO("Shutting down");
+    CLOG_WARN("Shutting down");     /* on the SE too: tools/play-se.sh asks */
     Screens_KeepChoices();
     LetGo();
 

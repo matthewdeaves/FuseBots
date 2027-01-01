@@ -67,6 +67,9 @@ long Game_Clock(void);              /* less those the game stood still: the
                                      * session is told the time by this one */
 /* The unattended-play description (BT_AUTOPLAY), or NULL. */
 const char *App_Autoplay(void);
+/* The free memory of a classic Mac, into an unattended game's log: what a round
+ * or a match takes, it must give back. */
+void App_LogRoom(const char *after);
 /* The choices kept from one launch to the next, and their bytes: a mark and a
  * version, then one byte each.  Old records are shorter. */
 typedef struct {

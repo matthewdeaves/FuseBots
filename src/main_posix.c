@@ -235,6 +235,11 @@ const char *App_Autoplay(void)
     return getenv("BT_AUTOPLAY");
 }
 
+void App_LogRoom(const char *after)
+{
+    (void)after;
+}
+
 static int OldChoicesPath(char *path, size_t room)
 {
     char *dir = SDL_GetPrefPath("FuseBots", "FuseBots");

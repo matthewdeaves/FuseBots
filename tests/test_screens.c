@@ -240,6 +240,7 @@ NOTHING(Input_SetLocalPlayers, (short n))
 NOTHING(Input_GetIntent, (short i, InputIntent *out))
 NOTHING(Game_RequestQuit, (void))
 ALWAYS(const char *, App_Autoplay, (void), 0)
+NOTHING(App_LogRoom, (const char *s))
 ALWAYS(unsigned long, App_Hour, (void), 1000)
 ALWAYS(char, App_KeyLetter, (int k), 0)
 static int diskFull, writes;

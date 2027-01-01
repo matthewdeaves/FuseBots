@@ -401,6 +401,7 @@ static void LogResult(void)
               gC->scores[0], gC->scores[1], gC->scores[2], gC->scores[3],
               gC->matchOver, blocks, gC->a[0].kind, gC->a[1].kind,
               gC->a[2].kind, gC->a[3].kind);
+    App_LogRoom("round");
 }
 
 /* One line per pickup and per shield break, so that a match between real
@@ -440,7 +441,8 @@ static void LogPowers(void)
 
 /* BT_AUTOPLAY="machines=3,bots=1,bestof=3,level=1,map=0,local=1": play one
  * match unattended with the bot brain at the controls, then quit. With
- * "net=0" as well it stays off the network (net.c). */
+ * "net=0" as well it stays off the network (net.c), and with "rounds=12" match
+ * follows match until that many rounds are played. */
 static int AutoValue(const char *env, const char *key, int fallback)
 {
     const char *p = strstr(env, key);
@@ -485,18 +487,25 @@ static void AutoReady(const char *env, long lobbyAt)
     }
 }
 
-/* A while after the match an unattended game ends. */
-static void AutoFinish(int played)
+/* A while after the match an unattended game goes on to the next one, 1, or
+ * ends. */
+static int AutoFinish(const char *env, int played)
 {
     static long doneAt = 0;
 
     if (played && (gC->phase == PHASE_MATCH || gC->phase == PHASE_LOBBY) &&
         !doneAt)
         doneAt = App_Ticks();
-    if (doneAt && App_Ticks() - doneAt >= 180) {
-        CLOG_INFO("AUTOPLAY done");
-        Game_RequestQuit();
+    if (!doneAt || App_Ticks() - doneAt < 180) return 0;
+    if (gC->round < AutoValue(env, "rounds", 1)) {
+        doneAt = 0;
+        Session_Continue();     /* from the card to the lobby */
+        App_LogRoom("lobby");
+        return 1;
     }
+    CLOG_INFO("AUTOPLAY done");
+    Game_RequestQuit();
+    return 0;
 }
 
 static void Autoplay(void)
@@ -518,7 +527,10 @@ static void Autoplay(void)
     if (gC->phase == PHASE_LOBBY && !played && !gC->ready)
         AutoReady(env, lobbyAt);
     if (gC->phase >= PHASE_WAIT) played = 1;
-    AutoFinish(played);
+    if (AutoFinish(env, played)) {
+        played = 0;
+        lobbyAt = App_Ticks();
+    }
 }
 
 /* The session decides which of lobby and field we are looking at. */

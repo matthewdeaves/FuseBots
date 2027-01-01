@@ -2,7 +2,8 @@
 #
 # play-se.sh -- plays a build on an emulated Mac SE as tests/play-se.dbg says:
 # every page, a match, the end.  Fails when the game touches a word or a long
-# at an odd address: the emulator goes on, a real 68000 stops there (error 2).
+# at an odd address: the emulator goes on, a real 68000 stops there (error 2);
+# and when it has not quit from its title at the end, or logged an error.
 #
 #   MACS=folder EMULATOR=maxivmac tools/play-se.sh PROGRAM.bin OUT [SCRIPT]
 #
@@ -44,6 +45,18 @@ docker run --rm --network none --cpu-shares 64 --cpus 1 --memory 1g \
 if grep 'odd access.*running application "FuseBots"' "$out/said" |
     grep -v 'word read at \$00000E19,.*a1=\$0043476C '; then
     echo "on a real Mac SE the game stops there" >&2
+    exit 1
+fi
+# the last step quits by the title's last row: a game that ended by itself, or
+# that stood on another page, has not said this
+tr '\r' '\n' <"$out/log" >"$out/log.txt"
+if ! tail -1 "$out/log.txt" | grep -q "Shutting down"; then
+    echo "the game was not on its title at the end, or had ended before:" >&2
+    tail -3 "$out/log.txt" >&2
+    exit 1
+fi
+if grep -F "[ERR]" "$out/log.txt" | grep -v "PT_Init failed" >&2; then
+    echo "it logged an error" >&2
     exit 1
 fi
 echo "played on a Mac SE: ok, look at the pictures in $out"
