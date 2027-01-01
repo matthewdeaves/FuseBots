@@ -92,7 +92,7 @@ else()
     message(STATUS "Fetching gamekit from GitHub")
     FetchContent_Declare(gamekit
         GIT_REPOSITORY https://github.com/matthewdeaves/gamekit.git
-        GIT_TAG        a2cc3074c6e54e6382d5232387d1627149d6c1f8
+        GIT_TAG        f5c5b4e1db7b98c8186d47342fb894f82ab19758
     )
     FetchContent_MakeAvailable(gamekit)
 endif()
