@@ -246,7 +246,8 @@ ALWAYS(int, Renderer_UiPart, (short s, const UiRect *p, short x, short y, short 
 ALWAYS(short, Renderer_UiInkWidth, (short s, short x, short y, short w, short h), w)
 
 NOTHING(Sound_Music, (short t))
-ALWAYS(int, Sound_IsEnabled, (void), 1)
+static int soundOn = 1;
+ALWAYS(int, Sound_IsEnabled, (void), soundOn)
 ALWAYS(short, Sound_Volume, (void), 5)
 
 NOTHING(Input_SetLocalPlayers, (short n))
@@ -273,7 +274,7 @@ void Choices_Pack(const Choices *c, unsigned char *b)
 /* NOLINTEND(misc-unused-parameters) */
 
 static const Choices *kept;     /* from the last launch; 0: none */
-static int posted, soundOn = 1, soundVolume = 5;
+static int posted, soundVolume = 5;
 
 int App_ReadChoices(unsigned char *b, int n)
 {
@@ -561,6 +562,43 @@ static void TestNotes(int se)
         gC->a[i].alive = i == (k + 1) % MAX_PLAYERS;
     CHECK(strcmp(Note(), "Esc: pause") == 0 && gC->phase == PHASE_PLAY,
           "decided: no key that does nothing");
+}
+
+/* Paused, the game's time stands still: the sign for no sound comes all the
+ * same. */
+static void TestMutedPaused(int se)
+{
+    AloneInPlay(se, 1);
+    Press(KEY_ESCAPE);
+    Picture(2);
+    CHECK(Game_Stands() && !hud.muted, "paused, with sound");
+    soundOn = 0;
+    Picture(2);
+    CHECK(hud.muted, "it is off");
+    soundOn = 1;
+    Picture(2);
+    CHECK(!hud.muted, "and on");
+}
+
+/* The same seats, and now two against two: the panel says who is with me. */
+static void TestNewTeams(int se)
+{
+    int teams, i, allies;
+
+    for (teams = 0; teams < 3; teams++) {
+        AloneInPlay(se, 1);
+        Session_LeaveMatch();
+        Picture(2);
+        gC->bots = 3;
+        gC->teams = (unsigned char)(teams & 1);
+        gC->ready = 1;
+        Session_Changed();
+        for (i = 0; i < 1000 && gC->phase != PHASE_PLAY; i++) Picture(2);
+        CHECK_EQ(gC->mTeams, teams & 1, "the match");
+        for (i = allies = 0; i < MAX_PLAYERS; i++)
+            allies += strstr(hud.slot[i].name, "(ally)") != 0;
+        CHECK_EQ(allies, teams & 1, "the panel says so");
+    }
 }
 
 /* What the round card says when leaving is asked. */
@@ -1178,6 +1216,8 @@ int main(void)
         TestTrophies(se);
         TestWords(se);
         TestNotes(se);
+        TestMutedPaused(se);
+        TestNewTeams(se);
         TestLeaveAsked(se);
         TestPageLives(se, 0);
         TestPageLives(se, 1);
