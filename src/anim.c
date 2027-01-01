@@ -536,7 +536,7 @@ static void CloseRound(const Core *c)
     }
     g.card = (unsigned char)card;
     g.closeLeft = TICKS_MAX;
-    if (c->phase != PHASE_SCORE || card || due > CLOSE_TICKS_A) return;
+    if (c->phase != PHASE_SCORE || due <= 0 || due > CLOSE_TICKS_A) return;
     g.closeLeft = (short)due;
     if (c->winner < MAX_PLAYERS) {
         g.ix = (short)(c->a[c->winner].x + UNIT / 2);

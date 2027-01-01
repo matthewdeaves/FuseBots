@@ -11,7 +11,8 @@ if [ "$1" = libs ]; then
         echo "${PEERTALK_DIR:?}/src/$f.c"
     done
     echo "${CLOG_DIR:?}/src/clog_posix.c"
-    echo "${GAMEKIT_DIR:?}/src/core/font8x8_data.c"
+    # all of its portable part: a list here fell behind once
+    for f in "${GAMEKIT_DIR:?}"/src/core/*.c; do echo "$f"; done
     echo "$GAMEKIT_DIR/src/platform/sdl/gk_time.c"
     echo "$GAMEKIT_DIR/src/platform/sdl/gk_file.c"
     exit 0

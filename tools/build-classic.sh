@@ -12,8 +12,8 @@
 #                            build that commit of them instead of the files
 #                            as they are
 #   IMG                      toolchain image (default home-server/retro68:1, a
-#                            local build of Retro68; the public one is named in
-#                            .github/workflows/ci.yml). Not used when
+#                            local build of Retro68, and what releases are built
+#                            with). Not used when
 #                            RETRO68_TOOLCHAIN is already set
 #   OUT                      output folder (default dist)
 #   PREFIX                   put before each target's folder name

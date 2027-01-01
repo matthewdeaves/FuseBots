@@ -181,8 +181,14 @@ bt_test(test_screens screens.c screen_loading.c screen_menu.c screen_lobby.c
 target_include_directories(test_screens BEFORE PRIVATE tests/toolbox)
 target_compile_options(test_screens PRIVATE -Wno-unused-parameter)
 bt_test(test_cases RULES)     # test_sim's small situations, no matches
-add_test(NAME budget_traffic COMMAND sh -c
-    "$<TARGET_FILE:test_cases> > traffic.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh traffic traffic.txt")
+# what a program prints against tests/budget.txt; built for another processor it
+# needs its emulator, which ctest puts before a program of its own only
+function(bt_budget KIND PROGRAM)
+    add_test(NAME budget_${KIND} COMMAND sh -c
+        "\"$@\" > ${KIND}.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh ${KIND} ${KIND}.txt"
+        sh ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${PROGRAM}>)
+endfunction()
+bt_budget(traffic test_cases)
 bt_test(test_digest RULES)    # five of its matches, as numbers
 bt_test(test_anim anim.c nearmiss.c poses.c)
 # in parts that run side by side; the longest are started first
@@ -276,8 +282,9 @@ set(others ${RULES})
 list(REMOVE_ITEM others bot.c)
 bt_program(skill ${others})
 set_target_properties(balance skill PROPERTIES EXCLUDE_FROM_ALL ON)
-add_test(NAME budget_lag COMMAND sh -c
-    "$<TARGET_FILE:lag> > lag.txt && ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.sh lag lag.txt")
+bt_budget(lag lag)
+
+add_test(NAME test_release COMMAND sh ${PROJECT_SOURCE_DIR}/tests/test_release.sh)
 
 # The Mac file formats our packages need, and a test of it
 add_executable(macfile tools/macfile.c)

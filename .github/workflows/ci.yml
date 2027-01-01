@@ -1,15 +1,11 @@
 name: CI
 
-# Only when it is asked for: by the label run-ci on a pull request, or by hand.
+# By hand only: the checks that count run on our own computer.
 on:
-  pull_request:
-    branches: [main]
-    types: [labeled]
   workflow_dispatch:
 
 concurrency:
-  # with the label, so that another one stops no run
-  group: ci-${{ github.ref }}-${{ github.event.label.name }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -18,7 +14,6 @@ permissions:
 
 jobs:
   build-68k:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
@@ -57,7 +52,6 @@ jobs:
           bash tools/make-classic-disks.sh dist out
 
   build-ppc-ot:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
@@ -75,7 +69,6 @@ jobs:
           cmake --build build-ppc-ot
 
   build-ppc-mactcp:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
@@ -93,7 +86,6 @@ jobs:
           cmake --build build-ppc-mactcp
 
   static-analysis:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -114,7 +106,6 @@ jobs:
         run: bash tools/static-analysis.sh cppcheck tidy scan
 
   host-tests:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     # Unit tests for the portable core, built with native gcc (no Retro68).
     # The build jobs above prove it still cross-compiles for the Classic Macs.
     runs-on: ubuntu-24.04
@@ -136,7 +127,6 @@ jobs:
         run: make -C tests check
 
   build-sdl:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     # SDL2 / POSIX build (modern desktop + Apple Silicon track, 011-macosx-sdl2).
     # Proves the portable core + SDL backends (renderer_sdl/input_sdl/main_posix/
     # platform_posix) compile and link on a little-endian host against
@@ -168,24 +158,10 @@ jobs:
           bash tools/package-linux.sh
           bash tools/smoke-sdl.sh build-linux/FuseBots-*/FuseBots
 
-  server:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
-    # The Linux server with PeerTalk's hub, in containers: players come, are
-    # idle, lose their line and go, and the referee's result is looked at.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Checkout peertalk, clog, gamekit and the hub
-        run: sh tools/fetch-deps.sh "$RUNNER_TEMP" hub
-
-      - name: Build the server and play on it
-        run: >
-          sh server/test.sh "$RUNNER_TEMP/peertalk-hub" "$RUNNER_TEMP/peertalk"
-          "$RUNNER_TEMP/clog"
+  # No job for server/: PeerTalk's hub is a private repository still, which GitHub
+  # cannot fetch. Run server/test.sh by hand until it is public.
 
   tests-powerpc:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     # The rules and the wire format as PowerPC code, big-endian as every
     # PowerPC and 68k Mac is. Not the PowerPC app: its compiler needs Apple's
     # SDK, which CI may not have.
@@ -207,7 +183,6 @@ jobs:
           ctest --test-dir build --output-on-failure -j4
 
   build-macos:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     # The Mac app with its own SDL built in, on both kinds of Mac GitHub has.
     # The Intel part we ship is made for 10.6 with an old Xcode and has an
     # i386 part, neither of which today's Xcode can make: this is the same code

@@ -34,13 +34,13 @@ clang 19, and hours: [notes/mutation.md](../notes/mutation.md).
 
 "Compiled" says nothing about whether it runs.
 
-| Build | By CI, when asked for: the label `run-ci` on a pull request, or by hand | Only by hand |
+| Build | By CI, when started by hand | Only by hand |
 |---|---|---|
 | Rules, network play, drawing helpers | `make -C tests check` on Linux | |
 | SDL game on Linux | built, window and controls driven, package started | real graphics cards, sound, gamepads |
 | Apple Silicon app | built and started without a screen | everything on screen |
 | 68k and 68k-se | compiled, packed; the assembler and what routines cost on a simulated 68000 (`-DFUSEBOTS_TESTS=ON`, then `ctest`) | `tools/smoke-classic.sh`, `tools/smoke-lacking.sh`, `tools/bench-se.sh`, `tools/play-se.sh` in an emulator; real Macs |
-| Linux server with its hub | built and played on, in a container | |
+| Linux server with its hub | not now: the hub is a private repository | `server/test.sh`, built and played on in a container |
 | PowerPC classic (MacTCP, Open Transport) | compiled | `tools/smoke-ppc.sh` in an emulator; real Macs |
 | Intel part of the Mac app | the same code built and started for 10.13 on an Intel Mac | the 10.6 build we ship, its i386 part; real Macs |
 | PowerPC part of the Mac app | **not built, a known gap**; the rules and wire format run as big-endian PowerPC code | see below |
@@ -94,10 +94,10 @@ the top.
 2. Build the four Mac parts and the four classic versions from the same commit.
 3. `tools/release-mac.sh` joins the Mac parts, signs the app, has Apple notarise
    it and makes the disk image.
-4. `tools/make-classic-disks.sh` makes the classic programs and the floppy. It
-   runs on Linux.
-5. Write `docs/releases/TAG.md` and push the tag. GitHub makes a draft with the
-   classic files; add the disk image and its `.sha256`.
+4. Write `docs/releases/TAG.md` and push the tag. Nothing is built on GitHub.
+5. `tools/release-classic.sh TAG OUT` builds the classic programs and the floppy
+   on Linux from a clean clone of the tag. Put them, the disk image and its
+   `.sha256` into a draft release.
 6. `tools/check-release.sh TAG` downloads and checks every file. Run it on the
    draft, publish, then run it again: it also tries each download link.
 

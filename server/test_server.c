@@ -200,6 +200,7 @@ static void five(void)
         if (proc_count(p[i], mark[i], "watching 1")) out = i;
     }
     CHECK(out >= 0);
+    if (out < 0) out = 0;
     for (i = 0; i < 5; i++) mark[i] = proc_mark(p[i]);
     proc_wait(p[out], mark[out], 1200, "^match over");
     mark[out] = proc_mark(p[out]);
