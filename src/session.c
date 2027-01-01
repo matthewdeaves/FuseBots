@@ -1395,10 +1395,11 @@ static void OnLobby(Peer *p, const unsigned char *m)
         gC->highRound = NetWire_GetU16(m + 14);
 }
 
-/* The round's map is the one here, and the choice is one that exists. */
-static int ValidMap(const unsigned char *m)
+/* Its numbers count from 1, its map is the one here, and the choice is one
+ * that exists. */
+static int ValidRound(const unsigned char *m)
 {
-    return m[5] < MAP_COUNT && m[50] <= MAP_ALL &&
+    return NetWire_GetU16(m + 1) && m[3] && m[5] < MAP_COUNT && m[50] <= MAP_ALL &&
            NetWire_GetU16(m + 6) == Map_Crc(m[5]);
 }
 
@@ -1412,7 +1413,7 @@ static int ValidStart(const unsigned char *m)
 {
     int i, humans = 0, seated = 0;
 
-    if (m[0] != BT_PROTOCOL_VERSION || !ValidMap(m) || m[12] > 2 ||
+    if (m[0] != BT_PROTOCOL_VERSION || !ValidRound(m) || m[12] > 2 ||
         (m[13] & ~START_NOSEAT) >= MAX_PLAYERS || m[51] > 1 ||
         (m[4] != 1 && m[4] != 3 && m[4] != 5))
         return 0;

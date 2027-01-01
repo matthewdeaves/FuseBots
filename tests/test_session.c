@@ -179,6 +179,24 @@ static void TestMineAndHers(void)
     }
 }
 
+/* Rounds, and those of a match, count from 1: 0 says there is none. */
+static void TestStartNumbers(void)
+{
+    unsigned char m[START_BYTES];
+
+    Wait();
+    PutStartOf(m, 0, 0);
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "0 is no round");
+    PutStartOf(m, ROUND, 0);
+    m[3] = 0;
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_LOBBY, "nor one of a match");
+    m[3] = 1;
+    Hear(HER, MSG_START, m, START_BYTES);
+    CHECK_EQ(gC->phase, PHASE_WAIT, "1 is");
+}
+
 static void TestStartAlone(void)
 {
     int local, bots, i;
@@ -1315,6 +1333,7 @@ int main(void)
     TestPeers();
     TestStartSent();
     TestMineAndHers();
+    TestStartNumbers();
     TestStartAlone();
     TestStartWaits();
     TestCount();
